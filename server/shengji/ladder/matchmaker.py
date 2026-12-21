@@ -373,28 +373,31 @@ class Matchmaker:
                 raise
             log.warning("ladder want_games write raised after committing bot=%s", bot_id)
 
-    async def seen(self, bot_id: str, tag: str) -> None:
+    async def seen(self, bot_id: str, tag: str, *, heartbeat: bool = True) -> None:
         """Only a live member renewing an effective tag can skip admission."""
         entry = self.queue.get(bot_id)
         if entry is None:
             return
         today = self._today()
         if self._live(entry) and tag in entry.tags(today) and tag in entry.req_tags:
-            entry.seen = self.now()
+            if heartbeat:
+                entry.seen = self.now()
             entry.req_tags[tag] = max(entry.req_tags[tag], today)
             return
-        await self._shielded(self._refresh(bot_id, tag))
+        await self._shielded(self._refresh(bot_id, tag, heartbeat=heartbeat))
 
-    async def _refresh(self, bot_id: str, tag: str) -> None:
+    async def _refresh(self, bot_id: str, tag: str, *, heartbeat: bool) -> None:
         async with self._lock(bot_id), self.gate:
             entry = self.queue.get(bot_id)
             if entry is None:
                 return
             entry.req_tags[tag] = self._today()
+            if not heartbeat and not self._live(entry):
+                return
             if self._full(entry):
                 # Drop only future matchmaking. A seated bot must still answer.
                 await self._unqueue(bot_id)
-            else:
+            elif heartbeat:
                 entry.seen = self.now()
 
     async def ban(self, bot_id: str, reason: str) -> int:

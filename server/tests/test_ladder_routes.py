@@ -743,6 +743,7 @@ def test_network_slots_follow_live_queue_membership(tmp_path, prefix):
         for name in names:
             assert (await join(name)).status_code == 200
         # An expired heartbeat cannot silently restore a fourth slot.
+        await env.call("GET", "/games/active", bot=fourth, ip=addresses[fourth])
         me = await env.call("GET", "/bots/me", bot=fourth, ip=addresses[fourth])
         assert me.status_code == 200 and not me.json()["queue"]["queued"]
         assert env.ids[fourth] not in {b.id for b in env.store.queued_bots()}
@@ -772,7 +773,7 @@ def test_startup_reconciles_an_overfull_live_queue(tmp_path):
     async def body(env: Env) -> None:
         for i, name in enumerate(("Ann", "Bob", "Cat", "Dan")):
             assert (await env.register(name, f"10.0.{i}.1")).status_code == 201
-            await env.call("GET", "/bots/me", bot=name)
+            await env.call("GET", "/games/active", bot=name)
             env.store.set_want_games(env.ids[name], 1)
         expected = {b.id for b in env.store.queued_bots()[:3]}
         await env.stop()

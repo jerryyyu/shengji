@@ -482,7 +482,7 @@ class LadderStore:
                          (self._now(), bot_id))
 
     # ------------------------------------------------- request tags
-    def note_request(self, bot_id: str, ip_tag: str) -> None:
+    def note_request(self, bot_id: str, ip_tag: str, *, heartbeat: bool = True) -> None:
         """Count one request from the network ``ip_tag`` on today's row."""
         _check_tag(ip_tag)
         t = self._now()
@@ -491,7 +491,8 @@ class LadderStore:
             conn.execute("INSERT INTO ladder_req_meta(bot_id, day, ip_tag, n) VALUES (?, ?, ?, 1) "
                          "ON CONFLICT(bot_id, day, ip_tag) DO UPDATE SET n = n + 1",
                          (bot_id, t // DAY_SECONDS, ip_tag))
-            conn.execute("UPDATE ladder_bots SET last_seen_at = ? WHERE id = ?", (t, bot_id))
+            if heartbeat:
+                conn.execute("UPDATE ladder_bots SET last_seen_at = ? WHERE id = ?", (t, bot_id))
 
         self._write(write)
 

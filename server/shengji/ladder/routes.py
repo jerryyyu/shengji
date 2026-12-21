@@ -135,7 +135,7 @@ class Ladder:
         self.now = now
         self.limits = Limits.make()
         self.polls: dict[tuple[str, str], asyncio.Event] = {}
-        self._noted: dict[tuple[str, str], float] = {}
+        self._noted: dict[tuple[str, str], tuple[float, bool]] = {}
         self._swept = -math.inf
 
     def db[T](self, fn: Callable[[], T]) -> Awaitable[T]:
@@ -159,7 +159,7 @@ class Ladder:
                             retry_after=_retry_after(self.limits.auth_fail, ip, t))
         return ApiError(401, "unauthorized", message)
 
-    async def bot(self, request: Request) -> Bot:
+    async def bot(self, request: Request, *, heartbeat: bool = False) -> Bot:
         """The bot whose key the request carries; notes its network."""
         ip = client_ip(request)
         if _exhausted(self.limits.auth_fail, ip, self.now()):
@@ -174,11 +174,13 @@ class Ladder:
         tag = self.tag(request)
         self._sweep_noted()
         now = self.now()
-        if now - self._noted.get((bot.id, tag), -math.inf) >= NOTE_EVERY_S:
-            await self.db(partial(self.store.note_request, bot.id, tag))
-            self._noted[(bot.id, tag)] = now
+        # A status lookup must not throttle the first durable heartbeat.
+        noted, live = self._noted.get((bot.id, tag), (-math.inf, False))
+        if now - noted >= NOTE_EVERY_S or (heartbeat and not live):
+            await self.db(partial(self.store.note_request, bot.id, tag, heartbeat=heartbeat))
+            self._noted[(bot.id, tag)] = (now, heartbeat)
         # A concurrent join may have populated the queue during the write.
-        await self.mm.seen(bot.id, tag)
+        await self.mm.seen(bot.id, tag, heartbeat=heartbeat)
         return bot
 
     def _sweep_noted(self) -> None:
@@ -188,7 +190,7 @@ class Ladder:
         if now - self._swept < NOTE_EVERY_S:
             return
         self._swept = now
-        self._noted = {k: t for k, t in self._noted.items() if now - t < NOTE_EVERY_S}
+        self._noted = {k: t for k, t in self._noted.items() if now - t[0] < NOTE_EVERY_S}
 
     def admin(self, request: Request) -> None:
         token = self.settings.admin_token
@@ -471,7 +473,7 @@ async def recent_games(request: Request, *, current_engine: bool = False) -> dic
 @router.post("/queue")
 async def join_queue(request: Request) -> dict[str, object]:
     ladder = _svc()
-    bot = await ladder.bot(request)
+    bot = await ladder.bot(request, heartbeat=True)
     ladder.limit(ladder.limits.other, bot.id)
     if ladder.mm.paused:
         raise ApiError(503, "ladder_paused", "the ladder is paused; no new games start")
@@ -504,7 +506,7 @@ async def leave_queue(request: Request) -> dict[str, object]:
 @router.get("/games/active")
 async def active_games(request: Request) -> dict[str, object]:
     ladder = _svc()
-    bot = await ladder.bot(request)
+    bot = await ladder.bot(request, heartbeat=True)
     if ladder.mm.paused:
         raise ApiError(503, "ladder_paused", "the ladder is paused")
     ladder.limit(ladder.limits.active, bot.id)
@@ -518,7 +520,7 @@ async def active_games(request: Request) -> dict[str, object]:
 @router.get("/games/{game_id}/view")
 async def game_view(game_id: str, request: Request) -> dict[str, Any]:
     ladder = _svc()
-    bot = await ladder.bot(request)
+    bot = await ladder.bot(request, heartbeat=True)
     after = _int_param(request, "after_rev")
     wait = _wait_param(request, ladder.settings.long_poll_max_s)
     ladder.limit(ladder.limits.view, bot.id)
@@ -530,7 +532,7 @@ async def game_view(game_id: str, request: Request) -> dict[str, Any]:
 @router.post("/games/{game_id}/action")
 async def game_action(game_id: str, request: Request) -> dict[str, Any]:
     ladder = _svc()
-    bot = await ladder.bot(request)
+    bot = await ladder.bot(request, heartbeat=True)
     body = await _body(request)
     ladder.limit(ladder.limits.action, bot.id)
     rev = body.get("rev") if isinstance(body, dict) else None

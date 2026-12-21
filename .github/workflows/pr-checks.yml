@@ -291,6 +291,7 @@ jobs:
           tests/test_ladder_liveness.py
           tests/test_ladder_matchmaker.py
           tests/test_ladder_house.py
+          tests/test_ladder_heuristic.py
           tests/test_ladder_capacity_bench.py
           tests/test_open_engine_export.py
           tests/test_ladder_ratings.py
@@ -392,6 +393,7 @@ jobs:
           tests/test_ladder_liveness.py
           tests/test_ladder_matchmaker.py
           tests/test_ladder_house.py
+          tests/test_ladder_heuristic.py
           tests/test_ladder_capacity_bench.py
           tests/test_open_engine_export.py
           tests/test_ladder_ratings.py

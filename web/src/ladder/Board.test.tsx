@@ -127,7 +127,7 @@ it("separates live placement progress from published estimates and never links a
   expect(page.querySelector("h1 .tag:not(.live)")).toBeNull();
   expect([...page.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[30, 30], [1, 2]]);
   expect(page.textContent).toContain("1 / 2");
-  const live = await profile({ ...data, standing: { ...fresh, rounds: 29 }, rounds: 41,
+  const live = await profile({ ...data, standing: { ...fresh, rounds: 41 },
     games: [{ ...game, rounds: 26, rated: true, rated_rounds: 1 }] });
   expect(live.querySelector(".summary .me-tile:last-child b")?.textContent).toBe("41");
   expect(live.textContent).toContain("30 / 30");

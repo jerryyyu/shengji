@@ -47,7 +47,7 @@ import numpy.typing as npt
 from ..api.ratings import (ADVANCED_BOT_RATING, BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET,
                            STANDARD_BOT_RATING, round_score)
 from .moderation import StaleFit
-from .store import Bot, LadderStore, RatingRow, RoundRow
+from .store import Bot, FitRow, LadderStore, RatingRow, RoundRow
 
 log = logging.getLogger(__name__)
 
@@ -255,44 +255,56 @@ def refit(store: LadderStore) -> int | None:
         return None
 
 
-def _entry(rank: int | None, row: RatingRow | None, bot: Bot, *, exposure: tuple[int, int] = (0, 0)) -> dict[str, Any]:
-    """A board row; ``row`` None is a house bot no fit has rated yet, listed
-    with no rating."""
+def _entry(rank: int | None, row: RatingRow | None, bot: Bot, *, exposure: tuple[int, int]) -> dict[str, Any]:
+    """A board row; ``row`` None is a bot no fit has rated yet, listed with
+    no rating. ``exposure`` is its rounds and partners so far."""
     if row is None:
         return {"rank": None, "id": bot.id, "name": bot.name, "rating": None, "se": None, "ci95": None,
-                "rounds": exposure[0], "partners": exposure[1], "provisional": True, "house": True, "pinned": False}
+                "rounds": exposure[0], "partners": exposure[1], "provisional": True, "house": bot.kind == "house",
+                "pinned": False}
     return {"rank": rank, "id": bot.id, "name": bot.name, "rating": round(row.rating, 1), "se": round(row.se, 1),
             "ci95": [round(row.rating - Z95 * row.se, 1), round(row.rating + Z95 * row.se, 1)],
-            "rounds": row.rounds, "partners": row.partners, "provisional": row.provisional,
+            "rounds": exposure[0], "partners": exposure[1], "provisional": row.provisional,
             "house": bot.kind == "house", "pinned": bot.id in ANCHORS}
 
 
-def _unfitted(store: LadderStore, bot: Bot) -> tuple[RatingRow | None, tuple[int, int]]:
-    """A house bot missing from the newest fit: an anchor at its pinned
-    rating, any other with no rating until a fit includes it."""
-    rounds, partners = store.rated_exposure(bot.id)
-    if bot.id in ANCHORS:
-        return RatingRow(bot_id=bot.id, rating=ANCHORS[bot.id], se=0.0, rounds=rounds, partners=partners,
-                         provisional=False), (rounds, partners)
-    return None, (rounds, partners)
+type Listed = tuple[RatingRow | None, Bot, tuple[int, int]]
+
+
+def _listed(store: LadderStore, latest: FitRow | None, house: frozenset[str]) -> list[Listed]:
+    """Every bot the board shows: its newest rating if a fit has one, its row,
+    and its rounds and partners so far."""
+    since = store.exposure_since(latest.at if latest is not None else -1)
+    rows: list[Listed] = []
+    for row, bot in store.fit_ratings(latest.id) if latest is not None else []:
+        rounds, partners = since.pop(bot.id, (0, 0))
+        rows.append((row, bot, (row.rounds + rounds, max(row.partners, partners))))
+    for bot_id in {*house, *since} - {bot.id for _, bot, _ in rows}:
+        new = store.bot(bot_id)
+        # an unseated house bot stays off, and a remote bot joins with its first round
+        if new is not None and bot_id in (house if new.kind == "house" else since):
+            rows.append((_anchor(bot_id), new, since.get(bot_id, (0, 0))))
+    return [entry for entry in rows if entry[1].status == "active"]
+
+
+def _anchor(bot_id: str) -> RatingRow | None:
+    """An anchor's pinned rating; None for any other bot."""
+    if bot_id not in ANCHORS:
+        return None
+    return RatingRow(bot_id=bot_id, rating=ANCHORS[bot_id], se=0.0, rounds=0, partners=0, provisional=False)
 
 
 def leaderboard(store: LadderStore, house: Iterable[str] = ()) -> dict[str, Any]:
     """The newest fit as the public board: ranked bots by rating, then the
-    provisional ones unranked. The house bots in ``house`` (the ones the
-    server seats) are listed even when no fit includes them: an anchor at
-    its pinned rating, ranked; any other as provisional with no rating.
-    Names and numbers only; a bot's tags and keys never leave the store."""
+    provisional ones unranked. A bot no fit includes yet is listed as
+    provisional with no rating once it has finished a round. The house bots
+    in ``house`` (the ones the server seats) are listed even before that, an
+    anchor at its pinned rating, ranked. ``rounds`` counts every round played
+    so far, running games included; ratings, ranks and placement move only
+    with a fit. Names and numbers only; a bot's tags and keys never leave the
+    store."""
     latest = store.latest_fit()
-    rows: list[tuple[RatingRow | None, Bot, tuple[int, int]]] = []
-    if latest is not None:
-        rows = [(r, b, (0, 0)) for r, b in store.fit_ratings(latest.id) if b.status == "active"]
-    listed = {b.id for _, b, _ in rows}
-    for bot_id in dict.fromkeys(house):
-        bot = store.bot(bot_id)
-        if bot_id not in listed and bot is not None and bot.kind == "house" and bot.status == "active":
-            row, exposure = _unfitted(store, bot)
-            rows.append((row, bot, exposure))
+    rows = _listed(store, latest, frozenset(house))
     rows.sort(key=lambda rb: (rb[0] is None or rb[0].provisional, rb[0] is None,
                               -(rb[0].rating if rb[0] is not None else 0.0), rb[1].name.lower(), rb[1].id))
     ranked = sum(1 for r, _, _ in rows if r is not None and not r.provisional)

@@ -143,7 +143,7 @@ function Placement({ profile }: { profile: Profile }) {
   const roundProgress = Math.min(rounds, target.rounds);
   const partnerProgress = Math.min(partners, target.partners);
   return <div className="placement">
-    <label>{t("me.games.roundsHead")} <strong>{roundProgress} / {target.rounds}</strong>
+    <label>{t("watch.countedRounds")} <strong>{roundProgress} / {target.rounds}</strong>
       <progress value={roundProgress} max={target.rounds} />
     </label>
     <label>{t("watch.partners")} <strong>{partnerProgress} / {target.partners}</strong>
@@ -153,13 +153,13 @@ function Placement({ profile }: { profile: Profile }) {
 }
 
 /** Me's three stat tiles: rank, rating (with its half-width while estimated) and rounds. */
-function Tiles({ standing, rounds }: { standing: Standing; rounds: number }) {
+function Tiles({ standing }: { standing: Standing }) {
   const t = useT();
   return <div className="me-tiles summary">
     <div className="me-tile"><b>{standing.provisional || standing.rank === null ? "—" : standing.rank}</b><span>{t("watch.rank")}</span></div>
     <div className="me-tile"><b>{standing.rating === null ? "—" : standing.rating.toFixed(0)}</b>
       <span>{t("watch.rating")}{!standing.pinned && standing.ci95 && ` ± ${((standing.ci95[1] - standing.ci95[0]) / 2).toFixed(0)}`}</span></div>
-    <div className="me-tile"><b>{rounds}</b><span>{t("me.games.roundsHead")}</span></div>
+    <div className="me-tile"><b>{standing.rounds}</b><span>{t("me.games.roundsHead")}</span></div>
   </div>;
 }
 
@@ -196,7 +196,7 @@ function BotPage({ profile }: { profile: Profile }) {
       {profile.playing_now && <span className="tag live">{t("watch.playingNow")}</span>}
     </h1>
     {note && <p className="lead">{t(note)}</p>}
-    {standing && <Tiles standing={standing} rounds={profile.rounds ?? standing.rounds} />}
+    {standing && <Tiles standing={standing} />}
     <Placement profile={profile} />
     <div className={history?.length ? "ladder-cols" : undefined}>
     <div><Replays games={profile.games} /></div>

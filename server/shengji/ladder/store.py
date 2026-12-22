@@ -20,6 +20,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass
@@ -208,16 +209,16 @@ def _finished_result(row: sqlite3.Row) -> dict[str, Any] | None:
     return None
 
 
-def _rated_games(conn: sqlite3.Connection, bot_id: str | None = None
+def _rated_games(conn: sqlite3.Connection, bot_id: str | None = None, *, after: int = -1
                  ) -> Iterator[tuple[str, list[str], int | None]]:
     """A forfeited seat takes no further strikes. Its last strike identifies
     the boundary even when the last action of a round triggered it."""
     games = conn.execute("""
         SELECT id, seats_json, result_json FROM ladder_games
-        WHERE status = 'finished' AND rated = 1
+        WHERE status = 'finished' AND rated = 1 AND ended_at > ?
           AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?))
         ORDER BY id
-    """, (bot_id, bot_id))
+    """, (after, bot_id, bot_id))
     for game in games:
         gid = game["id"]
         seats = json.loads(game["seats_json"])
@@ -733,6 +734,25 @@ class LadderStore:
                     partners.update(seats[(i + 2) % 4] for i, seat in enumerate(seats) if seat == bot_id)
         partners.discard(bot_id)
         return played, len(partners)
+
+    def exposure_since(self, after: int) -> dict[str, tuple[int, int]]:
+        """Each bot's eligible rounds and distinct partners in the rated games
+        that ended after ``after``, plus the rounds already played in running
+        games. A bot seated twice counts a round once, as a fit does."""
+        rounds: Counter[str] = Counter()
+        partners: defaultdict[str, set[str]] = defaultdict(set)
+        with closing(self._open()) as conn:
+            games = [(gid, seats, stop) for gid, seats, stop in _rated_games(conn, after=after)]
+            games += [(g["id"], json.loads(g["seats_json"]), None) for g in conn.execute(
+                "SELECT id, seats_json FROM ladder_games WHERE status = 'active'")]
+            for gid, seats, stop in games:
+                n = exposure.count(conn, gid, stop)
+                if not n:
+                    continue
+                rounds.update(dict.fromkeys(seats, n))
+                for i, seat in enumerate(seats):
+                    partners[seat].add(seats[(i + 2) % 4])
+        return {bot: (n, len(partners[bot] - {bot})) for bot, n in rounds.items()}
 
     def rated_rounds(self) -> list[tuple[list[str], RoundRow]]:
         """All four seats count until the first forfeit round."""

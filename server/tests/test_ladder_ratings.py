@@ -248,6 +248,58 @@ def test_before_any_fit_the_board_lists_the_anchors_ranked_and_other_house_bots_
     assert [b["id"] for b in ratings.leaderboard(store, ["h_random"])["bots"]] == ["h_random"]
 
 
+def test_the_board_lists_a_new_bot_after_its_first_round_and_counts_rounds_as_they_end(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+    store.create_bot(bot_id="b_x", name="X", description="", reg_tag=f"{1:016x}", key_hash=f"{1:064x}")
+    seats = ["b_x", "h_standard", "h_random", "h_standard"]
+    store.create_game(game_id="g_1", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+
+    def row(bot_id: str) -> tuple | None:
+        found = [b for b in ratings.leaderboard(store, HOUSE)["bots"] if b["id"] == bot_id]
+        return (found[0]["rank"], found[0]["rating"], found[0]["rounds"], found[0]["partners"],
+                found[0]["provisional"], found[0]["house"]) if found else None
+
+    assert row("b_x") is None
+    for n in (1, 2, 3):
+        store.record_round(RoundRow("g_1", n, 0, True, "S", 40, 0, 0, 1))
+        assert row("b_x") == (None, None, n, 1, True, False)
+        # seated twice, and its own partner: each round counts once
+        assert row("h_standard") == (2, 1000.0, n, 0, False, True)
+    assert store.rated_exposure("b_x") == (0, 0)      # placement waits for the game to finish
+    store.finish_game("g_1", status="finished", rated=True, result={"winner_team": 0})
+    assert row("b_x") == (None, None, 3, 1, True, False)
+    assert ratings.refit(store) is not None
+    rated = row("b_x")
+    assert rated is not None and rated[1] is not None and rated[2:] == (3, 1, True, False)
+
+    # after a fit: rounds of a running game, then of one that ended since
+    store.create_game(game_id="g_2", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    store.record_round(RoundRow("g_2", 1, 0, True, "S", 40, 0, 0, 1))
+    assert row("b_x") == (None, rated[1], 4, 1, True, False)
+    store.finish_game("g_2", status="finished", rated=True, result={"winner_team": 0})
+    with closing(store._open()) as conn, conn:
+        conn.execute("UPDATE ladder_games SET ended_at = ended_at + 5 WHERE id = 'g_2'")
+    assert row("b_x") == (None, rated[1], 4, 1, True, False)
+    # a game that is thrown out takes its rounds back
+    with closing(store._open()) as conn, conn:
+        conn.execute("UPDATE ladder_games SET rated = 0 WHERE id = 'g_2'")
+    assert row("b_x") == (None, rated[1], 3, 1, True, False)
+
+
+def test_a_banned_or_unseated_bot_stays_off_the_board_while_its_game_runs(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+    store.create_bot(bot_id="b_x", name="X", description="", reg_tag=f"{1:016x}", key_hash=f"{1:064x}")
+    store.create_game(game_id="g_1", seed_secret=b"s" * 32, config={},
+                      seats=["b_x", "h_standard", "h_random", "h_standard"], engine_digest="e")
+    store.record_round(RoundRow("g_1", 1, 0, True, "S", 40, 0, 0, 1))
+    assert [b["id"] for b in ratings.leaderboard(store)["bots"]] == ["b_x"]
+    with closing(store._open()) as conn, conn:
+        conn.execute("UPDATE ladder_bots SET status = 'banned' WHERE id = 'b_x'")
+    assert ratings.leaderboard(store)["bots"] == []
+
+
 def test_a_fit_that_left_out_a_seated_house_bot_lists_it_new_after_the_fitted_rows(tmp_path):
     store = LadderStore(tmp_path / "ladder.db")
     _all_house(store)

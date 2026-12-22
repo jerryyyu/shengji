@@ -587,7 +587,7 @@ before any rating update: the fixed anchors (R56, Standard) ranked at their pinn
 (Random, Heuristic) New with "—" for its rating until an update includes it. A bot name opens
 `/ladder/bots/<id>` with its published rank, rating and rounds as Me's three stat tiles, a Playing now tag beside its name while it plays, and finished replays; a house bot's page adds one line
 under the title saying what it is (R56 the app's Advanced level, Standard the app's Standard level,
-Heuristic a hand-written rules bot, Random a random legal move). Its round total uses live eligible rounds even between fits. Forfeited
+Heuristic a hand-written rules bot, Random a random legal move). Its round total, like the board's, rises as each round ends (Jerry 2026-12-21: "list a new bot at end of each round"): a new bot joins the board, marked New with no rating, after its first round, while placement counts rounds in finished games and ratings move at the next fit. Forfeited
 rated games show only the count before the first forfeit and keep the full replay.
 The public placement and history feeds add progress toward 30 rounds
 and two partners, a playing indicator and daily UTC ratings. An active game exposes no

@@ -147,7 +147,7 @@ def unified_sites(environ=None) -> tuple[str, ...]:
     return tuple(out)
 
 
-def unified_name(served_name: str, sha256: str, fast: bool = False, sites=(),
+def unified_name(served_name: str, sha256: str, fast: bool = False, sites: tuple[str, ...] = (),
                  *, lead_branch_reuse: bool = False, native_gelu: bool = False, declare_pool: bool = False) -> str:
     sha8 = sha256[:8]
     return (f"{served_name}-{slots.SHARED_TOKEN}{sha8}-{slots.VALUE_TOKEN}{sha8}"

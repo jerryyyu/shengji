@@ -443,7 +443,8 @@ def test_healthz_reports_the_value_package_and_the_latency_switches(release50_pa
     assert health["latency_switches"] == {"single_candidate_fast": False}
 
 
-def test_served_bot_is_release57(release50_packages, release56_pair, monkeypatch, served_functions):
+@pytest.mark.usefixtures("served_functions")
+def test_served_bot_is_release57(release50_packages, release56_pair, monkeypatch):
     import weakref
 
     import numpy as np
@@ -505,8 +506,9 @@ def test_served_bot_is_release57(release50_packages, release56_pair, monkeypatch
     assert all(rollback.model_ids(stage) == bot.model_ids(stage) for stage in ("declare", "bury", "play"))
 
 
+@pytest.mark.usefixtures("served_functions")
 def test_served_lead_runs_on_the_unified_slots_through_the_server_path(
-        release50_packages, release56_pair, tmp_path, monkeypatch, served_functions):
+        release50_packages, release56_pair, tmp_path, monkeypatch):
     """A lead above the exact bound through ``_paced_bot_step`` / ``_commit_bot_turn``: the search
     completes on the belief worlds, and every root prior, value row and reply row of the decision
     comes from the unified package, none left to the served nets."""

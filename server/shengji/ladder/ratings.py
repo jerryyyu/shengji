@@ -16,8 +16,14 @@ gauge. Every other bot carries ``PRIOR_GAMES`` virtual drawn rounds against
 value, so a bot that won or lost everything still has a finite rating and
 the Hessian is always invertible. Newton's method with step halving runs
 for at most ``MAX_ITERATIONS``, and a fit that does not converge is never
-saved. The standard errors are the square roots of the inverse Hessian's
-diagonal at the optimum.
+saved.
+
+**The standard errors** are the inverse Hessian's, scaled by the dispersion
+the games show (``_dispersion``). The Hessian alone assumes each round is won
+or lost, but a graded score varies about a third as much. The dispersion
+pools every game's residual for one side, so rounds of one game may be
+correlated. It is one number for the ladder: a per-bot sandwich estimate
+covers 45 to 86% on bots with few games, where the pooled one covers about 95%.
 
 **What counts** is what the table marked: only rounds of ``finished`` games
 stored with ``rated`` (``LadderStore.rated_rounds``). A game with a house
@@ -27,6 +33,9 @@ ends the sample before its round for every seat.
 **Provisional:** a bot with fewer than ``PROVISIONAL_ROUNDS`` rated rounds or
 fewer than ``PROVISIONAL_PARTNERS`` distinct partners is listed without a
 rank. The pinned anchors never are.
+
+**Rank** follows the lower bound, the rating minus ``RANK_SE`` standard
+errors, so a few lucky games do not outrank a long record.
 
 The same rounds always give the same ratings: the store returns them in
 game and round order, bots are indexed in sorted order, and nothing is
@@ -56,7 +65,7 @@ PRIOR_MEAN = STANDARD_BOT_RATING
 PRIOR_GAMES = 2.0
 BANKER_PRIOR = (BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET)
 BANKER_PRIOR_SD = 50.0
-PROVISIONAL_ROUNDS = 30
+PROVISIONAL_ROUNDS = 100
 PROVISIONAL_PARTNERS = 2
 MAX_ITERATIONS = 100
 MAX_HALVINGS = 40
@@ -66,6 +75,11 @@ FIT_EVERY_S = 3600.0
 FIT_AFTER_GAMES = 5
 KEEP_FITS = 48
 Z95 = 1.96
+RANK_SE = 2.0
+# the dispersion of graded rounds between bots, measured on 352,404 engine
+# rounds, and the information (about 20 games) a young ladder starts it with
+DISPERSION_PRIOR = 0.10
+DISPERSION_WEIGHT = 100.0
 _C = math.log(10.0) / 400.0
 # a round's terms: at most four seats and one banker edge
 _TERMS = 5
@@ -81,6 +95,7 @@ class Fit:
     iterations: int
     converged: bool
     n_rounds: int
+    dispersion: float
 
 
 @dataclass(frozen=True)
@@ -187,6 +202,27 @@ def _newton(obj: _Objective, theta: Array) -> tuple[Array, Array, int, bool]:
     return theta, obj.derivatives(theta)[1], MAX_ITERATIONS, False
 
 
+def _dispersion(rounds: Rounds, obj: _Objective, theta: Array, *, inverse: Array) -> float:
+    """How far game results scatter around the fit, relative to won-or-lost
+    rounds. Each game gives one residual, the sum over its rounds of what
+    team 0 scored beyond the fit, against the variance the fit left it."""
+    if not rounds:
+        return DISPERSION_PRIOR
+    d, p = obj.d, _sigmoid(obj._x(theta)[0])
+    var = p * (1.0 - p)
+    side = np.array([1.0 if row.banker % 2 == 0 else -1.0 for _, row in rounds])
+    ids: dict[str, int] = {}
+    game = np.array([ids.setdefault(row.game_id, len(ids)) for _, row in rounds])
+    residual = np.bincount(game, side * (d.score - p), minlength=len(ids))
+    # what the fitted parameters already absorbed of each game
+    pull = np.zeros((len(ids), obj.size + 1))
+    for k in range(_TERMS):
+        np.add.at(pull, (game, d.idx[:, k]), _C * side * var * d.coef[:, k])
+    pull = pull[:, :obj.size]
+    left = np.bincount(game, var, minlength=len(ids)) - ((pull @ inverse) * pull).sum(axis=1)
+    return float((DISPERSION_PRIOR * DISPERSION_WEIGHT + residual @ residual) / (DISPERSION_WEIGHT + left.sum()))
+
+
 def _exposure(rounds: Rounds) -> tuple[dict[str, int], dict[str, set[str]]]:
     played: dict[str, int] = {}
     partners: dict[str, set[str]] = {}
@@ -221,11 +257,12 @@ def fit(rounds: Rounds, *, anchors: Mapping[str, float] = ANCHORS, include: Iter
     obj = _Objective(_design(rounds, {b: i for i, b in enumerate(free)}, anchors))
     start = np.concatenate([np.full(len(free), PRIOR_MEAN), np.array(BANKER_PRIOR)])
     theta, hess, iterations, converged = _newton(obj, start)
-    se = np.sqrt(np.diag(np.linalg.inv(hess)))
+    inverse = np.linalg.inv(hess)
+    dispersion = _dispersion(rounds, obj, theta, inverse=inverse)
+    se = np.sqrt(dispersion * np.diag(inverse))
     fitted = {b: (float(theta[i]), float(se[i])) for i, b in enumerate(free)}
-    n = len(free)
-    return Fit(_rows(rounds, bots, anchors=anchors, fitted=fitted), (float(theta[n]), float(theta[n + 1])), iterations, converged,
-               len(rounds))
+    return Fit(_rows(rounds, bots, anchors=anchors, fitted=fitted), (float(theta[-2]), float(theta[-1])), iterations, converged,
+               len(rounds), dispersion)
 
 
 def refit(store: LadderStore) -> int | None:
@@ -238,13 +275,13 @@ def refit(store: LadderStore) -> int | None:
     last = store.latest_fit()
     if not rounds and last is None:
         return None
-    if last is not None and len(rounds) == last.n_rounds and json.loads(last.gauge).get("before_forfeit"):
+    if last is not None and len(rounds) == last.n_rounds and "dispersion" in json.loads(last.gauge):
         return None
     result = fit(rounds, include=[b for b in ANCHORS if store.bot(b) is not None])
     if not result.converged:
         log.warning("ladder ratings fit did not converge rounds=%d iterations=%d", result.n_rounds, result.iterations)
         return None
-    gauge = json.dumps({"before_forfeit": True, "anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
+    gauge = json.dumps({"dispersion": result.dispersion, "anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
                         "banker": {"declared": result.banker[0], "preset": result.banker[1]},
                         "iterations": result.iterations, "converged": result.converged}, sort_keys=True)
     try:
@@ -272,15 +309,15 @@ type Listed = tuple[RatingRow | None, Bot, tuple[int, int]]
 
 
 def _listed(store: LadderStore, latest: FitRow | None, house: frozenset[str]) -> list[Listed]:
-    """Every bot the board shows: its newest rating if a fit has one, its row,
-    and its rounds and partners so far."""
+    """Every active bot with a rating or a round, and the house bots in
+    ``house``: its newest rating if a fit has one, its row, and its rounds
+    and partners so far."""
     played = store.live_exposure()
     rows: list[Listed] = [(row, bot, played.get(bot.id, (0, 0)))
                           for row, bot in (store.fit_ratings(latest.id) if latest is not None else [])]
     for bot_id in {*house, *played} - {bot.id for _, bot, _ in rows}:
         new = store.bot(bot_id)
-        # an unseated house bot stays off, and a remote bot joins with its first round
-        if new is not None and bot_id in (house if new.kind == "house" else played):
+        if new is not None and (bot_id in played or new.kind == "house"):
             rows.append((_anchor(bot_id), new, played.get(bot_id, (0, 0))))
     return [entry for entry in rows if entry[1].status == "active"]
 
@@ -292,24 +329,50 @@ def _anchor(bot_id: str) -> RatingRow | None:
     return RatingRow(bot_id=bot_id, rating=ANCHORS[bot_id], se=0.0, rounds=0, partners=0, provisional=False)
 
 
+def _order(entry: Listed) -> tuple[object, ...]:
+    """Ranked bots by lower bound, then provisional ones, then unrated."""
+    row, bot, _ = entry
+    low = 0.0 if row is None else row.rating - RANK_SE * row.se
+    return row is None or row.provisional, row is None, -low, bot.name.lower(), bot.id
+
+
+def _board(store: LadderStore, latest: FitRow | None, house: Iterable[str]) -> tuple[list[dict[str, Any]], list[Listed]]:
+    """The board's entries, and the bots it leaves off: a house bot the
+    server no longer seats, and one an operator hid."""
+    seated, hidden = frozenset(house), store.hidden_bots()
+    on: list[Listed] = []
+    off: list[Listed] = []
+    for entry in _listed(store, latest, seated):
+        bot = entry[1]
+        (off if bot.id in hidden or (bot.kind == "house" and bot.id not in seated) else on).append(entry)
+    on.sort(key=_order)
+    ranked = sum(1 for row, _, _ in on if row is not None and not row.provisional)
+    return [_entry(i + 1 if i < ranked else None, r, b, exposure=e) for i, (r, b, e) in enumerate(on)], off
+
+
 def leaderboard(store: LadderStore, house: Iterable[str] = ()) -> dict[str, Any]:
-    """The newest fit as the public board: ranked bots by rating, then the
-    provisional ones unranked. A bot no fit includes yet is listed as
+    """The newest fit as the public board: ranked bots by lower bound, then
+    the provisional ones unranked. A bot no fit includes yet is listed as
     provisional with no rating once it has finished a round. The house bots
     in ``house`` (the ones the server seats) are listed even before that, an
-    anchor at its pinned rating, ranked. ``rounds`` counts eligible rounds,
-    including running games. Placement counts finished games. Ratings and
-    ranks move with a fit. Names and numbers only; a bot's tags and keys never leave the
-    store."""
+    anchor at its pinned rating, ranked; other house bots and hidden bots are
+    left off, though the fit still counts them. ``rounds`` counts eligible
+    rounds, including running games. Placement counts finished games. Ratings
+    and ranks move with a fit. Names and numbers only; a bot's tags and keys
+    never leave the store."""
     latest = store.latest_fit()
-    rows = _listed(store, latest, frozenset(house))
-    rows.sort(key=lambda rb: (rb[0] is None or rb[0].provisional, rb[0] is None,
-                              -(rb[0].rating if rb[0] is not None else 0.0), rb[1].name.lower(), rb[1].id))
-    ranked = sum(1 for r, _, _ in rows if r is not None and not r.provisional)
-    bots = [_entry(i + 1 if i < ranked else None, r, b, exposure=e) for i, (r, b, e) in enumerate(rows)]
+    bots, _ = _board(store, latest, house)
     if latest is None:
         return {"bots": bots, "fit": None}
     gauge = json.loads(latest.gauge)
     return {"bots": bots,
             "fit": {"at": latest.at, "rounds": latest.n_rounds, "anchors": gauge["anchors"],
                     "banker": {k: round(v, 1) for k, v in gauge["banker"].items()}}}
+
+
+def standing(store: LadderStore, bot_id: str, house: Iterable[str] = ()) -> dict[str, Any] | None:
+    """The bot's board entry, or the same numbers without a rank when the
+    board leaves it off; None before its first round."""
+    bots, off = _board(store, store.latest_fit(), house)
+    entry = next((b for b in bots if b["id"] == bot_id), None)
+    return entry or next((_entry(None, r, b, exposure=e) for r, b, e in off if b.id == bot_id), None)

@@ -342,6 +342,13 @@ class LadderStore:
             row = conn.execute("SELECT voided FROM ladder_bans WHERE bot_id = ?", (bot_id,)).fetchone()
             return None if row is None else int(row[0])
 
+    def set_hidden(self, bot_id: str, *, hidden: bool) -> None:
+        self._write(lambda conn: moderation.set_hidden(conn, bot_id, hidden=hidden, now=self._now()))
+
+    def hidden_bots(self) -> frozenset[str]:
+        with closing(self._open()) as conn:
+            return frozenset(row[0] for row in conn.execute("SELECT bot_id FROM ladder_hidden"))
+
     def moderation_generation(self) -> int:
         with closing(self._open()) as conn:
             return moderation.generation(conn)

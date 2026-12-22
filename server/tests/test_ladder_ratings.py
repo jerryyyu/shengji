@@ -352,7 +352,7 @@ def test_a_fit_that_left_out_a_seated_house_bot_lists_it_new_after_the_fitted_ro
     _all_house(store)
     _league(store, games=60)
     ratings.refit(store)
-    fitted = ratings.leaderboard(store)
+    fitted = ratings.leaderboard(store, ["h_random", "h_standard", "h_r56"])
     board = ratings.leaderboard(store, HOUSE)
     assert board["fit"] == fitted["fit"] and board["bots"][:-1] == fitted["bots"]
     assert "h_heuristic" not in {b["id"] for b in fitted["bots"]}
@@ -373,7 +373,7 @@ def test_the_ladder_board_and_house_pages_show_every_seated_house_bot_before_any
             board = (await env.call("GET", "/leaderboard")).json()
             assert board["fit"] is None
             assert [(b["rank"], b["name"]) for b in board["bots"]] == [
-                (1, "House R56"), (2, "House Standard"), (None, "House Heuristic"), (None, "House Random")]
+                (1, "House R56"), (2, "House Standard"), (None, "House Heuristic")]
             for entry in board["bots"]:
                 page = (await env.call("GET", f"/bots/{entry['id']}")).json()
                 assert page["bot"] == {"id": entry["id"], "name": entry["name"], "house": True}
@@ -456,23 +456,23 @@ def test_placement_updates_between_fits_without_publishing_a_rank_early(tmp_path
                 gid = f"g_{i}"
                 left, right = sorted(set(houses) - {partner})
                 seats = [bot, left, partner, right]
-                rounds = [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1) for n in range(1, 11)]
+                rounds = [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1) for n in range(1, 41)]
                 _add_game(env.store, gid, seats, rounds)
                 if i == 2:
                     ratings.refit(env.store)
                     mine = (await env.call("GET", "/bots/me", bot="Builder")).json()
                     assert mine["placement_needed"] == {"rounds": 0, "partners": 1}
             profile = (await env.call("GET", f"/bots/{bot}")).json()
-            assert profile["standing"]["rounds"] == profile["rounds"] == 40
+            assert profile["standing"]["rounds"] == profile["rounds"] == 160
             assert profile["standing"]["provisional"]
             assert profile["placement_needed"] == {"rounds": 0, "partners": 0}
             assert profile["rank"] is None
             assert profile["history"] == [{"at": int(env.now()), "rating": profile["standing"]["rating"],
-                                           "rounds": 30, "provisional": True}]
+                                           "rounds": 120, "provisional": True}]
             ratings.refit(env.store)
             updated = (await env.call("GET", f"/bots/{bot}")).json()
             assert updated["history"] == [{"at": int(env.now()), "rating": updated["standing"]["rating"],
-                                           "rounds": 40, "provisional": False}]
+                                           "rounds": 160, "provisional": False}]
             assert (await env.call("GET", "/bots/me", bot="Builder")).json()["rank"] is not None
         finally:
             await env.close()
@@ -480,9 +480,13 @@ def test_placement_updates_between_fits_without_publishing_a_rank_early(tmp_path
     asyncio.run(main())
 
 
-def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path):
+def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path, monkeypatch):
+    from shengji.ladder.model_worker import ModelWorker
+    from tests.ladder_routes_helpers import SETTINGS
+    monkeypatch.setattr(ModelWorker, "offers", lambda self, policy: True)
+
     async def main() -> None:
-        env = Env(tmp_path)
+        env = Env(tmp_path, settings=replace(SETTINGS, house=("random", "standard", "r56")))
         await env.start()
         try:
             for name in ("Low", "Mid", "Good", "Top", "Fresh"):
@@ -507,7 +511,8 @@ def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path):
                                                         "provisional", "rank", "rating", "rounds", "se")}
             ranked = [b for b in bots if b["rank"] is not None]
             assert [b["rank"] for b in ranked] == list(range(1, len(ranked) + 1))
-            assert [b["rating"] for b in ranked] == sorted((b["rating"] for b in ranked), reverse=True)
+            low = [b["rating"] - 2 * b["se"] for b in ranked]
+            assert low == sorted(low, reverse=True)
             assert [b["name"] for b in ranked][:2] == ["Top", "Good"]
             for entry in (ranked[0], bots[-1]):
                 profile = await env.call("GET", f"/bots/{entry['id']}")
@@ -713,9 +718,9 @@ def test_fifth_finish_publishes_completed_placement_before_the_hour(tmp_path, mo
             gid, partner = f"prior_{i}", prior[i % len(prior)]
             seats = [bot, "h_random", partner, "h_random"]
             _add_game(env.store, gid, seats, [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1)
-                                             for n in range(1, 16)])
+                                             for n in range(1, 51)])
         await env.drive(lambda: env.store.latest_fit() is not None)
-        expected = 30
+        expected = 100
         # A different bot finishes the fifth game. The counter is global.
         for i in range(5):
             name = "Builder" if i < 4 else "Other"

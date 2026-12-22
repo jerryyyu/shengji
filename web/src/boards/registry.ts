@@ -1,0 +1,45 @@
+// Every table board, in Collection order. A new board is one entry here
+// (its id and sale mirrored in the server's `boards.BOARDS`, held equal by
+// server/tests/test_boards.py) and its art module.
+import { STAND_IN } from "./standInTokens";
+import type { Board, Drawn } from "./types";
+
+const TABLE: Drawn = { kind: "table" };
+const UNDRAWN: Drawn = { kind: "undrawn" };
+/** One board drawn with stand-in art, so the tests have a paid board to
+ *  draw. No served or shipped build sets the flag, and the bundler then
+ *  drops the art. */
+const NEWYEAR: Drawn = import.meta.env.VITE_BOARD_STAND_IN === "1"
+  ? { kind: "art", tokens: STAND_IN, load: () => import("./standIn") } : UNDRAWN;
+
+const LIST = [
+  { id: "classic", sale: "free", names: { en: "Classic Felt", zh: "经典绿毡", hant: "經典綠氈" }, drawn: TABLE },
+  { id: "newyear", sale: "sold", names: { en: "New Year Courtyard", zh: "新春院子", hant: "新春院子" }, drawn: NEWYEAR },
+  { id: "market", sale: "sold", names: { en: "Night Market", zh: "夜市", hant: "夜市" }, drawn: UNDRAWN },
+  { id: "koi", sale: "sold", names: { en: "Koi Garden", zh: "锦鲤池", hant: "錦鯉池" }, drawn: UNDRAWN },
+  { id: "teahouse", sale: "soon", names: { en: "Teahouse", zh: "茶馆", hant: "茶館" }, drawn: UNDRAWN },
+  { id: "moon", sale: "soon", names: { en: "Moon Rooftop", zh: "中秋屋顶", hant: "中秋屋頂" }, drawn: UNDRAWN },
+  { id: "inkwash", sale: "soon", names: { en: "Ink-wash Mountains", zh: "水墨山水", hant: "水墨山水" }, drawn: UNDRAWN },
+  { id: "parlour", sale: "soon", names: { en: "Winter Parlour", zh: "冬日棋牌室", hant: "冬日棋牌室" }, drawn: UNDRAWN },
+] as const satisfies readonly Board[];
+
+export type BoardId = (typeof LIST)[number]["id"];
+export type TableBoard = Board & { id: BoardId };
+
+export const BOARDS: readonly TableBoard[] = LIST;
+export const CLASSIC: TableBoard = LIST[0];
+
+/** Whether this client can put `b` in use: on offer, and with its art here. */
+export const playable = (b: TableBoard): boolean => b.sale !== "soon" && b.drawn.kind !== "undrawn";
+
+/** The App Store product that sells `b`; null for one not sold (a board
+ *  whose art this client lacks included). */
+export const productOf = (b: TableBoard): string | null =>
+  b.sale === "sold" && playable(b) ? `com.jerryyu.shengji.board.${b.id}` : null;
+
+/** The board an id draws here: Classic for none, for one this client does
+ *  not know (a newer server's) and for one it has no art for. */
+export const parseBoard = (raw: unknown): TableBoard =>
+  BOARDS.find((b) => b.id === raw && playable(b)) ?? CLASSIC;
+
+export const BOARD_PRODUCTS: readonly string[] = BOARDS.map(productOf).filter((p) => p !== null);

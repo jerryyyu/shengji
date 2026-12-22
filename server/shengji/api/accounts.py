@@ -52,7 +52,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel
 
-from . import chat_filter, device_names, round_credits, telemetry
+from . import boards, chat_filter, device_names, round_credits, telemetry
 from .ingress import client_ip as client_ip
 
 log = logging.getLogger(__name__)
@@ -315,17 +315,27 @@ def comp_allowlist() -> frozenset[int]:
 
 
 def comp_products(user_id: int | None) -> frozenset[str]:
-    """The sold products ``user_id`` owns as a gift: every one when the
-    account is in ``STORE_COMP_ACCOUNTS``, else none."""
+    """The sold products ``user_id`` owns as a gift when the account is in
+    ``STORE_COMP_ACCOUNTS``, else none: every companion's, and every board's
+    while it is shown them."""
     if user_id is None or int(user_id) not in comp_allowlist():
         return frozenset()
-    return frozenset(COMPANION_PRODUCTS.values())
+    products = [*COMPANION_PRODUCTS.values()]
+    if boards_for(int(user_id)):
+        products += boards.BOARD_PRODUCTS.values()
+    return frozenset(products)
 
 
 def collection_for(user_id: int | None) -> bool:
     """Whether ``user_id`` (None for a guest) is shown the Collection and
     the companion portraits."""
     return collection_enabled() or (user_id is not None and user_id in collection_allowlist())
+
+
+def boards_for(user_id: int | None) -> bool:
+    """Whether ``user_id`` is shown the table boards: an account the
+    Collection is on for and the boards' switch covers (``boards``)."""
+    return user_id is not None and collection_for(user_id) and boards.boards_listed(user_id)
 
 
 # The App Store environments whose purchases count, comma-separated.
@@ -975,6 +985,11 @@ _LOOK_USES_V13 = """
 """
 
 
+def _migrate_v16(conn: sqlite3.Connection) -> None:
+    """The table board in use (``boards.BOARDS``); NULL means the default."""
+    _add_column_if_missing(conn, "users", "board", "TEXT NULL")
+
+
 # Calendar days are US Eastern for every player: a play day (``play_days``)
 # and the leaderboard's day streak (``ratings.day_streak``) count Eastern
 # dates. The offset follows the US rule in force since 2007 (daylight time
@@ -1128,6 +1143,8 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     _migrate_v14,
     # version 15: the online rounds each account finished.
     lambda conn: round_credits.migrate(conn, et_day),
+    # version 16: the table board in use.
+    _migrate_v16,
 ]
 
 # Saved games: kept for twelve months; the history list shows the latest
@@ -1446,6 +1463,13 @@ class Store:
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             return dict(row) if row else None
 
+    def set_board(self, user_id: int, board: str) -> dict | None:
+        """Put ``board`` (already checked with ``boards.owns``) in use."""
+        with closing(self._open()) as conn:
+            conn.execute("UPDATE users SET board = ? WHERE id = ?", (board, user_id))
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return dict(row) if row else None
+
     # -- App Store entitlements
     def owned_products(self, user_id: int, environments: Collection[str] | None = None) -> frozenset[str]:
         """The product ids the account holds an unrevoked entitlement to,
@@ -1572,13 +1596,13 @@ class Store:
         return "granted" if row["user_id"] == user_id else "held_by_other"
 
     def revoke_entitlement(self, txn: Mapping[str, Any], revoked_at: float, signed_at: float,
-                           companion: str | None) -> tuple[int | None, bool]:
+                           companion: str | None, board: str | None = None) -> tuple[int | None, bool]:
         """Apply a refund or revocation Apple signed at ``signed_at``: mark
         the purchase ``txn`` revoked at ``revoked_at`` (recording it unheld if
         no account has presented it). A notification signed no later than the
         one that last set the purchase's state changes nothing. When this
-        removes a purchase an account held, ``companion`` (the product's) is
-        unequipped from it. The holding account's id, and whether this call
+        removes a purchase an account held, ``companion`` or ``board`` (the
+        product's) is unequipped from it. The holding account's id, and whether this call
         removed the purchase from it."""
         with closing(self._open()) as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -1608,6 +1632,8 @@ class Store:
                     conn.execute(
                         """UPDATE users SET look_companion = NULL, look_colour = NULL
                            WHERE id = ? AND look_companion = ?""", (user_id, companion))
+                if removed and board is not None:
+                    conn.execute("UPDATE users SET board = NULL WHERE id = ? AND board = ?", (user_id, board))
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
@@ -2657,6 +2683,7 @@ class DisplayNamePatch(BaseModel):
 class LookPut(BaseModel):
     look: str | None = None
     companions: str | None = None
+    board: str | None = None
 
 
 def first_name(name: str | None) -> str:
@@ -2792,7 +2819,8 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     the date each of those was bought (``Store.purchase_dates``), ``gifts``,
     the owned ones it holds only as a gift (``comp_products``), and
     ``features.collection`` (``collection_for``) and ``features.store``
-    (``store_for``), and, where the store is on for an account signed in
+    (``store_for``); only for an account shown the boards, ``features.boards``
+    and ``board``, the one in use (``boards.shown_board``); and, where the store is on for an account signed in
     with Apple or Google, ``store_token``, which the app passes to every
     purchase so Apple signs which account paid."""
     user_id = int(row["id"]) if row.get("id") is not None else None
@@ -2813,8 +2841,9 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
             "purchased_on": {p: d for p, d in sorted((purchased or {}).items()) if p in owned},
             "gifts": sorted((comp_products(user_id) & frozenset(owned)) - frozenset(purchased or {})),
             **({"store_token": store_token} if shop and store_token else {}),
+            **({"board": boards.shown_board(row.get("board"), owned)} if boards_for(user_id) else {}),
             "features": {"collection": collection_for(user_id) if user_id is not None else False,
-                         "store": shop}}
+                         "store": shop, **({"boards": True} if boards_for(user_id) else {})}}
 
 
 async def account_payload(store: "Store", row: Mapping[str, Any]) -> dict:
@@ -2853,9 +2882,11 @@ async def auth_config() -> dict:
     """Whether Google sign-in exists (its public client id, or null) and
     whether device accounts are on, so the app can draw its first Play tab
     as the account it will make, and whether the Collection is on for
-    everyone (``collection_enabled``), which is what a guest is shown."""
+    everyone (``collection_enabled``), which is what a guest is shown;
+    ``boards`` is there only once the table boards are on for everyone."""
     return {"google_client_id": client_id(), "device_accounts": device_accounts_enabled(),
-            "collection": collection_enabled()}
+            "collection": collection_enabled(),
+            **({"boards": True} if collection_enabled() and boards.boards_enabled() else {})}
 
 
 @router.post("/auth/google")
@@ -2938,7 +2969,9 @@ async def patch_me(body: DisplayNamePatch, request: Request) -> dict:
 async def put_look(body: LookPut, request: Request) -> dict:
     """Equip a companion and colour from ``LOOKS`` that the account has
     unlocked (``look_catalogue``), and/or set where companions are drawn
-    (``COMPANION_MODES``); the account payload."""
+    (``COMPANION_MODES``), and/or put a table board it owns in use
+    (``boards.owns``); the account payload. An account not shown the boards
+    is told of none (404)."""
     if not LIMITER.allow(client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many changes; try again in a minute.")
     user = await STORE.run(STORE.session_user, request.cookies.get(COOKIE))
@@ -2948,6 +2981,13 @@ async def put_look(body: LookPut, request: Request) -> dict:
         raise HTTPException(status_code=404, detail="Not found.")
     if body.companions is not None and body.companions not in COMPANION_MODES:
         raise HTTPException(status_code=400, detail="unknown_mode")
+    if body.board is not None:
+        if not boards_for(int(user["id"])):
+            raise HTTPException(status_code=404, detail="Not found.")
+        if not boards.usable(body.board):
+            raise HTTPException(status_code=400, detail="unknown_board")
+        if not boards.owns(body.board, await STORE.run(STORE.owned_products, int(user["id"]))):
+            raise HTTPException(status_code=403, detail="locked")
     wanted = None
     if body.look is not None:
         wanted = parse_look(body.look)
@@ -2964,6 +3004,8 @@ async def put_look(body: LookPut, request: Request) -> dict:
         updated = await STORE.run(STORE.set_look, user["id"], *wanted)
     if updated is not None and body.companions is not None:
         updated = await STORE.run(STORE.set_companions, user["id"], body.companions)
+    if updated is not None and body.board is not None:
+        updated = await STORE.run(STORE.set_board, user["id"], body.board)
     if updated is None:
         raise HTTPException(status_code=401, detail="Not signed in.")
     return await account_payload(STORE, updated)

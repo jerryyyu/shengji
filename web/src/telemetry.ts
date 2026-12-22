@@ -15,6 +15,7 @@ import { locale } from "./i18n";
 import { DeviceStamps, playedBefore, type Lang, type Script } from "./telemetryStamps";
 import { setInviteReporter, type InviteStep, type InviteVia } from "./codes";
 import type { CompanionKind } from "./companion/look";
+import type { BoardId } from "./boards/registry";
 import type { HeardSource } from "./heardFrom";
 
 export type Screen =
@@ -29,7 +30,7 @@ export type TapId =
   | "menu_leave" | "chip_leave" | "leave_confirm" | "leave_keep" | "howto_open" | "guides_open" | "ladder_open"
   | "signin_open" | "coach_on" | "coach_off" | "invite_share" | "copy_code" | "app_store_badge"
   | "hint_preselect" | "rejoin_duo"
-  | "companions_on" | "companions_off" | "look_use" | "collection_tile"
+  | "companions_on" | "companions_off" | "look_use" | "collection_tile" | "board_use" | "board_tile"
   // a legacy wire value the server still accepts, which no control emits
   | "try_on";
 
@@ -106,6 +107,17 @@ export interface CompanionRound {
   nudges: number;
 }
 
+/** A round's taps on the widgets of the board the table drew, by slot (`boards/types.ts`). */
+export interface BoardRound {
+  board: BoardId;
+  top: number;
+  right: number;
+  floor: number;
+  left: number;
+}
+
+/** Each board_round count stops here. */
+export const MAX_BOARD_TAPS = 500;
 /** Each companion_round count stops here. */
 export const MAX_COMPANION_TAPS = 500;
 
@@ -139,6 +151,7 @@ type Event =
   | { e: "invite"; t: number; step: InviteStep; via?: InviteVia; h?: string }
   | ({ e: "companions"; t: number } & CompanionsSeen)
   | ({ e: "companion_round"; t: number } & CompanionRound)
+  | ({ e: "board_round"; t: number } & BoardRound)
   | { e: "watch_open"; t: number; kind: WatchKind; from: WatchFrom }
   | { e: "watch_leave"; t: number; by: WatchBy; secs: number; kind?: WatchKind }
   | { e: "watch_to_play"; t: number; secs: number; by: WatchBy }
@@ -483,6 +496,12 @@ export class Telemetry {
   companionRound(c: CompanionRound): void {
     this.push({ e: "companion_round", t: now(), walk_taps: clamp(c.walk_taps, 0, MAX_COMPANION_TAPS),
                 specials: clamp(c.specials, 0, MAX_COMPANION_TAPS), nudges: clamp(c.nudges, 0, MAX_COMPANION_TAPS) });
+  }
+
+  /** A round's widget taps on the board drawn, counted on the page and sent once at its end (boards/usage.ts). */
+  boardRound(c: BoardRound): void {
+    const n = (v: number) => clamp(v, 0, MAX_BOARD_TAPS);
+    this.push({ e: "board_round", t: now(), board: c.board, top: n(c.top), right: n(c.right), floor: n(c.floor), left: n(c.left) });
   }
 
   /** A watched table drawn first, and how its watch began (watch/usage.ts). */

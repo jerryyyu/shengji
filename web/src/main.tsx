@@ -12,6 +12,7 @@ import { aliasInviteLink } from './codes'
 import { NearbyDebugMount } from './nearbyGate'
 import { loadLanguage } from './i18n'
 import { loadOwnLook } from './companion/own'
+import { loadOwnBoard } from './boards/own'
 import { startReviewSessions } from './reviewPrompt'
 
 // an older ?room= or ?party= invite reads as ?code= before anything looks at the address
@@ -32,9 +33,9 @@ function render() {
   )
 }
 
-// in the app, the language chosen and the account's look kept on either
+// in the app, the language chosen and the account's look and board kept on either
 // launch path (hosted or the bundled offline page) are read from the native
 // store before anything draws
-const native = [loadLanguage(), loadOwnLook()].filter((p) => p !== null)
+const native = [loadLanguage(), loadOwnLook(), loadOwnBoard()].filter((p) => p !== null)
 if (native.length) void Promise.all(native).finally(render)
 else render()

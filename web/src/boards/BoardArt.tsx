@@ -7,7 +7,7 @@ import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import { propParts, propsOf } from "./props";
 import type { Prop } from "./props";
 import { WidgetRunner, movesOf, settleAll } from "./runner";
-import { TapMark } from "./TapMark";
+import { TapMark } from "./art/TapMark";
 import type { VarStyle } from "./tokens";
 import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Spot, Still, TapId, Widget } from "./types";
 import "./boards.css";
@@ -86,9 +86,11 @@ function Slot({ widget, u, hidden, spark, keep }: { widget: Widget; u: number; h
 export interface BoardHandle {
   /** The widget or prop at `spot` was tapped: whether it answered. */
   tap(spot: TapId): boolean;
-  /** A finger is down on the one at `spot`, or on none: it lifts while a tap would be answered. */
+  /** A finger is down on the one at `spot`, or on none: it lifts while a tap would be taken. */
   press(spot: TapId | null): boolean;
   cue(name: Cue): void;
+  /** The table has moved on: no tap made before is still to play. */
+  forget(): void;
 }
 
 /** The art of a board at `u` px to a unit; `hidden` slots are not drawn, and
@@ -145,6 +147,7 @@ export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = fa
       return lifts;
     },
     cue: (name) => { if (document.visibilityState !== "hidden") for (const r of runners.current.values()) r.cue(name); },
+    forget: () => { for (const r of runners.current.values()) r.forget(); },
   }), [els]);
 
   const transform = scaled(u);

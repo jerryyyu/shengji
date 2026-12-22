@@ -130,6 +130,22 @@ describe("a tap on the felt", () => {
     }
   });
 
+  it.each([["your turn comes", { turn: 0 }], ["the phase changes", { phase: "bury" }]])("a tap kept during a move is dropped when %s", async (_, over) => {
+    const unlit = () => [...host.querySelectorAll<HTMLElement>('[data-slot="R"] .board-part')].filter((el) => el.style.opacity === "0").length;
+    const twice = async (next: object) => {
+      await draw(game());
+      vi.useFakeTimers();
+      expect([taken(".felt", 741, 86), taken(".felt", 741, 86)]).toEqual([true, true]);
+      act(() => root.render(<div className="table-screen"><div className="felt"><TableBoard board={board} state={game(next)} /></div></div>));
+      vi.advanceTimersByTime(10_000);
+      const left = unlit();
+      vi.useRealTimers();
+      return left;
+    };
+    // lit by the first tap; the second would have put it out
+    expect(await twice(over)).toBe(0);
+  });
+
   it("a prop is poked where no widget or companion takes the tap, and only while widgets do", async () => {
     const tree = { ...parseBoard("koi"), drawn: { kind: "art", tokens: NEWYEAR, load: async () => ({ default: standIn }) } } as const;
     const show = (state: GameState, companion: boolean) => act(async () => {

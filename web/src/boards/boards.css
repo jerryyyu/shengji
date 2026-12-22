@@ -85,11 +85,11 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-slot, .board-part { position: absolute; }
 .board-part { display: block; }
 /* a widget lifts under the finger; the one that hangs swells from its hook */
-.board-press { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 100%; transition: scale 120ms ease-out, translate 120ms ease-out; }
+.board-press { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 100%; transition: scale var(--dur-fast) ease-out, translate var(--dur-fast) ease-out; }
 .board-press[data-hangs] { transform-origin: 50% 0; }
 .board-press[data-pressed] { scale: 1.06; translate: 0 -2px; transition-duration: var(--dur-instant); }
 .board-press[data-hangs][data-pressed] { translate: none; }
-.board-spark { opacity: 0.9; transition: opacity 150ms linear; }
+.board-spark { opacity: 0.9; transition: opacity var(--dur-fast) linear; }
 [data-resting] .board-spark { opacity: 0.35; }
 @media (prefers-reduced-motion: reduce) {
   .board-press[data-pressed] { scale: none; translate: none; }

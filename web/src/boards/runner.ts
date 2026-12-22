@@ -47,6 +47,8 @@ export class WidgetRunner {
   private playing = false;
   /** When the next tap is answered. */
   private readyAt = 0;
+  /** A tap made too soon is kept, to play once the act and its cooldown are over. */
+  private again = false;
   /** The latest cue that came mid-act; it plays when the act ends. */
   private waiting: Cue | null = null;
 
@@ -59,14 +61,24 @@ export class WidgetRunner {
     this.pose(widget.states[this.state].pose);
   }
 
-  /** Whether a tap would be answered now: not during an act or its cooldown. */
+  /** Whether a tap would be taken now: it plays at once, or is kept until it can. */
   get ready(): boolean {
-    return !this.playing && Date.now() >= this.readyAt;
+    return !this.again;
   }
 
-  /** A tap: true when it played something. */
+  /** A tap: true when it was taken. One during an act or its cooldown is kept, one at most, and played after them. */
   tap(): boolean {
-    return this.ready && this.answer("tap");
+    if (this.again) return false;
+    if (!this.playing && Date.now() >= this.readyAt) return this.answer("tap");
+    this.again = true;
+    if (!this.playing) this.tapWhenFree();
+    return true;
+  }
+
+  /** Lets go of a tap that was kept: the table has moved on. */
+  forget(): void {
+    this.again = false;
+    if (!this.playing) clearTimeout(this.timer);
   }
 
   /** Something in the game: played now, or once the act playing ends. */
@@ -84,6 +96,7 @@ export class WidgetRunner {
     clearTimeout(spark?.timer);
     this.spark = null;
     this.waiting = null;
+    this.again = false;
     if (this.playing) this.end();
     if (waiting === "sparked") this.sparkStill();
     return spark?.slot ?? null;
@@ -100,6 +113,7 @@ export class WidgetRunner {
   private answer(name: Cue): boolean {
     const step: Step | undefined = this.widget.states[this.state].on[name];
     if (!step) return false;
+    clearTimeout(this.timer);
     this.state = step.to;
     // one set off sets off no other, so no ring of widgets can run on
     if (name !== "sparked") this.sparkLater(step);
@@ -158,7 +172,15 @@ export class WidgetRunner {
     this.pose(this.widget.states[this.state].pose);
     const next = this.waiting;
     this.waiting = null;
-    if (next) this.answer(next);
+    if (next && this.answer(next)) return;
+    if (this.again) this.tapWhenFree();
+  }
+
+  private tapWhenFree(): void {
+    const play = () => { this.again = false; this.answer("tap"); };
+    const wait = this.readyAt - Date.now();
+    if (wait > 0) this.timer = setTimeout(play, wait);
+    else play();
   }
 
   private pose(pose: Pose): void {

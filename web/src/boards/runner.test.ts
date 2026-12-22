@@ -43,13 +43,45 @@ describe("a widget's acts", () => {
     expect(animate).toHaveBeenCalledTimes(2);
   });
 
-  it("does not answer a tap during an act or its cooldown", () => {
+  it("keeps one tap made during an act or its cooldown, and plays it after both", () => {
     const r = runner(LAMP, ["glow", "lit"]);
-    expect([r.tap(), r.tap()]).toEqual([true, false]);
-    vi.advanceTimersByTime(600);
-    expect(r.tap()).toBe(false);
+    expect([r.tap(), r.ready, r.tap(), r.ready, r.tap()]).toEqual([true, true, true, false, false]);
+    vi.advanceTimersByTime(600 + LAMP.cooldown - 1);
+    expect([opacity("lit"), animate.mock.calls.length]).toEqual(["", 2]);
+    vi.advanceTimersByTime(1);
+    expect([opacity("lit"), animate.mock.calls.length, r.ready]).toEqual(["0", 4, true]);
+    vi.advanceTimersByTime(60_000);
+    expect(animate).toHaveBeenCalledTimes(4);
+    // one made in the cooldown waits it out too
+    r.tap();
+    vi.advanceTimersByTime(601);
+    expect([r.tap(), opacity("lit")]).toEqual([true, ""]);
     vi.advanceTimersByTime(LAMP.cooldown);
-    expect(r.tap()).toBe(true);
+    expect(opacity("lit")).toBe("0");
+  });
+
+  it("a moment of the game goes before a kept tap", () => {
+    const r = runner(LAMP, ["glow", "lit"]);
+    r.tap();
+    r.tap();
+    r.cue("deal");
+    vi.advanceTimersByTime(600);
+    expect(opacity("lit")).toBe("0");
+    vi.advanceTimersByTime(600 + LAMP.cooldown);
+    expect(opacity("lit")).toBe("");
+  });
+
+  it.each([["the table moves on", (r: WidgetRunner) => r.forget()], ["the page hides", (r: WidgetRunner) => { r.settle(); }]])("a kept tap is dropped when %s, mid-act or in the cooldown", (_, drop) => {
+    for (const into of [100, 700]) {
+      animate.mockClear();
+      const r = runner(LAMP, ["glow", "lit"]);
+      r.tap();
+      vi.advanceTimersByTime(into);
+      r.tap();
+      drop(r);
+      vi.advanceTimersByTime(60_000);
+      expect([opacity("lit"), animate.mock.calls.length, vi.getTimerCount(), r.ready]).toEqual(["", 2, 0, true]);
+    }
   });
 
   it("plays a moment of the game once the act under way ends, and only one its state answers", () => {
@@ -174,9 +206,19 @@ describe("a widget's acts", () => {
       animate.mockClear();
       r.tap();
       expect([full(), animate.mock.calls.length]).toEqual([2, 2]);
-      expect(r.tap()).toBe(false);
       r.settle();
       expect(full()).toBe(2);
+    });
+
+    it("two quick shakes raise it by two; of five quick ones, one is kept", () => {
+      const quick = (n: number) => {
+        const r = runner(GLOBE, IDS);
+        const taken = Array.from({ length: n }, () => r.tap()).filter(Boolean).length;
+        vi.advanceTimersByTime(5000);
+        return [taken, full()];
+      };
+      expect(quick(2)).toEqual([2, 2]);
+      expect(quick(5)).toEqual([2, 2]);
     });
 
     it("a new deal empties it from any step, and under Reduce Motion each step is there at once", () => {

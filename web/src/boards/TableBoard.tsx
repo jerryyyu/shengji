@@ -157,6 +157,7 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
 
   const off = hidden + blockedOn(state, size.h);
   const on = widgetsOn(state, watching);
+  useEffect(() => { widgets.current?.forget(); }, [state.phase, on]);
   const [sparks, setSparks] = useState("");
   const { room } = state;
   useEffect(() => {

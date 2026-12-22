@@ -93,7 +93,7 @@ it("left alone, the bell lights the lamp once, partway", () => {
   expect([started, live.size, vi.getTimerCount()]).toEqual([3, 0, 0]);
 });
 
-it("a widget lifts under the finger only while a tap would be answered", () => {
+it("a widget lifts under the finger while a tap would be taken", () => {
   const handle = createRef<BoardHandle>();
   act(() => root.render(<BoardArt art={art} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} />));
   vi.useFakeTimers();
@@ -104,6 +104,9 @@ it("a widget lifts under the finger only while a tap would be answered", () => {
   expect(lifted()).toEqual(["E"]);
   handle.current!.press(null);
   expect(lifted()).toEqual([]);
+  // ringing, it keeps one more tap, and no other
+  handle.current!.tap("E");
+  expect([handle.current!.press("E"), lifted()]).toEqual([true, ["E"]]);
   handle.current!.tap("E");
   expect([handle.current!.press("E"), lifted()]).toEqual([false, []]);
 });

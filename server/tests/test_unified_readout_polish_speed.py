@@ -1,4 +1,4 @@
-"""The polish's throughput options leave every saved byte, status line and selection of the plain loop."""
+"""Polish parity under controlled arithmetic and at the threaded minibatch boundary."""
 import json
 import re
 from hashlib import sha256
@@ -57,10 +57,12 @@ def fixture(tmp_path_factory):
     return root
 
 
-def _polish(fixture, out, device, extra=()):
+def _polish(fixture, out, device, extra=(), *, threads=None):
     """One run at the fixed path ``out`` (saved settings carry it), moved to ``out.<n>`` afterwards."""
+    if threads is None:
+        threads = 1 if device == "cpu" else 2
     argv = ["polish", "--ckpt", str(fixture / "init.pt"), "--cache", str(fixture / "cache"), "--out", str(out),
-            "--epochs", "3", "--lr", "3e-3", "--batch", "64", "--threads", "2", "--seed", "1", "--device", device,
+            "--epochs", "3", "--lr", "3e-3", "--batch", "64", "--threads", str(threads), "--seed", "1", "--device", device,
             "--epoch-checkpoint", *extra]
     assert ur.main(argv) == 0
     lines = [re.sub(r" \(\d+s\)$", "", line.split(" ", 1)[1]) for line in (out / "status.log").read_text().splitlines()]
@@ -107,6 +109,49 @@ def test_speed_options_keep_the_value_only_and_widened_polish(fixture, tmp_path,
     plain = _polish(fixture, out, device, options)
     for name, extra in VARIANTS.items():
         _same_polish(name, _polish(fixture, out, device, options + extra), plain)
+
+
+def test_threaded_polish_keeps_batches_and_sums(fixture, tmp_path, monkeypatch):
+    """Compare both accumulators on the same losses, before independent updates can diverge."""
+    step, stats = ur._polish_step, ur._PolishStats
+    batches, flushes = [], []
+
+    class PairedStats(stats):
+        def __init__(self, defer):
+            super().__init__(defer)
+            self.other = stats(not defer)
+
+        def add(self, *values):
+            assert torch.get_num_threads() == 2
+            super().add(*values)
+            self.other.add(*values)
+
+        def flush(self):
+            super().flush()
+            self.other.flush()
+            assert self.sums.tobytes() == self.other.sums.tobytes()
+            flushes.append((self.defer, len(batches)))
+
+    def observe(readout, body, opt, accumulator, args, batch, **kwargs):
+        tensors, weights, skip, teacher = batch
+        assert teacher is None
+        batches.append((tuple(t.clone() for t in tensors), torch.as_tensor(weights).clone(), skip))
+        step(readout, body, opt, accumulator, args, batch, **kwargs)
+
+    monkeypatch.setattr(ur, "_PolishStats", PairedStats)
+    monkeypatch.setattr(ur, "_polish_step", observe)
+    out = tmp_path / "threaded"
+    _polish(fixture, out, "cpu", threads=2)
+    expected = batches.copy()
+    boundaries = [end for _, end in flushes]
+    assert expected and len(boundaries) == 9 and boundaries[-1] == len(expected)
+    assert not any(flag for flag, _ in flushes)
+    for name, extra in VARIANTS.items():
+        batches.clear()
+        flushes.clear()
+        _polish(fixture, out, "cpu", extra, threads=2)
+        assert flushes == [("--defer-stats" in extra, end) for end in boundaries], name
+        torch.testing.assert_close(batches, expected, rtol=0, atol=0, msg=name)
 
 
 def test_deferred_stats_add_the_same_floats_in_the_same_order():

@@ -24,8 +24,8 @@ def polish_arm(joint, arm, cache_root, output, recipe_path, recipe_sha, *,
 
 
 def speed_argv(*, prefetch=0, defer_stats=False, resident_shard=False):
-    """The polish throughput options (``unified_readout.POLISH_SPEED_OPTIONS``) as argv words.  They change
-    no saved byte; only these typed knobs reach the command, never caller-supplied words."""
+    """Only typed throughput knobs reach the command. They preserve the training recipe.
+    Byte equality across runs also depends on the numerical backend and thread settings."""
     if type(prefetch) is not int or prefetch < 0:
         raise ValueError("prefetch must be a non-negative int")
     if type(defer_stats) is not bool or type(resident_shard) is not bool:

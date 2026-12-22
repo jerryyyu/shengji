@@ -1,0 +1,106 @@
+// Plays a widget: one state at a time, each cue it answers an act of
+// transforms and opacities on its parts, then the next state's still pose.
+// At rest it holds inline styles only, so a table at rest asks for no frame.
+import { prefersReducedMotion } from "../motion";
+import type { Act, Cue, Place, Pose, Row, Widget } from "./types";
+
+/** An act's rows for one part as keyframes: held before the first and after the last. */
+export function keyframes(rows: readonly Row[], ms: number, ease = "ease-in-out"): Keyframe[] {
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  const all = [...(first[0] > 0 ? [[0, first[1], first[2]] as Row] : []), ...rows,
+    ...(last[0] < ms ? [[ms, last[1], last[2]] as Row] : [])];
+  return all.map(([at, transform, opacity]) => ({
+    offset: Math.min(1, at / ms), easing: ease,
+    ...(transform === null ? {} : { transform }), ...(opacity === null || opacity === undefined ? {} : { opacity }),
+  }));
+}
+
+export class WidgetRunner {
+  private readonly widget: Widget;
+  private readonly part: (id: string) => HTMLElement | null;
+  private readonly place: () => Place;
+  private readonly ids: readonly string[];
+  private state: string;
+  private running: Animation[] = [];
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private playing = false;
+  /** When the next tap is answered. */
+  private readyAt = 0;
+  /** The latest cue that came mid-act; it plays when the act ends. */
+  private waiting: Cue | null = null;
+
+  constructor(widget: Widget, ids: readonly string[], part: (id: string) => HTMLElement | null, place: () => Place) {
+    this.widget = widget;
+    this.ids = ids;
+    this.part = part;
+    this.place = place;
+    this.state = widget.start;
+    this.pose(widget.states[widget.start].pose);
+  }
+
+  /** A tap: true when it played something. One during an act or its cooldown is not answered. */
+  tap(): boolean {
+    if (this.playing || Date.now() < this.readyAt) return false;
+    return this.answer("tap");
+  }
+
+  /** Something in the game: played now, or once the act playing ends. */
+  cue(name: Cue): void {
+    if (this.playing) this.waiting = name;
+    else this.answer(name);
+  }
+
+  /** Ends any act at once, on its next state's still pose. */
+  settle(): void {
+    clearTimeout(this.timer);
+    this.waiting = null;
+    if (this.playing) this.end();
+  }
+
+  private answer(name: Cue): boolean {
+    const step = this.widget.states[this.state].on[name];
+    if (!step) return false;
+    this.state = step.to;
+    this.play(this.widget.acts[step.act]);
+    return true;
+  }
+
+  private play(act: Act): void {
+    const still = prefersReducedMotion();
+    this.playing = true;
+    const rest = this.widget.states[this.state].pose;
+    this.pose(still && act.still ? act.still.pose : rest);
+    const ms = still ? act.still?.ms ?? 0 : act.ms;
+    if (!still) {
+      const place = this.place();
+      for (const [id, rows] of Object.entries(act.rows)) {
+        const el = this.part(id);
+        if (!el || typeof el.animate !== "function") continue;
+        this.running.push(el.animate(keyframes(typeof rows === "function" ? rows(place) : rows, act.ms, act.ease), act.ms));
+      }
+    }
+    if (ms === 0) this.end();
+    else this.timer = setTimeout(() => this.end(), ms);
+  }
+
+  private end(): void {
+    for (const a of this.running) a.cancel();
+    this.running = [];
+    this.playing = false;
+    this.readyAt = Date.now() + this.widget.cooldown;
+    this.pose(this.widget.states[this.state].pose);
+    const next = this.waiting;
+    this.waiting = null;
+    if (next) this.answer(next);
+  }
+
+  private pose(pose: Pose): void {
+    for (const id of this.ids) {
+      const el = this.part(id);
+      if (!el) continue;
+      el.style.transform = pose[id]?.transform ?? "";
+      el.style.opacity = pose[id]?.opacity === undefined ? "" : String(pose[id].opacity);
+    }
+  }
+}

@@ -3,7 +3,7 @@ import { useAuth } from "../auth";
 import { refreshAccount } from "../companion/writes";
 import { guestName } from "../guestName";
 import { useT } from "../i18n";
-import { buy, isPayerToken, refusalMessage, restorePurchases, useSignInFirst } from "../store/shop";
+import { buy, clearDelivery, isPayerToken, refusalMessage, restorePurchases, useDelivery, useSignInFirst } from "../store/shop";
 import type { ShopState } from "../store/shop";
 
 /** Restore purchases, a text row at the foot of the Collection. What the
@@ -39,7 +39,37 @@ export function RestoreRow({ onStatus }: { onStatus: (s: string) => void }) {
   );
 }
 
-/** A store character's foot on its page, in the one button's place: Buy
+/** What the stage's one status line says of buying `product` (undefined
+ *  while nothing on sale is on the stage), and whether Buy is taken away.
+ *  Buy's answer belongs to the product it was for, so a late one never
+ *  reaches another stage. A purchase received while the server was out of
+ *  reach is said from its delivery, which outlasts a tile change; one that
+ *  needs a sign-in opens it. */
+export function useBuyLine(product: string | null | undefined, owned: boolean): {
+  text: string; hidden: boolean; say: (text: string, hide?: boolean) => void; clear: () => void;
+} {
+  const t = useT();
+  const [bought, setBought] = useState<{ product: string; text: string; hide?: boolean | undefined } | null>(null);
+  const delivery = useDelivery(product);
+  useEffect(() => {
+    if (product && delivery?.state === "refused" && refusalMessage(delivery.err, "buy") === null) {
+      clearDelivery(product);
+      guestName.open("shop");
+    }
+  }, [delivery, product]);
+  const said = product && !owned && delivery
+    ? (delivery.state === "received" ? "home.shopReceived" : refusalMessage(delivery.err, "buy"))
+    : null;
+  const mine = product && !owned && bought?.product === product ? bought : null;
+  return {
+    text: said ? t(said) : mine?.text ?? "",
+    hidden: !!mine?.hide || said === "home.shopReceived" || said === "home.shopHeldByOther",
+    say: (text, hide) => { if (product) setBought({ product, text, hide }); },
+    clear: () => setBought(null),
+  };
+}
+
+/** A store character's (or board's) foot on its page, in the one button's place: Buy
  *  with StoreKit's price, Sign in to buy (the price shown above it) for the
  *  app's device account, or the price button held until the server has
  *  given the account its payer token. A purchase ends in `onOwned` (the

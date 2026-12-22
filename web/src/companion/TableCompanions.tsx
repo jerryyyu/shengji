@@ -243,29 +243,29 @@ export function translateOf(t: string | null | undefined): Spot | null {
 /** What the table measures for the walking zones, in px relative to the felt:
  *  every control of your row (the clock's ring, the crown, Declare and its
  *  options, Bury, Play, Clear, the turn pill), the deck and its count, the
- *  hint line, and an open Last trick. */
+ *  hint line, an open Last trick, and a board's widgets that stand in the way. */
 const OBSTACLES = ".trick-play, .trick-tag, .you-row .btn, .action-bar .btn, .action-bar > *, .you-tagline, .you-tagline > *, "
   + ".timer-ring, .opponent, .last-trick-btn, .last-trick-panel, .deal-deck, .deal-deck-count, .hand-line, "
-  + ".watch-controls, .watch-tabs, .watch-kitty";
+  + ".watch-controls, .watch-tabs, .watch-kitty, .board-slot[data-solid]";
 /** Of those, what stays put while a hand is dealt: your name pill and your row's controls (Declare and its options among them). */
 const FIXED = ".you-tagline, .you-row .btn, .action-bar .btn, .action-bar > *, .timer-ring";
 const OVERLAYS = ".hud-group, .hud .chip, .hud button, .hud-menu, .chat-launch, .chat-panel, .chat-bubble, .away-pill";
 /** An open panel: while one is up a tap on the felt is not for your companion. */
-const PANELS = ".hud-menu, .last-trick-panel, .chat-panel";
+export const PANELS = ".hud-menu, .last-trick-panel, .chat-panel";
 /** The room kept from the screen's safe-area edges (a notch, the Dynamic Island), in px. */
 const SAFE_MARGIN = 4;
 
 /** A box as the screen has it, in the table's own frame: a portrait phone
  *  draws the table turned a quarter turn clockwise (`.app.rotated`), so a
  *  screen box there is turned back. */
-function framed(el: Element, b: { left: number; top: number; width: number; height: number }): Rect {
+export function framed(el: Element, b: { left: number; top: number; width: number; height: number }): Rect {
   if (!el.closest(".app.rotated")) return { x: b.left, y: b.top, w: b.width, h: b.height };
   const W = window.innerWidth;
   return { x: b.top, y: W - (b.left + b.width), w: b.height, h: b.width };
 }
 
 /** A tap's point in the table's own frame. */
-function framedPoint(el: Element, x: number, y: number): Spot {
+export function framedPoint(el: Element, x: number, y: number): Spot {
   return el.closest(".app.rotated") ? { x: y, y: window.innerWidth - x } : { x, y };
 }
 
@@ -1223,7 +1223,7 @@ export function useLevelUps(state: GameState, size: { base: number; max: number 
 /** What a tap on the felt is not: a card, a played trick, a seat, a
  *  control, a panel, or a companion. */
 const noUp = () => {};
-const NOT_FELT = "button, a, input, textarea, select, label, [role='button'], [role='switch'], .card, .hand, .hand-line, "
+export const NOT_FELT = "button, a, input, textarea, select, label, [role='button'], [role='switch'], .card, .hand, .hand-line, "
   + ".trick-play, .opponent, .hud, .you-row, .action-bar, .deal-deck, .chat-panel, .modal, .panel, .last-trick-panel, .tc-walk";
 
 /** `watch`: the watch screen's table, where the bottom seat is the player
@@ -1519,7 +1519,8 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   // a preview's taps are no table's: they walk it, uncounted
   const previewing = useRef(preview !== null);
   previewing.current = preview !== null;
-  const tapState = useRef({ layout: roam, mine, home, out, px: myPx, last: -Infinity, n: 0 });
+  const tapState = useRef({ layout: roam, mine, home, out, px: myPx, last: -Infinity, n: 0, seat: state.you });
+  tapState.current.seat = watching ? WATCHER : state.you;
   tapState.current.out = out;
   tapState.current.layout = roam;
   tapState.current.mine = mine;
@@ -1531,6 +1532,12 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
     const tap = (e: Event) => {
       const at = tapState.current;
       const target = e.target as Element | null;
+      // the board's widget took this tap: yours hops where it stands
+      if (e.defaultPrevented) {
+        const seat = at.seat;
+        if (!prefersReducedMotion()) setPoses((p) => ((p[seat] ?? "idle") === "idle" ? { ...p, [seat]: "hop" } : p));
+        return;
+      }
       // under Reduce Motion nothing walks: yours stays at home
       if (!at.layout || !at.mine || !(at.home ?? at.mine.home ?? at.out) || !target || target.closest(NOT_FELT) || prefersReducedMotion()) return;
       // a tap while a menu or panel is open closes it, or is for it: yours stays

@@ -1,0 +1,108 @@
+/* A table board: its colours over the table's own (the custom properties
+   `tokens.ts` sets on the table), and its art under everything on the
+   felt. Classic Felt sets no [data-board], so none of this reaches it. */
+[data-board] {
+  --board-pill-a: 0.72;
+  --board-surface: linear-gradient(transparent, transparent);
+  --board-vignette: rgba(var(--black-rgb), 0.45);
+  --board-tag: rgba(var(--white-rgb), 0.14);
+  --board-emblem: rgba(var(--white-rgb), 0.06);
+  --board-rail: transparent;
+  --board-rail-hi: transparent;
+  --board-frame: transparent;
+  /* the trick cross's middle, from the felt's top */
+  --board-mid: 42%;
+}
+.phone-landscape .table-screen[data-board] {
+  --pill-bg: rgba(var(--felt-ink-rgb), var(--board-pill-a));
+  /* as in play, whatever the phase, so the art never moves with the deal:
+     the side slots' middle (`--trick-top` and `--cross-bottom` there) */
+  --board-top: calc(var(--header-bottom) + var(--space-s));
+  --board-foot: max(calc(var(--hand-h) + var(--lift) + var(--space-s)),
+    calc(var(--board-top) - var(--view-h) + 2 * var(--zone-bottom) + 2 * var(--row-h) + 2 * var(--space-s) + var(--tag-s) + var(--trick-ch)));
+  --board-mid: calc((var(--board-top) + var(--view-h) - var(--board-foot)) / 2 + var(--side-dy));
+}
+.tablet-table .table-screen[data-board] { --board-mid: var(--cross-mid); }
+/* TABLET_UPRIGHT (phoneLayout.ts): the plays stand by their seats */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 744px) and (min-height: 900px) {
+  .tablet-table .table-screen[data-board] { --board-mid: calc(var(--l1-side-t) + var(--l1-side-h) / 2); }
+}
+
+[data-board] .felt {
+  background: var(--board-surface),
+    radial-gradient(ellipse 130% 100% at 50% 30%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
+  box-shadow: inset 0 0 120px var(--board-vignette);
+}
+[data-board] .lead-tag { background: var(--board-tag); }
+[data-board] .table-emblem { color: var(--board-emblem); }
+html:has(.table-screen[data-board]),
+html:has(.table-screen[data-board]) body { background: var(--board-ground, var(--felt-3)); }
+
+.board-host, .board { position: absolute; inset: 0; pointer-events: none; }
+.board { contain: layout; }
+.board img { display: block; position: absolute; max-width: none; }
+.board-zone {
+  position: absolute;
+  top: var(--board-mid);
+  left: 50%;
+  width: var(--board-zone);
+  translate: -50% 0;
+}
+.phone-landscape .board-zone { width: calc(var(--side-out) * 2); }
+.board .board-field { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.board-centre, .board-corner { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
+.board-centre { top: var(--board-mid); left: 50%; }
+.board-corner.tr, .board-corner.br { left: 100%; }
+.board-corner.bl, .board-corner.br { top: 100%; }
+/* the body fills the safe areas, the 6px rail stands in their inner edge, or on the screen's edge with none */
+.board-rail {
+  position: absolute;
+  inset: 0;
+  border: 0 solid var(--board-frame);
+  border-width: 0 max(0px, calc(var(--safe-r, 0px) - 6px)) 0 max(0px, calc(var(--safe-l, 0px) - 6px));
+}
+.board-rail::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: solid var(--board-rail);
+  border-width: 6px 6px 0;
+  box-shadow: inset 0 1px 0 var(--board-rail-hi), inset 1px 0 0 var(--board-rail-hi), inset -1px 0 0 var(--board-rail-hi);
+}
+.board-slot, .board-part { position: absolute; }
+.board-part { display: block; }
+
+@media (prefers-contrast: more) {
+  .board-host { display: none; }
+  [data-board] .felt { background: var(--felt-3); }
+}
+@media (forced-colors: active) {
+  .board-host { display: none; }
+}
+
+/* The Collection's boards (BoardStage.tsx): the phone table's frame drawn small. */
+.board-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  width: 844px;
+  height: 390px;
+  transform-origin: 0 0;
+  --board-mid: 150px;
+}
+.board-frame .table-emblem { top: 50%; font-size: 48px; }
+.board-strip { position: relative; display: block; width: 0; height: 92px; }
+.board-strip > .board-frame { top: 46px; }
+.board-stage {
+  max-width: 480px;
+  margin-inline: auto;
+  padding: 0;
+  overflow: hidden;
+  aspect-ratio: var(--board-window);
+}
+@media (max-width: 511px) { .board-stage { margin-inline: 16px; } }
+.board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.board-tap:focus-visible { outline: 2px solid var(--gold); border-radius: var(--r-s); }
+.coll-tabs { margin: 8px 16px 12px; }
+.coll-tile-stage:has(.board-strip) { padding: 0; overflow: hidden; }

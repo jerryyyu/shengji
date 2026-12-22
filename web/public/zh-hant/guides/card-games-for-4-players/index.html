@@ -542,6 +542,30 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 .site-col .large-title.long { font-size: clamp(28px, calc(30 * var(--tu)), 34px); }
 .site .lead { margin: 0; color: var(--text-2); text-wrap: pretty; }
 .site .byline { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
+.site-side { display: none; }
+@media (min-width: 1000px) {
+  .site-col.wide { max-width: 1112px; }
+  .site-col.hub .grp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border-radius: 0; background: none; overflow: visible; }
+  .site-col.hub .grp > li { display: grid; border: 0; border-radius: var(--r-m); background: var(--raised); overflow: hidden; }
+  .site-col.hub .grp-row.two { height: 100%; border: 0; padding: 14px 16px; }
+  .site-col.hub .grp-label small { -webkit-line-clamp: 3; }
+  .site-col.hub .grp-head { padding-left: 0; }
+  .site-col.read { display: grid; grid-template-columns: minmax(0, 720px) 240px; justify-content: space-between; column-gap: 56px; }
+  .site-col.read > * { grid-column: 1; min-width: 0; }
+  .site-col.read > .site-side {
+    display: block; grid-column: 2; grid-row: 1; align-self: start; position: sticky; top: 24px;
+    max-height: calc(100vh - 48px); overflow-y: auto; padding-top: 12px; font-size: var(--fs-14); line-height: 1.4;
+  }
+  .site-col.read .toc { display: none; }
+  .site-col.read .large-title { text-wrap: pretty; }
+  .site-side b { display: block; margin-bottom: 6px; font-weight: 600; color: var(--text-strong); }
+  .site-side ol { margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--grp-line); }
+  .site-side a { display: block; padding: 6px 0 6px 14px; color: var(--text-2); text-decoration: none; }
+}
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .site-side a:hover { color: var(--text-strong); }
+  .site-col.hub .grp > li:hover { background: var(--raised-on); }
+}
 .site .grp-row.two { align-items: flex-start; padding: 11px 16px; }
 .site .grp-label small {
   display: -webkit-box; margin-top: 2px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
@@ -618,7 +642,17 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <a class="btn gold" href="/">打牌</a>
 <nav class="topbar-tabs" aria-label="欄目"><a class="topbar-tab on" href="/zh-hant/guides">攻略</a><a class="topbar-tab" href="/rules/zh">規則</a><a class="topbar-tab" href="/ladder">機器人排行</a></nav>
 </header>
-<main class="site-col">
+<main class="site-col wide read">
+<nav class="site-side" aria-label="目錄"><b>目錄</b><ol>
+<li><a href="#s1">鬥地主為什麼不在裡面</a></li>
+<li><a href="#1">1. 升級（拖拉機）</a></li>
+<li><a href="#2">2. 摜蛋</a></li>
+<li><a href="#3">3. 橋牌</a></li>
+<li><a href="#4">4. 傷心小棧（紅心大戰）</a></li>
+<li><a href="#5">5. 鋤大地（大老二）</a></li>
+<li><a href="#s7">國外的三種四人牌</a></li>
+<li><a href="#s8">常見問題</a></li>
+</ol></nav>
 <article class="prose">
 <h1 class="large-title long">4人局除了麻將還能玩什麼？8種四人紙牌</h1>
 <p class="lead">四個人湊一桌，除了麻將還能打什麼牌？升級、摜蛋、橋牌、傷心小棧、鋤大地，再加三個國外的四人牌局，每個寫清幾副牌、怎麼組隊、多久能學會。鬥地主為什麼不算也說清楚。</p>

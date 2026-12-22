@@ -5,7 +5,7 @@ import { GUIDES_PATH as GUIDES } from "../site/links";
 /** The site's header and footer around a ladder page, the same frame the
  *  guides and the rules draw from site/pages.ts: the mark goes home, the Bot
  *  ladder tab is lit (the way up), and Play is the page's one gold. */
-export default function SiteFrame({ children, atTab = false }: { children: ReactNode; atTab?: boolean }) {
+export default function SiteFrame({ children, atTab = false, wide = false }: { children: ReactNode; atTab?: boolean; wide?: boolean }) {
   const t = useT();
   const locale = useLocale();
   const rules = locale === "en" ? "/rules" : "/rules/zh";
@@ -19,7 +19,7 @@ export default function SiteFrame({ children, atTab = false }: { children: React
         <a className="topbar-tab on" href="/ladder" aria-current={atTab ? "page" : undefined}>{t("watch.ladder")}</a>
       </nav>
     </header>
-    <main className="site-col ladder">
+    <main className={wide ? "site-col ladder wide" : "site-col ladder"}>
       {children}
       <footer className="site-foot">
         <nav aria-label={t("watch.pages")}>

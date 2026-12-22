@@ -52,6 +52,34 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 .site .lead { margin: 0; color: var(--text-2); text-wrap: pretty; }
 .site .byline { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
 
+/* Desktop: `wide` pages use the room beside the column. The ladder and the
+   guides hub spread out; an article keeps a readable line and gains its
+   contents list, which stays in view. Phones and tablets keep the column. */
+.site-side { display: none; }
+@media (min-width: 1000px) {
+  .site-col.wide { max-width: 1112px; }
+  .site-col.hub .grp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border-radius: 0; background: none; overflow: visible; }
+  .site-col.hub .grp > li { display: grid; border: 0; border-radius: var(--r-m); background: var(--raised); overflow: hidden; }
+  .site-col.hub .grp-row.two { height: 100%; border: 0; padding: 14px 16px; }
+  .site-col.hub .grp-label small { -webkit-line-clamp: 3; }
+  .site-col.hub .grp-head { padding-left: 0; }
+  .site-col.read { display: grid; grid-template-columns: minmax(0, 720px) 240px; justify-content: space-between; column-gap: 56px; }
+  .site-col.read > * { grid-column: 1; min-width: 0; }
+  .site-col.read > .site-side {
+    display: block; grid-column: 2; grid-row: 1; align-self: start; position: sticky; top: 24px;
+    max-height: calc(100vh - 48px); overflow-y: auto; padding-top: 12px; font-size: var(--fs-14); line-height: 1.4;
+  }
+  .site-col.read .toc { display: none; }
+  .site-col.read .large-title { text-wrap: pretty; }
+  .site-side b { display: block; margin-bottom: 6px; font-weight: 600; color: var(--text-strong); }
+  .site-side ol { margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--grp-line); }
+  .site-side a { display: block; padding: 6px 0 6px 14px; color: var(--text-2); text-decoration: none; }
+}
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .site-side a:hover { color: var(--text-strong); }
+  .site-col.hub .grp > li:hover { background: var(--raised-on); }
+}
+
 /* A row with one dim line under its title, at most two lines long. */
 .site .grp-row.two { align-items: flex-start; padding: 11px 16px; }
 .site .grp-label small {

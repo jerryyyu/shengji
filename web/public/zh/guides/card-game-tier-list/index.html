@@ -542,6 +542,30 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 .site-col .large-title.long { font-size: clamp(28px, calc(30 * var(--tu)), 34px); }
 .site .lead { margin: 0; color: var(--text-2); text-wrap: pretty; }
 .site .byline { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
+.site-side { display: none; }
+@media (min-width: 1000px) {
+  .site-col.wide { max-width: 1112px; }
+  .site-col.hub .grp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border-radius: 0; background: none; overflow: visible; }
+  .site-col.hub .grp > li { display: grid; border: 0; border-radius: var(--r-m); background: var(--raised); overflow: hidden; }
+  .site-col.hub .grp-row.two { height: 100%; border: 0; padding: 14px 16px; }
+  .site-col.hub .grp-label small { -webkit-line-clamp: 3; }
+  .site-col.hub .grp-head { padding-left: 0; }
+  .site-col.read { display: grid; grid-template-columns: minmax(0, 720px) 240px; justify-content: space-between; column-gap: 56px; }
+  .site-col.read > * { grid-column: 1; min-width: 0; }
+  .site-col.read > .site-side {
+    display: block; grid-column: 2; grid-row: 1; align-self: start; position: sticky; top: 24px;
+    max-height: calc(100vh - 48px); overflow-y: auto; padding-top: 12px; font-size: var(--fs-14); line-height: 1.4;
+  }
+  .site-col.read .toc { display: none; }
+  .site-col.read .large-title { text-wrap: pretty; }
+  .site-side b { display: block; margin-bottom: 6px; font-weight: 600; color: var(--text-strong); }
+  .site-side ol { margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--grp-line); }
+  .site-side a { display: block; padding: 6px 0 6px 14px; color: var(--text-2); text-decoration: none; }
+}
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .site-side a:hover { color: var(--text-strong); }
+  .site-col.hub .grp > li:hover { background: var(--raised-on); }
+}
 .site .grp-row.two { align-items: flex-start; padding: 11px 16px; }
 .site .grp-label small {
   display: -webkit-box; margin-top: 2px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
@@ -618,7 +642,15 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <a class="btn gold" href="/">打牌</a>
 <nav class="topbar-tabs" aria-label="栏目"><a class="topbar-tab on" href="/zh/guides">攻略</a><a class="topbar-tab" href="/rules/zh">规则</a><a class="topbar-tab" href="/ladder">机器人排行</a></nav>
 </header>
-<main class="site-col">
+<main class="site-col wide read">
+<nav class="site-side" aria-label="目录"><b>目录</b><ol>
+<li><a href="#s1">S 级</a></li>
+<li><a href="#a">A 级</a></li>
+<li><a href="#b">B 级</a></li>
+<li><a href="#c">C 级</a></li>
+<li><a href="#d">D 级</a></li>
+<li><a href="#s18">常见问题</a></li>
+</ol></nav>
 <article class="prose">
 <h1 class="large-title long">100种纸牌游戏排行榜：从 S 级排到 D 级</h1>
 <p class="lead">把全世界 100 种纸牌游戏按 S、A、B、C、D 排了一遍：升级、桥牌、斗地主、掼蛋在 S 级，红心大战、锄大地在 A 级，德州扑克只排到 C 级。每种写清哪国的、几个人玩、为什么排在这。</p>

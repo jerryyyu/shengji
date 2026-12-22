@@ -564,6 +564,30 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 .site-col .large-title.long { font-size: clamp(28px, calc(30 * var(--tu)), 34px); }
 .site .lead { margin: 0; color: var(--text-2); text-wrap: pretty; }
 .site .byline { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
+.site-side { display: none; }
+@media (min-width: 1000px) {
+  .site-col.wide { max-width: 1112px; }
+  .site-col.hub .grp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border-radius: 0; background: none; overflow: visible; }
+  .site-col.hub .grp > li { display: grid; border: 0; border-radius: var(--r-m); background: var(--raised); overflow: hidden; }
+  .site-col.hub .grp-row.two { height: 100%; border: 0; padding: 14px 16px; }
+  .site-col.hub .grp-label small { -webkit-line-clamp: 3; }
+  .site-col.hub .grp-head { padding-left: 0; }
+  .site-col.read { display: grid; grid-template-columns: minmax(0, 720px) 240px; justify-content: space-between; column-gap: 56px; }
+  .site-col.read > * { grid-column: 1; min-width: 0; }
+  .site-col.read > .site-side {
+    display: block; grid-column: 2; grid-row: 1; align-self: start; position: sticky; top: 24px;
+    max-height: calc(100vh - 48px); overflow-y: auto; padding-top: 12px; font-size: var(--fs-14); line-height: 1.4;
+  }
+  .site-col.read .toc { display: none; }
+  .site-col.read .large-title { text-wrap: pretty; }
+  .site-side b { display: block; margin-bottom: 6px; font-weight: 600; color: var(--text-strong); }
+  .site-side ol { margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--grp-line); }
+  .site-side a { display: block; padding: 6px 0 6px 14px; color: var(--text-2); text-decoration: none; }
+}
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .site-side a:hover { color: var(--text-strong); }
+  .site-col.hub .grp > li:hover { background: var(--raised-on); }
+}
 .site .grp-row.two { align-items: flex-start; padding: 11px 16px; }
 .site .grp-label small {
   display: -webkit-box; margin-top: 2px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
@@ -640,9 +664,15 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <a class="btn gold" href="/">Play</a>
 <nav class="topbar-tabs" aria-label="Sections"><a class="topbar-tab on" href="/guides">Guides</a><a class="topbar-tab" href="/rules">Rules</a><a class="topbar-tab" href="/ladder">Bot ladder</a></nav>
 </header>
-<main class="site-col">
+<main class="site-col wide read">
+<nav class="site-side" aria-label="On this page"><b>On this page</b><ol>
+<li><a href="#what-to-enter">What to enter</a></li>
+<li><a href="#how-the-result-is-worked-out">How the result is worked out</a></li>
+<li><a href="#worked-examples">Worked examples</a></li>
+<li><a href="#two-rules-people-argue-about">Two rules people argue about</a></li>
+</ol></nav>
 <article class="prose">
-<h1 class="large-title long">Sheng Ji score calculator: who levels up, by how many, and who deals next</h1>
+<h1 class="large-title long">Sheng&nbsp;Ji score calculator: who levels up, by how many, and who deals next</h1>
 <p class="lead">Enter the attackers' points, the kitty and the last lead to score a Sheng Ji (Tractor) hand: winner, levels gained, next banker, and whether the game is won.</p>
 <p class="byline">By Jerry Yu · Updated 2026-11-24</p>
 <style>

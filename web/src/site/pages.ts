@@ -18,17 +18,17 @@ export type SiteTab = "guides" | "rules" | "ladder";
 const L = {
   en: {
     htmlLang: "en", mark: "升级", markLang: "zh-Hans", play: "Play", guides: "Guides", rules: "Rules", ladder: "Bot ladder",
-    privacy: "Privacy policy", terms: "Terms of use", sections: "Sections", pages: "Pages", policies: "Policies", languages: "Languages",
+    privacy: "Privacy policy", terms: "Terms of use", toc: "On this page", sections: "Sections", pages: "Pages", policies: "Policies", languages: "Languages",
     note: "Automated play is not allowed at human tables: AI agents and other automated clients must not join, queue for or play games there. Bots play on the [bot ladder](/ladder) instead. Reading these pages is fine. See [llms.txt](/llms.txt).",
   },
   zh: {
     htmlLang: "zh-Hans", mark: "升级", markLang: "zh-Hans", play: "打牌", guides: "攻略", rules: "规则", ladder: "机器人排行",
-    privacy: "隐私政策", terms: "使用条款", sections: "栏目", pages: "页面", policies: "政策", languages: "语言",
+    privacy: "隐私政策", terms: "使用条款", toc: "目录", sections: "栏目", pages: "页面", policies: "政策", languages: "语言",
     note: "人类牌桌禁止自动化对局：AI 代理和其他自动化程序不得加入、排队或进行游戏。机器人请到[机器人排行](/ladder)对局。阅读这些页面不受限制。详见 [llms.txt](/llms.txt)。",
   },
   hant: {
     htmlLang: "zh-Hant", mark: "升級", markLang: "zh-Hant", play: "打牌", guides: "攻略", rules: "規則", ladder: "機器人排行",
-    privacy: "隱私政策", terms: "使用條款", sections: "欄目", pages: "頁面", policies: "政策", languages: "語言",
+    privacy: "隱私政策", terms: "使用條款", toc: "目錄", sections: "欄目", pages: "頁面", policies: "政策", languages: "語言",
     note: "人類牌桌禁止自動化對局：AI 代理和其他自動化程式不得加入、排隊或進行遊戲。機器人請到[機器人排行](/ladder)對局。閱讀這些頁面不受限制。詳見 [llms.txt](/llms.txt)。",
   },
 } as const;
@@ -65,6 +65,14 @@ export function siteHeader(lang: Lang, tab: SiteTab, atTab: boolean): string {
 </header>`;
 }
 
+/** The contents list a desktop shows beside an article (site.css), from its
+ *  sections' ids and escaped titles; none where there are too few to list. */
+export function sideToc(lang: Lang, items: readonly (readonly [id: string, title: string])[]): string {
+  if (items.length < 3) return "";
+  const links = items.map(([id, title]) => `<li><a href="#${id}">${title}</a></li>`);
+  return `<nav class="site-side" aria-label="${L[lang].toc}"><b>${L[lang].toc}</b><ol>\n${links.join("\n")}\n</ol></nav>`;
+}
+
 /** The footer: the site's pages, the policies, each language's version of
  *  this page (`langs`, this one first among equals), and the bot note. */
 export function siteFooter(lang: Lang, tab: SiteTab, langs: ReadonlyArray<readonly [Lang, string]>): string {
@@ -82,8 +90,8 @@ export function siteFooter(lang: Lang, tab: SiteTab, langs: ReadonlyArray<readon
 }
 
 /** A hand-written page with its frame regions (between `<!-- site:NAME -->`
- *  and `<!-- /site:NAME -->`) replaced: the stylesheet, the header and the footer. */
-export function withSiteFrame(html: string, where: string, parts: { style: string; header: string; footer: string }): string {
+ *  and `<!-- /site:NAME -->`) replaced: the stylesheet, the header, the contents list and the footer. */
+export function withSiteFrame(html: string, where: string, parts: { style: string; header: string; side: string; footer: string }): string {
   let out = html;
   for (const [name, body] of Object.entries(parts)) {
     const open = `<!-- site:${name} -->`;
@@ -104,6 +112,7 @@ export function frameRulesPage(html: string, path: string, lang: Lang): string {
   return withSiteFrame(html, path, {
     style: `<style>${SITE_CSS}</style>`,
     header: siteHeader(lang, "rules", true),
+    side: sideToc(lang, [...html.matchAll(/<h2 id="([^"]+)">([^<]+)<\/h2>/g)].map((m) => [m[1], m[2]] as const)),
     footer: siteFooter(lang, "rules", RULES_LANGS),
   });
 }

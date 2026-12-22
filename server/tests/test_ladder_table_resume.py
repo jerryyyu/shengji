@@ -286,7 +286,7 @@ def test_a_resumed_forfeit_keeps_autoplay_and_the_deal_pace(tmp_path):
         await _play_out(again, rest)
         assert _state(again) == _state(whole)
         assert _log(again) == _log(whole)
-        # the second round restarted from its log, then paid every wait
-        assert start.t + rest.t >= clock.t
+        # replay waits for nothing; every round after it pays the full deal
+        assert start.t + rest.t == clock.t
 
     asyncio.run(main())

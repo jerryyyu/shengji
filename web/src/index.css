@@ -5754,7 +5754,7 @@ body.keyboard-open .tabbar { display: none; }
 }
 .play-tab .room-input:focus { border-color: var(--team0); }
 .play-tab .room-input:disabled { background: var(--page); color: var(--off-text); }
-/* Text links: How to play and Play offline. The 44px box is the tap area;
+/* Text links: How to play, Play offline in the app, and Guides on the website. The 44px box is the tap area;
    the row's negative margin keeps the page's height. */
 .play-tab .howto-entry {
   display: flex;
@@ -5773,6 +5773,8 @@ body.keyboard-open .tabbar { display: none; }
 }
 .play-tab .howto-link::after { content: none; }
 .play-tab .howto-sep { margin: 0; color: var(--text-faint); }
+/* the website's Guides link: a link, centred in the same 44px box */
+.play-tab a.howto-link { display: inline-flex; align-items: center; }
 
 /* A phone's Play tab fits its first view at rest: everything from the title
    to How to play sits between the status bar and the tab bar. The panel is

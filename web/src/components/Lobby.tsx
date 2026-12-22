@@ -26,6 +26,7 @@ import { rounds } from "../roundTelemetry";
 import { panelKind } from "../queue/tableText";
 import { APP_STORE_BADGE, appStoreUrl } from "../appStore";
 import { isZh, locale, useT } from "../i18n";
+import SiteLinks from "../site/SiteLinks";
 
 /** Apple's zh-cn badge, beside the English one under public/badges/; a
  *  Traditional Chinese reader gets the English one until the zh-tw artwork
@@ -300,6 +301,8 @@ export default function Lobby({ status, room = null }: LobbyProps) {
               <button className="howto-link" onClick={() => { telemetry.tap("play_bots"); offlineGame.startFromPlay(); }}>{t("home.playOffline")}</button>
             </>
           )}
+          {/* each leaves the page, so they wait while a table, a queue or a join is the page */}
+          {panelUp || seated || joinUp || offline ? null : <SiteLinks />}
         </p>
         {/* the website's way to the iOS app: Apple's badge as Apple draws it,
             under the controls and gone while a table panel is the page */}

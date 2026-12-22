@@ -556,10 +556,10 @@ describe("no connection", () => {
       expect(host.querySelector(".play-presence")?.textContent).toBe("Connecting…");
       expect(buttonNamed("Play").disabled).toBe(true);
       act(() => buttonNamed("Play").click());
-      expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play");
+      expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Guides");
       expect(start).not.toHaveBeenCalled();
       await renderAt("open");
-      expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play");
+      expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Guides");
     } finally {
       start.mockRestore();
     }
@@ -623,7 +623,7 @@ describe("the lobby preview and the How to play entry", () => {
     authState.current = { status: "out", clientId: "cid", user: null };
     await render();
     const entry = host.querySelector(".howto-entry")!;
-    expect(entry.textContent).toBe("How to play");
+    expect(entry.querySelector("button")!.textContent).toBe("How to play");
     try {
       act(() => entry.querySelector<HTMLButtonElement>("button")!.click());
       expect(window.location.hash).toBe("#/howto");
@@ -640,7 +640,7 @@ describe("help and policy links", () => {
       authState.current = current;
       if (host) { act(() => root.unmount()); host.remove(); }
       await render();
-      expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play");
+      expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Guides");
       expect(host.querySelector(".info-links")).toBeNull();
       expect(host.querySelector("a[href='/privacy'], a[href='/support']")).toBeNull();
     }

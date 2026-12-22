@@ -513,11 +513,12 @@ async function watchOfflineServer(): Promise<{ loaded: boolean }> {
   return seen;
 }
 
-it("in a browser the Play tab shows How to play alone, with no Play offline", async () => {
+it("in a browser the Play tab shows How to play and the Guides link, with no Play offline", async () => {
   await mountWeb();
   const links = [...host.querySelectorAll(".howto-entry button")].map((b) => b.textContent);
   expect(links).toEqual(["How to play"]);
-  expect(host.querySelector(".howto-sep")).toBeNull();
+  expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Guides");
+  expect(host.querySelectorAll(".howto-sep")).toHaveLength(1);
   expect(host.textContent).not.toMatch(/Play offline/);
 });
 

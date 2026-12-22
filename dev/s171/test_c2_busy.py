@@ -55,7 +55,7 @@ def test_guest_work_joins_queue_inclusive_three_room_timings(tmp_path, pooled):
     path.write_text("".join(json.dumps(row) + "\n" for row in budget))
     c2_busy.check_work(tmp_path, report, pooled=pooled, since=99)
     assert report["declare_counts"]["budget"] == 1
-    for field, value in (("pool", not pooled), ("reason", "error"), ("model", "wrong")):
+    for field, value in (("pool", not pooled), ("reason", "unknown"), ("model", "wrong")):
         changed = json.loads(json.dumps(rows))
         changed[2]["declare_work"][field] = value
         path.write_text("".join(json.dumps(row) + "\n" for row in changed))
@@ -183,7 +183,7 @@ def _busy_report(pooled):
     return {
         "play_counts": {"budget": 0, "search-error": 0, "belief": 0, "complete": 300},
         "bury_counts": {"budget": 0, "search-error": 0, "belief": 0, "complete": 3},
-        "declare_counts": {"budget": 0, "short": 0, "complete": 1000},
+        "declare_counts": {"budget": 0, "short": 0, "search-error": 0, "complete": 1000},
         "pooled": pooled,
         "arm": "off",
         "rooms": 3,
@@ -265,7 +265,10 @@ def test_busy_report_rejects_replayed_or_mismatched_arms():
         c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
 
 
-@pytest.mark.parametrize(("reason", "completed", "key"), [("hard_budget", 64, "budget"), (None, 63, "short")])
+@pytest.mark.parametrize(
+    ("reason", "completed", "key"),
+    [("hard_budget", 64, "budget"), (None, 63, "short"), *(("error", n, "search-error") for n in (0, 20, 64))],
+)
 def test_incomplete_work_fails_with_tails_retained(reason, completed, key):
     reports = [_busy_report(False), _busy_report(True)]
     work = c2_busy.witness(
@@ -302,7 +305,8 @@ def test_per_phase_noise_allowance():
     assert c2_busy.busy_tails(reports, baseline="served", candidate="pooled")["timing_bars_met"]
 
 
-def test_deadline_before_first_draw_is_a_measured_stall(monkeypatch):
+@pytest.mark.parametrize("status", ["budget", "search-error"])
+def test_interruption_before_first_draw_is_measured(monkeypatch, status):
     from pathlib import Path
 
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "server/tests"))
@@ -316,6 +320,8 @@ def test_deadline_before_first_draw_is_a_measured_stall(monkeypatch):
     rows = []
 
     def expired():
+        if status == "search-error":
+            raise RuntimeError("sampler failure")
         raise pv.PVSearchBudgetExceeded("expired before draw")
 
     def log(kind, **fields):
@@ -327,14 +333,17 @@ def test_deadline_before_first_draw_is_a_measured_stall(monkeypatch):
     emit("completed", elapsed_seconds=3.1)
     work = rows[-1]["declare_work"]
     assert not evaluator.calls and work["completed"] == 0 and work["pool"] is False
-    assert c2_busy._work_status(work, pooled=True) == "budget"
-    for change in ({"completed": 1}, {"pool_enabled": False}, {"model": "wrong"}, {"reason": "error"}):
+    assert c2_busy._work_status(work, pooled=True) == status
+    for change in ({"completed": 1}, {"pool_enabled": False}, {"model": "wrong"}, {"reason": "unknown"}):
         with pytest.raises(ValueError, match="wrong declaration"):
             c2_busy._work_status({**work, **change}, pooled=True)
 
 
 @pytest.mark.parametrize("fault_arm", ["baseline", "candidate"])
-def test_single_early_deadline_fails_even_when_p99_passes(tmp_path, fault_arm):
+@pytest.mark.parametrize(
+    ("reason", "key", "verdict"), [("hard_budget", "budget", "FAIL"), ("error", "search-error", "NOT CLEARED")]
+)
+def test_single_early_fault_blocks_even_when_p99_passes(tmp_path, fault_arm, reason, key, verdict):
     reports = []
     for pooled in (False, True):
         report = _busy_report(pooled)
@@ -342,7 +351,9 @@ def test_single_early_deadline_fails_even_when_p99_passes(tmp_path, fault_arm):
         logs = tmp_path / report["run_id"]
         logs.mkdir()
         for room in report["per_room"]:
-            events = _room_events(room, pooled, timeout=pooled == (fault_arm == "candidate"))
+            events = list(_room_events(room, pooled, timeout=pooled == (fault_arm == "candidate")))
+            if events[0]["declare_work"]["completed"] == 0:
+                events[0]["declare_work"]["reason"] = reason
             path = logs / (room["room"] + ".jsonl")
             path.write_text("".join(json.dumps(event) + "\n" for event in events))
             room.pop("timing_phases")
@@ -352,8 +363,9 @@ def test_single_early_deadline_fails_even_when_p99_passes(tmp_path, fault_arm):
         reports.append(json.loads((logs / "report.json").read_text()))
     result = c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
     assert result["tails"]["candidate"]["mid"] == {"n": 1000, "p99_s": 0.15}
-    assert result["timing_verdict"] == "FAIL"
-    assert result["declare_counts"][fault_arm] == {"budget": 1, "complete": 999, "short": 0}
+    assert result["timing_verdict"] == verdict
+    assert result["declare_counts"][fault_arm][key] == 1
+    assert result["declare_counts"][fault_arm]["complete"] == 999
     assert not result["clears_150ms"] and not result["timing_bars_met"]
 
 
@@ -391,6 +403,12 @@ def test_reserved_clock_and_report_consumer(tmp_path):
     import c2_transfer as transfer
 
     pins = {}
+    assert transfer.arm_ids("fixture1", 2) == [
+        "baseline-fixture10000",
+        "pooled-fixture10000",
+        "pooled-fixture10001",
+        "baseline-fixture10001",
+    ]
     for name in transfer.arm_ids("fixture1", 2):
         path = tmp_path / name
         path.mkdir()
@@ -433,3 +451,21 @@ def test_reserved_clock_and_report_consumer(tmp_path):
         pins[name] = transfer.arm_seal(path)
         with pytest.raises(ValueError, match=message):
             read()
+
+
+def test_mixed_bury_slowdown_does_not_clear_or_fail():
+    reports = []
+    for i, pooled in enumerate((False, True, True, False)):
+        report = _busy_report(pooled)
+        report["run_id"] = str(i)
+        if i == 2:
+            report["per_room"][0]["timings"][-1] = 1.99
+        reports.append(report)
+    result = c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+    assert result["phases"]["bury"]["verdict"] == result["timing_verdict"] == "INCONCLUSIVE"
+    assert not result["timing_bars_met"]
+    reports[1]["per_room"][0]["timings"][-1] = 1.99
+    assert c2_busy.busy_tails(reports, baseline="served", candidate="pooled")["timing_verdict"] == "FAIL"
+    reports[2:] = reports[2:][::-1]
+    with pytest.raises(ValueError, match="arm order"):
+        c2_busy.busy_tails(reports, baseline="served", candidate="pooled")

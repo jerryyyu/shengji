@@ -6,7 +6,6 @@ import os
 import re
 import signal
 import subprocess
-import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
@@ -16,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from c2_cleanup import arm_cleanup
-from c2_cli import FlyCLI
+from c2_cli import FlyCLI, elapsed, retry_read
 from c2_image import check_guest_inputs, verify_guest
 from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
 from c2_watch import check_launch_hold, guarded
@@ -75,7 +74,7 @@ def _names(raw: str) -> set[str]:
 def _scoring_sources() -> dict[str, dict[str, str]]:
     """Bind the arm decoder, workload checks, timing bars and pace report."""
     sources = {}
-    for name in ("c2_transfer", "c2_busy", "c2_pace", "scripts.ladder_capacity_bench"):
+    for name in ("c2_transfer", "c2_busy", "c2_pace", "c2_phase", "scripts.ladder_capacity_bench"):
         path = import_module(name).__file__
         if not path:
             raise ValueError(f"missing timing scoring source: {name}")
@@ -107,7 +106,7 @@ class Session:
         self.started: float | None = None
         self.interrupted = 0
         self.binding: dict[str, Any] | None = None
-        self.deadline = time.monotonic() + WORK_SECONDS
+        self.deadline = elapsed() + WORK_SECONDS
 
     def record(self, name: str, data: object) -> None:
         with (self.root / name).open("x") as stream:
@@ -116,31 +115,49 @@ class Session:
     def remaining(self) -> float:
         if self.interrupted:
             raise InterruptedError(f"controller signal {self.interrupted}")
-        left = self.deadline - time.monotonic()
+        left = self.deadline - elapsed()
         check_launch_hold(self.root)
         if left <= 0:
             raise RuntimeError("controller deadline")
         return left
 
+    def arm_remaining(self, deadline: float) -> float:
+        left = min(self.remaining(), deadline - elapsed())
+        if left <= 0:
+            raise TimeoutError("arm deadline")
+        return left
+
     def fly(self, *args: str) -> str:
         return self.transport(*args, timeout=min(45, self.remaining()))
 
+    def read_inventory(self, *args: str, deadline: float | None = None) -> str:
+        def read() -> str:
+            left = self.remaining() if deadline is None else self.arm_remaining(deadline)
+            value = self.transport(*args, timeout=min(45, left))
+            if deadline is not None:
+                self.arm_remaining(deadline)
+            else:
+                self.remaining()
+            return value
+
+        return retry_read(" ".join(args[:2]), read)
+
     def check_region(self) -> None:
-        rows = json.loads(self.fly("platform", "regions", "--json"))
+        rows = json.loads(self.read_inventory("platform", "regions", "--json"))
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise ValueError("unknown Fly region inventory")
         matches = [row for row in rows if row.get("code") == REGION]
         if len(matches) != 1 or matches[0].get("deprecated") is not False:
             raise ValueError(f"expected one active Fly region matching {REGION}")
 
-    def inventory(self, kind: str) -> list[dict[str, Any]]:
-        rows = json.loads(self.fly(kind, "list", "-a", self.app, "--json"))
+    def inventory(self, kind: str, *, deadline: float | None = None) -> list[dict[str, Any]]:
+        rows = json.loads(self.read_inventory(kind, "list", "-a", self.app, "--json", deadline=deadline))
         if not isinstance(rows, list):
             raise ValueError("unknown resource inventory")
         return rows
 
-    def verify(self) -> dict[str, Any]:
-        rows = self.inventory("machine")
+    def verify(self, *, deadline: float | None = None) -> dict[str, Any]:
+        rows = self.inventory("machine", deadline=deadline)
         if len(rows) != 1:
             raise ValueError("expected one machine")
         row = rows[0]
@@ -169,7 +186,7 @@ class Session:
     def provision(self) -> None:
         if any(self.inventory(kind) for kind in ("machine", "secrets", "volumes", "ips")):
             raise ValueError("nonempty app")
-        self.started = time.monotonic()
+        self.started = elapsed()
         output = self.fly(
             "machine",
             "run",
@@ -202,8 +219,8 @@ class Session:
         self.verify()
         self.record("guest.json", {"id": self.machine, "shape": GUEST, "image": self.plan.image})
 
-    def _cleanup_inventory(self) -> set[str]:
-        return _names(self.transport("apps", "list", "--org", "personal", "--json", timeout=30))
+    def _cleanup_inventory(self, *, timeout: float = 30) -> set[str]:
+        return _names(self.transport("apps", "list", "--org", "personal", "--json", timeout=timeout))
 
     def teardown(self) -> None:
         # A HOLD blocks further measurement but must never suppress cleanup.
@@ -224,10 +241,19 @@ class Session:
             except OSError as exc:
                 error.add_note(f"Cannot save cleanup inventory: {exc}")
             raise
-        names = self._cleanup_inventory()
+        # Preserve the detached watcher's separate cleanup window.
+        deadline = elapsed() + 55
+
+        def check_absence() -> set[str]:
+            left = deadline - elapsed()
+            if left <= 0:
+                raise TimeoutError("cleanup inventory deadline")
+            return self._cleanup_inventory(timeout=min(30, left))
+
+        names = retry_read("cleanup apps list", check_absence)
         if self.app in names:
             raise RuntimeError("app still present")
-        seconds = 0 if self.started is None else math.ceil(time.monotonic() - self.started)
+        seconds = 0 if self.started is None else math.ceil(elapsed() - self.started)
         self.record(
             "teardown.json",
             {
@@ -238,13 +264,17 @@ class Session:
         )
 
     def measure(
-        self, connect: Callable[[str, str, float], AbstractContextManager[Transfer]], policies: tuple[str, str]
+        self,
+        connect: Callable[[str, str, float], AbstractContextManager[Transfer]],
+        policies: tuple[str, str],
+        *,
+        prepare: Callable[[], None] | None = None,
     ) -> str:
         if len(policies) != 2 or len(set(policies)) != 2 or not all(policies):
             raise ValueError("expected two policies")
 
         def collect(machine: str, name: str, timeout: float) -> str:
-            end = time.monotonic() + timeout
+            end = elapsed() + timeout
             with connect(machine, name, timeout) as guest:
                 if guest.dest.name != name:
                     raise ValueError("wrong arm connection")
@@ -254,9 +284,9 @@ class Session:
 
         check_readout(self.root)
         self.binding = {**_binding(self.root, policies), "scoring": _scoring_sources()}
-        return self.run(collect)
+        return self.run(collect, prepare=prepare)
 
-    def run(self, collect: Callable[[str, str, float], str]) -> str:
+    def run(self, collect: Callable[[str, str, float], str], *, prepare: Callable[[], None] | None = None) -> str:
         # Defer cancellation until ownership is known. Repeated signals during
         # destruction must not interrupt the bounded absence check.
         def stop(signum: int, _frame: object) -> None:
@@ -266,9 +296,9 @@ class Session:
             for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
                 old = signal.signal(sig, stop)
                 handlers.callback(signal.signal, sig, old)
-            return self._run(collect)
+            return self._run(collect, prepare=prepare)
 
-    def _run(self, collect: Callable[[str, str, float], str]) -> str:
+    def _run(self, collect: Callable[[str, str, float], str], *, prepare: Callable[[], None] | None) -> str:
         self.remaining()
         if isinstance(self.transport, FlyCLI) or self.guest is not None:
             if self.guest is None:
@@ -280,7 +310,7 @@ class Session:
             raise ValueError("guest lifetime exceeds compute cap")
         self.check_region()
         self.root.mkdir(mode=0o700)
-        if self.app in _names(self.fly("apps", "list", "--org", "personal", "--json")):
+        if self.app in _names(self.read_inventory("apps", "list", "--org", "personal", "--json")):
             raise ValueError("app already exists")
         self.record(
             "intent.json",
@@ -303,12 +333,15 @@ class Session:
             if isinstance(self.transport, FlyCLI):
                 # Give normal teardown its bounded destroy and inventory window first.
                 arm_cleanup(self.transport, self.root, self.machine, deadline=self.deadline + 120)
+            if prepare is not None:
+                prepare()
             for name in arm_ids(self.plan.token, PAIRS):
-                before = self.verify()
-                pin = collect(self.machine, name, min(810, self.remaining()))
+                deadline = min(self.deadline, elapsed() + 810)
+                before = self.verify(deadline=deadline)
+                pin = collect(self.machine, name, self.arm_remaining(deadline))
                 if not re.fullmatch("[a-f0-9]{64}", pin):
                     raise ValueError("missing arm seal")
-                after = self.verify()
+                after = self.verify(deadline=deadline)
                 observations.append({"arm": name, "before": before, "after": after})
                 pins[name] = pin
                 self.record(name + ".json", {"seal": pin, "machine": self.machine})

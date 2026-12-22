@@ -11,7 +11,9 @@ from contextlib import contextmanager
 from hashlib import sha256
 from http.client import HTTPConnection
 from pathlib import Path
+from uuid import uuid4
 
+from c2_cli import READ_ERRORS, UPLOAD_SECONDS, elapsed, retry_read
 from c2_fly import Session
 from c2_image import R57
 from c2_transfer import ROOT, Transfer, directory
@@ -67,25 +69,41 @@ class PrivateLink:
         self.end = 0.0
 
     def measure(self) -> str:
-        return self.session.measure(self.connect, self.policies)
+        return self.session.measure(self.connect, self.policies, prepare=self.upload)
 
-    def run(self, *args: str) -> str:
-        timeout = min(60, self.end - time.monotonic(), self.session.remaining())
-        if timeout <= 0:
-            raise TimeoutError("arm deadline")
-        return self.session.transport(
+    def run(self, *args: str, limit: float = 60) -> str:
+        timeout = min(limit, self.session.arm_remaining(self.end))
+        result = self.session.transport(
             "ssh", *args, "-a", self.session.app, "--machine", self.session.machine, timeout=timeout
         )
+        self.session.arm_remaining(self.end)
+        return result
 
     def command(self, *args: str) -> str:
         return self.run("console", "-C", shlex.join(args))
 
+    def read_end(self, *args: str) -> str:
+        return retry_read("guest end.json", lambda: self.command(*args))
+
     def get(self, source: Path, target: Path) -> None:
-        if os.path.lexists(target):
-            raise ValueError("repeated local transfer")
-        self.run("sftp", "get", str(source), str(target))
+        def fetch() -> None:
+            if os.path.lexists(target):
+                raise ValueError("repeated local transfer")
+            try:
+                self.run("sftp", "get", str(source), str(target))
+            except READ_ERRORS:
+                if os.path.lexists(target):
+                    target.rename(target.with_name(f".{target.name}.partial-{uuid4().hex}"))
+                raise
+
+        retry_read("guest log fetch", fetch)
 
     def upload(self) -> None:
+        if self.uploaded or not self.session.machine:
+            raise ValueError("expected a provisioned machine and a fresh upload")
+        self.end = elapsed() + UPLOAD_SECONDS
+        if self.session.inventory("ips", deadline=self.end):
+            raise ValueError("unexpected public IP")
         identity = self.command("printenv", "FLY_APP_NAME", "FLY_MACHINE_ID")
         if identity.splitlines() != [self.session.app, self.session.machine]:
             raise ValueError("wrong upload destination")
@@ -111,7 +129,7 @@ class PrivateLink:
         self.command("mkdir", "-m", "700", str(ROOT / "models"))
         for path, pin in self.pins.items():
             remote = str(ROOT / "models" / path.name)
-            self.run("sftp", "put", str(path), remote, "--mode", "0600")
+            self.run("sftp", "put", str(path), remote, "--mode", "0600", limit=UPLOAD_SECONDS)
             if self.command("sha256sum", remote).split() != [pin, remote]:
                 raise ValueError("wrong transferred package")
         self.uploaded = True
@@ -128,9 +146,9 @@ class PrivateLink:
         )
 
     def wait_ready(self, proxy: subprocess.Popen, name: str, port: int) -> Transfer:
-        deadline = min(self.end, time.monotonic() + 45)
+        deadline = min(self.end, elapsed() + 45)
         policy = self.policies[int(name.startswith("pooled-"))]
-        while time.monotonic() < deadline:
+        while elapsed() < deadline:
             self.session.remaining()
             if proxy.poll() is not None:
                 raise RuntimeError("private proxy exited")
@@ -139,17 +157,17 @@ class PrivateLink:
             except OSError:
                 time.sleep(0.25)
                 continue
-            return Transfer(name, self.command, self.get, url=f"http://127.0.0.1:{port}")
+            return Transfer(name, self.command, self.get, url=f"http://127.0.0.1:{port}", read_end=self.read_end)
         raise TimeoutError("guest startup deadline")
 
     @contextmanager
     def connect(self, machine: str, name: str, timeout: float) -> Iterator[Transfer]:
-        self.end = time.monotonic() + timeout
-        if not machine or machine != self.session.machine or self.session.inventory("ips"):
+        self.end = elapsed() + timeout
+        if not machine or machine != self.session.machine or self.session.inventory("ips", deadline=self.end):
             raise ValueError("wrong machine or public IP")
         directory(name)
         if not self.uploaded:
-            self.upload()
+            raise ValueError("missing verified package upload")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]

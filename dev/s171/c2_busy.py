@@ -63,11 +63,15 @@ def _work_status(work: dict[str, Any], *, pooled: bool) -> str:
     if work["target"] != 64 or type(completed) is not int or not 0 <= completed <= 64:
         raise ValueError("wrong declaration work count")
     # The caller deadline can expire before the first sampler construction.
-    early = work["reason"] == "hard_budget" and completed == 0 and work["evaluated"] is False
+    early = completed == 0 and (
+        work["reason"] == "error" or (work["reason"] == "hard_budget" and work["evaluated"] is False)
+    )
     if work.get("pool") is not pooled and not (early and work.get("pool") is False):
         raise ValueError("wrong declaration sampler")
     if work["reason"] == "hard_budget":
         return "budget"
+    if work["reason"] == "error":
+        return "search-error"
     if work["reason"] is not None or (completed == 64 and work["evaluated"] is not True):
         raise ValueError("wrong declaration work status")
     return "short" if completed < 64 else "complete"
@@ -174,7 +178,7 @@ def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float
             )
         if calls != room["declarations"] or room["cut_at_shutdown"]:
             raise ValueError("declaration evidence differs from benchmark")
-    report["declare_counts"] = {key: statuses.count(key) for key in ("budget", "short", "complete")}
+    report["declare_counts"] = {key: statuses.count(key) for key in ("budget", "short", "search-error", "complete")}
 
 
 @dataclass(frozen=True)
@@ -319,11 +323,12 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
         raise ValueError("expected distinct policies and balanced arms")
     if len({r["run_id"] for r in reports}) != len(reports):
         raise ValueError("repeated run")
-    counts = {arm: {"budget": 0, "short": 0, "complete": 0} for arm in ("baseline", "candidate")}
+    counts = {arm: {"budget": 0, "short": 0, "search-error": 0, "complete": 0} for arm in ("baseline", "candidate")}
     work = {phase: {arm: _turn_counts() for arm in counts} for phase in ("play", "bury")}
     by_arm: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
+    blocks: dict[str, list[dict[str, list[float]]]] = {arm: [] for arm in counts}
     for index, report in enumerate(reports):
-        pooled = index % 2 == 1
+        pooled = index % 4 in (1, 2)
         expected = candidate if pooled else baseline
         if report["pooled"] is not pooled or report["expect_bot"] != expected:
             raise ValueError("unexpected policy or arm order")
@@ -331,22 +336,26 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
         if tuple(report[k] for k in workload) != ("off", 3, 600, 1, 0.5, 20, 0, False):
             raise ValueError("unmatched workload")
         arm = "candidate" if pooled else "baseline"
-        group = by_arm[arm]
         samples = _samples(report)
+        blocks[arm].append(samples)
         _accumulate(counts[arm], report["declare_counts"], len(samples["all"]))
         for phase, totals in work.items():
             _accumulate(totals[arm], report.get(f"{phase}_counts", {}), len(samples[phase]))
         for phase, values in samples.items():
-            group.setdefault(phase, []).extend(values)
+            by_arm[arm].setdefault(phase, []).extend(values)
     result = _evaluate(by_arm, counts)
+    score = import_module("c2_phase").phase
+    result["phases"] = {}
     for phase, totals in work.items():
+        pairs = [(a[phase], b[phase]) for a, b in zip(blocks["baseline"], blocks["candidate"], strict=True)]
+        result["phases"][phase] = score(pairs)
         result[f"{phase}_counts"] = totals
         if any(arm["complete"] != sum(arm.values()) for arm in totals.values()):
             result["timing_bars_met"] = False
     result["timing_verdict"] = _verdict(result, counts, work)
     result["pace_at_trump"] = {
-        "baseline": c2_pace.summary(reports[::2]),
-        "candidate": c2_pace.summary(reports[1::2]),
+        "baseline": c2_pace.summary([r for r in reports if not r["pooled"]]),
+        "candidate": c2_pace.summary([r for r in reports if r["pooled"]]),
     }
     return result
 
@@ -357,12 +366,16 @@ def _verdict(
     turns = [arm for totals in work.values() for arm in totals.values()]
     if any(arm["budget"] for arm in [*counts.values(), *turns]):
         verdict = "FAIL"
-    elif any(arm["search-error"] or arm["belief"] for arm in turns) or any(arm["short"] for arm in counts.values()):
+    elif any(arm["search-error"] or arm["belief"] for arm in turns) or any(
+        arm["short"] or arm["search-error"] for arm in counts.values()
+    ):
         verdict = "NOT CLEARED"
     elif not result["sufficient_sample"]:
         verdict = "INCONCLUSIVE"
+    elif not result["clears_150ms"] or any(p["verdict"] == "FAIL" for p in result["phases"].values()):
+        verdict = "FAIL"
     else:
-        verdict = "PASS" if result["timing_bars_met"] else "FAIL"
+        verdict = "PASS" if result["timing_bars_met"] else "INCONCLUSIVE"
     return verdict
 
 
@@ -377,15 +390,13 @@ def _evaluate(by_arm: dict[str, dict[str, list[float]]], counts: dict[str, dict[
     delta = {
         phase: tails["candidate"][phase]["p99_s"] - tails["baseline"][phase]["p99_s"] for phase in ("play", "bury")
     }
-    limits = {
-        phase: max(1.1 * tails["baseline"][phase]["p99_s"], tails["baseline"][phase]["p99_s"] + 0.005)
-        for phase in delta
-    }
+    tolerance = import_module("c2_phase").tolerance
+    limits = {phase: float(tolerance(tails["baseline"][phase]["p99_s"])) for phase in delta}
     phase_ok = all(tails["candidate"][phase]["p99_s"] <= limit for phase, limit in limits.items())
     enough = tails["candidate"]["mid"]["n"] >= 1000
     within = all(tails["candidate"][phase]["p99_s"] <= 0.150 for phase in ("mid", "all"))
     # A fast percentile can hide a deadline or missing worlds on either side.
-    complete = all(not arm["budget"] and not arm["short"] for arm in counts.values())
+    complete = all(not arm["budget"] and not arm["short"] and not arm["search-error"] for arm in counts.values())
     clears = enough and within and complete
     return {
         "declare_counts": counts,

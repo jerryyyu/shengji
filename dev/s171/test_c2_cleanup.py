@@ -6,7 +6,7 @@ from hashlib import sha256
 
 import pytest
 from c2_cleanup import _watch, arm_cleanup
-from c2_cli import FlyCLI
+from c2_cli import FlyCLI, elapsed
 
 APP = "shengji-c2-load-fixture1"
 MACHINE = "1234567890ab"
@@ -30,7 +30,7 @@ esac
 
 def test_independent_cleanup_survives_return_and_observes_absence(cli, tmp_path):
     (cli.directory / "inventory").write_text(json.dumps([{"id": MACHINE, "name": APP}]))
-    arm_cleanup(cli, tmp_path, MACHINE, deadline=time.monotonic() + 1)
+    arm_cleanup(cli, tmp_path, MACHINE, deadline=elapsed() + 1)
     end = tmp_path / "cleanup-ended.json"
     stop = time.monotonic() + 5
     while not end.exists() and time.monotonic() < stop:

@@ -3,10 +3,39 @@
 import os
 import re
 import subprocess
+import sys
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import file_digest
 from pathlib import Path
 from typing import BinaryIO
+
+UPLOAD_SECONDS = 240
+READ_ATTEMPTS = 3
+READ_ERRORS = (subprocess.CalledProcessError, subprocess.TimeoutExpired)
+
+
+def elapsed() -> float:
+    """Use a clock shared by the controller and watchdog that includes suspend."""
+    if sys.platform == "darwin":
+        return time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def retry_read[T](operation: str, read: Callable[[], T]) -> T:
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        label = f"Fly {operation} attempt {attempt}/{READ_ATTEMPTS}"
+        try:
+            value = read()
+        except READ_ERRORS as error:
+            print(f"{label}: {type(error).__name__}", file=sys.stderr, flush=True)
+            if attempt == READ_ATTEMPTS:
+                raise
+        else:
+            print(f"{label}: success", file=sys.stderr, flush=True)
+            return value
+    raise AssertionError("unreachable retry limit")
 
 
 @dataclass(frozen=True)
@@ -47,7 +76,13 @@ class FlyCLI:
         return [str(self.binary), *args]
 
     def __call__(self, *args: str, timeout: float) -> str:
-        if not 0 < timeout <= 60 or args[:1] == ("proxy",):
+        upload = (
+            len(args) == 11
+            and args[:3] == ("ssh", "sftp", "put")
+            and args[5:10] == ("--mode", "0600", "-a", self.app, "--machine")
+            and re.fullmatch("[a-f0-9]{10,24}", args[10])
+        )
+        if not 0 < timeout <= (UPLOAD_SECONDS if upload else 60) or args[:1] == ("proxy",):
             raise ValueError("invalid bounded command")
         result = subprocess.run(
             self._command(args),

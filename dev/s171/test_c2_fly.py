@@ -115,7 +115,7 @@ def _check_scorer_drift(root, pin, policies, monkeypatch):
     from pathlib import Path
 
     original = Path.read_bytes
-    for name in ("c2_busy", "c2_transfer", "c2_pace", "scripts.ladder_capacity_bench"):
+    for name in ("c2_busy", "c2_transfer", "c2_pace", "c2_phase", "scripts.ladder_capacity_bench"):
         source = Path(import_module(name).__file__).resolve()
 
         def changed(path, target=source):
@@ -246,8 +246,6 @@ def test_controller_signal_preserves_ownership_boundary(tmp_path, phase):
 def test_controller_stop_during_blocked_arm(tmp_path, stop):
     import multiprocessing
     import signal
-    import time
-
     from test_c2_watch import Guest
 
     class Controller(fly.Session):
@@ -272,7 +270,7 @@ def test_controller_stop_during_blocked_arm(tmp_path, stop):
     root = tmp_path / "run"
     session = Controller(PLAN, root, fake)
     prior = set(multiprocessing.active_children())
-    session.deadline = time.monotonic() + 12
+    session.deadline = fly.elapsed() + 12
     error = InterruptedError if stop == "signal" else RuntimeError
     with pytest.raises(error, match="controller signal" if stop == "signal" else "HOLD"):
         session.measure(connect, ("block", "pooled"))
@@ -424,3 +422,42 @@ def test_lifetime_over_cap_refused_before_creation(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="compute cap"):
         fly.Session(PLAN, root, fake).run(fake.collect)
     assert not root.exists()
+
+
+@pytest.mark.parametrize("fault", ["transient", "deadline", "hold"])
+def test_inventory_retry_stops_at_arm_deadline_or_hold(tmp_path, monkeypatch, capsys, fault):
+    import subprocess
+
+    now = 100.0
+    monkeypatch.setattr(fly, "elapsed", lambda: now)
+    monkeypatch.setattr(fly, "PAIRS", 1)
+    root = tmp_path / "run"
+
+    class FlakyInventory(Fake):
+        broke = False
+
+        def __call__(self, *args, timeout):
+            nonlocal now
+            result = super().__call__(*args, timeout=timeout)
+            if args[:2] == ("machine", "list") and len(self.arms) == 1 and not self.broke:
+                self.broke = True
+                if fault == "deadline":
+                    now += 811
+                if fault == "hold":
+                    (root / "HOLD").touch()
+                raise subprocess.TimeoutExpired("machine list", timeout)
+            return result
+
+    fake = FlakyInventory()
+    session = fly.Session(PLAN, root, fake)
+    if fault == "transient":
+        session.run(fake.collect)
+        assert fake.arms == fly.arm_ids(PLAN.token, 1)
+        assert "machine list attempt 2/3: success" in capsys.readouterr().err
+    else:
+        match = "arm deadline" if fault == "deadline" else "HOLD"
+        with pytest.raises((RuntimeError, TimeoutError), match=match):
+            session.run(fake.collect)
+        assert fake.arms == fly.arm_ids(PLAN.token, 1)[:1]
+        assert "machine list attempt 2/3" not in capsys.readouterr().err
+    assert fake.calls.count(("apps", "destroy")) == fake.calls.count(("machine", "run")) == 1

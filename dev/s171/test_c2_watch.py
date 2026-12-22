@@ -4,7 +4,7 @@ import time
 
 import pytest
 from c2_transfer import Transfer, arm_seal
-from c2_watch import guarded
+from c2_watch import elapsed, guarded
 
 
 class Guest(Transfer):
@@ -32,7 +32,7 @@ def guest():
 
 def test_child_hands_back_real_transfer_seal(tmp_path):
     transfer = guest()
-    pin = guarded(transfer, tmp_path, "served", deadline=time.monotonic() + 10)
+    pin = guarded(transfer, tmp_path, "served", deadline=elapsed() + 10)
     assert pin == arm_seal(tmp_path / transfer.dest.name)
 
 
@@ -41,12 +41,12 @@ def test_interrupt_preserves_partial_and_reaps_owned_child(tmp_path, case):
     prior = set(multiprocessing.active_children())
     root = tmp_path / "packet"
     root.mkdir()
-    start = time.monotonic()
+    start = elapsed()
     deadline = start + (2 if case == "block" else 15)
     match = {"block": "deadline", "hold": "HOLD", "fail": "without success"}[case]
     with pytest.raises((RuntimeError, TimeoutError), match=match):
         guarded(guest(), root, case, deadline=deadline)
-    assert time.monotonic() - start < 10
+    assert elapsed() - start < 10
     assert set(multiprocessing.active_children()) <= prior
     output = root / guest().dest.name
     assert (output / "report.json").exists() and not (output / "clock.json").exists()
@@ -56,7 +56,7 @@ def test_interrupt_preserves_partial_and_reaps_owned_child(tmp_path, case):
 def test_preexisting_hold_refuses_before_client_start(tmp_path, marker):
     (tmp_path / marker).touch()
     with pytest.raises(RuntimeError, match="HOLD"):
-        guarded(guest(), tmp_path, "served", deadline=time.monotonic() + 10)
+        guarded(guest(), tmp_path, "served", deadline=elapsed() + 10)
     assert not (tmp_path / guest().dest.name).exists()
 
 
@@ -78,7 +78,7 @@ class BenchGuest(Guest):
 def test_arm_summary_stays_out_of_controller_output(tmp_path, capfd, policy):
     arm = BenchGuest("baseline-fixture10000", None, None, url="http://127.0.0.1:8888")
     output = tmp_path / arm.dest.name
-    deadline = time.monotonic() + 15
+    deadline = elapsed() + 15
     if policy == "served":
         assert guarded(arm, tmp_path, policy, deadline=deadline) == arm_seal(output)
     else:

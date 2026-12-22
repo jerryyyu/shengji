@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from c2_cli import FlyCLI
+from c2_cli import FlyCLI, elapsed
 
 
 def _write(path: Path, **fields: object) -> None:
@@ -30,7 +30,7 @@ def _watch(cli: FlyCLI, root: Path, machine: str, *, deadline: float) -> None:
                 proof = {}
             if isinstance(proof, dict) and proof.get("absent") == cli.app:
                 return
-        left = deadline - time.monotonic()
+        left = deadline - elapsed()
         if left <= 0:
             break
         time.sleep(min(5, left))

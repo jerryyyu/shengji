@@ -126,7 +126,13 @@ class Transfer:
     """The outer controller binds command and get to one machine, with its own hard deadline."""
 
     def __init__(
-        self, run_id: str, command: Callable[..., str], get: Callable[[Path, Path], None], *, url: str
+        self,
+        run_id: str,
+        command: Callable[..., str],
+        get: Callable[[Path, Path], None],
+        *,
+        url: str,
+        read_end: Callable[..., str] | None = None,
     ) -> None:
         match = re.fullmatch(r"http://127[.]0[.]0[.]1:([1-9][0-9]{0,4})", url)
         if not match or int(match[1]) > 65535:
@@ -136,6 +142,7 @@ class Transfer:
         self.dest = directory(run_id)
         self.command = command
         self.get = get
+        self.read_end = command if read_end is None else read_end
         self.pending: dict[str, str] = {}
         self.start = self.clock()
         self.offset(self.start)
@@ -191,7 +198,7 @@ class Transfer:
         offset = self.offset(samples)
         terminal = str(self.dest / "end.json")
         wait = 'for i in $(seq 1 25); do if test -f "$1"; then cat "$1"; exit; fi; sleep 1; done; exit 1'
-        record = json.loads(self.command("/bin/sh", "-c", wait, "sh", terminal))
+        record = json.loads(self.read_end("/bin/sh", "-c", wait, "sh", terminal))
         logs = record["logs"]
         if record["run_id"] != self.dest.name or not isinstance(logs, dict) or len(logs) != 3:
             raise ValueError("wrong guest terminal")
@@ -219,7 +226,8 @@ class Transfer:
 def arm_ids(token: str, pairs: int) -> list[str]:
     if not re.fullmatch("[a-z0-9]{8,24}", token) or type(pairs) is not int or not 1 <= pairs <= 9999:
         raise ValueError("invalid reservation")
-    return [f"{arm}-{token}{index:04d}" for index in range(pairs) for arm in ("baseline", "pooled")]
+    order = (("baseline", "pooled"), ("pooled", "baseline"))
+    return [f"{arm}-{token}{index:04d}" for index in range(pairs) for arm in order[index % 2]]
 
 
 def _payload(path: Path) -> bytes:

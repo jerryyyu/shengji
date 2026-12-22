@@ -2,7 +2,7 @@ import subprocess
 from hashlib import sha256
 
 import pytest
-from c2_cli import FlyCLI
+from c2_cli import UPLOAD_SECONDS, FlyCLI, elapsed
 
 APP = "shengji-c2-load-fixture1"
 
@@ -63,8 +63,6 @@ def test_no_ambient_config(cli):
 
 
 def test_spawned_client_uses_pinned_cli_and_arm_deadline(cli, tmp_path, monkeypatch):
-    import time
-
     import c2_remote
     from c2_fly import Session
     from c2_watch import guarded
@@ -77,7 +75,7 @@ def test_spawned_client_uses_pinned_cli_and_arm_deadline(cli, tmp_path, monkeypa
     session.machine = "abcdef123456"
     monkeypatch.setattr(c2_remote, "arm_inputs", lambda _: ({}, ("served", "pooled")))
     link = c2_remote.PrivateLink(session, tmp_path, ("served", "pooled"))
-    link.end = time.monotonic() + 10
+    link.end = elapsed() + 10
     arm = Guest("baseline-fixture10000", link.command, link.get, url="http://127.0.0.1:8888")
     guarded(arm, root, "command", deadline=link.end)
     assert (root / arm.dest.name / "cwd").read_text().strip() == str(cli.directory)
@@ -113,3 +111,18 @@ def test_relative_models_survive_isolated_cli_directory(cli, tmp_path, monkeypat
     link.end = session.deadline
     for path in link.pins:
         assert link.run("sftp", "put", str(path), "/models/" + path.name, "--mode", "0600") == "verified"
+
+
+def test_only_machine_bound_put_accepts_upload_timeout(cli, tmp_path):
+    package = tmp_path / "package"
+    package.write_text("fixture")
+    put = ("ssh", "sftp", "put", str(package), "/models/package", "--mode", "0600", "-a", APP, "--machine")
+    assert cli(*put, "abcdef123456", timeout=UPLOAD_SECONDS) == "fixture"
+    for args in (
+        (*put, "abcdef123456"),
+        (*put, "wrong"),
+        (*put[:2], "get", *put[3:], "abcdef123456"),
+        ("apps", "destroy", APP, "--yes"),
+    ):
+        with pytest.raises(ValueError, match="bounded"):
+            cli(*args, timeout=UPLOAD_SECONDS + int(args == (*put, "abcdef123456")))

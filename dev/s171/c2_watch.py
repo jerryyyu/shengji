@@ -4,12 +4,12 @@ import asyncio
 import multiprocessing
 import os
 import signal
-import time
 from collections.abc import Callable
 from contextlib import redirect_stdout
 from multiprocessing.connection import Connection
 from pathlib import Path
 
+from c2_cli import elapsed
 from c2_transfer import Transfer
 
 
@@ -37,7 +37,7 @@ def check(root: Path, deadline: float, poll: Callable[[], float] | None) -> floa
     if poll is not None:
         poll()
     check_launch_hold(root)
-    left = deadline - time.monotonic()
+    left = deadline - elapsed()
     if left <= 0:
         raise TimeoutError("arm deadline")
     return left

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import shlex
+import subprocess
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,12 @@ class Wire:
         self.public = False
         self.corrupt = False
         self.stale = ""
+        self.fail_get = 0
+        self.fetches = 0
+        self.reads = 0
+        self.stops = 0
+        self.fail_stop = False
+        self.package_limits = []
 
     def checksums(self, paths):
         repo = Path(__file__).resolve().parents[2]
@@ -30,28 +37,54 @@ class Wire:
         return "\n".join(lines)
 
     def __call__(self, *args, timeout):
-        assert 0 < timeout <= 60
+        assert 0 < timeout <= (240 if args[:3] == ("ssh", "sftp", "put") else 60)
         if args[:2] == ("ips", "list"):
             return "[{}]" if self.public else "[]"
         assert args[-4:] == ("-a", "shengji-c2-load-fixture1", "--machine", self.machine)
+        if args[:2] == ("ssh", "sftp"):
+            self.transfer(args, timeout)
+            return ""
+        assert args[:3] == ("ssh", "console", "-C")
+        return self.console(shlex.split(args[3]), timeout)
+
+    def transfer(self, args, timeout):
         if args[:3] == ("ssh", "sftp", "put"):
+            self.package_limits.append(timeout)
             assert args[5:7] == ("--mode", "0600")
             assert args[4] not in self.uploads
             self.uploads[args[4]] = Path(args[3]).read_bytes()
         elif args[:3] == ("ssh", "sftp", "get"):
-            Path(args[4]).write_bytes(b"room\n")
+            path = Path(args[4])
+            assert not path.exists()
+            self.fetches += 1
+            if self.fetches <= self.fail_get:
+                path.write_bytes(b"part")
+                raise subprocess.TimeoutExpired("get", timeout)
+            path.write_bytes(b"room\n")
         else:
-            assert args[:3] == ("ssh", "console", "-C")
-            cmd = shlex.split(args[3])
-            if cmd[0] == "printenv":
-                return "shengji-c2-load-fixture1\n" + self.machine
-            if cmd[:2] == ["sha256sum", "/app/server/releases/r57.json"]:
-                return self.checksums(cmd[1:])
-            if cmd[0] == "sha256sum":
-                return "wrong" if self.corrupt else sha256(self.uploads[cmd[1]]).hexdigest() + "  " + cmd[1]
-            if cmd[0] == "/bin/sh":
-                assert cmd[4] == self.machine and cmd[-2:] == [remote.PYTHON, remote.GUEST]
-                self.starts.append(cmd[-3])
+            pytest.fail("unexpected transfer")
+
+    def console(self, cmd, timeout):
+        if cmd[0] == "printenv":
+            return "shengji-c2-load-fixture1\n" + self.machine
+        if cmd[:2] == ["sha256sum", "/app/server/releases/r57.json"]:
+            return self.checksums(cmd[1:])
+        if cmd[0] == "sha256sum":
+            return "wrong" if self.corrupt else sha256(self.uploads[cmd[1]]).hexdigest() + "  " + cmd[1]
+        if cmd[0] == "touch":
+            self.stops += 1
+            if self.fail_stop:
+                raise subprocess.TimeoutExpired("STOP", timeout)
+        if cmd[0] == "/bin/sh" and cmd[-1].endswith("/end.json"):
+            self.reads += 1
+            if self.reads == 1:
+                raise subprocess.CalledProcessError(1, "read end.json")
+            name = Path(cmd[-1]).parent.name
+            pin = sha256(b"room\n").hexdigest()
+            return json.dumps({"run_id": name, "logs": dict.fromkeys(("ABCD", "DEFG", "HIJK"), pin)})
+        if cmd[0] == "/bin/sh":
+            assert cmd[4] == self.machine and cmd[-2:] == [remote.PYTHON, remote.GUEST]
+            self.starts.append(cmd[-3])
         return ""
 
 
@@ -81,6 +114,7 @@ def test_one_upload_and_fresh_guest_per_arm(link, monkeypatch, tmp_path):
     seen = []
     monkeypatch.setattr(remote, "check_health", lambda port, policy: seen.append(policy))
     names = ["baseline-fixture10000", "pooled-fixture10000"]
+    client.upload()
     for name in names:
         with client.connect(wire.machine, name, 50) as transfer:
             assert transfer.dest == remote.directory(name)
@@ -90,6 +124,7 @@ def test_one_upload_and_fresh_guest_per_arm(link, monkeypatch, tmp_path):
             assert transfer.fetch_log("ABCD", target) == sha256(target.read_bytes()).hexdigest()
     assert seen == ["served", "pooled"] and wire.starts == names
     assert len(proxies) == 2 and len(wire.uploads) == 1
+    assert 60 < wire.package_limits[0] <= 240
 
 
 @pytest.mark.parametrize("fault", ["machine", "public", "digest", "hold", "wrong_policy"])
@@ -103,11 +138,11 @@ def test_untrusted_guest_stops_before_collection(link, monkeypatch, fault):
     response = SimpleNamespace(status=200, read=lambda: json.dumps(info))
     http = SimpleNamespace(request=lambda *a: None, getresponse=lambda: response, close=lambda: None)
     monkeypatch.setattr(remote, "HTTPConnection", lambda *a, **kw: http)
-    with (
-        pytest.raises((ValueError, RuntimeError)),
-        client.connect("other" if fault == "machine" else wire.machine, "baseline-fixture10000", 50),
-    ):
-        pytest.fail("unexpected admission")
+    with pytest.raises((ValueError, RuntimeError)):
+        if fault != "machine":
+            client.upload()
+        with client.connect("other" if fault == "machine" else wire.machine, "baseline-fixture10000", 50):
+            pytest.fail("unexpected admission")
     assert len(wire.starts) == len(proxies) == int(fault == "wrong_policy")
 
 
@@ -116,8 +151,8 @@ def test_no_weights_sent_until_destination_and_manifest_match(link, monkeypatch,
     client, wire, proxies = link
     original = client.command
     monkeypatch.setattr(client, "command", lambda *args: "wrong" if args[0] == key else original(*args))
-    with pytest.raises(ValueError, match="wrong"), client.connect(wire.machine, "baseline-fixture10000", 50):
-        pytest.fail("unexpected admission")
+    with pytest.raises(ValueError, match="wrong"):
+        client.upload()
     assert not wire.uploads and not wire.starts and not proxies
 
 
@@ -139,17 +174,56 @@ def test_same_manifest_stale_guest_refuses_before_upload(link, source, monkeypat
     monkeypatch.setattr(remote, "check_health", lambda *_: pytest.fail("unexpected health check"))
     client, wire, proxies = link
     wire.stale = "/app/" + source
-    with pytest.raises(ValueError, match="guest source"), client.connect(wire.machine, "baseline-fixture10000", 50):
-        pytest.fail("unexpected admission")
+    with pytest.raises(ValueError, match="guest source"):
+        client.upload()
     assert not wire.uploads and not wire.starts and not proxies
 
 
 def test_proxy_closed_after_reader_failure(link, monkeypatch):
     client, wire, proxies = link
     monkeypatch.setattr(remote, "check_health", lambda *args: None)
+    client.upload()
     with pytest.raises(TimeoutError), client.connect(wire.machine, "baseline-fixture10000", 50):
         raise TimeoutError
     assert len(proxies) == 1
+
+
+@pytest.mark.parametrize("fail_get", [2, 3])
+def test_guest_read_retries_preserve_failed_fetch_and_verify_seal(link, monkeypatch, tmp_path, capsys, fail_get):
+    from c2_busy import verify_log
+
+    client, wire, _ = link
+    wire.fail_get = fail_get
+    monkeypatch.setattr(remote, "check_health", lambda *_: None)
+    client.upload()
+    target = tmp_path / "ABCD.jsonl"
+    with client.connect(wire.machine, "baseline-fixture10000", 50) as arm:
+        assert arm.drain_guest() == 0.5e-9
+        assert wire.stops == 1 and wire.reads == 2
+        if fail_get == 2:
+            pin = arm.fetch_log("ABCD", target)
+            verify_log(target, pin)
+            with pytest.raises(ValueError, match="seal"):
+                verify_log(target, "0" * 64)
+        else:
+            with pytest.raises(subprocess.TimeoutExpired):
+                arm.fetch_log("ABCD", target)
+            assert not target.exists()
+    parts = sorted(tmp_path.glob(".ABCD.jsonl.partial-*"))
+    assert wire.fetches == 3 and [path.read_bytes() for path in parts] == [b"part"] * fail_get
+    logs = capsys.readouterr().err
+    assert "end.json attempt 1/3: CalledProcessError" in logs and "end.json attempt 2/3: success" in logs
+    assert logs.count("guest log fetch attempt") == 3
+
+
+def test_lost_stop_reply_never_retries_or_reads_terminal(link, monkeypatch):
+    client, wire, _ = link
+    wire.fail_stop = True
+    monkeypatch.setattr(remote, "check_health", lambda *_: None)
+    client.upload()
+    with client.connect(wire.machine, "baseline-fixture10000", 50) as arm, pytest.raises(subprocess.TimeoutExpired):
+        arm.drain_guest()
+    assert wire.stops == 1 and wire.reads == 0
 
 
 def test_pair_collection_owns_both_proxy_lifetimes(link, monkeypatch, tmp_path):
@@ -325,6 +399,6 @@ with patch.object(c2_busy.uvicorn, "run", side_effect=inspect_guest) as run:
             c2_busy.check_work(home, report, pooled=arm == "pooled", since=since)
             assert report["bury_counts"]["complete"] == 3
             assert report["play_counts"]["complete"] == 3
-            assert report["declare_counts"] == {"budget": 0, "short": 0, "complete": 3}
+            assert report["declare_counts"] == {"budget": 0, "short": 0, "complete": 3, "search-error": 0}
             with pytest.raises(ValueError, match="wrong declaration work binding"):
                 c2_busy.check_work(home, report, pooled=arm != "pooled", since=since)

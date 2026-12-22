@@ -10,3 +10,21 @@ def test_weighted_p99_matches_expanded_unequal_rooms():
         for row in weights
     ]
     np.testing.assert_allclose(c2_noise.pooled_p99(rooms, weights), expected)
+
+
+def test_aa_outcomes_keep_arm_weights_paired():
+    indexes = {
+        "play": c2_noise.PooledP99([[0.1], [0.1]]),
+        "bury": c2_noise.PooledP99([[0.2], [0.4]]),
+    }
+    draws = np.array([[2, 0], [1, 1], [0, 2]])
+    trial = np.array([[[3, 0], [0, 3]], [[3, 0], [3, 0]]])
+    assert c2_noise._outcomes(indexes, trial, draws) == {
+        "play": "PASS",
+        "bury": "INCONCLUSIVE",
+        "either": "INCONCLUSIVE",
+    }
+    trial[1, 1] = [0, 3]
+    assert c2_noise._outcomes(indexes, trial, draws) == {"play": "PASS", "bury": "FAIL", "either": "FAIL"}
+    trial[:, 1] = trial[:, 0]
+    assert c2_noise._outcomes(indexes, trial, draws) == {"play": "PASS", "bury": "PASS", "either": "PASS"}

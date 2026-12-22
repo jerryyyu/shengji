@@ -4,7 +4,7 @@
 // outside the prop.
 import { drawn, radial } from "../drawing";
 import { fade, fadeOut } from "../moves";
-import { WINDOWS, WINDOW_BOX } from "../slots";
+import { WINDOW_BOX } from "../slots";
 import type { Part, Row, WindowId } from "../types";
 
 /** The order the props answer in: clockwise from the upper left. */
@@ -26,11 +26,9 @@ export interface Lit {
 }
 
 function litProp(at: WindowId, { body, light, colours, over = "" }: Lit): Part {
-  const [x, y] = WINDOWS[at];
   const half = WINDOW_BOX / 2;
   const relit = inWindow(body).replace(/(fill|stroke)="(#[0-9a-f]{6})"/g, (all, paint: string, colour: string) => (colour in colours ? `${paint}="${colours[colour]}"` : all));
-  const { src } = drawn([-half, -half, WINDOW_BOX, WINDOW_BOX], light + relit + over);
-  return { id: `lit-${at}`, at: "centre", box: [x - half, y - half, WINDOW_BOX, WINDOW_BOX], src };
+  return { id: `lit-${at}`, at, ...drawn([-half, -half, WINDOW_BOX, WINDOW_BOX], light + relit + over) };
 }
 /** The four lit props, as parts of the widget that lights them. */
 export const litProps = (props: Readonly<Record<WindowId, Lit>>): Part[] => CLOCKWISE.map((at) => litProp(at, props[at]));

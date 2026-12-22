@@ -204,7 +204,7 @@ function layout(layer: HTMLElement, you: number) {
   // cards and the controls you tap are never covered
   const hard = snapshot(".trick-area .card, .hand, .toast, .you-row button, .hud button, .chat-launch").map(({ box }) => box);
   // Bubble writes do not move the surrounding table obstacles.
-  const chromeSnapshot = snapshot(".opponent, .you-row > *, .hud .chip, .hud-group");
+  const chromeSnapshot = snapshot(".opponent, .you-row > *, .hud .chip, .hud-group, .board-slot[data-solid]");
   const felt = snapshot(".trick-area").map(({ box }) => box);
   const placed: Box[] = [];
   for (const el of layer.querySelectorAll<HTMLElement>(".chat-bubble")) {

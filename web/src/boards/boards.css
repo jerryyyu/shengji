@@ -14,16 +14,23 @@
 .phone-landscape .table-screen[data-board] {
   --pill-bg: rgba(var(--felt-ink-rgb), var(--board-pill-a));
   /* as in play, whatever the phase, so the art never moves with the deal:
-     the side slots' middle (`--trick-top` and `--cross-bottom` there) */
+     the side slots' middle and outer edge (`--trick-top`, `--cross-bottom`
+     and `--trick-cw` there) */
   --board-top: calc(var(--header-bottom) + var(--space-s));
+  --board-cw: min(clamp(48px, calc(var(--view-w) * 0.075), 72px),
+    calc((var(--view-h) - var(--header-bottom) - var(--zone-bottom) - 3 * var(--space-s) - 2 * var(--tag-s)) / 2.8),
+    calc((var(--view-w) / 2 - max(var(--safe-l), var(--safe-r)) - 3 * var(--space-s) - 100px) / 4.2));
   --board-foot: max(calc(var(--hand-h) + var(--lift) + var(--space-s)),
-    calc(var(--board-top) - var(--view-h) + 2 * var(--zone-bottom) + 2 * var(--row-h) + 2 * var(--space-s) + var(--tag-s) + var(--trick-ch)));
+    calc(var(--board-top) - var(--view-h) + 2 * var(--zone-bottom) + 2 * var(--row-h) + 2 * var(--space-s) + var(--tag-s) + var(--board-cw) * 1.4));
   --board-mid: calc((var(--board-top) + var(--view-h) - var(--board-foot)) / 2 + var(--side-dy));
 }
 .tablet-table .table-screen[data-board] { --board-mid: var(--cross-mid); }
 /* TABLET_UPRIGHT (phoneLayout.ts): the plays stand by their seats */
 @media (pointer: coarse) and (orientation: portrait) and (min-width: 744px) and (min-height: 900px) {
   .tablet-table .table-screen[data-board] { --board-mid: calc(var(--l1-side-t) + var(--l1-side-h) / 2); }
+  /* the upper lilies clear the side seats' cards over them */
+  .tablet-table [data-board="koi"] .board-corner.tl { translate: 0 -22px; }
+  .tablet-table [data-board="koi"] [data-fixture="fixture-upper-right"] { translate: 0 -10px; }
 }
 
 [data-board] .felt {
@@ -58,12 +65,15 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
   width: min(var(--board-zone), 100% - 24px);
   translate: -50% 0;
 }
-.phone-landscape .board-zone { width: calc(var(--side-out) * 2); }
+.phone-landscape .board-zone { width: calc((var(--board-cw) * 4.2 + var(--space-s)) * 2); }
 .board .board-field { inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .board-centre, .board-corner { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
 .board-centre { top: var(--board-mid); left: 50%; }
 .board-corner.tr, .board-corner.br { left: 100%; }
 .board-corner.bl, .board-corner.br { top: 100%; }
+/* a window's middle; a phone's upper two are lower, under where the top seat's companion stands beside its card */
+.board-window { position: absolute; width: 0; height: 0; }
+.phone-landscape .table-screen .board-window[data-at^="window-t"] { translate: 0 16px; }
 .board-slot, .board-part { position: absolute; }
 .board-part { display: block; }
 /* a widget lifts under the finger; the one that hangs swells from its hook */

@@ -110,15 +110,15 @@ export interface Place {
   centre: readonly [number, number];
 }
 
-/** One moving part. `box` is in its slot's px, or with `at: "centre"` px from
- *  the middle of the trick cross. A part inside another moves with it, its
+/** One moving part. `box` is in its slot's px, or px from the middle of the
+ *  trick cross or of the window it is `at`. A part inside another moves with it, its
  *  box still measured from the same corner. */
 export interface Part {
   id: string;
   box: Box;
   /** The point it turns and scales about, in the box's own frame; its middle by default. */
   origin?: readonly [number, number];
-  at?: "centre";
+  at?: "centre" | WindowId;
   src?: string;
   parts?: readonly Part[];
 }

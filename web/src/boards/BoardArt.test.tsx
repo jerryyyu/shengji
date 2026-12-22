@@ -104,11 +104,13 @@ it("a widget lifts under the finger while a tap would be taken", () => {
   expect(lifted()).toEqual(["E"]);
   handle.current!.press(null);
   expect(lifted()).toEqual([]);
-  // ringing, it keeps one more tap, and no other
-  handle.current!.tap("E");
-  expect([handle.current!.press("E"), lifted()]).toEqual([true, ["E"]]);
+  // the bell ignores a tap while it rings; the globe keeps one, and no other
   handle.current!.tap("E");
   expect([handle.current!.press("E"), lifted()]).toEqual([false, []]);
+  handle.current!.tap("F");
+  expect([handle.current!.press("F"), lifted()]).toEqual([true, ["F"]]);
+  handle.current!.tap("F");
+  expect([handle.current!.press("F"), lifted()]).toEqual([false, []]);
 });
 
 it("shows the sparks it is given, one beside each widget", () => {

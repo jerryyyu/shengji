@@ -27,7 +27,7 @@ export interface RunnerDeps {
 }
 
 /** What a runner plays: a widget's states and acts, or a prop's one move. */
-export type Moves = Pick<Widget, "start" | "festive" | "states" | "acts" | "cooldown">;
+export type Moves = Pick<Widget, "start" | "festive" | "states" | "acts" | "cooldown" | "keepsTap">;
 
 /** A prop's poke as the one state and act it is. */
 export const movesOf = ({ act, pose = {} }: Poke): Moves => ({
@@ -63,13 +63,19 @@ export class WidgetRunner {
 
   /** Whether a tap would be taken now: it plays at once, or is kept until it can. */
   get ready(): boolean {
-    return !this.again;
+    return this.free || (this.widget.keepsTap === true && !this.again);
   }
 
-  /** A tap: true when it was taken. One during an act or its cooldown is kept, one at most, and played after them. */
+  /** Between acts, with the last one's cooldown over and no tap waiting. */
+  private get free(): boolean {
+    return !this.playing && !this.again && Date.now() >= this.readyAt;
+  }
+
+  /** A tap: true when it was taken. During an act or its cooldown it is
+   *  ignored, or, by a widget that keeps one (`keepsTap`), played after them. */
   tap(): boolean {
-    if (this.again) return false;
-    if (!this.playing && Date.now() >= this.readyAt) return this.answer("tap");
+    if (!this.ready) return false;
+    if (this.free) return this.answer("tap");
     this.again = true;
     if (!this.playing) this.tapWhenFree();
     return true;

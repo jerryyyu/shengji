@@ -130,26 +130,30 @@ describe("a tap on the felt", () => {
     }
   });
 
-  it.each([["your turn comes", { turn: 0 }], ["the phase changes", { phase: "bury" }]])("a tap kept during a move is dropped when %s", async (_, over) => {
-    const unlit = () => [...host.querySelectorAll<HTMLElement>('[data-slot="R"] .board-part')].filter((el) => el.style.opacity === "0").length;
-    const twice = async (next: object) => {
-      await draw(game());
-      vi.useFakeTimers();
-      expect([taken(".felt", 741, 86), taken(".felt", 741, 86)]).toEqual([true, true]);
-      act(() => root.render(<div className="table-screen"><div className="felt"><TableBoard board={board} state={game(next)} /></div></div>));
-      vi.advanceTimersByTime(10_000);
-      const left = unlit();
-      vi.useRealTimers();
-      return left;
-    };
-    // lit by the first tap; the second would have put it out
-    expect(await twice(over)).toBe(0);
+  /** The board only the tests draw: a globe that fills in steps, and a tree to poke. */
+  const standInBoard = { ...parseBoard("koi"), drawn: { kind: "art", tokens: NEWYEAR, load: async () => ({ default: standIn }) } } as const;
+
+  it.each([["raises it by two", {}, 2], ["is dropped when your turn comes", { turn: 0 }, 1], ["is dropped when the phase changes", { phase: "bury" }, 1]])("a second quick shake of the globe %s", async (_, over, level) => {
+    RECTS.push(['[data-slot="F"]', [700, 225, 44, 36]]);
+    const show = (state: GameState) => act(async () => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={standInBoard} state={state} /></div></div>);
+    });
+    const empty = () => [...host.querySelectorAll<HTMLElement>(".board-centre .board-part")].filter((el) => el.style.opacity === "0").length;
+    await show(game());
+    await vi.waitFor(() => expect(host.querySelector('[data-slot="F"]')).not.toBeNull());
+    vi.useFakeTimers();
+    const before = empty();
+    expect([taken(".felt", 722, 243), taken(".felt", 722, 243)]).toEqual([true, true]);
+    await show(game(over));
+    vi.advanceTimersByTime(10_000);
+    expect(before - empty()).toBe(level);
+    vi.useRealTimers();
+    RECTS.pop();
   });
 
   it("a prop is poked where no widget or companion takes the tap, and only while widgets do", async () => {
-    const tree = { ...parseBoard("koi"), drawn: { kind: "art", tokens: NEWYEAR, load: async () => ({ default: standIn }) } } as const;
     const show = (state: GameState, companion: boolean) => act(async () => {
-      root.render(<div className="table-screen"><div className="felt"><TableBoard board={tree} state={state} />
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={standInBoard} state={state} />
         {companion ? <div className="tc-walk" /> : null}</div></div>);
     });
     const at: Record<string, [number, number, number, number]> = { '[data-window="window-br"]': [526, 216, 48, 48], ".tc-walk": [530, 220, 44, 44], '[data-slot="F"]': [0, 0, 1, 1] };

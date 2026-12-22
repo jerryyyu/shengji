@@ -78,6 +78,7 @@ const art: BoardArt = {
       empty: { ms: 500, rows: { globe: SHAKE, ...Object.fromEntries(LEVELS.map((n) => [`level${n}`, [[0, null, 1], [500, null, 0]]])) } },
     },
     cooldown: 0,
+    keepsTap: true,
   }],
 };
 export default art;

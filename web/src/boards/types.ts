@@ -175,6 +175,10 @@ export interface Widget {
   acts: Readonly<Record<string, Act>>;
   /** Ms after an act ends before the next tap is answered. */
   cooldown: number;
+  /** For one that fills in steps: a tap made too soon is kept and played next,
+   *  so quick taps each count. Left out, it is ignored: a double tap must not
+   *  switch something on and off again. */
+  keepsTap?: boolean;
 }
 
 export interface BoardArt {

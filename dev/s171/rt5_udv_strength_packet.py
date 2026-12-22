@@ -143,8 +143,9 @@ def _sides(plan):
         if paths.keys() != manifest["packages"].keys():
             raise ValueError("incomplete local R57 packages")
         env = releases.local_env(manifest, paths)
-        if float(env.get("SHENGJI_PV_SERVING_BUDGET_SECONDS", "nan")) != 3:
-            raise ValueError("direct comparison requires the three-second R57 play budget")
+        budgets = ("SHENGJI_PV_SERVING_BUDGET_SECONDS", "SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS")
+        if any(float(env.get(key, "nan")) != 3 for key in budgets):
+            raise ValueError("direct comparison requires the three-second R57 play and bury budgets")
         return strength.direct_sides(env)
     pair = json.loads(_sealed(Path(plan["pair_path"]), META_BYTES, plan["pair_sha256"]))
     if "student" in plan:

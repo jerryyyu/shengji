@@ -13,7 +13,7 @@ import numpy as np
 import fly_declare_timing as room
 import rt5_udv_room as timing
 import rt5_udv_student_room as student
-from shengji.train.pv_search_policy import FALLBACK_SCHEMA, RECORD_SCHEMA
+from shengji.train.pv_search_policy import FALLBACK_SCHEMA, RECORD_SCHEMA, PVSearchBuryBot
 from shengji.train.seed_clearance import key_for_seed
 
 def build_sides(directories, pair, *, include_full_w64=False):
@@ -30,6 +30,10 @@ def build_sides(directories, pair, *, include_full_w64=False):
 def _direct_env(baseline: dict[str, str]) -> dict[str, str]:
     """Take one resolved served environment for both seats, changing only declaration."""
     challenger = timing.served_config.apply_overrides(baseline, ("udv",))
+    # The producer and reader resolve the same named override. Compare to the
+    # intended single change independently before deriving the registry name.
+    if challenger != {**baseline, "SHENGJI_PV_UNIFIED_DECLARE_VALUE": "1"}:
+        raise ValueError("direct duel differs outside declaration")
     challenger["SHENGJI_BOT"] = timing.served_config.registry_name(challenger)
     if (baseline.get("SHENGJI_PV_UNIFIED_DECLARE_VALUE", "0") != "0"
             or baseline.get("SHENGJI_PV_UNIFIED_BURY_VALUE") != "1"):
@@ -37,10 +41,18 @@ def _direct_env(baseline: dict[str, str]) -> dict[str, str]:
     return challenger
 
 
+class _DirectSide(room.dev.duel.Side):
+    def make(self, seed: int) -> PVSearchBuryBot:
+        bot = super().make(seed)
+        # Serving budgets can change the action without changing the policy name.
+        if bot.serving_budget_seconds != 3 or bot.bury_serving_budget_seconds != 3:
+            raise ValueError("direct seat budget differs from three seconds")
+        return bot
+
+
 def direct_sides(baseline: dict[str, str]) -> dict[str, room.dev.duel.Side | timing.PreparedPoolSide]:
     challenger = _direct_env(baseline)
-    return {"incumbent": room.dev.duel.Side(baseline),
-            "async": timing.PreparedPoolSide(room.dev.duel.Side(challenger))}
+    return {"incumbent": _DirectSide(baseline), "async": timing.PreparedPoolSide(_DirectSide(challenger))}
 
 
 def _validate_direct_clock(attempt: dict[str, object]) -> None:

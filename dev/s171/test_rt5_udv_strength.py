@@ -427,11 +427,12 @@ def test_direct_screen_matches_registered_window_and_smoke_load():
             packet._validate_mode({**plan, **change})
 
 
-def test_direct_screen_rejects_budget_drift(monkeypatch, tmp_path):
+@pytest.mark.parametrize("key", ["SHENGJI_PV_SERVING_BUDGET_SECONDS", "SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS"])
+def test_direct_screen_rejects_budget_drift(monkeypatch, tmp_path, key):
     manifest = packet.releases.manifest_path(57)
     packages = json.loads(manifest.read_bytes())["packages"]
     monkeypatch.setattr(packet.releases, "package_paths", lambda *_: packages)
-    monkeypatch.setattr(packet.releases, "local_env", lambda *_: {"SHENGJI_PV_SERVING_BUDGET_SECONDS": "4"})
+    monkeypatch.setattr(packet.releases, "local_env", lambda *_: {**packet.releases.load(57)["env"], key: "4"})
     plan = {"direct_release": 57, "manifest_sha256": packet._sha(manifest), "package_dirs": [str(tmp_path)]}
     with pytest.raises(ValueError, match="three-second R57"):
         packet._sides(plan)
@@ -545,3 +546,41 @@ def test_direct_play_requires_explicit_search_completion(change):
     with pytest.raises(ValueError, match="direct room play receipt"):
         strength.room.srv._log_play(room, 0, ["SA"], True, None)
     assert not evidence.plays
+
+
+@pytest.mark.parametrize("extra", [
+    {"SHENGJI_PV_SERVING_BUDGET_SECONDS": "30"},
+    {"SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS": "15"},
+    {"SHENGJI_PV_WORLD_FAST": ""},
+    {"SHENGJI_PV_UNIFIED_DECLARE_VALUE": "0"},
+])
+def test_direct_challenger_only_changes_declaration(monkeypatch, extra):
+    config = strength.timing.served_config
+    baseline = packet.releases.load(57)["env"]
+    monkeypatch.setattr(config, "registry_name", lambda _: "fixture")
+    monkeypatch.setitem(config.NAMED_OVERRIDES, "udv", {**config.NAMED_OVERRIDES["udv"], **extra})
+    with pytest.raises(ValueError, match="outside declaration"):
+        strength._direct_env(baseline)
+
+
+@pytest.mark.parametrize("field", ["serving_budget_seconds", "bury_serving_budget_seconds"])
+@pytest.mark.parametrize("arm", ["incumbent", "async"])
+def test_direct_seat_checks_effective_budget(monkeypatch, arm, field):
+    models = os.environ.get("S217_PACKAGES")
+    if not fast.is_active() or not models:
+        pytest.skip("requires compiled room and R57 packages")
+    manifest = packet.releases.load(57)
+    paths = packet.releases.package_paths(manifest, Path(models))
+    baseline = packet.releases.local_env(manifest, paths)
+    side = strength.direct_sides(baseline)[arm]
+    assert getattr(side.make(13), field) == 3
+    original = strength.room.dev.duel.Side.make
+
+    def changed(self, seed):
+        bot = original(self, seed)
+        setattr(bot, field, 15)
+        return bot
+
+    monkeypatch.setattr(strength.room.dev.duel.Side, "make", changed)
+    with pytest.raises(ValueError, match="seat budget"):
+        side.make(13)

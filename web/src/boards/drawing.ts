@@ -26,6 +26,10 @@ export const radial = (id: string, all: readonly Stop[], [cx, cy, r]: Circle = [
 export const radialAt = (id: string, all: readonly Stop[], [cx, cy, r]: Circle): string =>
   `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${r}">${stops(all)}</radialGradient>`;
 
+/** A linear gradient from top to bottom. */
+export const downward = (id: string, all: readonly Stop[]): string =>
+  `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">${stops(all)}</linearGradient>`;
+
 /** A round thing lit from the upper left: highlight, body, shade, core. */
 export const ball = (id: string, [hi, body, lo, core]: readonly [string, string, string, string]): string =>
   radial(id, [[0, hi], [0.45, body], [0.8, lo], [1, core]], [0.36, 0.3, 0.78]);

@@ -13,11 +13,11 @@ describe("the board registry", () => {
     for (const raw of ["koi", "teahouse", "a-later-board", "constructor", "", null, undefined, 3]) {
       expect(parseBoard(raw)).toBe(CLASSIC);
     }
-    for (const id of ["newyear"]) expect(parseBoard(id).id).toBe(id);
+    for (const id of ["newyear", "market"]) expect(parseBoard(id).id).toBe(id);
   });
 
   it("sells only boards it can draw", () => {
-    expect(BOARD_PRODUCTS).toEqual(["newyear"].map((id) => `com.jerryyu.shengji.board.${id}`));
+    expect(BOARD_PRODUCTS).toEqual(["newyear", "market"].map((id) => `com.jerryyu.shengji.board.${id}`));
     expect(BOARDS.filter((b) => productOf(b)).every(playable)).toBe(true);
   });
 });

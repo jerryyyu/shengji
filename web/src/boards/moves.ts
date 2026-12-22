@@ -4,6 +4,7 @@ import type { Act, Pose, Row } from "./types";
 const fixed = (n: number): number => Number(n.toFixed(1));
 export const move = (x: number, y: number, turn = 0): string => `translate(${fixed(x)}px, ${fixed(y)}px) rotate(${fixed(turn)}deg)`;
 export const turn = (deg: number): string => `rotate(${deg}deg)`;
+export const down = (y: number): string => `translateY(${y}px)`;
 export const scale = (k: number): string => `scale(${Number(k.toFixed(3))})`;
 
 /** From opacity `from` to `to`, `ms` long, starting at `at`. */

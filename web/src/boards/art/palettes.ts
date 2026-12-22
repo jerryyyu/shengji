@@ -16,3 +16,16 @@ export const NEWYEAR: BoardTokens = {
   companionLight: COMPANION_LIGHT,
   rail: ["#2a1a1a", "#4a2e2a", "#1c1012"],
 };
+
+export const MARKET: BoardTokens = {
+  mat: ["#2a4f5e", "#183743", "#0b2029"],
+  ink: "5, 18, 24",
+  pillAlpha: 0.78,
+  textDim: "#c5d8de",
+  surface: "repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 14px), repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 14px)",
+  vignette: "rgba(0, 8, 12, 0.55)",
+  tag: "rgba(5, 18, 24, 0.82)",
+  emblem: "transparent",
+  cardBack: ["#2f6f78", "#1f4f58", "#5fa3ac"],
+  rail: ["#7d8790", "#aab3bb", "#141a24"],
+};

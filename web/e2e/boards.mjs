@@ -15,6 +15,7 @@ const PRODUCT = "com.jerryyu.shengji.board.newyear";
 /** Each drawn board: the page's ground, how long its corner widget plays, and whether that leaves it changed. */
 const BOARDS = {
   newyear: { ground: "rgb(71, 10, 17)", ms: 1700, changes: true },
+  market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
 };
 
 const account = (board, boards = true) => ({

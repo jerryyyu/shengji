@@ -1,7 +1,7 @@
 // Every table board, in Collection order. A new board is one entry here
 // (its id and sale mirrored in the server's `boards.BOARDS`, held equal by
 // server/tests/test_boards.py) and its art module.
-import { NEWYEAR } from "./art/palettes";
+import { MARKET, NEWYEAR } from "./art/palettes";
 import type { Board, BoardArt, BoardTokens, Drawn } from "./types";
 
 const TABLE: Drawn = { kind: "table" };
@@ -11,7 +11,7 @@ const drawn = (tokens: BoardTokens, load: () => Promise<{ default: BoardArt }>):
 const LIST = [
   { id: "classic", sale: "free", names: { en: "Classic Felt", zh: "经典绿毡", hant: "經典綠氈" }, drawn: TABLE },
   { id: "newyear", sale: "sold", names: { en: "New Year Courtyard", zh: "新春院子", hant: "新春院子" }, drawn: drawn(NEWYEAR, () => import("./art/newyear")) },
-  { id: "market", sale: "sold", names: { en: "Night Market", zh: "夜市", hant: "夜市" }, drawn: UNDRAWN },
+  { id: "market", sale: "sold", names: { en: "Night Market", zh: "夜市", hant: "夜市" }, drawn: drawn(MARKET, () => import("./art/market")) },
   { id: "koi", sale: "sold", names: { en: "Koi Garden", zh: "锦鲤池", hant: "錦鯉池" }, drawn: UNDRAWN },
   { id: "teahouse", sale: "soon", names: { en: "Teahouse", zh: "茶馆", hant: "茶館" }, drawn: UNDRAWN },
   { id: "moon", sale: "soon", names: { en: "Moon Rooftop", zh: "中秋屋顶", hant: "中秋屋頂" }, drawn: UNDRAWN },

@@ -7,6 +7,7 @@
   --board-vignette: rgba(var(--black-rgb), 0.45);
   --board-tag: rgba(var(--white-rgb), 0.14);
   --board-emblem: rgba(var(--white-rgb), 0.06);
+  --board-companion-light: none;
   --board-rail: transparent;
   --board-rail-hi: transparent;
   --board-frame: transparent;
@@ -35,6 +36,18 @@
 }
 [data-board] .lead-tag { background: var(--board-tag); }
 [data-board] .table-emblem { color: var(--board-emblem); }
+/* the light a companion stands in: it moves with the figure, behind it */
+[data-board] .tc-walk::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 32px);
+  top: calc(50% - 29px);
+  width: 64px;
+  height: 58px;
+  z-index: -1;
+  background: var(--board-companion-light);
+  pointer-events: none;
+}
 html:has(.table-screen[data-board]),
 html:has(.table-screen[data-board]) body { background: var(--board-ground, var(--felt-3)); }
 

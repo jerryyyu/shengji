@@ -8,6 +8,8 @@ const LAMP: Box = [0, 0, 52, 52];
 const BELL: Box = [0, 0, 40, 44];
 const DISC: Box = [-97, -97, 194, 194];
 const MARK: Box = [6, 6, 38, 38];
+const PROP: Box = [-22, -22, 44, 44];
+const prop = svg(PROP, `<circle r="22" fill="#8a1a22"/>`);
 const ZONE: Box = [0, 0, 518, 218];
 
 const lit: Part = { id: "lit", box: LAMP, src: svg(LAMP, `<circle cx="26" cy="24" r="14" fill="#ffd9a0"/>`) };
@@ -18,6 +20,8 @@ const art: BoardArt = {
     { at: "zone", box: ZONE, src: svg(ZONE, `<circle cx="60" cy="40" r="2" fill="#b24734"/><circle cx="458" cy="178" r="2" fill="#b24734"/>`) },
     { at: "centre", box: DISC, src: svg(DISC, `<circle r="97" fill="#590d15"/>`) },
     { at: "tl", box: MARK, src: svg(MARK, `<path d="M6 44V6H44" fill="none" stroke="#ba5a39"/>`) },
+    { at: "window-tl", box: PROP, src: prop }, { at: "window-tr", box: PROP, src: prop },
+    { at: "window-bl", box: PROP, src: prop }, { at: "window-br", box: PROP, src: prop },
   ],
   widgets: [{
     slot: "R", names: { en: "Lamp", zh: "灯", hant: "燈" },

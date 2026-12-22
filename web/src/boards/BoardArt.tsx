@@ -3,10 +3,10 @@
 // (the table, the Collection's stage) hears them and tells the runners.
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { CSSProperties, Ref } from "react";
-import { SLOTS, ZONE } from "./slots";
+import { SLOTS, WINDOWS, ZONE } from "./slots";
 import { WidgetRunner } from "./runner";
 import type { TableBoard } from "./registry";
-import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Still, Widget } from "./types";
+import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Still, Widget, WindowId } from "./types";
 import "./boards.css";
 
 const loaded = new Map<string, Art>();
@@ -50,8 +50,9 @@ function Parts({ parts, from = [0, 0], keep }: {
 
 const idsOf = (parts: readonly Part[]): string[] => parts.flatMap((p) => [p.id, ...idsOf(p.parts ?? [])]);
 const CORNERS = ["tl", "tr", "bl", "br"] as const;
-const stills = (art: Art, place: Still["at"]) => art.still.filter((s) => s.at === place).map((s) => (
-  <Picture key={s.src} src={s.src} style={{ ...at(s.box), ...(s.opacity === undefined ? {} : { opacity: s.opacity }) }} />));
+const WINDOW_IDS = Object.keys(WINDOWS) as WindowId[];
+const stills = (art: Art, place: Still["at"], [x, y]: readonly [number, number] = [0, 0]) => art.still.filter((s) => s.at === place).map((s) => (
+  <Picture key={place + s.src} src={s.src} style={{ ...at(s.box, [-x, -y]), ...(s.opacity === undefined ? {} : { opacity: s.opacity }) }} />));
 
 /** Where `slot`'s box stands, `u` px to a board unit. */
 function slotStyle(slot: SlotId, u: number): CSSProperties {
@@ -126,7 +127,7 @@ export function BoardArt({ art, u, boxOf, hidden = "", handle }: {
         {art.still.filter((s) => s.at === "zone").map((s) => <Picture key={s.src} className="board-field" src={s.src} />)}
         {CORNERS.map((c) => <div key={c} className={`board-corner ${c}`} style={{ transform: scale }}>{stills(art, c)}</div>)}
       </div>
-      <div className="board-centre" style={{ transform: scale }}>{stills(art, "centre")}</div>
+      <div className="board-centre" style={{ transform: scale }}>{stills(art, "centre")}{WINDOW_IDS.map((w) => stills(art, w, WINDOWS[w]))}</div>
       <div className="board-rail" />
       <div className="board-centre" style={{ transform: scale }} ref={centre}>
         {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === "centre")} keep={keep.get(w.slot)!} />)}

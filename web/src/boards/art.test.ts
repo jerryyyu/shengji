@@ -2,7 +2,7 @@
 // art module is held to all of this as soon as the registry names it.
 import { describe, expect, it } from "vitest";
 import { BOARDS } from "./registry";
-import { SLOTS, ZONE } from "./slots";
+import { SLOTS, WINDOW_R, ZONE } from "./slots";
 import type { BoardArt, Part, Row, Widget } from "./types";
 
 const PLACE = { felt: [-715, -60, 844, 390], centre: [-293, 90] } as const;
@@ -11,7 +11,7 @@ const MAX_PARTS = 32;
 const MAX_BYTES = 150_000;
 /** The longest act: a lap of the table. */
 const MAX_MS = 7200;
-const TRANSFORM = /^(none|((translate[XY]?|scale[XY]?|rotate)\([^()]*\)\s*)+)$/;
+const TRANSFORM = /^(none|((translate[XY]?|scale[XY]?|skew[XY]|rotate)\([^()]*\)\s*)+)$/;
 
 const flat = (parts: readonly Part[]): Part[] => parts.flatMap((p) => [p, ...flat(p.parts ?? [])]);
 const sources = (a: BoardArt) => [...a.still.map((s) => s.src),
@@ -65,6 +65,12 @@ describe.each(BOARDS.filter((b) => b.drawn.kind === "art"))("$id's art", ({ draw
     for (const src of all) {
       const text = decodeURIComponent(src);
       expect(text).not.toMatch(/<(script|foreignObject|animate|filter|image|text)\b|mix-blend-mode|(?:href|src)\s*=|url\((?!#)/i);
+    }
+  });
+
+  it("each window prop is drawn about its own middle, within the window's reach", async () => {
+    for (const { box: [x, y, w, h], at } of (await load()).still.filter((p) => p.at.startsWith("window-"))) {
+      expect([at, Math.min(x, y) >= -WINDOW_R, Math.max(x + w, y + h) <= WINDOW_R]).toEqual([at, true, true]);
     }
   });
 

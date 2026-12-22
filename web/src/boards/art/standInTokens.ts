@@ -10,5 +10,6 @@ export const STAND_IN: BoardTokens = {
   tag: "rgba(30, 5, 8, 0.82)",
   emblem: "transparent",
   cardBack: ["#7a1f28", "#4a0f17", "#a8454d"],
+  companionLight: "radial-gradient(closest-side, rgba(255, 246, 224, 0.22), rgba(255, 246, 224, 0.1) 50%, transparent)",
   rail: ["#2a1a1a", "#4a2e2a", "#1c1012"],
 };

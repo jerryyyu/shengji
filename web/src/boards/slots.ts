@@ -1,7 +1,7 @@
 // The four places a widget can sit, the same on every board: distances are
 // in board units from the table's safe edge and the felt's top, scaled
 // together with the board (`boardScale`).
-import type { SlotId } from "./types";
+import type { SlotId, WindowId } from "./types";
 
 export interface Slot {
   /** The side it is measured from, and its middle's distance from that side's safe edge. */
@@ -27,6 +27,11 @@ export const SLOTS: Record<SlotId, Slot> = {
 export const FRAME = { w: 844, h: 390 } as const;
 /** The centre art zone round the middle of the trick cross: its width, and how far it reaches above and below. */
 export const ZONE = { w: 518, up: 106, down: 112 } as const;
+/** The free windows' middles from the middle of the trick cross, and how far a prop may reach round one. */
+export const WINDOWS: Record<WindowId, readonly [number, number]> = {
+  "window-tl": [-128, -84], "window-tr": [128, -84], "window-bl": [-128, 91], "window-br": [128, 91],
+};
+export const WINDOW_R = 22;
 /** A felt this tall or shorter is a phone's, where a board is drawn at its own size. */
 const PHONE_FELT = 500;
 

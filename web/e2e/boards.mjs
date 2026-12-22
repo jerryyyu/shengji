@@ -100,6 +100,40 @@ async function table(browser, device) {
   await page.context().close();
 }
 
+/** The four window props against every play of 1, 2, 4 and 8 cards, led and won from each side, and the
+ *  seats and tags round them; in the board's own px. A prop is a circle inside its square. */
+async function windows(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, still: true, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
+  await scenario(rep, `${device} windows`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-centre img").length >= 5);
+    const run = ["H3", "H3", "H4", "H4", "H5", "H5", "H6", "H6"];
+    const least = {};
+    for (const n of [1, 2, 4, 8]) for (const leader of [1, 3]) {
+      const trick = { leader, plays: [0, 1, 2, 3].map((k) => ({ seat: (leader + k) % 4, cards: run.slice(0, n) })) };
+      await push(page, frame({ turn: null, tricks_done: 5, trick }));
+      await sleep(250);
+      await push(page, frame({ turn: null, tricks_done: 6, trick: { leader, plays: [] }, last_trick: { ...trick, winner: leader, points: 0 } }));
+      await sleep(400);
+      const got = await page.evaluate(() => {
+        const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+        // the props are the 44 x 44 pictures round the cross
+        const props = [...document.querySelectorAll(".board-centre img")].filter((i) => i.style.width === "44px").map(box);
+        const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")].map((e) => [e.classList[0], box(e)]).filter(([, b]) => b[2] > b[0]);
+        return props.map(([x0, y0, x1, y1]) => {
+          const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 44];
+          return things.map(([name, b]) => [Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])) / k, name]).sort((p, q) => p[0] - q[0])[0];
+        });
+      });
+      got.forEach(([d, name], i) => { if (!(least[i]?.[0] <= d)) least[i] = [d, `${name} n=${n}`]; });
+    }
+    const all = Object.values(least);
+    console.log(`     ${device} least clearance ${all.map(([d, w]) => `${d.toFixed(1)} (${w})`).join(", ")}`);
+    await rep.check(`${device} no play, tag or seat reaches a window prop`,
+      all.length === 4 && all.every(([d]) => d >= 21.5) ? null : JSON.stringify(all), page);
+  });
+  await page.context().close();
+}
+
 async function plain(browser, device, user, name) {
   const page = await open(browser, device, { ...OPTIONS, setup: signedIn(user), fakeSocket: fakeSocketScript([THEIRS]) });
   await scenario(rep, `${device} ${name}`, page, async () => {
@@ -144,6 +178,7 @@ async function collection(browser, device) {
 const browser = await launch();
 try {
   for (const d of TABLES) await table(browser, d);
+  for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {
     await plain(browser, d, account("classic"), "Classic");
     await plain(browser, d, account("newyear", false), "the switch off");

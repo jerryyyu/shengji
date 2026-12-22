@@ -34,17 +34,24 @@ export interface BoardTokens {
   cardBack?: readonly [string, string, string];
   /** The 6 px rail: its band, inner highlight, and the body behind it in the safe areas. */
   rail?: readonly [string, string, string];
+  /** A CSS background drawn 64 x 58 behind every companion, where one could match the mat. */
+  companionLight?: string;
 }
 
 /** x, y, width, height. */
 export type Box = readonly [number, number, number, number];
 
+/** A free window beside the trick cross, by its corner of the table. */
+export type WindowId = "window-tl" | "window-tr" | "window-bl" | "window-br";
+
 /** A still drawing under the cards. Its box is measured from its anchor:
  *  `centre` is the middle of the trick cross; `tl` to `br` are the corners of
  *  the centre art zone (518 x 218 on the phone table); `zone` ignores
- *  the box and covers that zone. */
+ *  the box and covers that zone. The four `window-` anchors stand between the
+ *  seats, where no play, tag or seat reaches a prop within `WINDOW_R` of one
+ *  (`slots.ts`): a prop is drawn about its own middle, (0, 0). */
 export interface Still {
-  at: "centre" | "tl" | "tr" | "bl" | "br" | "zone";
+  at: "centre" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
   box: Box;
   src: string;
   opacity?: number;

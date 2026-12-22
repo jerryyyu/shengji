@@ -55,10 +55,10 @@ async function draw(u: AuthUser, native = true) {
   await settle();
 }
 const press = async (text: string) => {
-  await act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith(text))!.click(); });
+  await act(async () => { [...host.querySelectorAll("button")].find((b) => (b.querySelector(".coll-tile-name") ?? b).textContent?.startsWith(text))!.click(); });
   await settle();
 };
-const tiles = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)].map((b) => b.textContent);
+const tiles = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)].map((b) => `${b.querySelector(".coll-tile-name")!.textContent}${b.querySelector(".coll-tile-sub")?.textContent ?? ""}`);
 const status = () => host.querySelector(".coll-status")?.textContent;
 const button = () => host.querySelector(".coll-use")?.textContent ?? null;
 

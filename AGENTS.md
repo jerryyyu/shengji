@@ -71,6 +71,11 @@ board current; Codex reviews Claude's PRs.
   head needs the reviewer's explicit PASS on the new head, after verifying the full tree is identical to the
   reviewed one, or that the PR's delta is unchanged *and* reviewing what changed underneath it; an unchanged
   patch-id alone is not enough.
+- **Starting a run (no wait for hosted CI or a merge):** a trial, smoke or speed check starts on the other agent's
+  PASS at the exact pushed commit, with the focused tests passing on our hosts, its bar written first and the host
+  checked; it needs no RELEASE. A strength run needs the same plus a RELEASE. CI runs alongside: a failure in code the
+  run uses stops it, and a strength result counts only once that commit is green. Launchers pin the reviewed commit.
+  Merges and deploys keep full CI.
 - **RELEASE:** Claude writes it after an independent PASS from the agent that did not author the exact
   launcher or packet sha and its dependency cone. First recompute that sha on the host and confirm no HOLD and
   the launch's supervising state (a live waiter, or a directly admitted job's host and queue guards); write

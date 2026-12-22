@@ -8,7 +8,7 @@ import c2_pace
 import pytest
 from shengji.api.server import Room
 from shengji.engine.round import Round
-from test_c2_busy import _busy_report
+from test_c2_busy import _busy_report, _play, _timed
 
 
 @pytest.mark.parametrize("stall", [0.0, 0.6])
@@ -49,6 +49,14 @@ def test_publications_to_three_room_report(tmp_path, monkeypatch, stall):
                 "bury_search_status": "complete",
                 "bury_belief_fallbacks": 0,
             }
+        )
+
+        rows.extend(
+            [
+                _play(name),
+                {"e": "bot_timing", "phase": "play", "acted": True, "t": 105, "compute_seconds": 0.11, **_timed(name)},
+            ]
+            * 100
         )
         for call in item["declarations"]:
             call["elapsed_s"] = 0.125

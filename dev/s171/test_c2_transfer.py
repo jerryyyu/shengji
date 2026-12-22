@@ -153,9 +153,9 @@ def _timing_log(room, fault):
 
     rows = list(_room_events(room, True))
     for row in rows:
-        if fault == "no_bury" and row["phase"] == "bury":
-            row["phase"] = "play"
-        if row["phase"] == "declare" and fault in {"final_only", "unknown_final"}:
+        if fault == "no_bury" and row.get("phase") == "bury":
+            row["acted"] = False
+        if row.get("phase") == "declare" and fault in {"final_only", "unknown_final"}:
             row["final"] = True if fault == "final_only" else None
     return "".join(json.dumps(row) + "\n" for row in rows).encode()
 

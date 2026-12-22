@@ -29,7 +29,12 @@ def test_guest_work_joins_queue_inclusive_three_room_timings(tmp_path, pooled):
             "world_pool_reused": pooled,
         }
         emit("completed", elapsed_seconds=0.14)
-        rows.append({"e": "bot_timing", "acted": True, "phase": "play", "t": 102, "compute_seconds": 0.1})
+        rows.extend(
+            [
+                _play(name),
+                {"e": "bot_timing", "acted": True, "phase": "play", "t": 102, "compute_seconds": 0.1, **_timed(name)},
+            ]
+        )
         path = tmp_path / f"{name}.jsonl"
         path.write_text("".join(json.dumps(row) + "\n" for row in rows))
         room = bench.room_timings(tmp_path, name, 99, elapsed=10)
@@ -97,7 +102,9 @@ def test_three_clients_share_one_drain_and_verified_clock(monkeypatch, tmp_path,
         play = {"e": "bot_timing", "phase": "play", "acted": True, "turn_seconds": 1.0}
         warmup = {**play, "compute_seconds": 0.04, "t": 101.5}
         drain = {**play, "compute_seconds": 0.12, "t": 701.5}
-        body = "".join(json.dumps(row) + "\n" for row in (warmup, terminal, drain)).encode()
+        body = "".join(
+            json.dumps(row) + "\n" for row in (warmup, terminal, _play(name), {**drain, **_timed(name)})
+        ).encode()
         path.write_bytes(body)
         return "0" * 64 if corrupt else hashlib.sha256(body).hexdigest()
 
@@ -124,6 +131,21 @@ def test_three_clients_share_one_drain_and_verified_clock(monkeypatch, tmp_path,
         assert calls == ["stop", "ABCD", "DEFG", "HIJK"]
 
 
+def _play(name):
+    return {
+        "e": "play",
+        "bot": True,
+        "room": name,
+        "round": 1,
+        "seat": 2,
+        "decision": {"schema": "pv-search-decision-v1", "work_complete": True, "worlds": 64, "belief_fallback": 0},
+    }
+
+
+def _timed(name):
+    return {"room": name, "round": 1, "seat": 2}
+
+
 def _busy_report(pooled):
     policy = "pooled" if pooled else "served"
     rooms = []
@@ -142,6 +164,7 @@ def _busy_report(pooled):
             }
         )
     return {
+        "play_counts": {"budget": 0, "search-error": 0, "belief": 0, "complete": 300},
         "bury_counts": {"budget": 0, "search-error": 0, "belief": 0, "complete": 3},
         "declare_counts": {"budget": 0, "short": 0, "complete": 1000},
         "pooled": pooled,
@@ -339,6 +362,9 @@ def _room_events(room, pooled, *, timeout=True):
         }
     for phase, seconds in zip(room["timing_phases"], room["timings"], strict=True):
         work = {"bury_search_status": "complete", "bury_belief_fallbacks": 0} if phase == "bury" else {}
+        if phase == "play":
+            yield _play(room["room"])
+            work = _timed(room["room"])
         yield {"e": "bot_timing", "acted": True, "t": 102, "phase": phase, "compute_seconds": seconds, **work}
 
 

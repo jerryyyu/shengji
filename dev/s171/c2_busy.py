@@ -7,7 +7,7 @@ import os
 import re
 import signal
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from hashlib import sha256
 from importlib import import_module
@@ -83,18 +83,50 @@ def _bury_status(row: dict[str, Any]) -> str:
     return "belief" if recoveries else "complete"
 
 
-def _bury_counts() -> dict[str, int]:
+def _turn_counts() -> dict[str, int]:
     return {"budget": 0, "search-error": 0, "belief": 0, "complete": 0}
 
 
-def _observe_turn(row: dict[str, Any], room: dict[str, Any], report: dict[str, Any], *, since: float) -> None:
+def _play_status(play: dict[str, Any], timing: dict[str, Any], room: str) -> str:
+    policy = import_module("shengji.train.pv_search_policy")
+
+    if play.get("room") != room or any(play.get(k) != timing[k] for k in ("room", "round", "seat")):
+        raise ValueError("unmatched play timing")
+    decision = play.get("decision")
+    if not isinstance(decision, dict):
+        raise ValueError("missing play decision")
+    schema, complete = decision.get("schema"), decision.get("work_complete")
+    reason = decision.get("reason")
+    if schema == policy.FALLBACK_SCHEMA and complete is False and reason in ("budget", "search-error"):
+        return reason
+    belief = decision.get("belief_fallback_any", decision.get("belief_fallback"))
+    worlds = decision.get("worlds")
+    if schema != policy.RECORD_SCHEMA or complete is not True or type(worlds) is not int or worlds != 64:
+        raise ValueError("invalid play work")
+    if type(belief) is not int or belief not in (0, 1):
+        raise ValueError("invalid play work")
+    return "belief" if belief else "complete"
+
+
+def _room_rows(path: Path, room: dict[str, Any], report: dict[str, Any], *, since: float) -> Iterator[dict[str, Any]]:
+    """Commit logs the bot's play before its timing under the same room lock."""
+    bench = import_module("scripts.ladder_capacity_bench")
     end = since + report["elapsed_s"]
-    if row.get("e") == "bot_timing" and row.get("phase") == "bury" and row.get("acted"):
-        bench = import_module("scripts.ladder_capacity_bench")
-        if since <= bench._turn_start(row) < end:
-            report["bury_counts"][_bury_status(row)] += 1
-    if row.get("e") == "trump" and row.get("room") == room["room"] and since <= row["t"] < end:
-        c2_pace.collect(room, row)
+    play = {}
+    for line in path.read_text().splitlines():
+        row = json.loads(line)
+        if row.get("e") == "play":
+            play = row if row.get("bot") is True else {}
+        elif row.get("e") == "bot_timing" and row.get("acted"):
+            measured = since <= bench._turn_start(row) < end
+            if measured and row.get("phase") == "play":
+                report["play_counts"][_play_status(play, row, room["room"])] += 1
+            if measured and row.get("phase") == "bury":
+                report["bury_counts"][_bury_status(row)] += 1
+            play = {}
+        elif row.get("e") == "trump" and row.get("room") == room["room"] and since <= row["t"] < end:
+            c2_pace.collect(room, row)
+        yield row
 
 
 def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float) -> None:
@@ -102,7 +134,8 @@ def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float
     rooms = report["per_room"]
     if len(rooms) != 3 or len({room["room"] for room in rooms}) != 3:
         raise ValueError("three distinct human rooms required")
-    report["bury_counts"] = _bury_counts()
+    report["bury_counts"] = _turn_counts()
+    report["play_counts"] = _turn_counts()
     statuses = []
     for room in rooms:
         room.update(publication_gaps=[], missing_deals=0)
@@ -110,9 +143,7 @@ def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float
         name = room["room"]
         if not name or not name.isalnum() or not room["timings"] or not room["declarations"]:
             raise ValueError("inactive room")
-        for line in (logs / f"{name}.jsonl").read_text().splitlines():
-            row = json.loads(line)
-            _observe_turn(row, room, report, since=since)
+        for row in _room_rows(logs / f"{name}.jsonl", room, report, since=since):
             if (row.get("e"), row.get("phase"), row.get("event")) != ("model_search", "declare", "completed"):
                 continue
             elapsed = row["elapsed_seconds"]
@@ -281,7 +312,7 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
     if len({r["run_id"] for r in reports}) != len(reports):
         raise ValueError("repeated run")
     counts = {arm: {"budget": 0, "short": 0, "complete": 0} for arm in ("baseline", "candidate")}
-    buries = {arm: _bury_counts() for arm in counts}
+    work = {phase: {arm: _turn_counts() for arm in counts} for phase in ("play", "bury")}
     by_arm: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
     for index, report in enumerate(reports):
         pooled = index % 2 == 1
@@ -295,13 +326,15 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
         group = by_arm[arm]
         samples = _samples(report)
         _accumulate(counts[arm], report["declare_counts"], len(samples["all"]))
-        _accumulate(buries[arm], report.get("bury_counts", {}), len(samples["bury"]))
+        for phase, totals in work.items():
+            _accumulate(totals[arm], report.get(f"{phase}_counts", {}), len(samples[phase]))
         for phase, values in samples.items():
             group.setdefault(phase, []).extend(values)
     result = _evaluate(by_arm, counts)
-    result["bury_counts"] = buries
-    if any(arm["complete"] != sum(arm.values()) for arm in buries.values()):
-        result["timing_bars_met"] = False
+    for phase, totals in work.items():
+        result[f"{phase}_counts"] = totals
+        if any(arm["complete"] != sum(arm.values()) for arm in totals.values()):
+            result["timing_bars_met"] = False
     result["pace_at_trump"] = {
         "baseline": c2_pace.summary(reports[::2]),
         "candidate": c2_pace.summary(reports[1::2]),

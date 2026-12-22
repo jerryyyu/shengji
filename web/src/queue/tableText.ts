@@ -228,9 +228,10 @@ export function firstJoinerText(m: Pick<FirstJoinerMsg, "name" | "move_secs" | "
 }
 
 /** The one toast a newcomer seated mid-round gets: whose seat it took, named
- *  as the table names it, and at a ranked table that the round is not
- *  ranked for them. */
-export function tookSeatText(took: { name: string; is_bot: boolean }, ranked: boolean): string {
+ *  as the table names it (the phone table has no room for the name), and at
+ *  a ranked table that the round is not ranked for them. */
+export function tookSeatText(took: { name: string; is_bot: boolean }, ranked: boolean, phone: boolean): string {
+  if (phone) return t(ranked ? "queue.first.tookSeatShort" : "queue.first.tookSeatShortCasual");
   return t(ranked ? "queue.first.tookSeat" : "queue.first.tookSeatCasual", { took: displayName(took.name, took.is_bot) });
 }
 

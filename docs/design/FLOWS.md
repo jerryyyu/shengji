@@ -73,7 +73,8 @@ The host role passes on, and a ranked leave keeps "at best a draw".
   - copy: "Stay until this round ends, or wait 1 minute to play again."
   - told at the seat (Jerry 2026-11-27, joiner mock option B: "Yes recommended is good"): the moment a seat
     becomes yours mid-round, one table toast names it, "You took Bot 2's seat · unranked this round" (a casual
-    table: "You took Bot 2's seat"), the previous holder named as the table names them, held until you play
+    table: "You took Bot 2's seat"), the previous holder named as the table names them; the phone table, with
+    no room for a long name, says "You took a seat · unranked this round" ("You took a seat"); held until you play
     your first card (at least 4 s); for that round the ⋯ menu's mode word reads "Unranked this round" in
     place of the gold "Ranked". The round end's "Unranked · joined mid-round" and the leave sheet's line are
     unchanged. The state frame's optional `took_seat` carries the name: the holder before you, from any

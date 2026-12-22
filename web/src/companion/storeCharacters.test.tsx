@@ -164,6 +164,7 @@ describe("the figure", () => {
     // the sheets' one guarantee: a still figure's descendants animate nothing,
     // and no other rule can outrank it
     const css = baseCss + storeCss;
+    expect(storeCss).toMatch(/\.cmp-fox\.cmp-still \.cmp-wisp,\s*\.cmp-dragon\.cmp-still \.cmp-cloud \{ opacity: 1; \}/);
     expect(css).toMatch(/\.cmp-still:not\(\.cmp-grow\),\s*\.cmp-still \* \{ animation: none !important; \}/);
     for (const [, value] of css.matchAll(/animation[\w-]*:\s*([^;]+);/g)) {
       if (value.includes("!important")) expect(value.trim()).toBe("none !important");

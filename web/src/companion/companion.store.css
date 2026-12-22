@@ -1229,3 +1229,6 @@
   .cmp * { animation: none !important; }
   .cmp-grow { animation: none; }
 }
+
+.cmp-fox.cmp-still .cmp-wisp,
+.cmp-dragon.cmp-still .cmp-cloud { opacity: 1; }

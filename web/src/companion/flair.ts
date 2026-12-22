@@ -132,7 +132,7 @@ export const MATERIALS: Partial<Record<CompanionKind, Material>> = {
   // a floret's tints are its front petals, and its back petals and heart
   rabbit: { shape: "osmanthus", size: [9, 9], mark: "moon", markInk: "#f2c25a", markInks: { moon: "#f2c25a", osmanthus: "#fff3c0", jade: "#f2c25a", lotus: "#f2c25a" },
     cue: { type: "flick", at: [0.27, 0.28], ink: "#fff3c0" },
-    tints: { moon: ["#ffe2b8", "#c2571a"], osmanthus: ["#fff6e0", "#a8541a"], jade: ["#f1fbf3", "#2f7d70"], lotus: ["#ffdbde", "#963750"] },
+    tints: { moon: ["#ffe2b8", "#c2571a"], osmanthus: ["#fff6e0", "#a8541a"], jade: ["#f1fbf3", "#2f7d70"], lotus: ["#ffe2b8", "#c2571a"] },
     accent: { at: [0.95, 0.16], deg: -35, spread: 40, n: 2, times: [1060, 1580], both: true } },
   // a maple leaf's tints are its lit half, and its shade half and stem
   fox: { shape: "maple", size: [12, 12], mark: "foxfire", markInk: "#bfe0ff", markInks: { orange: "#bfe0ff", snow: "#bfe0ff", silver: "#d9caff", black: "#ffc56a" },

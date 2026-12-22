@@ -288,12 +288,12 @@ try {
     // its two canvases, its entrance, and a stroll by itself that leaves its trail under the figure
     await scenario(rep, `${device} a store character's stage`, page, async () => {
       const foil = await page.evaluate(() => ({
-        foil: [...document.querySelectorAll(".coll-tile.foil svg.cmp")].map((s) => [...s.classList].find((c) => /^cmp-(lamb|panda|cat|lion)$/.test(c)) ?? "other").sort(),
+        foil: [...document.querySelectorAll(".coll-tile.foil svg.cmp")].map((s) => [...s.classList].find((c) => /^cmp-(lamb|panda|cat|lion|rabbit|fox|dragon)$/.test(c)) ?? "other").sort(),
         plain: document.querySelectorAll(".coll-yours .coll-tile.foil").length,
         edge: getComputedStyle(document.querySelector(".coll-tile.foil")).borderTopWidth,
       }));
       await rep.check(`${device} the store characters' tiles wear the foil edge, and no free one does`,
-        foil.foil.join() === "cmp-cat,cmp-lamb,cmp-lion,cmp-panda" && foil.plain === 0 && foil.edge === "2px" ? null : JSON.stringify(foil), page);
+        foil.foil.join() === "cmp-cat,cmp-dragon,cmp-fox,cmp-lamb,cmp-lion,cmp-panda,cmp-rabbit" && foil.plain === 0 && foil.edge === "2px" ? null : JSON.stringify(foil), page);
       await page.locator(".coll-soon .coll-tile.foil", { hasText: "Spring Lamb" }).tap();
       await until(page, () => document.querySelector(".char-stage svg.cmp-lamb") !== null, { timeout: 5000 });
       const drawn = await page.evaluate(() => {

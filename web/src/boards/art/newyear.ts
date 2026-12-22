@@ -103,13 +103,14 @@ const coins = coin([-7, -3], 12.5, 9.9, "M-18.1 -4a11.1 11.1 0 0 1 11.5 -10.3") 
 
 const RED_SILK = ball("silk", ["#ff8272", "#e2474a", "#b3212b", "#6d0f1c"]);
 const LIT_RED = radial("glow", [[0, "#ffb08a", 0.55], [1, "#ffb08a", 0]]) + ball("silk", ["#ffd0b8", "#ff8a72", "#e2474a", "#b3212b"]);
-const small = (x: number) => `<path d="M${x} -9V-2" stroke="#3a2026"/><rect x="${x - 2.5}" y="-2.5" width="5" height="1.6" fill="#3a2026"/><ellipse cx="${x}" cy="4" rx="5" ry="6" fill="url(#silk)"/><path d="M${x} -2V10" stroke="#f2d27c" stroke-opacity=".5" stroke-width=".6"/><rect x="${x - 2}" y="9.6" width="4" height="1.4" fill="#3a2026"/><path d="M${x - 0.7} 11h1.4l.4 4h-2.2z" fill="#b3212b"/>`;
+const small = (x: number) => `<rect x="${x - 2.5}" y="-2.5" width="5" height="1.6" fill="#3a2026"/><ellipse cx="${x}" cy="4" rx="5" ry="6" fill="url(#silk)"/><path d="M${x} -2V10" stroke="#f2d27c" stroke-opacity=".5" stroke-width=".6"/><rect x="${x - 2}" y="9.6" width="4" height="1.4" fill="#3a2026"/><path d="M${x - 0.7} 11h1.4l.4 4h-2.2z" fill="#b3212b"/>`;
 const smallLit = (id: string, x: number): Part => ({ id, ...drawn([x - 14, -10, 28, 28], `${LIT_RED}<circle cx="${x}" cy="4" r="12" fill="url(#glow)"/><ellipse cx="${x}" cy="4" rx="5" ry="6" fill="url(#silk)"/>`) });
 const CAPS = `<rect x="18" y="1" width="16" height="4" rx="1.5" fill="#3a2026"/><rect x="19" y="31" width="14" height="4" rx="1.5" fill="#3a2026"/>`;
 const BIG_RIBS = [4.5, 10, 15, 19].map((r) => `<ellipse cx="26" cy="18" rx="${r}" ry="14" fill="none" stroke="#f2d27c" stroke-opacity=".55" stroke-width=".8"/>`).join("");
-/** The arm they hang from, in from the screen's right edge, past any notch; and the two small ones. */
-const ARM = 180;
-const arm = `<path d="M${ARM} -10H-14" stroke="#2a1a1a" stroke-width="3" stroke-linecap="round"/><path d="M${ARM} -11H-14" stroke="#4a2e2a"/><circle cx="-14" cy="-10" r="2.4" fill="#c9a04a"/>`;
+/** The cords the three hang by, from the table's top edge, this far above the slot. */
+const EDGE = -60;
+const cords = [-10, 66].map((x) => `<path d="M${x} ${EDGE - 4}V-2" stroke="#3a2026"/>`).join("")
+  + `<path d="M26 ${EDGE - 4}V2" stroke="#2a1a1a" stroke-width="2.6"/><path d="M25.4 ${EDGE - 4}V2" stroke="#4a2e2a" stroke-width=".8"/><circle cx="26" cy="${EDGE + 1.5}" r="2.6" fill="#c9a04a"/>`;
 
 const on = (id: string, body: string, box: Box = round(DISC)): Part => ({ id, at: "centre", ...drawn(box, body) });
 const centreLights: Part[] = [
@@ -142,7 +143,7 @@ const lanterns: Widget = {
   slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" },
   parts: [
     ...centreLights,
-    { id: "arm", ...drawn([-18, -14, 18 + ARM, 32], RED_SILK + arm + small(-10) + small(66)) },
+    { id: "cords", ...drawn([-18, EDGE - 4, 104, 22 - EDGE], RED_SILK + cords + small(-10) + small(66)) },
     smallLit("left", -10), smallLit("right", 66),
     { id: "lantern", origin: [26, 0], ...drawn([4, -8, 44, 56], `${RED_SILK}<path d="M26 -8V4" stroke="#3a2026" stroke-width="1.2"/><ellipse cx="26" cy="18" rx="21" ry="14" fill="url(#silk)"/>${BIG_RIBS}${CAPS}<circle cx="26" cy="36.5" r="1.6" fill="#b3212b"/><path d="M24.5 37h3l1 9h-5z" fill="#b3212b"/>`),
       parts: [{ id: "lit", ...drawn([-18, -26, 88, 88], `${LIT_RED}<circle cx="26" cy="18" r="44" fill="url(#glow)"/><ellipse cx="26" cy="18" rx="21" ry="14" fill="url(#silk)"/>${BIG_RIBS}<ellipse cx="26" cy="19" rx="11" ry="7" fill="#ffe6cc" fill-opacity=".7"/>${CAPS}`) }] },

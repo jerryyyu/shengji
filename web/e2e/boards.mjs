@@ -14,7 +14,7 @@ const PAGES = ["phone-port", "phone-port-se", "ipad11-land"].filter(wanted);
 const PRODUCT = "com.jerryyu.shengji.board.newyear";
 /** Each drawn board: the page's ground, how long its corner widget plays, and whether that leaves it changed. */
 const BOARDS = {
-  newyear: { ground: "rgb(71, 10, 17)", ms: 1700, changes: true },
+  newyear: { ground: "rgb(71, 10, 17)", ms: 2760, changes: true },
   market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
   koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
 };

@@ -134,10 +134,10 @@ describe("a tap on the felt", () => {
       await draw(game({ phase: "round_end", round_result: { winner_team: 0 } }));
       const turns = follow();
       show(game({ phase: "deal" }));
-      vi.advanceTimersByTime(1699);
+      vi.advanceTimersByTime(2759);
       expect([turns, unlit()]).toEqual([[], 0]);
       vi.advanceTimersByTime(20_000);
-      expect([turns, unlit()]).toEqual([[1700], 0]);
+      expect([turns, unlit()]).toEqual([[2760], 0]);
     });
   });
 

@@ -168,6 +168,9 @@ class Session:
                 "ladder": False,
                 "top_up": False,
             },
+            "saved_ladder_off_control_calibration": json.loads(
+                Path(__file__).with_name("c2_controls.json").read_bytes()
+            ),
             "bar": {
                 "percentile": "linear p99",
                 "candidate_mid_min": 1000,

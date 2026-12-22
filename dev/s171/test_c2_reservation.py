@@ -34,6 +34,10 @@ def test_frozen_binding_reaches_inventory(link, tmp_path, monkeypatch):
     assert packet["binding"]["policies"] == list(link.policies)
     assert packet["binding"]["pairs"] == 54
     assert packet["compute"]["region"] == "iad"
+    calibration = packet["saved_ladder_off_control_calibration"]
+    assert calibration["windows"] == 12 and calibration["phase_samples"]["bury"] == 88
+    for case in calibration["rates"].values():
+        assert sum(case["either"].values()) == pytest.approx(1.0)
     workload = packet["workload"]
     assert workload["read_attempts_max"] == 3 and workload["upload_before_arms_s"] == 240
     assert workload["order"] == fly.arm_ids(PLAN.token, 54)

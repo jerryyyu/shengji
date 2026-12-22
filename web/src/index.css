@@ -3676,6 +3676,21 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     padding: 6px 14px;
   }
 
+  /* a joiner's line keeps to the gap between the side seats' cards and their
+     tags. Too long for it, the line wraps from the left, so its dot stands
+     beside its first word and the pill is as full as the words allow. */
+  .table-screen .toast.at-table:has(> .toast-dot) {
+    max-width: calc(2 * (var(--side-out) - var(--trick-cw)) - 4 * var(--space-s));
+    text-align: start;
+    text-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .toast.at-table > .toast-dot {
+    align-self: flex-start;
+    margin-top: 4.5px;
+  }
+
   /* chat sits in the header, beside the menu button, clear of the hand
      (the extra class outranks the base rule later in the file) */
   .table-screen .chat-launch {

@@ -51,7 +51,6 @@ describe("no emoji as decoration", () => {
     "components/ReplayView.tsx ◀": [1, "replay transport: the familiar media marks players already read"],
     "components/ReplayView.tsx ▶": [1, "replay transport: the familiar media marks players already read"],
     "components/ReplayView.tsx ⏭": [1, "replay transport: the familiar media marks players already read"],
-    "guides/interactive.ts ▶": [1, "the guide's play mark, the same media mark as the replay controls"],
   };
   // the stars are named because Unicode versions disagree on whether they are pictographic
   const PICTO = /\p{Extended_Pictographic}|[\u2605\u2606\u2700-\u27BF]|\uFE0F/gu;

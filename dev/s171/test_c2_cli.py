@@ -198,7 +198,7 @@ def test_publication_before_provision_and_inside_cleanup(cli, tmp_path, monkeypa
     assert all(not conf.exists() for conf in events)
 
 
-@pytest.mark.parametrize("fault", ["none", "busy", "queue", "release", "hold", "occupied", "host", "duplicate"])
+@pytest.mark.parametrize("fault", ["none", "busy", "queue", "release", "hold", "occupied", "host", "duplicate", "retired"])
 def test_timing_admission(tmp_path, monkeypatch, fault):
     import json
 
@@ -206,13 +206,15 @@ def test_timing_admission(tmp_path, monkeypatch, fault):
 
     token = "a" * 64
     row = {"id": dispatch.NAME, "state": "released", "sha": token, "kind": "benchmark", "launcher": str(dispatch.SCRIPT)}
-    hosts = {"cloud": [row], "ultra": []}
+    hosts = {"fly": [row], "ultra": [{"state": "running"}]}
     if fault == "busy":
-        hosts["ultra"].append({"state": "running"})
+        hosts["fly"].append({"state": "running"})
     if fault == "queue":
         row["sha"] = "b" * 64
+    if fault == "retired":
+        hosts["cloud"] = hosts.pop("fly")
     if fault == "duplicate":
-        hosts["cloud"].append(row)
+        hosts["fly"].append(row)
     if fault == "hold":
         (tmp_path / "READOUT.HOLD").touch()
     if fault == "occupied":
@@ -227,3 +229,23 @@ def test_timing_admission(tmp_path, monkeypatch, fault):
     else:
         with pytest.raises(ValueError):
             dispatch.admission(tmp_path, queue, token)
+
+
+@pytest.mark.parametrize("foreign", ["scripts", "shengji", "benchmark"])
+def test_foreign_import_rejected_before_claim(tmp_path, monkeypatch, foreign):
+    import c2_dispatch as dispatch
+    import scripts
+    import shengji
+    from scripts import ladder_capacity_bench
+
+    server = dispatch.SCRIPT.parents[2] / "server"
+    monkeypatch.setattr(dispatch, "BASE", tmp_path)
+    monkeypatch.setattr(scripts, "__path__", [str(server / "scripts")])
+    dispatch.check_imports()
+    if foreign == "benchmark":
+        monkeypatch.setattr(ladder_capacity_bench, "__file__", str(tmp_path / "ladder_capacity_bench.py"))
+    else:
+        monkeypatch.setattr(scripts if foreign == "scripts" else shengji, "__path__", [str(tmp_path)])
+    with pytest.raises(ValueError, match="foreign timing"):
+        dispatch.main("execute")
+    assert not list(tmp_path.iterdir())

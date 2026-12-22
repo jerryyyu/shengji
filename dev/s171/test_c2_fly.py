@@ -150,13 +150,13 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
         self = drain_guest.__self__
         policy = arm.policy
         report = _busy_report(policy == "pooled")
-        report.update(run_id=self.dest.name, clock_offset=0)
+        report.update(run_id=self.dest.name, clock_offset=0.020)
         (output / "report.json").write_text(json.dumps(report))
         self.stopped = True
-        self.end = self.start
+        self.end = [(26_000_000, 40_000_000)] * 3
         return 0
 
-    monkeypatch.setattr(fly.Transfer, "clock", lambda self: [(-100, 100)] * 3)
+    monkeypatch.setattr(fly.Transfer, "clock", lambda self: [(0, 14_000_000)] * 3)
     monkeypatch.setattr(c2_busy, "drive", drive)
     policies = ("served", "pooled")
     session = fly.Session(PLAN, root, fake)
@@ -197,6 +197,7 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
         return
     result = fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies)
     assert result["timing_bars_met"]
+    assert result["clock_gap_ns"] == dict.fromkeys(fly.arm_ids(PLAN.token, fly.PAIRS), -12_000_000)
     assert result["guest"] == {
         "machine": fake.machine["id"],
         "region": fake.machine["region"],

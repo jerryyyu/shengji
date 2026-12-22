@@ -208,12 +208,19 @@ class Transfer:
         return offset
 
     @staticmethod
-    def offset(samples: list[tuple[int, int]]) -> float:
+    def estimate(samples: list[tuple[int, int]]) -> tuple[float, int]:
+        """Signed intersection width. A small negative gap allows a host clock correction."""
+        if any(lo > hi for lo, hi in samples):
+            raise ValueError("invalid clock bracket")
         low = max(pair[0] for pair in samples)
         high = min(pair[1] for pair in samples)
-        if not 0 <= high - low <= 200_000_000:
+        if not -100_000_000 <= high - low <= 200_000_000:
             raise ValueError("ambiguous clock offset")
-        return (low + high) / 2e9
+        return (low + high) / 2e9, high - low
+
+    @staticmethod
+    def offset(samples: list[tuple[int, int]]) -> float:
+        return Transfer.estimate(samples)[0]
 
     def fetch_log(self, room: str, target: Path) -> str:
         if room not in self.pending or target.name != f"{room}.jsonl" or os.path.lexists(target):
@@ -273,8 +280,10 @@ def _read_arm(output: Path, pin: str) -> dict[str, Any]:
     if report["run_id"] != output.name or clock["run_id"] != output.name:
         raise ValueError("wrong reserved arm")
     probes = _clock_bounds(clock["start_ns"]) + _clock_bounds(clock["end_ns"])
-    if type(report["clock_offset"]) not in (float, int) or Transfer.offset(probes) != report["clock_offset"]:
+    offset, gap = Transfer.estimate(probes)
+    if type(report["clock_offset"]) not in (float, int) or offset != report["clock_offset"]:
         raise ValueError("clock offset mismatch")
+    report["clock_gap_ns"] = gap
     return report
 
 
@@ -297,7 +306,9 @@ def compare(root: Path, pins: dict[str, str], *, token: str, pairs: int, policie
         check_readout(root)
         reports.append(_read_arm(root / name, pins[name]))
     check_readout(root)
-    return import_module("c2_busy").busy_tails(reports, baseline=policies[0], candidate=policies[1])
+    result = import_module("c2_busy").busy_tails(reports, baseline=policies[0], candidate=policies[1])
+    result["clock_gap_ns"] = {r["run_id"]: r["clock_gap_ns"] for r in reports}
+    return result
 
 
 if __name__ == "__main__":

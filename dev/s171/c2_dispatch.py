@@ -14,8 +14,11 @@ from c2_cli import FlyCLI, elapsed
 from c2_fly import Plan
 from c2_remote import TimingStage
 from c2_transfer import _payload, check_readout
+import scripts
+import shengji
+from scripts import ladder_capacity_bench
 
-NAME = "codex-s217-fly-v1"
+NAME = "codex-s217-fly-v2"
 BASE = Path.home() / "fleet" / NAME
 QUEUE = Path.home() / ".claude/jobs/68f9c8bd/tmp/fl-pilot/tools/fleet_queue.json"
 SCRIPT = Path(__file__).resolve()
@@ -94,19 +97,30 @@ def admission(base: Path, queue: Path, token: str) -> None:
     if _payload(base / "launcher.RELEASE").decode().split()[0] != token:
         raise ValueError("wrong RELEASE")
     hosts = json.loads(_payload(queue))["hosts"]
-    rows = hosts["cloud"]
+    rows = hosts.get("fly", [])
     expected = {"id": NAME, "state": "released", "sha": token, "kind": "benchmark", "launcher": str(SCRIPT)}
     if not rows or rows[0].get("blocked_on") or rows[0].get("filler"):
         raise ValueError("timing queue unavailable")
     if (
         any(rows[0].get(k) != v for k, v in expected.items())
-        or any(r["state"] == "running" for group in hosts.values() for r in group)
+        or any(r["state"] == "running" for r in rows)
         or any(r["id"] == NAME or r.get("sha") == token for r in rows[1:])
     ):
         raise ValueError("timing queue unavailable")
 
 
+def check_imports() -> None:
+
+    server = SCRIPT.parents[2] / "server"
+    for package in (scripts, shengji):
+        if {Path(path).resolve() for path in package.__path__} != {server / package.__name__}:
+            raise ValueError("foreign timing package: " + package.__name__)
+    if Path(ladder_capacity_bench.__file__).resolve() != server / "scripts/ladder_capacity_bench.py":
+        raise ValueError("foreign timing benchmark")
+
+
 def main(action: str) -> None:
+    check_imports()
     os.umask(0o077)
     raw = _payload(BASE / "inputs.json")
     cfg = json.loads(raw)
@@ -129,6 +143,9 @@ def main(action: str) -> None:
         raise ValueError("unknown timing action")
     admission(BASE, QUEUE, token)
     (BASE / "attempt").mkdir()
+    with (BASE / "supervisor.log").open("xb") as log:
+        os.dup2(log.fileno(), 1)
+        os.dup2(log.fileno(), 2)
     link = stage.bind(BASE / "dispatch-cli")
     session = link.session
     session.publisher = lambda: publish(session.transport, stage.plan.image, pin, root=stage.root)

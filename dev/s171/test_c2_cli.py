@@ -66,13 +66,17 @@ def test_spawned_client_uses_pinned_cli_and_arm_deadline(cli, tmp_path, monkeypa
     import c2_remote
     from c2_fly import Session
     from c2_watch import guarded
-    from test_c2_fly import PLAN
+    from test_c2_fly import PLAN, Fake
     from test_c2_watch import Guest
 
     root = tmp_path / "work"
     root.mkdir()
-    session = Session(PLAN, root, cli)
-    session.machine = "abcdef123456"
+    session = Session(PLAN, root, Fake())
+    published = []
+    session.publisher = lambda: published.append(session.app)
+    session.provision()
+    assert published == [APP]
+    session.transport = cli
     monkeypatch.setattr(c2_remote, "arm_inputs", lambda _: ({}, ("served", "pooled")))
     link = c2_remote.PrivateLink(session, tmp_path, ("served", "pooled"))
     link.end = elapsed() + 10

@@ -33,7 +33,7 @@ import math
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
@@ -46,7 +46,7 @@ from ..api import chat_filter
 from ..api.accounts import RateLimiter, client_ip
 from . import keys, ratings
 from .config import LadderSettings, load
-from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, table_config
+from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, house_id, table_config
 from .store import Bot, GameRow, LadderStore, NameTaken
 from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
 from .view import SPEC_VERSION
@@ -55,7 +55,7 @@ from .watch import round_listing, watch_round
 BODY_MAX = 4 * 1024
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{2,31}")
 DESCRIPTION_MAX = 280
-RESERVED_NAMES = frozenset(("random", "standard", "r56", "house", "admin"))
+RESERVED_NAMES = frozenset(("random", "heuristic", "standard", "r56", "house", "admin"))
 REGISTRATIONS_PER_DAY = 10
 DAY = 86400
 TAG_SECRET_FILE = "ladder_tag_secret"
@@ -412,10 +412,10 @@ async def rotate_key(bot_id: str, request: Request) -> dict[str, object]:
     return {"bot": {"id": bot.id, "name": bot.name}, "api_key": new_key}
 
 
-def _placement(store: LadderStore, bot_id: str) -> dict[str, Any]:
+def _placement(store: LadderStore, bot_id: str, house: Sequence[str] = ()) -> dict[str, Any]:
     # The published rank changes only on a fit. A builder can see a
     # finished game's progress immediately, even before the first fit.
-    board = ratings.leaderboard(store)
+    board = ratings.leaderboard(store, house)
     entry = next((row for row in board["bots"] if row["id"] == bot_id), None)
     rounds, partners = store.rated_exposure(bot_id)
     pinned = bot_id in ratings.ANCHORS
@@ -434,7 +434,7 @@ async def me(request: Request) -> dict[str, object]:
     ladder.limit(ladder.limits.other, bot.id)
     forfeits, until = await ladder.db(partial(ladder.store.forfeits, bot.id))
     strikes = await ladder.db(partial(ladder.store.strike_count, bot.id, int(ladder.now()) - DAY))
-    placement = await ladder.db(partial(_placement, ladder.store, bot.id))
+    placement = await ladder.db(partial(_placement, ladder.store, bot.id, _house_ids(ladder)))
     return {"bot": _bot_json(bot),
             **{k: placement[k] for k in ("page_url", "rank", "rounds", "partners", "placement_needed", "placement_target")},
             "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused or until is not None},
@@ -442,12 +442,16 @@ async def me(request: Request) -> dict[str, object]:
             "strikes_24h": strikes, "forfeits_24h": forfeits, "forfeit_cooldown_until": until}
 
 
-def _profile(store: LadderStore, bot_id: str, engine: str | None) -> dict[str, Any]:
+def _house_ids(ladder: Ladder) -> list[str]:
+    return [house_id(p) for p in ladder.mm.seated_policies()]
+
+
+def _profile(store: LadderStore, bot_id: str, engine: str | None, *, house: Sequence[str]) -> dict[str, Any]:
     bot = store.bot(bot_id)
     if bot is None or bot.status != "active":
         raise ApiError(404, "not_found", "no public bot with that id")
     return {"bot": {"id": bot.id, "name": bot.name, "house": bot.kind == "house"},
-            **_placement(store, bot_id), "games": store.recent_games(bot_id, engine=engine),
+            **_placement(store, bot_id, house), "games": store.recent_games(bot_id, engine=engine),
             "history": store.rating_history(bot_id)}
 
 
@@ -456,7 +460,7 @@ async def profile(bot_id: str, request: Request, *, current_engine: bool = False
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     engine = ladder.mm.engine if current_engine else None
-    result = await ladder.db(partial(_profile, ladder.store, bot_id, engine))
+    result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=_house_ids(ladder)))
     result["playing_now"] = any(table.status == "active" and any(seat.bot_id == bot_id for seat in table.seats)
                                 for table in ladder.mm.tables.values())
     return result
@@ -615,7 +619,7 @@ async def info(request: Request) -> dict[str, Any]:
 async def leaderboard(request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
-    return await ladder.db(partial(ratings.leaderboard, ladder.store))
+    return await ladder.db(partial(ratings.leaderboard, ladder.store, _house_ids(ladder)))
 
 
 @router.post("/admin/bots/{bot_id}/ban")

@@ -402,7 +402,7 @@ def test_shutdown_during_the_search_brake_releases_the_idle_worker(tmp_path, che
 
 def test_registration_refuses_house_names():
     from shengji.ladder.routes import ApiError, _name
-    for name in ("House R56", "house standard", "Housebot", "random"):
+    for name in ("House R56", "house standard", "Housebot", "random", "Heuristic", "House Heuristic"):
         with pytest.raises(ApiError):
             _name({"name": name})
     assert _name({"name": "My Bot"}) == "My Bot"

@@ -128,7 +128,7 @@ def test_ladder_board_only_at_the_enabled_entry(tmp_path, monkeypatch):
     (tmp_path / "ladder.html").write_text("<title>ladder</title>")
     monkeypatch.setattr(routes, "LADDER", None)
     entries = ("/ladder", "/ladder/", "/ladder/start", "/ladder/start/", "/ladder/bots/b_abcdef012345", "/ladder/bots/h_random",
-               "/ladder/bots/h_standard", "/ladder/bots/h_r56")
+               "/ladder/bots/h_standard", "/ladder/bots/h_r56", "/ladder/bots/h_heuristic")
     for path in (*entries, "/ladder.html"):
         assert client.get(path).status_code == 404
     monkeypatch.setattr(routes, "LADDER", object())

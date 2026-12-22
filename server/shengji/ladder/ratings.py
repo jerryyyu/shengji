@@ -255,24 +255,51 @@ def refit(store: LadderStore) -> int | None:
         return None
 
 
-def _entry(rank: int | None, row: RatingRow, bot: Bot) -> dict[str, Any]:
+def _entry(rank: int | None, row: RatingRow | None, bot: Bot, *, exposure: tuple[int, int] = (0, 0)) -> dict[str, Any]:
+    """A board row; ``row`` None is a house bot no fit has rated yet, listed
+    with no rating."""
+    if row is None:
+        return {"rank": None, "id": bot.id, "name": bot.name, "rating": None, "se": None, "ci95": None,
+                "rounds": exposure[0], "partners": exposure[1], "provisional": True, "house": True, "pinned": False}
     return {"rank": rank, "id": bot.id, "name": bot.name, "rating": round(row.rating, 1), "se": round(row.se, 1),
             "ci95": [round(row.rating - Z95 * row.se, 1), round(row.rating + Z95 * row.se, 1)],
             "rounds": row.rounds, "partners": row.partners, "provisional": row.provisional,
             "house": bot.kind == "house", "pinned": bot.id in ANCHORS}
 
 
-def leaderboard(store: LadderStore) -> dict[str, Any]:
+def _unfitted(store: LadderStore, bot: Bot) -> tuple[RatingRow | None, tuple[int, int]]:
+    """A house bot missing from the newest fit: an anchor at its pinned
+    rating, any other with no rating until a fit includes it."""
+    rounds, partners = store.rated_exposure(bot.id)
+    if bot.id in ANCHORS:
+        return RatingRow(bot_id=bot.id, rating=ANCHORS[bot.id], se=0.0, rounds=rounds, partners=partners,
+                         provisional=False), (rounds, partners)
+    return None, (rounds, partners)
+
+
+def leaderboard(store: LadderStore, house: Iterable[str] = ()) -> dict[str, Any]:
     """The newest fit as the public board: ranked bots by rating, then the
-    provisional ones unranked. Names and numbers only; a bot's tags and
-    keys never leave the store."""
+    provisional ones unranked. The house bots in ``house`` (the ones the
+    server seats) are listed even when no fit includes them: an anchor at
+    its pinned rating, ranked; any other as provisional with no rating.
+    Names and numbers only; a bot's tags and keys never leave the store."""
     latest = store.latest_fit()
+    rows: list[tuple[RatingRow | None, Bot, tuple[int, int]]] = []
+    if latest is not None:
+        rows = [(r, b, (0, 0)) for r, b in store.fit_ratings(latest.id) if b.status == "active"]
+    listed = {b.id for _, b, _ in rows}
+    for bot_id in dict.fromkeys(house):
+        bot = store.bot(bot_id)
+        if bot_id not in listed and bot is not None and bot.kind == "house" and bot.status == "active":
+            row, exposure = _unfitted(store, bot)
+            rows.append((row, bot, exposure))
+    rows.sort(key=lambda rb: (rb[0] is None or rb[0].provisional, rb[0] is None,
+                              -(rb[0].rating if rb[0] is not None else 0.0), rb[1].name.lower(), rb[1].id))
+    ranked = sum(1 for r, _, _ in rows if r is not None and not r.provisional)
+    bots = [_entry(i + 1 if i < ranked else None, r, b, exposure=e) for i, (r, b, e) in enumerate(rows)]
     if latest is None:
-        return {"bots": [], "fit": None}
-    rows = sorted(((r, b) for r, b in store.fit_ratings(latest.id) if b.status == "active"),
-                  key=lambda rb: (rb[0].provisional, -rb[0].rating, rb[1].name.lower(), rb[1].id))
-    ranked = sum(1 for r, _ in rows if not r.provisional)
+        return {"bots": bots, "fit": None}
     gauge = json.loads(latest.gauge)
-    return {"bots": [_entry(i + 1 if i < ranked else None, r, b) for i, (r, b) in enumerate(rows)],
+    return {"bots": bots,
             "fit": {"at": latest.at, "rounds": latest.n_rounds, "anchors": gauge["anchors"],
                     "banker": {k: round(v, 1) for k, v in gauge["banker"].items()}}}

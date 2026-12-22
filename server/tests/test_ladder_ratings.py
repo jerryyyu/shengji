@@ -224,6 +224,71 @@ def test_an_empty_store_has_no_fit_and_an_empty_board(tmp_path):
         ("h_r56", 1059.0, 0), ("h_standard", 1000.0, 0)]
 
 
+HOUSE = ["h_random", "h_heuristic", "h_standard", "h_r56"]
+
+
+def _all_house(store: LadderStore) -> None:
+    _house(store)
+    store.ensure_house_bot(bot_id="h_heuristic", name=NAMES["heuristic"], policy="heuristic")
+
+
+def test_before_any_fit_the_board_lists_the_anchors_ranked_and_other_house_bots_new(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+    store.create_bot(bot_id="b_x", name="X", description="", reg_tag=f"{1:016x}", key_hash=f"{1:064x}")
+    board = ratings.leaderboard(store, [*HOUSE, "b_x", "h_absent"])
+    assert board["fit"] is None
+    assert [(b["rank"], b["id"], b["rating"], b["provisional"], b["pinned"]) for b in board["bots"]] == [
+        (1, "h_r56", 1059.0, False, True), (2, "h_standard", 1000.0, False, True),
+        (None, "h_heuristic", None, True, False), (None, "h_random", None, True, False)]
+    assert all(b["house"] and b["rounds"] == 0 for b in board["bots"])
+    assert board["bots"][0]["ci95"] == [1059.0, 1059.0] and board["bots"][2]["ci95"] is None
+    # only the bots the server seats: none listed, none shown
+    assert ratings.leaderboard(store) == {"bots": [], "fit": None}
+    assert [b["id"] for b in ratings.leaderboard(store, ["h_random"])["bots"]] == ["h_random"]
+
+
+def test_a_fit_that_left_out_a_seated_house_bot_lists_it_new_after_the_fitted_rows(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+    _league(store, games=60)
+    ratings.refit(store)
+    fitted = ratings.leaderboard(store)
+    board = ratings.leaderboard(store, HOUSE)
+    assert board["fit"] == fitted["fit"] and board["bots"][:-1] == fitted["bots"]
+    assert "h_heuristic" not in {b["id"] for b in fitted["bots"]}
+    assert board["bots"][-1] == {"rank": None, "id": "h_heuristic", "name": "House Heuristic", "rating": None,
+                                 "se": None, "ci95": None, "rounds": 0, "partners": 0, "provisional": True,
+                                 "house": True, "pinned": False}
+
+
+def test_the_ladder_board_and_house_pages_show_every_seated_house_bot_before_any_game(tmp_path, monkeypatch):
+    from shengji.ladder.model_worker import ModelWorker
+    from tests.ladder_routes_helpers import SETTINGS
+    monkeypatch.setattr(ModelWorker, "offers", lambda self, policy: True)
+
+    async def main() -> None:
+        env = Env(tmp_path, settings=replace(SETTINGS, house=("heuristic", "standard", "r56")))
+        await env.start()
+        try:
+            board = (await env.call("GET", "/leaderboard")).json()
+            assert board["fit"] is None
+            assert [(b["rank"], b["name"]) for b in board["bots"]] == [
+                (1, "House R56"), (2, "House Standard"), (None, "House Heuristic"), (None, "House Random")]
+            for entry in board["bots"]:
+                page = (await env.call("GET", f"/bots/{entry['id']}")).json()
+                assert page["bot"] == {"id": entry["id"], "name": entry["name"], "house": True}
+                assert page["standing"] == entry and page["rank"] == entry["rank"]
+                assert page["games"] == [] and page["playing_now"] is False
+            assert (await env.call("GET", "/bots/h_smart")).status_code == 404
+            info = (await env.call("GET", "/info")).json()
+            assert info["house"] == ["heuristic", "standard", "r56"]
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
 def test_a_fit_is_written_whole_and_only_the_newest_are_kept(tmp_path):
     store = LadderStore(tmp_path / "ladder.db")
     _house(store)

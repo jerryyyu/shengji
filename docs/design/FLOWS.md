@@ -616,7 +616,7 @@ after the usual hold or on Next round. The final card stays. Leave returns to th
 No live spectator session, human queue, native entry or lobby link.
 Games from earlier server versions stay listed; a round opens only if playing its log again gives the recorded result.
 Every ladder page has its own tab title (a bot's name, a replay's teams or round) and canonical link, and stays out of search.
-After a bot forfeits, its game goes on at the same deal pace to the end, autoplayed; those rounds never join the live round counts.
+A forfeit ends the game at once, with no winner; the list names who forfeited, and the last finished round has no Next round.
 
 ## Watching a table (Jerry 2026-11-26: "The spectate flow looks great in the video, let's build it")
 Behind the server's `SPECTATE_ENABLED`, or for the accounts its `SPECTATE_ACCOUNTS` lists (a tester before

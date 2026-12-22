@@ -8,8 +8,10 @@ Every ``tick`` (``tick_s``) seats the queued remote bots that sent a request
 within ``seen_window_s`` and are not already at a table, at most
 ``max_tables`` matches in all:
 
-- bots are taken in a random order and each joins the first forming table
-  holding no bot that shares a network with it, else opens a new one. Two
+- bots are taken in waiting order (``waiting``): those that have not played
+  yet first, then by how long they have waited. Each opens a table while one
+  is free; the rest join the emptiest forming table holding no bot that
+  shares a network with them, so bots meet only when tables are short. Two
   bots share a network when any of their owner tags match: the /24 (/48)
   they registered from, or one they sent a request from within the last
   ``REQ_META_DAYS`` days (stored and seen live; both expire on that window,
@@ -127,6 +129,15 @@ class Entry:
     reg_tag: str | None = None
     req_tags: dict[str, int] = field(default_factory=dict)
     cooldown_until: int = 0
+    # its place in line: whether it has finished a round, and since when it waits
+    played: bool = False
+    since: float = 0.0
+
+    def back(self, now: float) -> None:
+        """Heard from again: a bot away for long joins the end of the line."""
+        if now - self.seen > KEEP_PLACE_S:
+            self.since = now
+        self.seen = now
 
     def tags(self, today: int) -> set[str]:
         out = {t for t, day in self.req_tags.items() if day >= today - REQ_META_DAYS}
@@ -158,6 +169,8 @@ class NetworkFull(Exception):
 
 
 NETWORK_SLOTS = 3
+# a bot silent for no longer than this, a server restart included, keeps its place in line
+KEEP_PLACE_S = 300.0
 
 
 class Matchmaker:
@@ -212,7 +225,9 @@ class Matchmaker:
             log.info("ladder pending games voided at startup n=%d", voided)
         for bot in await db(self.store.queued_bots):
             reg, req = await db(partial(self.store.owner_tag_days, bot.id))
-            entry = Entry(bot.id, bot.name, seen=float(bot.last_seen_at or 0), reg_tag=reg, req_tags=req)
+            played, since = await db(partial(self.store.last_played, bot.id))
+            entry = Entry(bot.id, bot.name, seen=float(bot.last_seen_at or 0), reg_tag=reg, req_tags=req,
+                          played=played, since=since)
             if self._live(entry) and self._full(entry):
                 await self._set_want(bot.id, want=False)
             else:
@@ -342,7 +357,10 @@ class Matchmaker:
             if current is None or current.status != "active":
                 raise KeyError("inactive bot")
             reg, req = await self.runtime.db()(partial(self.store.owner_tag_days, bot.id))
-            entry = self.queue.get(bot.id) or Entry(bot.id, bot.name, seen=self.now())
+            entry = self.queue.get(bot.id)
+            if entry is None:
+                played, _ = await self.runtime.db()(partial(self.store.last_played, bot.id))
+                entry = Entry(bot.id, bot.name, seen=self.now(), played=played, since=self.now())
             entry.reg_tag = reg
             for tag, day in req.items():
                 entry.req_tags[tag] = max(day, entry.req_tags.get(tag, day))
@@ -351,7 +369,7 @@ class Matchmaker:
                     await self._unqueue(bot.id)
                 raise NetworkFull
             await self._set_want(bot.id, want=True)
-            entry.seen = self.now()
+            entry.back(self.now())
             self.queue[bot.id] = entry
 
     async def _leave(self, bot_id: str) -> None:
@@ -383,7 +401,7 @@ class Matchmaker:
         today = self._today()
         if self._live(entry) and tag in entry.tags(today) and tag in entry.req_tags:
             if heartbeat:
-                entry.seen = self.now()
+                entry.back(self.now())
             entry.req_tags[tag] = max(entry.req_tags[tag], today)
             return
         await self._shielded(self._refresh(bot_id, tag, heartbeat=heartbeat))
@@ -400,7 +418,7 @@ class Matchmaker:
                 # Drop only future matchmaking. A seated bot must still answer.
                 await self._unqueue(bot_id)
             elif heartbeat:
-                entry.seen = self.now()
+                entry.back(self.now())
 
     async def ban(self, bot_id: str, reason: str) -> int:
         return await self._shielded(self._ban(bot_id, reason))
@@ -506,25 +524,35 @@ class Matchmaker:
         return (sum(1 for t in itertools.chain(self.tables.values(), self._failed.values()) if _is_model(t))
                 + sum(1 for plan, _ in self._unsettled.values() if any(p in MODEL_POLICIES for _, p in plan.house)))
 
+    def waiting(self) -> list[Entry]:
+        """The bots that may be seated now, first in line first."""
+        now = self.now()
+        ready = [e for e in self.queue.values() if e.cooldown_until <= now and self._live(e) and not self._busy(e.bot_id)]
+        return sorted(ready, key=lambda e: (e.played, e.since))
+
+    def position(self, bot_id: str) -> int | None:
+        """The bot's place in line, from 1; None while it is not waiting."""
+        if self.paused:
+            return None
+        return next((i for i, e in enumerate(self.waiting(), 1) if e.bot_id == bot_id), None)
+
     def plan(self) -> list[Plan]:
         """Choose this tick's new tables and reserve their bots. Synchronous:
         nothing can seat a bot between the check and the reservation."""
         if self.paused:
             return []
         free = self.settings.max_tables - len(self.tables) - len(self._failed) - self._forming
-        now, today = self.now(), self._today()
-        ready = [e for e in self.queue.values()
-                 if e.cooldown_until <= now and now - e.seen <= self.settings.seen_window_s and not self._busy(e.bot_id)]
-        self.rng.shuffle(ready)
+        ready, today = self.waiting(), self._today()
         tags = {e.bot_id: e.tags(today) for e in ready}
         groups: list[list[Entry]] = []
         for entry in ready:
-            home = next((g for g in groups
-                         if len(g) < 4 and not any(tags[entry.bot_id] & tags[o.bot_id] for o in g)), None)
-            if home is not None:
-                home.append(entry)
-            elif len(groups) < free:
+            if len(groups) < free:
                 groups.append([entry])
+                continue
+            homes = [g for g in groups if len(g) < 4 and not any(tags[entry.bot_id] & tags[o.bot_id] for o in g)]
+            if homes:
+                fewest = min(map(len, homes))
+                self.rng.choice([g for g in homes if len(g) == fewest]).append(entry)
         models = self._model_tables()
         plans = []
         for group in groups:
@@ -550,18 +578,23 @@ class Matchmaker:
                                          house=True)
         return Plan(seats=tuple(s for s in seats if s is not None), house=tuple(house))
 
+    async def _release_ended(self) -> None:
+        """A failed write may have committed. Release only the games known to
+        be terminal, preserving failures that arrive during the read."""
+        async with self.gate:
+            pending = set(self._failed)
+            active = await self.runtime.db()(self.store.active_game_ids)
+            for game_id in pending.difference(active):
+                table = self._failed.pop(game_id, None)
+                if table is not None:
+                    self._line_up(table)
+
     async def tick(self) -> list[LadderTable]:
         """Settle any activation left unknown, then form and start this
         tick's tables: each row is written ``pending``, then admitted or
         voided under ``gate`` (``_admit``)."""
         if self._failed:
-            # A failed write may have committed. Release only the games known
-            # to be terminal, preserving failures that arrive during the read.
-            async with self.gate:
-                pending = set(self._failed)
-                active = await self.runtime.db()(self.store.active_game_ids)
-                for game_id in pending.difference(active):
-                    self._failed.pop(game_id, None)
+            await self._release_ended()
         started = await self._settle()
         for plan in self.plan():
             table = await self._form(plan)
@@ -692,9 +725,18 @@ class Matchmaker:
                 self._failed[table.game_id] = table
             if table.status == "finished":
                 self._finished_since_fit += 1
+                self._line_up(table)
         self.recent[table.game_id] = table
         while len(self.recent) > RECENT_TABLES:
             self.recent.popitem(last=False)
+
+    def _line_up(self, table: LadderTable) -> None:
+        """Send a finished game's bots to the end of the line. A bot whose
+        game another seat's forfeit ended in the first round keeps its place."""
+        for seat, info in enumerate(table.seats):
+            entry = None if info.house else self.queue.get(info.bot_id)
+            if entry is not None and (table.rounds_done or seat in table.forfeited):
+                entry.played, entry.since = True, self.now()
 
     # ----------------------------------------------------------- health
     def health(self) -> dict[str, object]:

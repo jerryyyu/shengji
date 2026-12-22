@@ -23,7 +23,7 @@ from shengji.ladder.config import R56_BOT, LadderSettings
 from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, QueuePaused, engine_digest
 from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, ActionRow, LadderStore
 from shengji.ladder.table import LadderTable, LoopClock, Runtime
-from tests.ladder_routes_helpers import ADMIN, SETTINGS, Env, answer_until
+from tests.ladder_routes_helpers import ADMIN, ONE_TABLE, SETTINGS, TWO_TABLES, Env, answer_until
 from tests.test_ladder_routes import _req
 from tests.ladder_table_helpers import VirtualClock, inline_db, settle
 
@@ -48,8 +48,10 @@ def test_no_two_bots_sharing_a_network_ever_sit_at_one_table(tmp_path):
             "b5": {"c"}, "b6": {"c"}, "b7": {"d"}, "b8": {"d", "e"}, "b9": {"e"}, "b10": {"f"}}
     seat_of_b5: set[int] = set()
     for seed in range(200):
-        mm = _mm(tmp_path, seed, max_tables=20)
+        mm = _mm(tmp_path, seed, max_tables=5)
         _queue(mm, tags)
+        for entry in mm.queue.values():
+            entry.since = mm.rng.random()
         plans = mm.plan()
         placed = [b for p in plans for b in p.remote]
         assert sorted(placed) == sorted(tags), seed
@@ -62,8 +64,12 @@ def test_no_two_bots_sharing_a_network_ever_sit_at_one_table(tmp_path):
     assert seat_of_b5 == {0, 1, 2, 3}
 
 
-def test_four_bots_of_distinct_networks_share_one_table_and_one_network_fills_four(tmp_path):
-    mm = _mm(tmp_path, 1)
+def test_bots_share_a_table_only_when_tables_are_short_and_never_within_a_network(tmp_path):
+    mm = _mm(tmp_path, 1, max_tables=4)
+    _queue(mm, {f"b{i}": {f"n{i}"} for i in range(4)})
+    assert [p.remote for p in mm.plan()] == [["b0"], ["b1"], ["b2"], ["b3"]]
+
+    mm = _mm(tmp_path, 1, max_tables=1)
     _queue(mm, {f"b{i}": {f"n{i}"} for i in range(4)})
     [plan] = mm.plan()
     assert not plan.house and sorted(plan.remote) == ["b0", "b1", "b2", "b3"]
@@ -224,7 +230,7 @@ async def _held_tick(env: Env) -> tuple[asyncio.Future[list[LadderTable]], Gate]
 @pytest.mark.parametrize("change", ["pause", "leave", "network"])
 def test_a_table_planned_before_a_pause_a_leave_or_a_shared_network_never_starts(tmp_path, change):
     async def main() -> None:
-        env = await Env(tmp_path).start()
+        env = await Env(tmp_path, settings=TWO_TABLES).start()
         try:
             await env.queued("Ann", "198.51.100.1")
             [running] = await env.ladder.mm.tick()
@@ -262,7 +268,7 @@ def test_a_table_planned_before_a_pause_a_leave_or_a_shared_network_never_starts
 
 def test_request_tags_expire_after_the_window_in_the_store_and_the_queue(tmp_path):
     async def main() -> None:
-        env = await Env(tmp_path).start()
+        env = await Env(tmp_path, settings=ONE_TABLE).start()
         try:
             await env.register("Ann", "10.1.1.1")
             assert (await env.call("GET", "/bots/me", bot="Ann", ip="10.2.2.2")).status_code == 200
@@ -270,7 +276,7 @@ def test_request_tags_expire_after_the_window_in_the_store_and_the_queue(tmp_pat
             await env.queued("Bob", "10.2.2.9")
             mm = env.ladder.mm
             plans = mm.plan()
-            assert len(plans) == 2
+            assert [len(p.remote) for p in plans] == [1]
             mm._reserved.clear()
             mm._forming = 0
             stored = env.store.owner_tags(env.ids["Ann"])
@@ -598,7 +604,7 @@ def test_a_tag_that_becomes_effective_during_activation_waits_for_it(tmp_path, h
     Ann calls from S: the request waits for the admission, so at publication
     the plan still holds."""
     async def main() -> None:
-        env = await Env(tmp_path).start()
+        env = await Env(tmp_path, settings=ONE_TABLE).start()
         try:
             await env.queued("Ann", "198.51.100.1")
             await env.queued("Bob", "203.0.113.1")
@@ -646,7 +652,7 @@ def test_an_expired_shared_tag_renewed_before_admission_keeps_the_bots_apart(tmp
     while the table's row is being written, before its admission: the
     admission refuses to seat both."""
     async def main() -> None:
-        env = await Env(tmp_path).start()
+        env = await Env(tmp_path, settings=ONE_TABLE).start()
         try:
             await env.queued("Ann", "198.51.100.1")
             await env.queued("Bob", "203.0.113.1")
@@ -674,7 +680,7 @@ def test_an_expired_shared_tag_renewed_before_admission_keeps_the_bots_apart(tmp
     asyncio.run(main())
 
 
-def test_a_forfeited_game_frees_the_slot_after_committing_the_full_replay(tmp_path):
+def test_a_forfeit_frees_the_slot_at_once_and_its_replay_is_public(tmp_path):
     async def main() -> None:
         env = await Env(tmp_path).start()
         try:
@@ -682,11 +688,12 @@ def test_a_forfeited_game_frees_the_slot_after_committing_the_full_replay(tmp_pa
             mm = env.ladder.mm
             [table] = await mm.tick()
             await env.drive(lambda: bool(table.forfeited))
+            at = env.clock.now()
             await env.drive(lambda: table.game_id not in mm.tables)
-            assert table.status == "finished" and mm.health()["tables"] == 0
+            assert env.clock.now() == at and table.status == "finished" and mm.health()["tables"] == 0
             replay = await env.call("GET", f"/games/{table.game_id}/replay")
             assert replay.status_code == 200
-            assert len(replay.json()["rounds"]) == table.game.round_no > 1
+            assert replay.json()["rounds"] == [] and replay.json()["game"]["result"]["forfeited"]
             await env.queued("Bob", "203.0.113.1")
             [other] = await mm.tick()
             assert other.game_id != table.game_id

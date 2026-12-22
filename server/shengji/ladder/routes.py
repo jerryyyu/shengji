@@ -437,7 +437,8 @@ async def me(request: Request) -> dict[str, object]:
     placement = await ladder.db(partial(_placement, ladder.store, bot.id, _house_ids(ladder)))
     return {"bot": _bot_json(bot),
             **{k: placement[k] for k in ("page_url", "rank", "rounds", "partners", "placement_needed", "placement_target")},
-            "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused or until is not None},
+            "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused or until is not None,
+                      "position": ladder.mm.position(bot.id) if until is None else None},
             "games": [t.game_id for t, _ in ladder.mm.seated(bot.id)],
             "strikes_24h": strikes, "forfeits_24h": forfeits, "forfeit_cooldown_until": until}
 
@@ -561,7 +562,8 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
         if row is None or row.status != "finished":
             raise ApiError(404, "not_found", "no replayable finished game with that id")
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
-        return {"players": names, "rounds": round_listing(row, ladder.store.rounds(game_id))}
+        gone = [names[seat] for seat in (row.result or {}).get("forfeited", [])]
+        return {"players": names, "rounds": round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone}
 
     return await ladder.db(listing)
 

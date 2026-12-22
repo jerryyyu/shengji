@@ -1,5 +1,6 @@
 // Runs the interaction suites end to end.
-//   node e2e/run.mjs ci     the scripted-socket suites (matrix, phases, actions, client, watch, collection, figures, menus): needs only web/dist
+//   node e2e/run.mjs ci     the scripted-socket suites (matrix, phases, actions, client, watch, collection, figures, menus): needs only web/dist;
+//                         and boards, on a build of its own with the stand-in board
 //   node e2e/run.mjs full   those, then the live flows against a game server it starts
 //   node e2e/run.mjs flows  the live flows alone
 // `full` needs a Python with the server's dependencies: PY=/path/to/python
@@ -56,6 +57,17 @@ if (mode !== "flows") {
   rc |= run("collection.mjs", { BASE: base });
   rc |= run("figures.mjs", { BASE: base });
   rc |= run("menus.mjs", { BASE: base });
+  // the served build has no board to draw, so the boards suite makes one that does, apart from web/dist
+  if (!process.env.BASE) {
+    const out = path.join(HERE, ".build/boards");
+    const vite = path.join(WEB, "node_modules/.bin/vite");
+    const made = spawnSync(vite, ["build", "--outDir", out, "--emptyOutDir", "--logLevel", "error"], {
+      cwd: WEB, stdio: "inherit", env: { ...process.env, VITE_BOARD_STAND_IN: "1" } });
+    const port = await freePort();
+    kids.push(spawn(vite, ["preview", "--outDir", out, "--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: WEB, stdio: "ignore", detached: true }));
+    const own = `http://127.0.0.1:${port}/`;
+    rc |= made.status === 0 && (await up(own)) ? run("boards.mjs", { BASE: own }) : 1;
+  }
 }
 if (mode === "full" || mode === "flows") {
   let base = process.env.BASE;

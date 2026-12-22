@@ -34,7 +34,8 @@ function existingPages(): string[] {
     if (!existsSync(dir)) continue;
     if (existsSync(join(dir, "index.html"))) out.push(`${base}/index.html`);
     for (const name of readdirSync(dir)) {
-      if (existsSync(join(dir, name, "index.html"))) out.push(`${base}/${name}/index.html`);
+      if (name.endsWith(".md")) out.push(`${base}/${name}`);
+      else if (existsSync(join(dir, name, "index.html"))) out.push(`${base}/${name}/index.html`);
     }
   }
   return out;

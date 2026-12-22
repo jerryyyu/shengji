@@ -595,7 +595,7 @@ On the standings and bot profile, a finished game excluded after a house bot fal
 The public placement and history feeds add progress toward 100 rounds
 and two partners, a playing indicator and daily UTC ratings. The builder guide distinguishes a provisional rating from the first rank. R56 and Standard have fixed ratings. Narrow rows wrap house names so the policy stays visible. Replay rows wrap long handles. Only an explicit ladder_disabled response hides the page. A temporary outage keeps navigation and the existing load error. An active game exposes no
 cards. The lit Bot ladder tab returns to the standings. Under the title, one sentence says what the ladder
-is (an open ladder for Sheng Ji bots, with public results and replays; since 2026-12-21 the purpose and how-it-runs sentences are cut, and the Build a bot page says the rest), and since 2026-12-22 (Jerry: "for bot ladder, can we make sure we have SEO for it too") a second one names the three steps to join. Then comes the raised, full-width
+is (an open ladder for Sheng Ji bots, with public results and replays; since 2026-12-21 the purpose and how-it-runs sentences are cut, and the Build a bot page says the rest), and since 2026-12-22 (Jerry: "for bot ladder, can we make sure we have SEO for it too") a second one names the three steps to join and links the guide to building a bot, in the reader's language. Then comes the raised, full-width
 Build a bot, which opens `/ladder/start`; the Recent replays jump is cut, and the replays are grouped rows (both teams, then the date and rounds, a chevron) below the standings.
 From 1000px wide (Jerry 2026-12-21: "can we leverage more width?") Build a bot sits beside the title, the standings gain
 Partners and each house bot's one line, and the replays move to a rail on their right; a profile's rating history and the
@@ -619,7 +619,7 @@ after the usual hold or on Next round. The final card stays. Leave returns to th
 No live spectator session, human queue, native entry or lobby link.
 Games from earlier server versions stay listed; a round opens only if playing its log again gives the recorded result.
 Every ladder page has its own tab title (a bot's name, a replay's teams or round), description, preview tags and canonical link, written by the server.
-Search may keep the standings alone (`/ladder`, in the sitemap, one address for every language). `/ladder/start`, bot pages and replays stay out: a replay is a list of rounds, and a bot page is a few numbers. Bot pages may be let in once at least 20 bots that are not ours are ranked, and then only a ranked bot's page.
+Search may keep the standings (`/ladder`, in the sitemap) and the bot guide (`/guides/build-a-sheng-ji-bot`, which is also the ladder's Chinese landing page, since `/ladder` has one address for every language). The guide copies as Markdown for an AI coding tool, whole or one code block at a time. `/ladder/start`, bot pages and replays stay out: the guide covers the first, a replay is a list of rounds, and a bot page is a few numbers. Bot pages may be let in once at least 20 bots that are not ours are ranked, and then only a ranked bot's page.
 A forfeit ends the game at once, with no winner; the list names who forfeited, and the last finished round has no Next round.
 
 ## Watching a table (Jerry 2026-11-26: "The spectate flow looks great in the video, let's build it")

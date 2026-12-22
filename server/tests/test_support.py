@@ -285,6 +285,7 @@ def test_the_ladder_standings_are_in_search_and_stay_the_one_automated_play_exce
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [e.text or "" for e in ET.fromstring(site.get("/sitemap.xml").content).findall("s:url/s:loc", ns)]
     assert [loc for loc in locs if "/ladder" in loc] == ["https://playshengji.com/ladder"]
+    assert sum(loc.endswith("/guides/build-a-sheng-ji-bot") for loc in locs) == 3
     llms = site.get("/llms.txt").text
     assert "The one exception is the bot ladder (https://playshengji.com/ladder)" in llms
     assert "https://playshengji.com/ladder/start" in llms

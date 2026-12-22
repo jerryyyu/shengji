@@ -6,9 +6,10 @@ import { describe, expect, it } from "vitest";
 import { APP_STORE_URL, SITE_ORIGIN } from "../siteOrigin";
 import { DiagramError, esc, renderBlock, type Lang } from "./cards";
 import { inline, plain, render } from "./markdown";
+import { BOT_GUIDE_PATH } from "../site/links";
 import { RULES_PATHS } from "../site/pages";
 import { TOC_JS } from "../site/tocCurrent";
-import { CONTENT_DIRS, GUIDE_CSS, GUIDE_DIRS, HREFLANGS, LANGS, alternateLinks, buildSite, earlyToken, type Source } from "./site";
+import { CONTENT_DIRS, GUIDE_CSS, GUIDE_DIRS, HREFLANGS, LANGS, SITE_AUTHOR, alternateLinks, buildSite, earlyToken, type Source } from "./site";
 import { CAMPAIGN_TOKEN_MAX } from "../appStore";
 import { CALCULATOR_SLUG } from "./calculator";
 import { PUZZLE_HUB } from "./puzzle";
@@ -37,6 +38,8 @@ const slugs = sources().filter((s) => s.path.startsWith("en/")).map((s) => s.pat
 /** Guides written in English only (`langs: en`): no zh page, no zh-Hans alternate. */
 const englishOnly = new Set(sources().filter((s) => /^langs: en$/m.test(s.text)).map((s) => s.path.slice(3, -3)));
 const translated = slugs.filter((s) => !englishOnly.has(s));
+/** The one guide the site signs itself. */
+const BOT_GUIDE = "build-a-sheng-ji-bot";
 const slugOf = (p: string) => p.replace(/^zh(-hant)?\//, "").replace(/^guides\/?/, "").replace(/\/?index\.html$/, "");
 /** A built page's language, from its path under web/public/. */
 const langOf = (p: string): Lang => (p.startsWith("zh-hant/") ? "hant" : p.startsWith("zh/") ? "zh" : "en");
@@ -88,7 +91,8 @@ describe("the committed guide pages", () => {
     for (const base of Object.values(GUIDE_DIRS)) {
       for (const name of readdirSync(join(PUBLIC, base))) {
         if (name === "index.html") continue;
-        expect(built.has(`${base}/${name}/index.html`), `${base}/${name}`).toBe(true);
+        const file = name.endsWith(".md") ? name : `${name}/index.html`;
+        expect(built.has(`${base}/${file}`), `${base}/${name}`).toBe(true);
       }
     }
   });
@@ -157,8 +161,11 @@ describe("each page's metadata", () => {
   it("names an author and dates on every guide's Article, and shows the byline", () => {
     for (const [p, html] of guidePages) {
       const article = ld(html)["@graph"][0];
-      expect(article.author, p).toEqual({ "@type": "Person", name: "Jerry Yu" });
-      expect(html, p).toMatch(/<p class="byline">(By |作者：)Jerry Yu · (Updated|更新于|更新於) \d{4}-\d{2}-\d{2}<\/p>/);
+      const site = slugOf(p) === BOT_GUIDE;
+      expect(article.author, p).toEqual(site
+        ? { "@type": "Organization", name: "Sheng Ji 升级", url: `${SITE_ORIGIN}/` } : { "@type": "Person", name: "Jerry Yu" });
+      const byline = /<p class="byline">(?:By |作者：)(.+) · (?:Updated|更新于|更新於) \d{4}-\d{2}-\d{2}<\/p>/.exec(html);
+      expect(byline?.[1], p).toBe(site ? SITE_AUTHOR : "Jerry Yu");
       expect(article.dateModified, p).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(html, p).toContain(`${article.dateModified}`);
       // datePublished is the first-publish date from the source, not the last edit
@@ -229,7 +236,7 @@ describe("each page's metadata", () => {
   });
 
   it("loads no script or stylesheet from anywhere; only designated interactive pages run an inline script beside the contents list's", () => {
-    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", "underrated-card-games", ...slugs.filter((s) => s.startsWith("tough-"))];
+    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", "underrated-card-games", BOT_GUIDE, ...slugs.filter((s) => s.startsWith("tough-"))];
     for (const [p, html] of pages) {
       const scripts = html.match(/<script(?![^>]*application\/ld\+json)[^>]*>/g) ?? [];
       const inline = Number(scripted.some((s) => p.includes(`/${s}/`))) + Number(html.includes('class="site-side"'));
@@ -247,6 +254,41 @@ describe("each page's metadata", () => {
       expect(html.split('name="apple-itunes-app"').length - 1, p).toBe(1);
       expect(html, p).toContain(tag);
     }
+  });
+});
+
+describe("the bot guide", () => {
+  const texts = LANGS.map((l) => [l, built.get(`${GUIDE_DIRS[l]}/${BOT_GUIDE}/index.html`)!] as const);
+
+  it("and the ladder link each other, in the reader's language, and each hub lists it", () => {
+    for (const [lang, html] of texts) {
+      const locale = { en: "en", zh: "zh-Hans", hant: "zh-Hant" } as const;
+      const path = BOT_GUIDE_PATH[locale[lang]];
+      expect(`${path.slice(1)}/index.html`).toBe(`${GUIDE_DIRS[lang]}/${BOT_GUIDE}/index.html`);
+      expect(/<article[\s\S]*<\/article>/.exec(html)![0]).toContain('href="/ladder"');
+      expect(built.get(`${GUIDE_DIRS[lang]}/index.html`)).toContain(`href="${path}"`);
+    }
+  });
+
+  it("shows code as written, escaped, with its look on no other page", () => {
+    expect(render('```python\nif a < b: print("**x**")\n```\n', "en").html)
+      .toBe('<pre class="code"><code>if a &lt; b: print(&quot;**x**&quot;)</code></pre>');
+    for (const [p, html] of pages) expect(html.includes("pre.code"), p).toBe(slugOf(p) === BOT_GUIDE);
+  });
+
+  it("copies as Markdown that sends an AI to the repo's own files, with no figure source or site-relative link", () => {
+    for (const [lang, html] of texts) {
+      const path = `/${GUIDE_DIRS[lang]}/${BOT_GUIDE}`;
+      const md = built.get(`${path.slice(1)}.md`)!;
+      expect(html).toContain(`data-copy="${path}.md"`);
+      for (const file of ["README.md", "SPEC.md"]) expect(md).toContain(`https://raw.githubusercontent.com/jerryyyu/open-shengji/main/${file}`);
+      expect(md).toContain(`Source: ${SITE_ORIGIN}${path}\n`);
+      expect(md).toContain("class MyBot:");
+      expect(md).not.toMatch(/```cards|\]\(\/|^slug:/m);
+      const blocks = html.match(/<pre class="code">/g)!.length;
+      expect(html.match(/class="copy"/g)).toHaveLength(blocks);
+    }
+    expect(built.get("llms.txt")).toContain(`${SITE_ORIGIN}/guides/${BOT_GUIDE}.md`);
   });
 });
 
@@ -446,10 +488,12 @@ describe("FAQPage guides", () => {
     for (const [p, html] of faq) {
       const node = ld(html)["@graph"].find((n) => n["@type"] === "FAQPage")!;
       const qs = node.mainEntity as { name: string; acceptedAnswer: { text: string } }[];
-      const h3 = [...html.matchAll(/<h3 id="[^"]+">([^<]+\?)<\/h3>\n<p>/g)].map((m) => m[1]);
+      const h3 = [...html.matchAll(/<h3 id="[^"]+">([^<]+[?？])<\/h3>\n<p>/g)].map((m) => m[1]);
       expect(qs.map((q) => q.name), p).toEqual(h3);
       expect(qs.length, p).toBeGreaterThanOrEqual(3);
-      for (const q of qs) expect(q.acceptedAnswer.text.length, `${p}: ${q.name}`).toBeGreaterThan(40);
+      // a Chinese answer says as much in about half the characters
+      const least = langOf(p) === "en" ? 40 : 20;
+      for (const q of qs) expect(q.acceptedAnswer.text.length, `${p}: ${q.name}`).toBeGreaterThan(least);
     }
   });
 

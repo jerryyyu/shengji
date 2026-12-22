@@ -16,8 +16,8 @@ from typing import Any
 
 from c2_cleanup import arm_cleanup
 from c2_cli import READ_ATTEMPTS, UPLOAD_SECONDS, FlyCLI, elapsed, retry_read
-from c2_phase import DRAWS, SEED
 from c2_image import R57, check_guest_inputs, verify_guest
+from c2_phase import DRAWS, SEED
 from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
 from c2_watch import check_launch_hold, guarded
 from shengji.luna.benchmark_readout_receipt import run_once
@@ -397,7 +397,7 @@ class Session:
                 handlers.callback(signal.signal, sig, old)
             return self._run(collect, prepare=prepare)
 
-    def _run(self, collect: Callable[[str, str, float], str], *, prepare: Callable[[], None] | None) -> str:
+    def _preflight(self) -> None:
         self.remaining()
         if isinstance(self.transport, FlyCLI) or self.guest is not None:
             if self.guest is None:
@@ -410,6 +410,9 @@ class Session:
         if isinstance(self.transport, FlyCLI) and not self.reservation_pin:
             raise ValueError("missing reviewed reservation")
         check_readout(self.root)
+
+    def _run(self, collect: Callable[[str, str, float], str], *, prepare: Callable[[], None] | None) -> str:
+        self._preflight()
         self.check_region()
         self.root.mkdir(mode=0o700)
         if self.app in _names(self.read_inventory("apps", "list", "--org", "personal", "--json")):

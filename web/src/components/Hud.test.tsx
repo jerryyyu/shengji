@@ -5,6 +5,7 @@ import { DUR } from "../motion";
 import { SHORT_VIEWPORT } from "../phoneLayout";
 import type { GameState, Notice, StatePlayer } from "../protocol";
 import Hud from "./Hud";
+import * as auth from "../auth";
 import { TOAST_MS, clearToast, currentToast, heldToastKey, releaseHeldToast, showToast } from "../toast";
 import { setLanguageChoice } from "../i18n";
 import { applyPlay, newRound } from "../offline/engine/round";
@@ -566,6 +567,27 @@ describe("points pop", () => {
     }
   });
 
+  it("updates the points display without rendering the rest of the HUD on each frame", () => {
+    vi.useFakeTimers();
+    const useAuth = vi.spyOn(auth, "useAuth");
+    const view = render(makeState());
+    try {
+      view.rerender(makeState({ attacker_points: 40 }));
+      useAuth.mockClear();
+      act(() => vi.advanceTimersByTime(48));
+      const score = Number(view.host.querySelector(".points-big")?.textContent);
+      expect(score).toBeGreaterThan(0);
+      expect(score).toBeLessThan(40);
+      expect(useAuth).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(DUR.count));
+      expect(view.host.querySelector(".points-big")?.textContent).toBe("40");
+    } finally {
+      view.unmount();
+      useAuth.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("shows no float under reduced motion", () => {
     const mm = window.matchMedia;
     window.matchMedia = ((q: string) => ({ matches: q.includes("reduce"), media: q })) as unknown as typeof window.matchMedia;
@@ -700,4 +722,28 @@ describe("the header holds the game's state only", () => {
       expect(css).not.toContain(gone);
     }
   });
+});
+
+it("updates trump and the named watcher on deal snapshots", () => {
+  clearToast();
+  const watchers = { count: 1, told: 0, joined: [], named: ["Robin"] };
+  const state = makeState({ phase: "deal", watchers });
+  const view = render(state);
+  try {
+    expect(view.host.querySelector(".trump-chip")?.textContent).toBe("No trump yet");
+    act(() => view.host.querySelector<HTMLButtonElement>(".watchers-chip")?.click());
+    expect(currentToast()?.text).toContain("Robin");
+    act(() => clearToast());
+    view.rerender({
+      ...state,
+      watchers: { ...watchers, named: ["Casey"] },
+      current_declaration: { seat: 1, cards: ["H2"] },
+    });
+    expect(view.host.querySelector(".trump-chip")?.textContent).toBe("♥2");
+    act(() => view.host.querySelector<HTMLButtonElement>(".watchers-chip")?.click());
+    expect(currentToast()?.text).toContain("Casey");
+  } finally {
+    view.unmount();
+    act(() => clearToast());
+  }
 });

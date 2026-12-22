@@ -5,7 +5,7 @@
 import { act, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Hand from "./Hand";
+import Hand, { type HandRects } from "./Hand";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -20,6 +20,22 @@ function mount() {
 }
 const cards = () => [...host.querySelectorAll<HTMLElement>(".hand .card")];
 const hand = (codes: string[]) => codes.map((code, id) => ({ id, code }));
+
+it("expires a departed flight origin even on a snapshot with an identical remaining hand", () => {
+  mount();
+  const rects: { current: HandRects } = { current: new Map() };
+  const show = (codes: string[]) => act(() => root.render(
+    <Hand hand={hand(codes)} selected={new Set()} selectable rects={rects} onToggle={vi.fn()} />
+  ));
+  show(["S5", "H7"]);
+  show(["S5"]);
+  expect(rects.current.get(1)?.departed).toBe(true);
+  show(["S5"]);
+  expect(rects.current.has(1)).toBe(false);
+  expect(rects.current.get(0)?.departed).toBe(false);
+  show(["D9"]);
+  expect(rects.current.get(0)?.code).toBe("D9");
+});
 
 it("memoized hand cards still update on selection, selectability and hand changes", () => {
   const onToggle = vi.fn();

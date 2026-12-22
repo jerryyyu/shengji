@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { GameState, Notice } from "../protocol";
 import { RANKS } from "../protocol";
 import { DUR, prefersReducedMotion } from "../motion";
@@ -19,25 +19,29 @@ import { shownTrump } from "../dealTrump";
 import { displayName, t, useT } from "../i18n";
 
 export function TrumpChip({ state }: { state: GameState }) {
-  const t = useT();
   const trump = shownTrump(state);
-  if (!trump) return <span className="chip trump-chip none">{t("table.noTrumpYet")}</span>;
-  if (trump.suit === "NT" || trump.suit === null) {
+  return <TrumpDisplay rank={trump?.rank ?? null} suit={trump?.suit ?? null} />;
+}
+
+const TrumpDisplay = memo(function TrumpDisplay({ rank, suit }: { rank: string | null; suit: string | null }) {
+  const t = useT();
+  if (rank === null) return <span className="chip trump-chip none">{t("table.noTrumpYet")}</span>;
+  if (suit === "NT" || suit === null) {
     return (
       <span className="chip trump-chip">
         <span className="trump-suit nt">{t("table.nt")}</span>
-        <span className="trump-rank">{trump.rank}</span>
+        <span className="trump-rank">{rank}</span>
       </span>
     );
   }
-  const red = trump.suit === "H" || trump.suit === "D";
+  const red = suit === "H" || suit === "D";
   return (
     <span className="chip trump-chip">
-      <span className={`trump-suit ${red ? "red" : "black"}`}>{SUIT_SYMBOL[trump.suit] ?? trump.suit}</span>
-      <span className="trump-rank">{trump.rank}</span>
+      <span className={`trump-suit ${red ? "red" : "black"}`}>{SUIT_SYMBOL[suit] ?? suit}</span>
+      <span className="trump-rank">{rank}</span>
     </span>
   );
-}
+});
 
 /** The notice and message on the table now, once told, so a remount of the
  *  table (How to play and back) tells neither again while it stands.
@@ -202,13 +206,12 @@ const EYE = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6
 
 /** Beside ⋯ while anyone watches the table: an eye and the count. A tap
  *  tells who, as the toast does. */
-function WatchersChip({ watchers }: { watchers: GameState["watchers"] }) {
+function WatchersChip({ n, name }: { n: number; name: string | undefined }) {
   const t = useT();
-  const n = watchers?.count ?? 0;
-  if (n < 1 || !watchers) return null;
+  if (n < 1) return null;
   return (
     <button type="button" className="chip watchers-chip" aria-label={t("table.watching", { n })}
-            onClick={() => showToast(watchersLine(watchers.named, n), { info: true })}>
+            onClick={() => showToast(watchersLine(name ? [name] : [], n), { info: true })}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={EYE} /></svg>
       <span className="watchers-n">{n}</span>
     </button>
@@ -238,6 +241,29 @@ function PointsPop({ points }: { points: number }) {
   return <span className="points-pop" key={pop.n} aria-hidden="true">+{pop.gain}</span>;
 }
 
+// Keep the count-up frames in the changing number so the rest of the HUD stays still.
+function PointsValue({ points }: { points: number }) {
+  const shownPoints = Math.round(useCountUp(points, { snapDown: true }));
+  // The new score is a new box, otherwise WebKit can keep the old width.
+  return <span className="points-big" key={shownPoints}>{shownPoints}</span>;
+}
+
+const PointsChip = memo(function PointsChip({ points, attackers, us }: {
+  points: number; attackers: 0 | 1 | null; us: 0 | 1;
+}) {
+  const t = useT();
+  return (
+    <span className={`chip points-chip${attackers === null ? "" : ` team${attackers}${attackers === us ? " attack-us" : " attack-them"}`}`}
+          title={attackers === null ? t("table.pointsAttackers")
+            : attackers === us ? t("table.pointsOurs") : t("table.pointsTheirs")}>
+      <span className={`points-dot${attackers === null ? "" : ` t${attackers}`}`} aria-hidden="true" />
+      <PointsValue points={points} />
+      <span className="points-target">/80</span>
+      <PointsPop points={points} />
+    </span>
+  );
+});
+
 /** Index of a level in RANKS, so a level can roll like a number. */
 function rankIndex(level: string): number {
   const i = (RANKS as readonly string[]).indexOf(level);
@@ -246,7 +272,7 @@ function rankIndex(level: string): number {
 
 /** A team's level. It rolls up through the ranks it passes and pulses gold
  *  when the team climbs (or wins a game); a reset to a lower level snaps. */
-function LevelChip({ team, level, gamesWon, word }: {
+const LevelChip = memo(function LevelChip({ team, level, gamesWon, word }: {
   team: 0 | 1; level: string; gamesWon: number;
   /** "Us" or "Them": the team in words, so it never rests on its colour. */
   word: "Us" | "Them";
@@ -274,11 +300,11 @@ function LevelChip({ team, level, gamesWon, word }: {
       <span className="team-word">{word === "Us" ? t("common.us") : t("common.them")}</span> <span className="level-value">{shown}</span>
     </span>
   );
-}
+});
 
 /** The games score, your team first, once either team has won a game: the
  *  table never ends, so this is the running tally of the session. */
-export function GamesChip({ us, them }: { us: number; them: number }) {
+export const GamesChip = memo(function GamesChip({ us, them }: { us: number; them: number }) {
   const t = useT();
   if (us + them === 0) return null;
   return (
@@ -286,7 +312,7 @@ export function GamesChip({ us, them }: { us: number; them: number }) {
       <span aria-hidden="true">{t("table.gamesChip", { us, them })}</span>
     </span>
   );
-}
+});
 
 /** Distance in layout px from `el`'s left edge to `frame`'s, along offsetParents.
  *  Layout coordinates, so a table drawn a quarter turn round measures the same. */
@@ -355,9 +381,6 @@ function modeWord(mode: Mode, guest: boolean, joined: boolean): "Ranked" | "Unra
 
 /** `practice` is offline play on this device; it defaults to the page's mode. */
 export default function Hud({ state, practice = OFFLINE }: { state: GameState; practice?: boolean }) {
-  const t = useT();
-  const barRef = useRef<HTMLDivElement | null>(null);
-  useStripWidth(barRef);
   useTableToasts(state);
   useWatcherToast(state);
   const mode = gameMode(state, practice);
@@ -367,45 +390,58 @@ export default function Hud({ state, practice = OFFLINE }: { state: GameState; p
   const account = useAuth().status;
   const guest = state.guest === true || account === "out" || account === "off";
   useTookSeatToast(state, guest);
-  const shownPoints = Math.round(useCountUp(state.attacker_points, { snapDown: true }));
   const us = myTeam(state);
   const them = (1 - us) as 0 | 1;
-  const attackers = attackingTeam(state);
+
+  const trump = shownTrump(state);
+  return <HudStrip
+    room={state.room} mode={modeWord(mode, guest, state.joined_round === true)} ranked={mode === "ranked"}
+    guest={guest} practice={practice} nearby={nearby} linkDot={nearby && nb ? <nb.NearbyLinkDot state={state} /> : null}
+    allowJoiners={!state.joining_you ? state.allow_joiners : undefined} opener={state.opener === state.you}
+    us={us} ourLevel={state.levels[us]} theirLevel={state.levels[them]}
+    ourGames={state.games_won[us]} theirGames={state.games_won[them]}
+    trumpRank={trump?.rank ?? null} trumpSuit={trump?.suit ?? null}
+    points={state.attacker_points} attackers={attackingTeam(state)}
+    watcherCount={state.watchers?.count ?? 0} watcherName={state.watchers?.named[0]}
+  />;
+}
+
+// The room still observes every snapshot for toasts; cards arriving in a deal
+// do not change the strip's display values.
+const HudStrip = memo(function HudStrip({
+  room, mode, ranked, guest, practice, nearby, linkDot, allowJoiners, opener,
+  us, ourLevel, theirLevel, ourGames, theirGames, trumpRank, trumpSuit,
+  points, attackers, watcherCount, watcherName,
+}: {
+  room: string; mode: ReturnType<typeof modeWord>; ranked: boolean; guest: boolean;
+  practice: boolean; nearby: boolean; linkDot: ReactNode; allowJoiners: boolean | undefined; opener: boolean;
+  us: 0 | 1; ourLevel: string; theirLevel: string; ourGames: number; theirGames: number;
+  trumpRank: string | null; trumpSuit: string | null; points: number; attackers: 0 | 1 | null;
+  watcherCount: number; watcherName: string | undefined;
+}) {
+  const barRef = useRef<HTMLDivElement | null>(null);
+  useStripWidth(barRef);
 
   return (
     <div className="hud">
       <div className="hud-bar" ref={barRef}>
-        {/* game state only: the table's code, the settings and Leave live in the ⋯ menu */}
         {/* the bar's layout places the groups by position; a nearby table's link dot sits here */}
-        <div className="hud-group">{nearby && nb ? <nb.NearbyLinkDot state={state} /> : null}</div>
+        <div className="hud-group">{linkDot}</div>
 
         <div className="hud-group">
-          {/* your team first */}
-          <LevelChip team={us} word="Us" level={state.levels[us]} gamesWon={state.games_won[us]} />
-          <TrumpChip state={state} />
-          <LevelChip team={them} word="Them" level={state.levels[them]} gamesWon={state.games_won[them]} />
-          <GamesChip us={state.games_won[us]} them={state.games_won[them]} />
+          <LevelChip team={us} word="Us" level={ourLevel} gamesWon={ourGames} />
+          <TrumpDisplay rank={trumpRank} suit={trumpSuit} />
+          <LevelChip team={us === 0 ? 1 : 0} word="Them" level={theirLevel} gamesWon={theirGames} />
+          <GamesChip us={ourGames} them={theirGames} />
         </div>
 
         <div className="hud-group">
-          {/* "35/80": the dot's colour says whose points, grey before a banker */}
-          <span className={`chip points-chip${attackers === null ? "" : ` team${attackers}${attackers === us ? " attack-us" : " attack-them"}`}`}
-                title={attackers === null ? t("table.pointsAttackers")
-                  : attackers === us ? t("table.pointsOurs") : t("table.pointsTheirs")}>
-            <span className={`points-dot${attackers === null ? "" : ` t${attackers}`}`} aria-hidden="true" />
-            {/* keyed so a new score is a new box: WebKit would keep the old width */}
-            <span className="points-big" key={shownPoints}>{shownPoints}</span>
-            <span className="points-target">/80</span>
-            <PointsPop points={state.attacker_points} />
-          </span>
-          <WatchersChip watchers={state.watchers} />
-          {/* a guest is never rated, so its leave sheet speaks of no ranking even at a ranked table;
-              Allow joiners is at every table that takes joiners (the frame carries it), ranked or casual */}
-          <HudMenu room={state.room} mode={modeWord(mode, guest, state.joined_round === true)} ranked={mode === "ranked"} guest={guest} offline={practice} nearby={nearby}
-                   allowJoiners={!state.joining_you ? state.allow_joiners : undefined}
-                   opener={state.opener === state.you} />
+          <PointsChip points={points} attackers={attackers} us={us} />
+          <WatchersChip n={watcherCount} name={watcherName} />
+          <HudMenu room={room} mode={mode} ranked={ranked} guest={guest} offline={practice} nearby={nearby}
+                   allowJoiners={allowJoiners} opener={opener} />
         </div>
       </div>
     </div>
   );
-}
+});

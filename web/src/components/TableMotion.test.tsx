@@ -168,6 +168,9 @@ it("reads only the lifted card at transition end and flies from its new position
   try {
     act(() => card.click());
     expect(card.classList.contains("selected")).toBe(true);
+    // A settled selection updates flight origins without measuring slot positions.
+    expect(handReads.filter(e => e.matches(".hand-slot"))).toHaveLength(0);
+    expect(handReads).toContain(card);
     lift = 18;
     handReads.length = 0;
 
@@ -252,6 +255,27 @@ it("snapshots each hand transform once before reflow writes and preserves a runn
 
 describe("deal arrival", () => {
   const arrivals = () => reflows().filter((c) => c.opts.fill === "backwards");
+
+  it("leaves an unchanged hand in flight on other seats' deals and records the landing", () => {
+    const deal = { phase: "deal", hand: HAND.slice(0, 3) } as const;
+    const view = renderTable(makeState({ phase: "deal", hand: [] }));
+    view.rerender(makeState(deal));
+    const reads: Element[] = [];
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      if (this.matches(".hand, .hand-slot, .hand-slot .card")) reads.push(this);
+      return fakeRect.call(this);
+    });
+    view.rerender(makeState({ ...deal, hand: deal.hand.map(c => ({ ...c })),
+      players: [0, 1, 2, 3].map(seat => ({ ...player(seat), cards_left: seat === 1 ? 6 : 5 })) }));
+    expect(reads).toEqual([]);
+    expect(arrivals()).toHaveLength(3);
+    (arrivals()[0].anim as unknown as { onfinish: () => void }).onfinish();
+    expect(reads).toEqual([arrivals()[0].el.querySelector(".card")]);
+    reads.length = 0;
+    view.rerender(makeState({ ...deal, hand: [...deal.hand].reverse() }));
+    expect(reads.length).toBeGreaterThan(0);
+    view.unmount();
+  });
 
   it("flies each dealt card from the table into its slot", () => {
     const view = renderTable(makeState({ phase: "deal", hand: [] }));

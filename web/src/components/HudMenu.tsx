@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useMenuKeys } from "../useMenuKeys";
 import { usePresence } from "../usePresence";
 import { usePopLayer } from "../popLayer";
@@ -28,7 +28,7 @@ import { useT } from "../i18n";
  *  Keyboard: Enter or Space on `⋯` opens it with focus on the first row,
  *  ArrowUp and ArrowDown move between rows (wrapping), Home and End go to
  *  the ends, and Escape closes it and returns focus to `⋯`. */
-export default function HudMenu({ room, mode, ranked = false, guest = false, offline = OFFLINE, nearby = false, allowJoiners, opener = true }: {
+export default memo(function HudMenu({ room, mode, ranked = false, guest = false, offline = OFFLINE, nearby = false, allowJoiners, opener = true }: {
   room: string; ranked?: boolean; offline?: boolean;
   /** A nearby table: offline, with its code and Allow joiners. */
   nearby?: boolean;
@@ -178,4 +178,4 @@ export default function HudMenu({ room, mode, ranked = false, guest = false, off
       ) : null}
     </div>
   );
-}
+});

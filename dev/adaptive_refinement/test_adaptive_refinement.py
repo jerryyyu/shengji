@@ -265,7 +265,7 @@ def test_cached_belief_proposal_uses_zero_extra_trunk_forwards_and_flips_close_d
     assert totals["errors"] == 0
 
 
-def test_resolved_decision_draws_zero_extra_worlds_and_matches_base_r56():
+def test_resolved_decision_draws_zero_extra_worlds_and_matches_base_release():
     rnd = _midgame_lead_state()
     seat = rnd.turn
     belief_base = _CountingBeliefModel(_tiny_belief_model())
@@ -339,7 +339,7 @@ def test_exact_stage_is_skipped_and_untouched():
     bot = _make_served_bot(
         lambda wi, act, w: 0.0, worlds=4, candidates=4, belief_model=belief, exact_lead_endgame=True
     )
-    # Mark exact skip directly as served R56 does for exact-eligible endgames.
+    # Mark exact skip directly as the served bot does for exact-eligible endgames.
     bot._leaf_greedy_exact_skipped = True
     wrapped = wrap_with_adaptive_refinement(bot, AdaptiveRefinementConfig(extra_rounds=3))
     action = wrapped.decide_play(copy.deepcopy(rnd), seat)
@@ -435,7 +435,7 @@ def test_deepcopy_wrapped_play_bot_isolates_totals():
 
 def test_duel_arm_config_and_validation_guards():
     assert ARMS == ("contender_w256", "contender_w256_lcc32")
-    assert SCHEMA == "adaptive-refinement-paired-duel-v1"
+    assert SCHEMA == "adaptive-refinement-paired-duel-v2"
     c1 = arm_config("contender_w256")
     c2 = arm_config("contender_w256_lcc32")
     assert c1.lead_confirm_k == 0 and c1.extra_rounds == 3
@@ -484,7 +484,7 @@ def test_combined_arm_reader_requires_completed_lead_confirmation_batch(monkeypa
                 "deal_key": key_for_seed(seed),
                 "play_cap": refinement_duel.PLAY_CAP,
                 "ex_levels": 0.0,
-                "plays": ([("ex", 0, 0, [], 0.1)] if m == 0 else []) + [("def", 1, 0, [], 0.1)],
+                "plays": ([("ex", "search", 64, 0, 0.1)] if m == 0 else []) + [("def", "search", 64, 0, 0.1)],
             }
             for m in (0, 1)
         ]
@@ -495,10 +495,11 @@ def test_combined_arm_reader_requires_completed_lead_confirmation_batch(monkeypa
             "seed0": seed,
             "release_sha256": policy["manifest_sha256"],
             "mirrors": mirrors,
+            "faults": [],
             "candidate": cand,
         }
 
-    monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy: ms)
+    monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy, faults: ms)
 
     # Case 1: Completed confirmation rejection (screen picks challenger, confirmation rejects it).
     stage_calls = [0]
@@ -640,6 +641,7 @@ def _synthetic_reader_row(
         "seed0": seed0,
         "release_sha256": policy["manifest_sha256"],
         "mirrors": mirrors,
+        "faults": [],
         "candidate": cand,
     }
 
@@ -647,11 +649,11 @@ def _synthetic_reader_row(
 def test_reader_refuses_faults_exercise_gaps_arm_leak_and_bad_mirrors(monkeypatch):
     from dev.adaptive_refinement import refinement_duel
 
-    assert refinement_duel.BASELINE_RELEASE == 56
+    assert refinement_duel.BASELINE_RELEASE == 57
     with pytest.raises(TypeError, match="PVSearchBot"):
         wrap_with_adaptive_refinement(HeuristicBot())
 
-    monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy: ms)
+    monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy, faults: ms)
     policy = {"manifest_sha256": "e" * 64}
     seed0 = 600_000
 
@@ -692,8 +694,8 @@ def test_reader_cli_sha_mismatch_and_dev_pass_gating(monkeypatch, tmp_path, caps
 
     from dev.adaptive_refinement import refinement_duel
 
-    monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy: ms)
-    policy = refinement_duel.matched.load_policy(56)
+    monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy, faults: ms)
+    policy = refinement_duel.load_policy()
     seed0 = 700_000
     rows = [_synthetic_reader_row(seed0 + i, seed0, policy=policy, ex_levels=1.0) for i in range(2)]
 

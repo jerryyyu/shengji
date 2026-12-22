@@ -10,7 +10,7 @@ const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
 const rep = new Report("boards", { partial: !!only });
 const wanted = (d) => !only || only.test(d);
 const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
-const PAGES = ["phone-port", "phone-port-se", "ipad11-land"].filter(wanted);
+const PAGES = ["phone-port", "phone-port-se", "ipad11-port", "ipad11-land", "desktop"].filter(wanted);
 const PRODUCT = "com.jerryyu.shengji.board.newyear";
 /** Each drawn board: the page's ground, how long its corner widget plays, and whether that leaves it changed. */
 const BOARDS = {
@@ -224,26 +224,87 @@ async function plain(browser, device, user, name) {
   await page.context().close();
 }
 
+/** What a tap lands on in the Collection's stage, in the frame's own px. */
+const PLACES = { middle: [500, 175], "upper right prop": [550, 67], "lower right prop": [550, 240], felt: [602, 165] };
+const STAGE = {
+  "New Year Courtyard": { lanterns: [741, 72], firecrackers: [602, 45], ...PLACES },
+  "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
+  "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
+};
+/** Each view's part of the frame: left, top, width. */
+const VIEW = { Table: [0, 0, 844], "Close-up": [441, 0, 403] };
+const moving = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest(".board-stage .board")).length);
+const marks = (page) => page.evaluate(() => [...document.querySelectorAll(".board-stage .board-spark")].filter((e) => e.getBoundingClientRect().width >= 7).length);
+/** The stage's box, once the page has stopped scrolling back to it. */
+async function stood(page) {
+  const box = () => page.locator(".board-stage").boundingBox();
+  let was = await box();
+  for (let n = 0; n < 20; n++) {
+    await sleep(250);
+    const now = await box();
+    if (now.y === was.y && now.y >= 0) return now;
+    was = now;
+  }
+  return was;
+}
+/** Whether a tap at `at` on the stage starts something, once all is at rest; then leaves it to finish. */
+async function played(page, press, at) {
+  await until(page, () => document.getAnimations().every((a) => !a.effect.target.closest(".board-stage .board")), { timeout: 12_000 });
+  await sleep(850);
+  const [x, y] = at(await stood(page));
+  if (press === "tap") await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await sleep(200);
+  return (await moving(page)) > 0;
+}
+/** A finger drawn up the stage's felt by 120 px: whether the page went with it, or had nowhere to go. */
+async function dragged(page) {
+  const ofPage = (what) => page.evaluate((w) => { const e = document.querySelector(".coll-page"); return w === "room" ? e.scrollHeight - e.clientHeight : e.scrollTop; }, what);
+  if ((await ofPage("room")) < 60) return true;
+  const r = await stood(page);
+  const finger = await page.context().newCDPSession(page);
+  const before = await ofPage("top");
+  const x = r.x + r.width / 2;
+  await finger.send("Input.synthesizeScrollGesture", { x, y: r.y + r.height * 0.6, yDistance: -120, gestureSourceType: "touch" });
+  await sleep(400);
+  const after = await ofPage("top");
+  await finger.send("Input.synthesizeScrollGesture", { x, y: 300, yDistance: 200, gestureSourceType: "touch" });
+  await sleep(400);
+  return after > before + 40;
+}
+
+/** Close-up's lower right is under the view's own switch, which keeps its taps.
+ *  Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
+async function stage(page, device, press) {
+  const shown = Object.entries(STAGE).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, box]) => ({ name, view, box, spots: Object.entries(spots).filter(([, [x, y]]) => x >= box[0] && !(view === "Close-up" && x > 620 && y > 215)) })));
+  for (const { name, view, box: [left, top, width], spots } of shown) {
+    await page.locator(".coll-tile", { hasText: name })[press]();
+    // the page scrolls back up to the stage; a touch meanwhile would stop it
+    await stood(page);
+    await page.locator(".char-view .segmented-btn", { hasText: view })[press]();
+    await sleep(900);
+    const found = [];
+    for (const [what, [x, y]] of spots) found.push([what, await played(page, press, (r) => [r.x + ((x - left) * r.width) / width, r.y + ((y - top) * r.width) / width])]);
+    await rep.check(`${device} ${name}, ${view}: a tap on each object, the middle and a prop plays, and bare felt does not`,
+      found.every(([what, on]) => on === (what !== "felt")) ? null : JSON.stringify(found), page);
+    if (process.env.SHOTS) await shot(page, `stage-${device}-${name.split(" ")[0]}-${view}`);
+    const taps = await page.evaluate(() => [...document.querySelectorAll(".board-tap")].map((b) => {
+      const r = b.getBoundingClientRect(); return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height)]; }));
+    const named = taps.length === 2 && taps.every(([n, w, h]) => n && w >= 44 && h >= 44);
+    await rep.check(`${device} ${name}, ${view}: each widget is a named button of 44px or more, and its mark shows`,
+      named && (await marks(page)) === 2 ? null : JSON.stringify([taps, await marks(page)]), page);
+  }
+  if (page.qa.d.touch) await rep.check(`${device} a drag that starts on the stage scrolls the page`, (await dragged(page)) ? null : "it stayed", page);
+}
+
 async function collection(browser, device) {
   const page = await open(browser, device, { ...OPTIONS, url: "#/collection", setup: signedIn(account("classic")), fakeSocket: fakeSocketScript([]) });
   const press = page.qa.d.touch ? "tap" : "click";
   await scenario(rep, `${device} Collection boards`, page, async () => {
     await page.locator(".coll-tabs .segmented-btn", { hasText: "Boards" })[press]();
     await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 2);
+    await stage(page, device, press);
     await page.locator(".coll-yours .coll-tile", { hasText: "New Year Courtyard" })[press]();
-    await sleep(900);
-    if (process.env.SHOTS) await shot(page, `collection-boards-${device}`);
-    await page.locator(".char-view .segmented-btn", { hasText: "Close-up" })[press]();
-    await sleep(400);
-    const taps = await page.evaluate(() => [...document.querySelectorAll(".board-tap")].map((b) => {
-      const r = b.getBoundingClientRect(); return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height)]; }));
-    await rep.check(`${device} each widget is a named button of 44px or more`,
-      taps.length === 2 && taps.every(([n, w, h]) => n && w >= 44 && h >= 44) ? null : JSON.stringify(taps), page);
-    await page.locator('.board-tap[aria-label="Lanterns"]')[press]();
-    await sleep(1900);
-    if (process.env.SHOTS) await shot(page, `collection-boards-${device}-close`);
-    await rep.check(`${device} a tap on the stage plays the widget`,
-      (await page.evaluate(() => [...document.querySelectorAll('.board-stage .board-slot[data-slot="R"] .board-part')].every((e) => e.style.opacity !== "0"))) ? null : "unlit", page);
     await page.locator(".coll-use")[press]();
     await sleep(400);
     const used = await page.evaluate(() => [document.querySelector(".coll-use").textContent,
@@ -278,7 +339,7 @@ const standing = (page) => page.evaluate(() => {
     return { name: `${name}${e.dataset.slot ?? n}${name === "control " ? ` ${e.className.split(" ").slice(0, 2).join(".")}` : ""}`, x: b.left + inset * u, y: b.top + inset * u, w: b.width - 2 * inset * u, h: b.height - 2 * inset * u, seen: getComputedStyle(e).visibility !== "hidden" && b.width > 0 };
   });
   const widgets = all(".board-slot", "widget ");
-  const props = all("[data-prop]", "prop ", 3);
+  const props = all(".board-prop", "prop ", 3);
   const companions = all(".tc-walk", "companion ", 2);
   const controls = all(".opponent, .hud-more, .chat-launch, .last-trick-btn", "control ");
   const meets = (a, b) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;

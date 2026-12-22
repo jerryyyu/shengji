@@ -99,7 +99,7 @@ const turned = heldAt(pulled, 560, 1000);
 const FLOWER = round(110);
 const ringOf = (id: string, body: string): Part => ({ id: `${id}Flare`, at: "centre", box: FLOWER, parts: [{ id, ...drawn(FLOWER, framed(body)) }] });
 const willow: Widget = {
-  slot: "E", names: { en: "Willow", zh: "柳枝", hant: "柳枝" },
+  slot: "E", names: { en: "Willow", zh: "柳枝", hant: "柳枝" }, plays: ["centre"],
   parts: [
     ringOf("outer", OUTER),
     // the shadow the inner ring casts stands still between them
@@ -231,7 +231,7 @@ const lap: Act = { ms: LAP_MS + LAG + 500, ease: "linear",
 /** A lap changes each lily as the red koi reaches it. */
 const aLap: Step = { act: "lap", to: "home", sparks: LILIES.map(({ id }) => ({ to: id, at: (middle, place) => Math.max(0, passes(middle, place) - TOUCH) })) };
 const koi: Widget = {
-  slot: "R", names: { en: "Koi", zh: "锦鲤", hant: "錦鯉" },
+  slot: "R", names: { en: "Koi", zh: "锦鲤", hant: "錦鯉" }, plays: ["props"],
   parts: [
     { id: "pool", ...drawn([-20, -12, 92, 78], `${radial("pool", [[0, "#0b302c", 0.55], [0.7, "#0b302c", 0.4], [1, "#0b302c", 0]])}<ellipse cx="26" cy="27" rx="46" ry="39" fill="url(#pool)"/>`) },
     ...WAKE.map((_, n): Part => ({ id: `wake${n}`, ...drawn([4, 10, 32, 20], `<g fill="none" stroke="#e9efe6"><ellipse cx="20" cy="20" rx="13" ry="8" stroke-opacity=".8" stroke-width="1.2"/><ellipse cx="20" cy="20" rx="7" ry="4.2" stroke-opacity=".5"/></g>`) })),

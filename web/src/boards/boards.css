@@ -117,6 +117,7 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 }
 /* the foot of the stage: a board's widgets are at its top */
 .board-view { top: auto; bottom: 12px; }
+.board-stage .board-spark { scale: var(--board-mark); }
 .board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .board-tap:focus-visible { outline: 2px solid var(--gold); border-radius: var(--r-s); }
 .coll-tabs { margin: 8px 16px 12px; }

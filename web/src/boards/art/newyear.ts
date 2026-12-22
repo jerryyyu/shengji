@@ -156,7 +156,7 @@ const douse: Act = { ms: 1500, rows: {
 /** Two whole turns, fast first with a long ease out, a little past and back: it rests as it was. */
 const spin: Act = { ms: 2600, ease: "cubic-bezier(0.12, 0.7, 0.2, 1)", rows: { wheel: [[0, turn(0)], [2150, turn(732)], [2600, turn(720)]] } };
 const lanterns: Widget = {
-  slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" },
+  slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" }, plays: ["props"],
   parts: [
     ...centreLights, ...lit,
     { id: "cords", ...drawn([-18, EDGE - 4, 104, 22 - EDGE], RED_SILK + cords + small(-10) + small(66)) },
@@ -227,7 +227,7 @@ const go: Act = {
 const UNSEEN = ["fuse", "spark", ...CRACKERS.map((_, n) => `burst${n}`), ...PAPER.map((_, n) => `paper${n}`)];
 const off = { act: "go", to: "hung", sparks: [{ to: "R", at: HIT }] } as const;
 const firecrackers: Widget = {
-  slot: "E", names: { en: "Firecrackers", zh: "鞭炮", hant: "鞭炮" },
+  slot: "E", names: { en: "Firecrackers", zh: "鞭炮", hant: "鞭炮" }, plays: ["centre"],
   // beside the centre art, on the widest free column on that side, and clear of the lanterns on an
   // upright iPad, where that column is gone; its cord runs up to the table's edge
   spot: { side: "centre", x: 180, inFrom: 100, y: 45, draw: [44, 76], hit: [56, 90], spark: [49, 28], solid: true },

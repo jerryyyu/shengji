@@ -607,6 +607,15 @@ fly secrets set STORE_COMP_ACCOUNTS=<id>,<id> -a shengji   # gift every sold com
 fly secrets unset STORE_COMP_ACCOUNTS -a shengji           # take every gift away
 ```
 
+### Table boards: one switch
+
+`BOARDS_ACCESS` decides who is shown the illustrated table boards (`server/shengji/api/boards.py`). Unset, nobody: no
+payload, page or App Store request names a board. `<id>,<id>` turns them on for those accounts, `all` for everyone
+the Collection is on for. An account also needs the store on to buy one. Turning it off puts every table back on
+Classic Felt; the board each account chose, and what it bought, stay stored. An open page follows at its next account
+read (opening the Collection, or a reload). Setting it restarts the machine, so it is a deploy decision (Jerry's).
+While it is set, `STORE_COMP_ACCOUNTS` gifts the sold boards too.
+
 ### Option B: any VPS with Docker
 
 ```bash

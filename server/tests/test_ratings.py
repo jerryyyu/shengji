@@ -2266,11 +2266,12 @@ def test_a_rated_finish_across_eastern_midnight_is_one_day_from_both_writers(
     # the v14 backfill run against this same database
     with closing(store._open()) as conn:
         conn.execute("DROP TABLE play_days")
+        conn.execute("ALTER TABLE users DROP COLUMN board")
         conn.execute("UPDATE schema_version SET version = 13")
     for p in store.path.parent.glob("*.bak"):
         p.unlink()
     rebuilt = accounts.Store(store.path)
-    assert rebuilt.schema_version() == 15
+    assert rebuilt.schema_version() == len(accounts.SCHEMA)
     migrated = _events(rebuilt, "SELECT user_id, day FROM play_days ORDER BY user_id, day")
     migrated = [(r["user_id"], r["day"]) for r in migrated]
     assert [r for r in migrated if r[0] in (a, b)] == [(a, day)]    # the rated table: exact
@@ -2354,11 +2355,12 @@ def test_the_migration_backfills_play_days_from_rated_rounds_only(accounts_on, t
         conn.execute("INSERT INTO game_players VALUES ('c1', ?, 0, 1, NULL, 0)", (b,))
         conn.execute("INSERT INTO game_players VALUES ('r', ?, 0, 1, NULL, 0)", (a,))
         conn.execute("DROP TABLE play_days")
+        conn.execute("ALTER TABLE users DROP COLUMN board")
         conn.execute("UPDATE schema_version SET version = 13")
     for p in path.parent.glob("*.bak"):
         p.unlink()
     store = accounts_on.Store(path)
-    assert store.schema_version() == len(accounts_on.SCHEMA) == 15
+    assert store.schema_version() == len(accounts_on.SCHEMA)
     today = accounts.et_day(now)
     # the 23:30 EST round counts on its Eastern day (11-28), not on 11-29
     assert _play_days(store, a) == [today - 4, today - 2, today - 1]

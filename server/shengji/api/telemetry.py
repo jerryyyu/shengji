@@ -140,6 +140,8 @@ TAPS = frozenset({
     # Show companions at the table switched on or off; a look put in use; a
     # Collection tile selected into the stage; Try on your table turned on
     "companions_on", "companions_off", "look_use", "collection_tile", "try_on",
+    # a table board put in use; a board's tile selected into the stage
+    "board_use", "board_tile",
 })
 # Server error codes the client may echo, plus the client's own notice ids.
 NOTICE_CODES = frozenset({
@@ -217,6 +219,9 @@ COMPANION_KINDS = frozenset({
 })
 COMPANION_SETTINGS = frozenset({"on", "off"})
 MAX_COMPANION_TAPS = 500  # each companion_round count
+# The table boards (``boards.BOARDS``; a test holds the two equal), and the most taps one ``board_round`` counts in a slot.
+BOARD_IDS = frozenset({"classic", "newyear", "market", "koi", "teahouse", "moon", "inkwash", "parlour"})
+MAX_BOARD_TAPS = 500
 MAX_ROUNDS = 50          # nth_round_this_load
 MAX_DIGEST = 99          # each offline_digest count
 MAX_SOCKET_MS = 120_000  # app_open ms_to_socket
@@ -307,6 +312,10 @@ SCHEMA: dict[str, dict[str, Any]] = {
     # special cooled down
     "companion_round": {"walk_taps": _int(0, MAX_COMPANION_TAPS), "specials": _int(0, MAX_COMPANION_TAPS),
                         "nudges": _int(0, MAX_COMPANION_TAPS)},
+    # at each round end of a table whose board has widgets: the taps each slot
+    # answered (the top edge, the right corner, the floor, the left wall)
+    "board_round": {"board": _enum(BOARD_IDS), "top": _int(0, MAX_BOARD_TAPS), "right": _int(0, MAX_BOARD_TAPS),
+                    "floor": _int(0, MAX_BOARD_TAPS), "left": _int(0, MAX_BOARD_TAPS)},
     # a watched table first drawn; a watch ended, with the seconds it lasted;
     # an online round begun within half an hour of a watch ending
     "watch_open": {"kind": _enum(WATCH_KINDS), "from": _enum(WATCH_FROM)},
@@ -325,7 +334,7 @@ REQUIRED: dict[str, str | None] = {"screen": "name", "turn_done": "phase", "tap"
             "signin": "step", "device_account": "step", "review_prompt": "trigger",
             "app_open": "cold", "round_start": "mode", "round_finish": "by",
             "offline_digest": "rounds_started", "howto_step": "step", "invite": "step",
-            "companions": "shown", "companion_round": "walk_taps",
+            "companions": "shown", "companion_round": "walk_taps", "board_round": "board",
             "watch_open": "kind", "watch_leave": "by", "watch_to_play": "secs",
             "heard": "source", "heard_shown": None}
 

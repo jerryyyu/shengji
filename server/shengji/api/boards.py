@@ -1,0 +1,66 @@
+"""The table boards: which exist, which are sold, and who is shown them.
+
+A board is how one player's own screen draws the table. It is stored on the
+account (``users.board``), sent only to that account (``/api/me``), and never
+enters a room, seat, replay or leaderboard payload. ``web/src/boards/registry.ts``
+mirrors ``BOARDS`` by hand and ``tests/test_boards.py`` holds the two equal.
+
+``BOARDS_ACCESS`` is the one switch: unset or empty, no account is shown a
+board, sold one or told that they exist; ``all`` turns them on for everyone
+the Collection is on for; a comma-separated list of account ids, for those
+accounts alone.
+"""
+from __future__ import annotations
+
+import os
+from collections.abc import Collection
+
+from .looks import STORE_BUNDLE_ID
+
+DEFAULT_BOARD = "classic"
+# Each board's sale state, in Collection order: ``free``, ``sold`` (one
+# non-consumable App Store product) or ``soon`` (listed, never put in use).
+BOARDS: dict[str, str] = {
+    "classic": "free",
+    "newyear": "sold",
+    "market": "sold",
+    "koi": "sold",
+    "teahouse": "soon",
+    "moon": "soon",
+    "inkwash": "soon",
+    "parlour": "soon",
+}
+PRODUCT_PREFIX = f"{STORE_BUNDLE_ID}.board."
+BOARD_PRODUCTS: dict[str, str] = {b: PRODUCT_PREFIX + b for b, sale in BOARDS.items() if sale == "sold"}
+ACCESS_ENV = "BOARDS_ACCESS"
+
+
+def boards_enabled() -> bool:
+    """The boards are on for everyone the Collection is on for."""
+    return os.environ.get(ACCESS_ENV, "").strip() == "all"
+
+
+def boards_listed(user_id: int) -> bool:
+    """Whether the switch covers ``user_id``: on for all, or its id listed."""
+    ids = {p.strip() for p in os.environ.get(ACCESS_ENV, "").split(",")}
+    return boards_enabled() or str(user_id) in ids
+
+
+def usable(board: object) -> bool:
+    """Whether ``board`` names one that can be put in use (free or sold)."""
+    return isinstance(board, str) and BOARDS.get(board, "soon") != "soon"
+
+
+def owns(board: str, owned: Collection[str]) -> bool:
+    """Whether an account holding the products ``owned`` may use ``board``."""
+    return usable(board) and (board not in BOARD_PRODUCTS or BOARD_PRODUCTS[board] in owned)
+
+
+def shown_board(stored: object, owned: Collection[str]) -> str:
+    """The board an account's stored choice draws: ``DEFAULT_BOARD`` for none,
+    one no longer offered, or a sold one whose product is not in ``owned``."""
+    return stored if isinstance(stored, str) and owns(stored, owned) else DEFAULT_BOARD
+
+
+def board_of(product_id: str) -> str | None:
+    return next((b for b, p in BOARD_PRODUCTS.items() if p == product_id), None)

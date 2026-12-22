@@ -15,7 +15,7 @@ A JWS is trusted only when
 
 Only then are its fields read: the bundle id must be the app's, the
 environment one ``STORE_ENVIRONMENTS`` accepts, the product one of
-``accounts.COMPANION_PRODUCTS`` and the storefront not China mainland. The
+``accounts.COMPANION_PRODUCTS`` or ``boards.BOARD_PRODUCTS`` and the storefront not China mainland. The
 client sends only the JWS and its storefront; nothing it says about a product
 is used unless the signature covers it.
 """
@@ -38,7 +38,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from . import accounts
+from . import accounts, boards
 
 log = logging.getLogger("shengji.purchases")
 
@@ -199,7 +199,7 @@ def transaction(payload: dict) -> dict:
     if environment not in allowed_environments():
         raise VerificationError("wrong_environment")
     product = payload.get("productId")
-    if product not in accounts.COMPANION_PRODUCTS.values():
+    if product not in accounts.COMPANION_PRODUCTS.values() and product not in boards.BOARD_PRODUCTS.values():
         raise VerificationError("unknown_product")
     if payload.get("type") != NON_CONSUMABLE:
         raise VerificationError("unknown_product", "not a non-consumable")
@@ -215,6 +215,13 @@ def transaction(payload: dict) -> dict:
             "purchased_at": _ms(payload.get("purchaseDate"), "purchaseDate"),
             "revoked_at": None if revoked is None else _ms(revoked, "revocationDate"),
             "account_token": token.lower() if isinstance(token, str) and token else None}
+
+
+def _refuse_unshown_board(user_id: int, product_id: str) -> None:
+    """A board is not sold yet to an account that is not shown the boards;
+    the refusal is not permanent, so the app keeps the transaction."""
+    if boards.board_of(product_id) is not None and not accounts.boards_for(user_id):
+        raise HTTPException(status_code=400, detail="unknown_product")
 
 
 def companion_of(product_id: str) -> str | None:
@@ -280,6 +287,7 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     except VerificationError as exc:
         log.info("store verify refused: %s", exc.code)
         raise HTTPException(status_code=400, detail=exc.code) from None
+    _refuse_unshown_board(user_id, txn["product_id"])
     if (txn["storefront"] or "").upper() in BLOCKED_STOREFRONTS:
         raise HTTPException(status_code=403, detail="storefront")
     if txn["storefront"] is None and body.storefront:
@@ -314,7 +322,7 @@ async def verify(body: VerifyBody, request: Request) -> dict:
 async def notify(body: NotifyBody) -> dict:
     """App Store Server Notifications V2 (the URL set in App Store
     Connect). A REFUND or REVOKE revokes the purchase it names and unequips
-    its companion; a REFUND_REVERSED gives it back; any other type is
+    its companion or board; a REFUND_REVERSED gives it back; any other type is
     acknowledged and ignored. A payload that fails verification, or names
     another app or environment, is refused with 400 and changes nothing.
     Runs whether or not the store is on, so a refund always applies."""
@@ -342,7 +350,8 @@ async def notify(body: NotifyBody) -> dict:
     if kind in REVOKING_NOTIFICATIONS:
         companion = companion_of(txn["product_id"])
         when = txn["revoked_at"] if txn["revoked_at"] is not None else time.time()
-        user_id, removed = await store.run(store.revoke_entitlement, txn, when, signed_at, companion)
+        user_id, removed = await store.run(store.revoke_entitlement, txn, when, signed_at, companion,
+                                           boards.board_of(txn["product_id"]))
         if removed:
             _forget_look(user_id, companion)
         log.info("store purchase revoked: %s %s", kind, txn["product_id"])

@@ -15,7 +15,8 @@ import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import { failed } from "./refusal";
 import { COMPANION_MODES } from "./companion/look";
-import { forgetOwnLook, rememberOwnLook } from "./companion/own";
+import { featuresOf } from "./features";
+import { forgetOwn, rememberOwn } from "./ownKept";
 import type { CompanionMode, LookEntry } from "./companion/look";
 
 export interface AuthUser {
@@ -54,7 +55,9 @@ export interface AuthUser {
    *  signs which account paid; sent only where the store is on. */
   store_token?: string | undefined;
   /** What the server has turned on for this account. */
-  features?: { collection?: boolean; store?: boolean };
+  features?: { collection?: boolean; store?: boolean; boards?: boolean };
+  /** The table board in use (`boards/registry.ts`), sent only to an account shown the boards. */
+  board?: string;
 }
 
 /** The `/api/me` body as the server sends it; older servers lack the two
@@ -82,10 +85,8 @@ function toUser(body: Partial<AuthUser> & { name: string; email: string }): Auth
       : {}),
     ...(Array.isArray(body.gifts) ? { gifts: body.gifts.filter((p) => typeof p === "string") } : {}),
     ...(typeof body.store_token === "string" && body.store_token ? { store_token: body.store_token } : {}),
-    ...(body.features?.collection === true || body.features?.store === true
-      ? { features: { ...(body.features.collection === true ? { collection: true } : {}),
-                      ...(body.features.store === true ? { store: true } : {}) } }
-      : {}),
+    ...(typeof body.board === "string" ? { board: body.board } : {}),
+    ...featuresOf(body.features),
   };
 }
 
@@ -103,6 +104,8 @@ export interface AuthState {
   deviceAccounts?: true;
   /** The server shows the Collection to everyone, guests included. */
   collection?: true;
+  /** The table boards are on for everyone, guests included. */
+  boards?: true;
   /** The server's word on this socket's `heartbeat_ready`: whether this
    *  account is shown the Collection now. Set, it overrides `collection`
    *  and the account's `features`, read once at load, so a secret change
@@ -149,10 +152,10 @@ async function api<T>(path: string, init?: RequestInit): Promise<{ status: numbe
  *  5xx. A server without the route (404) has no sign-in, which is "off". */
 export class AuthConfigUnavailable extends Error {}
 
-export async function fetchAuthConfig(): Promise<{ google_client_id: string | null; device_accounts?: true; collection?: true }> {
-  let got: { status: number; body: { google_client_id: string | null; device_accounts?: unknown; collection?: unknown } | null };
+export async function fetchAuthConfig(): Promise<{ google_client_id: string | null; device_accounts?: true; collection?: true; boards?: true }> {
+  let got: { status: number; body: { google_client_id: string | null; device_accounts?: unknown; collection?: unknown; boards?: unknown } | null };
   try {
-    got = await api<{ google_client_id: string | null; device_accounts?: unknown; collection?: unknown }>("/api/auth/config");
+    got = await api<{ google_client_id: string | null; device_accounts?: unknown; collection?: unknown; boards?: unknown }>("/api/auth/config");
   } catch {
     throw new AuthConfigUnavailable("no connection");
   }
@@ -160,7 +163,8 @@ export async function fetchAuthConfig(): Promise<{ google_client_id: string | nu
   if (status >= 500) throw new AuthConfigUnavailable(`status ${status}`);
   if (status !== 200 || !body) return { google_client_id: null };
   return { google_client_id: body.google_client_id ?? null, ...(body.device_accounts === true ? { device_accounts: true as const } : {}),
-           ...(body.collection === true ? { collection: true as const } : {}) };
+           ...(body.collection === true ? { collection: true as const } : {}),
+           ...(body.boards === true ? { boards: true as const } : {}) };
 }
 
 export async function fetchMe(): Promise<AuthUser | null> {
@@ -235,9 +239,9 @@ export async function updateDisplayName(name: string | null): Promise<AuthUser> 
 }
 
 /** `PUT /api/me/look`: equip a look the account has unlocked, and/or set
- *  where companions are drawn. Resolves with the updated account; rejects on
+ *  where companions are drawn, and/or put a table board in use. Resolves with the updated account; rejects on
  *  any refusal (a locked look, no session). */
-export async function putLook(change: { look?: string; companions?: CompanionMode }): Promise<AuthUser> {
+export async function putLook(change: { look?: string; companions?: CompanionMode; board?: string }): Promise<AuthUser> {
   const { status, body } = await api<AuthUser>("/api/me/look", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -699,6 +703,7 @@ class AuthStore {
       const device = {
         ...(cfg.device_accounts === true && deviceAccountsAvailable() ? { deviceAccounts: true as const } : {}),
         ...(cfg.collection === true ? { collection: true as const } : {}),
+        ...(cfg.boards === true ? { boards: true as const } : {}),
       };
       if (!cfg.google_client_id) {
         this.set(relaunched ? { status: "in", clientId: null, user: relaunched, ...device, collectionLive: undefined }
@@ -710,10 +715,10 @@ class AuthStore {
                    ...(relaunched ? { collectionLive: undefined } : {}) });
         // a session the server says has no account clears the kept look; an
         // answer that is not sure (a 5xx) leaves it as it was
-        if (!user && me.sure) forgetOwnLook();
+        if (!user && me.sure) forgetOwn();
       }
       // the device's own tables keep only an account the server confirmed
-      if (this.state.user) rememberOwnLook(this.state.user);
+      if (this.state.user) rememberOwn(this.state.user);
       // a socket opened before the restore carries the guest handshake
       if (relaunched) this.replaceSocket();
     } catch {
@@ -727,7 +732,7 @@ class AuthStore {
    *  still carries the guest handshake, so it is replaced. */
   signedIn(user: AuthUser): void {
     forgetPrivateSession();
-    rememberOwnLook(user);
+    rememberOwn(user);
     this.set({ status: "in", user, collectionLive: undefined });
     this.replaceSocket();
   }
@@ -779,7 +784,7 @@ class AuthStore {
   /** The account changed (a saved display name): every subscriber follows. */
   updated(user: AuthUser): void {
     if (this.state.status !== "in") return;
-    rememberOwnLook(user);
+    rememberOwn(user);
     this.set({ user });
   }
 
@@ -805,7 +810,7 @@ class AuthStore {
 
   private clearSession(): void {
     forgetPrivateSession();
-    forgetOwnLook();
+    forgetOwn();
     this.set({ status: "out", user: null, collectionLive: undefined });
     this.replaceSocket();
   }

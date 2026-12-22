@@ -1,5 +1,5 @@
 // The store's state and its purchases. The store (the Collection's More
-// companions and Restore purchases) is shown only where it can sell: in an
+// companions, its boards and Restore purchases) is shown only where it can sell: in an
 // app build with the StoreKit plugin, to an account the server turned the
 // store on for (`features.store`), and never on the China mainland
 // storefront. Every purchase is Apple's signed transaction handed to
@@ -8,6 +8,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { auth, useAuth, verifyPurchase } from "../auth";
 import type { AuthUser } from "../auth";
+import { BOARD_PRODUCTS } from "../boards/registry";
 import { COMPANION_PRODUCTS } from "../companion/look";
 import { refreshAccount } from "../companion/writes";
 import { viewerScope } from "../home/session";
@@ -22,8 +23,10 @@ import type { SignedTransaction } from "./storeKit";
 /** The storefront that sells nothing. */
 export const NO_SALES_STOREFRONT = "CHN";
 
-/** The App Store products the store sells. */
-export const SOLD_PRODUCTS = Object.values(COMPANION_PRODUCTS).filter((p): p is string => !!p);
+/** The App Store products the store sells to everyone it is shown to. */
+export const SOLD_PRODUCTS: readonly string[] = Object.values(COMPANION_PRODUCTS).filter((p): p is string => !!p);
+/** Those and the boards', for an account shown the boards. */
+const WITH_BOARDS: readonly string[] = [...SOLD_PRODUCTS, ...BOARD_PRODUCTS];
 
 let storefront: string | null = null;
 
@@ -296,6 +299,7 @@ export function useShop(): ShopState {
   const account = useAuth();
   const user = account.status === "in" ? account.user : null;
   const allowed = shopAllowed(user);
+  const products = user?.features?.boards === true ? WITH_BOARDS : SOLD_PRODUCTS;
   const [state, setState] = useState<Omit<ShopState, "restore">>({ shown: false, prices: {}, settled: false });
   // the storefront sells: purchases the App Store holds are handed over
   // whether or not StoreKit has priced anything yet
@@ -318,13 +322,13 @@ export function useShop(): ShopState {
     const loadPrices = async () => {
       if (loading) return;
       loading = true;
-      const found = await storeProducts(SOLD_PRODUCTS).catch(() => []).finally(() => { loading = false; });
+      const found = await storeProducts(products).catch(() => []).finally(() => { loading = false; });
       if (!live) return;
       prices = { ...prices, ...Object.fromEntries(found.filter((p) => p.displayPrice).map((p) => [p.id, p.displayPrice])) };
       setState({ shown: Object.keys(prices).length > 0, prices, settled: true });
     };
     const retry = () => {
-      if (ready && SOLD_PRODUCTS.some((id) => !prices[id])) void loadPrices();
+      if (ready && products.some((id) => !prices[id])) void loadPrices();
     };
     priceListeners.add(retry);
     void (async () => {
@@ -340,7 +344,7 @@ export function useShop(): ShopState {
     })();
     const off = onStoreTransaction((t) => { void deliver(t).catch(() => null); });
     return () => { live = false; off(); priceListeners.delete(retry); };
-  }, [allowed]);
+  }, [allowed, products]);
   // The App Store's unfinished transactions go to the server whenever the
   // account that would receive them changes while the store is shown: on
   // opening, and in place when a device account signs in (same store access,

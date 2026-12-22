@@ -1,0 +1,139 @@
+// What a table board is made of. A board is data: its entry in
+// `registry.ts` and one art module (`BoardArt`) loaded when it is drawn.
+// Every drawing is a picture address (an imported .svg, or `drawing.ts`'s
+// `svg`), so no board carries markup or code into the page.
+//
+// Units are the board's own: px on the 844 x 390 phone table, scaled up
+// together on a tablet or desktop.
+
+export interface Names { en: string; zh: string; hant: string }
+
+/** `free`; `sold`, one App Store product (`productOf`); or `soon`, listed
+ *  as Coming soon and never put in use. */
+export type Sale = "free" | "sold" | "soon";
+
+/** The colours a board gives the table; one it leaves out stays Classic's. */
+export interface BoardTokens {
+  /** The mat's radial gradient, centre to edge; the last is the page's ground too. */
+  mat: readonly [string, string, string];
+  /** `r, g, b` under every pill and tag on the table. */
+  ink: string;
+  /** The header and seat pills' opacity. */
+  pillAlpha?: number;
+  /** Secondary text drawn straight on the mat. */
+  textDim?: string;
+  /** CSS background layers over the mat's gradient. */
+  surface?: string;
+  /** The colour of the shade round the mat's edge. */
+  vignette?: string;
+  /** The ground of the LEAD tag, which may sit on centre art. */
+  tag?: string;
+  /** The 升级 emblem's colour; `transparent` where centre art takes its place. */
+  emblem?: string;
+  /** Card back: top, bottom, border. */
+  cardBack?: readonly [string, string, string];
+  /** The 6 px rail: its band, inner highlight, and the body behind it in the safe areas. */
+  rail?: readonly [string, string, string];
+}
+
+/** x, y, width, height. */
+export type Box = readonly [number, number, number, number];
+
+/** A still drawing under the cards. Its box is measured from its anchor:
+ *  `centre` is the middle of the trick cross; `tl` to `br` are the corners of
+ *  the centre art zone (518 x 218 on the phone table); `zone` ignores
+ *  the box and covers that zone. */
+export interface Still {
+  at: "centre" | "tl" | "tr" | "bl" | "br" | "zone";
+  box: Box;
+  src: string;
+  opacity?: number;
+}
+
+/** Where a widget sits: the top edge, the upper right corner, the floor at
+ *  the right, the left wall (`slots.ts` holds their places). */
+export type SlotId = "E" | "R" | "F" | "L";
+
+/** The table as drawn, in board units, measured from the widget's slot box. */
+export interface Place {
+  /** The felt's top left corner and size. */
+  felt: Box;
+  /** The middle of the trick cross. */
+  centre: readonly [number, number];
+}
+
+/** One moving part. `box` is in its slot's px, or with `at: "centre"` px from
+ *  the middle of the trick cross. A part inside another moves with it, its
+ *  box still measured from the same corner. */
+export interface Part {
+  id: string;
+  box: Box;
+  /** The point it turns and scales about, in the box's own frame; its middle by default. */
+  origin?: readonly [number, number];
+  at?: "centre";
+  src?: string;
+  parts?: readonly Part[];
+}
+
+/** One moment of a part: the time in ms, then a CSS `transform` and an
+ *  `opacity`, null where the moment leaves it alone. Nothing else animates. */
+export type Row = readonly [ms: number, transform: string | null, opacity?: number | null];
+export type Rows = readonly Row[] | ((at: Place) => readonly Row[]);
+
+/** A part's still look; a part not named is untransformed and opaque. */
+export type Pose = Readonly<Record<string, { transform?: string; opacity?: number }>>;
+
+/** One animation of a widget. */
+export interface Act {
+  ms: number;
+  /** Between one row and the next; `ease-in-out` by default. */
+  ease?: string;
+  rows: Readonly<Record<string, Rows>>;
+  /** Under Reduce Motion: the pose held for a moment in place of the move
+   *  (none: the widget goes straight to its next state). */
+  still?: { pose: Pose; ms: number };
+}
+
+/** What a widget answers. `won`: your team won the round, once its result
+ *  has closed; `trick20`: your team took a trick worth 20 or more; `deal`: a
+ *  new hand is being dealt. */
+export type Cue = "tap" | "won" | "trick20" | "deal";
+
+/** A still state and, for each cue it answers, the act played and the state after it. */
+export interface WidgetState {
+  pose: Pose;
+  on: Partial<Record<Cue, { act: string; to: string }>>;
+}
+
+export interface Widget {
+  slot: SlotId;
+  /** Spoken in the Collection; never drawn. */
+  names: Names;
+  still?: string;
+  parts: readonly Part[];
+  /** The state at a new table. */
+  start: string;
+  states: Readonly<Record<string, WidgetState>>;
+  acts: Readonly<Record<string, Act>>;
+  /** Ms after an act ends before the next tap is answered. */
+  cooldown: number;
+}
+
+export interface BoardArt {
+  still: readonly Still[];
+  widgets: readonly Widget[];
+}
+
+/** How a board is drawn: `table`, the table as it is, nothing added;
+ *  `undrawn`, no art yet, so it is never drawn, sold or put in use; `art`. */
+export type Drawn =
+  | { kind: "table" }
+  | { kind: "undrawn" }
+  | { kind: "art"; tokens: BoardTokens; load: () => Promise<{ default: BoardArt }> };
+
+export interface Board {
+  id: string;
+  sale: Sale;
+  names: Names;
+  drawn: Drawn;
+}

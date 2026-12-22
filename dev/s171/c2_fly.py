@@ -151,6 +151,7 @@ class Session:
             "revision": revision,
             "r57_manifest": R57,
             "guest_source": "main with timing instrumentation and R57 settings, distinct from production df5d2973",
+            "scope": "Relative timing on matched IAD guests only. Production latency in EWR remains unmeasured.",
             "cli": [str(self.transport.binary), self.transport.pin],
             "compute": compute_cost(GUEST_SECONDS),
             "work_seconds": WORK_SECONDS,

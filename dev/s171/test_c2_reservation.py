@@ -34,6 +34,7 @@ def test_frozen_binding_reaches_inventory(link, tmp_path, monkeypatch):
     assert packet["binding"]["policies"] == list(link.policies)
     assert packet["binding"]["pairs"] == 54
     assert packet["compute"]["region"] == "iad"
+    assert "IAD" in packet["scope"] and "EWR" in packet["scope"]
     calibration = packet["saved_ladder_off_control_calibration"]
     assert calibration["windows"] == 12 and calibration["phase_samples"]["bury"] == 88
     for case in calibration["rates"].values():

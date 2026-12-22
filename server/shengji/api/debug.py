@@ -30,15 +30,13 @@ _SAMPLER_DELTA_FIELDS = (
     "rejected_worlds",
     "impossible_worlds",
 )
-#: the declaration record fields the overlay shows (``pv-value-declare-decision-v1``
-#: and ``pv-declare-asap-decision-v1``): cards as text, means, counts and the
-#: gate; never a sampled deal
+#: the declaration record fields the overlay shows (``pv-value-declare-decision-v1``):
+#: cards as text, means, counts and the gate; never a sampled deal
 _DECLARE_RECORD_FIELDS = (
     "schema", "final", "cards_dealt", "gate", "evaluated", "heuristic", "value_choice",
     "played", "changed", "worlds", "worlds_completed", "fallback_reason", "outcomes",
     "outcome_means", "heuristic_mean", "best_mean", "margin", "seconds",
     "leaf_first_trick", "leaf_first_trick_fallbacks",
-    "options", "chosen", "strength", "overcall", "overcall_self",
 )
 
 

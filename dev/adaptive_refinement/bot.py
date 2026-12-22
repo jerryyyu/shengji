@@ -276,16 +276,11 @@ class AdaptiveRefinementMixin:
         check_budget: Callable[[], None] | None,
     ) -> tuple[np.ndarray, np.ndarray, int]:
         base_mat = np.full((len(worlds), len(actions)), np.nan, dtype=np.float64)
-        if getattr(self, "_leaf_greedy_top_applies", None) and self._leaf_greedy_top_applies(actions):
-            base_sums, base_batches = self._leaf_greedy_top_sums(
-                rnd, seat, actions, worlds, check_budget, capture=base_mat,
-            )
-        else:
-            if getattr(self, "leaf_greedy_finish", False) and not getattr(self, "_leaf_greedy_exact_skipped", False):
-                self._greedy_prefill(rnd, seat, actions, worlds, check_budget)
-            base_sums, base_batches = self._score_leaves(
-                rnd, seat, actions, worlds, check_budget, capture=base_mat,
-            )
+        if getattr(self, "leaf_greedy_finish", False) and not getattr(self, "_leaf_greedy_exact_skipped", False):
+            self._greedy_prefill(rnd, seat, actions, worlds, check_budget)
+        base_sums, base_batches = self._score_leaves(
+            rnd, seat, actions, worlds, check_budget, capture=base_mat,
+        )
         if not np.isfinite(base_mat).all():
             raise PVSearchPolicyError("base score matrix has non-finite entries", stage="refinement_base")
         return base_mat, base_sums / len(worlds), int(base_batches)

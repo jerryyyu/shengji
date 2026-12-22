@@ -108,8 +108,7 @@ def main():
                                   getattr(args, f"{label}_sha"), kind, range(COUNT // SHARD))
 
     teacher = _bd64_baseline(args.packages, args.rt5_pair).make(0)
-    if (teacher.value_declare_served_bury or teacher.value_declare_wait
-            or teacher.partner_declare_margin_milli):
+    if teacher.value_declare_served_bury:
         raise ValueError("teacher choice is not the standard paired-value margin")
     trunk = teacher.unified_value_model
     reference = (load_reference(args.reference_report, args.reference_sha256, trunk.package_sha256)

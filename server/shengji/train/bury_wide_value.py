@@ -287,7 +287,7 @@ def belief_seed(bot: Any) -> int:
 
 
 def belief_bury_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent: list[str], count: int,
-                       check_budget=None, *, preparation=None) -> list:
+                       check_budget=None) -> list:
     """``count`` complete bury worlds drawn by the bot's belief package
     (`ai.belief_numpy.BeliefProposal`) on the trick-1 twin of the bury state
     (module docstring), each validated and canonicalised by the helper bot's
@@ -307,10 +307,7 @@ def belief_bury_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent: list
                              check_budget=check_budget,
                              capacity=bool(getattr(bot, "belief_capacity", False)),
                              **({"faithful": True} if getattr(bot, "belief_faithful", False) else {}),
-                             **({"prep_telemetry": True} if getattr(bot, "belief_prep_telemetry", False) else {}),
                              **native)
-    if preparation is not None:
-        preparation.update(propose.preparation_fields("bury_belief"))
     # The draw uses the trick-one twin, but the scorer needs the banker's
     # original hand with the kitty still in it. Only the other hands vary.
     complete = None
@@ -342,10 +339,8 @@ def _model_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent, count: in
         worlds, attempts = _worlds(model_bot, rnd, seat, count, "model", **options)
         return worlds, attempts, None
     t0 = time.perf_counter()
-    preparation = {} if getattr(bot, "belief_prep_telemetry", False) else None
-    telemetry = {} if preparation is None else {"preparation": preparation}
     try:
-        worlds = belief_bury_worlds(bot, model_bot, rnd, seat, incumbent, count, **options, **telemetry)
+        worlds = belief_bury_worlds(bot, model_bot, rnd, seat, incumbent, count, **options)
         attempts, error = count, None
     except budget_errors:
         raise
@@ -361,10 +356,6 @@ def _model_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent, count: in
               "bury_belief_fallbacks": int(error is not None),
               "bury_belief_error": error,
               "bury_belief_ms": round(1e3 * (time.perf_counter() - t0), 3)}
-    if preparation is not None:
-        if error is not None:
-            belief["bury_belief_error_stage"] = "draw" if preparation else "preparation"
-        belief.update(preparation)
     return worlds, attempts, belief
 
 

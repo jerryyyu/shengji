@@ -41,16 +41,11 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     "teacher-unbudgeted": {"SHENGJI_PV_SERVING_BUDGET_SECONDS": "",
                            "SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS": "",
                            "SHENGJI_PV_LEAF_GREEDY_DEADLINE": ""},
-    # search knobs: sc8 is on in fly.toml (a no-op on the served env); lcc32, wla24 and
-    # lgft3 are off
+    # search knobs: sc8 is on in fly.toml (a no-op on the served env); lcc32 and wla24 are off
     "sc8": {"SHENGJI_PV_SINGLETON_CHALLENGER": "1"},
     "pfb": {"SHENGJI_PV_POLICY_FALLBACK": "1"},
     "wla24": {"SHENGJI_PV_WIDE_LEAD_ADMISSION": "1", "SHENGJI_PV_WIDE_LEAD_K": "24"},
     "lcc32": {"SHENGJI_PV_LEAD_CONFIRM": "32"},
-    "lgft3": {"SHENGJI_PV_LEAF_GREEDY_TOP": "3"},
-    # the value declaration keeps a partner's declaration unless an overcall's predicted
-    # gain over PASS is at least 0.20 levels (the S102 break-even); off in fly.toml
-    "pdm200": {"SHENGJI_PV_PARTNER_DECLARE_MARGIN": "0.2"},
     # the unified readout scores the bury / declaration value leaves instead of the served
     # value package (`unified_serving.SITE_KEYS`); off in fly.toml
     "ubv": {"SHENGJI_PV_UNIFIED_BURY_VALUE": "1"},
@@ -64,7 +59,6 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     # the belief proposal keeps the plain batch whose mean receiver counts best match the
     # projection (`belief_seq.select_matching`), for play and bury belief worlds; off in fly.toml
     "bwf": {"SHENGJI_PV_BELIEF_FAITHFUL": "1"},
-    "bwpt": {"SHENGJI_PV_BELIEF_PREP_TELEMETRY": "1"},
     # once the history attempt budget is spent the draw fills with copies of worlds that
     # passed every history check instead of unchecked draws; off in fly.toml
     "hvf": {"SHENGJI_PV_HISTORY_VALID_FILL": "1"},

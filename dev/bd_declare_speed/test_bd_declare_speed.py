@@ -63,9 +63,6 @@ def _make_stub_bot(
             self.value_declare_every = False
             self.value_declare_pass_worlds = False
             self.value_declare_served_bury = False
-            self.value_declare_wait = False
-            self.declare_asap_first = False
-            self.partner_declare_margin_milli = 0
             self.leaf_policy_first_trick = False
             self.last_declare_record = None
             self.unified_sites = ()

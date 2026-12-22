@@ -189,8 +189,7 @@ def test_the_rule_refuses_a_cap_alone_and_the_rules_that_reprice_a_lead():
     from shengji.train import pv_search_policy as pv
     with pytest.raises(pv.PVSearchPolicyError, match="needs value_prune_lead"):
         pv.recipe_payload(_config(value_prune_lead_max_seconds=2.0))
-    for clash in (dict(two_trick_lead=True), dict(lead_confirm=32),
-                  dict(leaf_greedy_top=2, leaf_greedy_finish=True)):
+    for clash in (dict(two_trick_lead=True), dict(lead_confirm=32)):
         with pytest.raises(pv.PVSearchPolicyError, match="does not combine"):
             pv.recipe_payload(_config(value_prune_lead=True, **clash))
     with pytest.raises(pv.PVSearchPolicyError):

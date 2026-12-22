@@ -603,7 +603,6 @@ jobs:
           tests/test_debug_xray_pv.py
           tests/test_pv_belief_log.py
           tests/test_pv_belief_capacity_release48.py
-          tests/test_pv_leaf_greedy_top_release48.py
           tests/test_pv_lead_confirm_release48.py
           tests/test_pv_release55_variants.py
           tests/test_unified_serving.py
@@ -992,9 +991,7 @@ jobs:
             tests/test_pv_value_declare.py \
             tests/test_xmtj_throw_regressions.py \
             tests/test_pv_tree_search.py \
-            tests/test_pv_leaf_greedy_top.py \
             tests/test_degradation_telemetry_identity.py \
-            tests/test_pv_partner_declare_margin.py \
             tests/test_endgame.py \
             tests/test_endgame_compact.py \
             tests/test_pv_admission_rules.py \
@@ -1013,7 +1010,6 @@ jobs:
             tests/test_pv_reply_native.py \
             tests/test_pv_finish_lead.py \
             tests/test_tactical_public_observations.py \
-            tests/test_pv_declare_wait.py \
             tests/test_model_ids_stamp.py \
             tests/test_pv_declare_served_bury.py \
             tests/test_pv_belief_worlds.py \

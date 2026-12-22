@@ -194,11 +194,6 @@ of the decision, ``belief_fallback_by_stage`` (draws that fell back, by stage
 as ``world_draws_by_stage``), ``belief_fallback_all_draws`` (their sum) and
 ``belief_fallback_any`` (1 when any draw fell back); off, every existing name,
 digest, sampled world and record is unchanged.
-``SHENGJI_PV_BELIEF_PREP_TELEMETRY=1`` requires belief worlds and adds the
-``-bwpt`` recipe token. A completed proposal is kept after the preparation
-threshold. The decision records total ``belief_prep_ms`` over completed
-preparations and ``belief_prep_slow=1`` if any crossed the threshold. The
-serving budget continues to govern the decision.
 Its capacity-aware draw (board row S34), OFF BY DEFAULT:
 ``SHENGJI_PV_BELIEF_CAPACITY=1`` (requires the proposal; name token ``-bwc``
 after ``-bw``) makes the proposal draw each copy with its receiver weights
@@ -350,29 +345,6 @@ deadlines.  On, it enters the recipe digest as ``leaf_greedy_deadline``
 inside the lead confirmation, which then abandoned with reason
 ``leaf_deadline``) and ``leaf_greedy_deadline_fired_any`` (either), all only
 with it on, the last two only with ``lead_confirm`` on as well.
-
-Its optional top-m restriction, OFF BY DEFAULT and a search-policy change
-where it applies: ``SHENGJI_PV_LEAF_GREEDY_TOP=<m>`` (``leaf_greedy_top``, an
-int in [1, 64]; unset, empty or ``0`` is off; requires ``lgf``) -- on a
-decision whose value pass would finish leaves greedily and that admits more
-than ``m`` candidates, every admitted candidate is first scored on the plain
-heuristic leaf (`_leaf`, the flag-off leaf, on the same worlds); only the
-``m`` best by that plain mean (lowest admitted position on a tie) are then
-greedy-finished and scored on the ``lgf`` leaf.  The selection rules see one
-mean per admitted candidate: the ``lgf`` mean for the ``m`` kept ones, and
-for each pruned one its plain mean less ``LEAF_GREEDY_TOP_OFFSET`` (a finite
-offset far outside the value head's range, so a pruned candidate ranks below
-every kept one and the pruned keep their plain order among themselves).
-A pruned candidate's leaf is the plain leaf everywhere in the decision (the
-tie-break prices it on that leaf).  With ``m`` at least the admitted count the
-decision is the ``lgf`` one; where ``lgf`` does not run (``lgfx``) or the finish
-passes its deadline, every leaf is the plain one, nothing is pruned and the
-decision is the plain one.  `value_matrix` returns the same accumulator, so its
-``sums / W`` are the served means.  On, it enters the recipe digest as ``leaf_greedy_top`` and adds
-``-lgft<m>`` after the greedy leaf's tokens (``lgf``, ``lgfx``, ``lgfd<ms>``);
-the record gains ``leaf_greedy_top_applied``, ``leaf_greedy_top_kept``
-(admitted positions) and ``leaf_greedy_top_plain_means`` (only with it on).
-Off, every existing name, digest and decision is unchanged.
 
 The lead admission width of ``wide_lead_admission`` (`PVSearchBot` docstring):
 ``SHENGJI_PV_WIDE_LEAD_K=<k>`` (``wide_lead_k``, an int in [9, 64], default
@@ -540,58 +512,6 @@ enters the recipe digest (``value_declare_model`` names
 it is absent from the payload, the record and the instance state, so every
 existing name and every decision are unchanged.
 
-Its wait option (#707 S15), OFF BY DEFAULT: ``SHENGJI_PV_VALUE_DECLARE_WAIT=1``
--- when the value declaration has decided to DECLARE at a chance during the
-deal (``final=False``; never in the grace window, never when it passes), a
-second `OptionalStage` compares declaring now with staying silent now
-(`declare_wait`): on the first 32 draws of the ordinary pass's stream that pass
-a current-standing heuristic consistency filter (no other seat would declare
-now against the standing declaration; not a likelihood of their past silence;
-uniform draws even under ``vdpw``; at most 256 draws), both branches play out the rest of the deal with every other seat declaring by the
-heuristic, the bot silent; at the deal's end the bot makes one choice among
-its legal options and PASS by the value head's mean over 8 worlds sampled from
-its own end-of-deal view, and that outcome is scored in the outer world.  The
-bot waits (returns PASS) only when the WAIT mean beats the NOW mean by more
-than ``value_declare_margin``; it is asked again at its next card.  An expiry
-or error abandons the stage to the value declaration's choice (not the
-heuristic's).  Cost (release 45's package, Mini, compiled engine, 200 seeded
-deals): +0.135 s mean, max 0.43 s per wait pass, inside the 3 s budget.  ``0`` or
-``1`` only; it REQUIRES ``SHENGJI_PV_VALUE_DECLARE=1``
-(refused otherwise); on, it enters the recipe digest (``value_declare_wait_model``
-and the two widths) and adds ``-vdw`` to the name after ``-vdsb`` and ``-vdpw``.  The record
-gains ``wait`` (None where the pass did not run; else ``evaluated``, ``now``,
-``waited``, ``now_mean``, ``wait_mean``, the widths, ``draws_cap``, ``draws``,
-``worlds_accepted``, ``worlds_completed``,
-``same_outcome_worlds``, ``now_still_legal_worlds``, ``wait_end_declares``,
-``end_choices_scored``, ``leaf_first_trick_fallbacks``, the fallback pair,
-``seconds``); ``played`` and ``changed`` are the final decision.  Off, it is
-absent from the payload, the record and the instance state, so every existing
-name and every decision are unchanged.
-
-Optional heuristic declaration variant with NO model call (the same
-diagnostic), OFF BY DEFAULT: ``SHENGJI_PV_DECLARE_ASAP_FIRST=1`` -- in a round
-with no fixed banker, at EVERY declare chance where the seat has an option,
-the strongest option by the engine's own declaration strength
-(`Round._declaration_strength`: single 1 < pair 2 < small-joker pair 3 <
-big-joker pair 4, the order `Round.declare` enforces for an overcall) is
-declared at once; equal strengths (singles or pairs of the trump rank in
-different suits) go to the suit the hand holds most cards of, then engine
-option order.  `Round.declare_options` lists only declarations STRICTLY
-stronger than the current one whoever made it, so the seat overcalls itself
-(its pair after its single) and other seats alike, and never re-declares what
-it already holds.  No heuristic bar, no grace-window distinction.  In a round
-with a fixed banker the decision IS the heuristic's.  EXCLUSIVE with
-``SHENGJI_PV_VALUE_DECLARE`` (both on refuses: one declare policy at a time).
-Record (``last_declare_record``, schema ``pv-declare-asap-decision-v1``, set on
-every call with the flag on, None where it does not declare; carried by the
-screen like the value-declare records): ``cards_dealt``, ``options`` (count),
-``chosen``, ``strength``, ``overcall`` (a declaration stood), ``overcall_self``.
-``0`` or ``1`` only; on, it enters the recipe digest and adds ``-asap`` to the
-name in the declare slot (after ``-vdef``; the two policies never both
-appear).  Off, it is absent from the payload, so every existing name and every
-decision are unchanged.  Declare-rule token order: ``vd``, ``vdef``, ``vdsb``, ``vdpw``,
-``vdw``, ``asap``.
-
 Optional value-leaf rule (Jerry 2026-10-11: "where we use heuristics, it may be
 better to use the model"), OFF BY DEFAULT: ``SHENGJI_PV_LEAF_POLICY_FIRST_TRICK=1``
 -- in BOTH value leaves of this bot, the bury scoring of `PVSearchBuryBot`'s
@@ -616,7 +536,7 @@ REQUIRES a leaf it changes --
 for a rule with no effect would be a lie); on, it enters the recipe digest
 (with ``value_declare_model`` naming the policy first trick when the value
 declaration is on) and adds ``-lpft`` to the name as the last rule token, after
-the declare tokens (``vd``, ``vdef``, ``asap``).  Records: the bury record
+the declare tokens (``vd``, ``vdef``).  Records: the bury record
 (``cwv-bury-policy-v1`` and the fallback record) and the value-declare record
 gain ``leaf_first_trick`` (``"heuristic"`` / ``"policy"``) and
 ``leaf_first_trick_fallbacks``.  Off, it is absent from the payload and the
@@ -624,7 +544,7 @@ leaves are untouched, so every existing name (release 44:
 ``pv-search-491ee4bf-w64-k8-div-rc-tb-la-dtr-vd-radd86676-bury-hybrid-6c1fb26b80e6``)
 and every decision are unchanged.  Rule token order:
 div, rc, rcec, whl, whd, bw, bwc, tb, wla, la, dtr, vd, vdef, vdsb, vdpw,
-vdw, asap, lpft.
+lpft.
 
 Optional wide value-only bury chooser (#707 S15), OFF BY DEFAULT:
 ``SHENGJI_PV_BURY_WIDE_VALUE=1`` (`bury_wide_value`; a BURY setting of
@@ -704,14 +624,12 @@ import json
 import math
 import os
 import time
-from collections import Counter
 from dataclasses import asdict, dataclass
 
 import numpy as np
 
 from ..ai.cwv_policy import file_sha256, sample_worlds, shared_evaluator
 from ..ai.declaration_pins import pin_prior_declarations
-from ..engine.cards import card_suit, is_joker
 from ..engine.declare_fast import declare_options
 from ..ai.heuristic import HeuristicBot
 from ..ai.memory import Memory
@@ -750,7 +668,6 @@ from .bury_wide_value import (WIDE_K_DEFAULT as BURY_WIDE_K_DEFAULT, CHOOSER as 
                               check_wide_k, check_wide_swaps, decide_wide_value_bury)
 from . import declare_served_bury
 from . import declare_pass_worlds
-from . import declare_wait
 from . import pv_two_trick as two_trick
 from . import pv_reroot as reroot
 
@@ -775,13 +692,12 @@ SAMPLER_RULES = {"REFUSAL_CONSTRAINTS": "refusal_constraints",
                  "BELIEF_WORLDS": "belief_worlds",
                  "BELIEF_CAPACITY": "belief_capacity", "BELIEF_FAITHFUL": "belief_faithful",
                  "BELIEF_DECLARATIONS": "belief_declarations",
-                 "BELIEF_PREP_TELEMETRY": "belief_prep_telemetry",
                  "PROPOSAL_CAPS": "proposal_caps",
                  "HISTORY_VALID_FILL": "history_valid_fill"}
 SAMPLER_DEFAULTS = dict(refusal_constraints=False, refusal_event_complete=False,
                         world_history_legal=False, world_history_draw=False,
                         world_history_throws=False, belief_worlds=False, belief_capacity=False,
-                        belief_faithful=False, belief_declarations=False, belief_prep_telemetry=False,
+                        belief_faithful=False, belief_declarations=False,
                         proposal_caps=False, history_valid_fill=False)
 #: name tokens, in name order, for the rules that are on
 SAMPLER_TOKENS = (("refusal_constraints", "rc"), ("refusal_event_complete", "rcec"),
@@ -789,7 +705,6 @@ SAMPLER_TOKENS = (("refusal_constraints", "rc"), ("refusal_event_complete", "rce
                   ("world_history_throws", "wht"),
                   ("belief_worlds", "bw"), ("belief_capacity", "bwc"),
                   ("belief_faithful", "bwf"), ("belief_declarations", "bwdcl"),
-                  ("belief_prep_telemetry", "bwpt"),
                   ("proposal_caps", "pcaps"),
                   ("history_valid_fill", "hvf"))
 #: the optional selection rule (`policy_value_search`): env flag -> recipe key
@@ -829,18 +744,6 @@ LEAF_GREEDY_DEADLINE_TOKEN = "lgfd"
 LEAF_GREEDY_DEADLINE_RULE_ID = "heuristic-leaves-once-the-decision-passes-the-deadline-in-the-finish"
 #: the deadline's range in ms
 LEAF_GREEDY_DEADLINE_MS_RANGE = (1, 60_000)
-#: ``SHENGJI_PV_LEAF_GREEDY_TOP=<m>`` (``leaf_greedy_top``, token ``lgft<m>``
-#: after the greedy leaf's tokens): 0 is off
-LEAF_GREEDY_TOP_ENV = "LEAF_GREEDY_TOP"
-LEAF_GREEDY_TOP_TOKEN = "lgft"
-LEAF_GREEDY_TOP_RULE_ID = "lgf-on-plain-leaf-top-m-pruned-ranked-by-plain-mean-below-kept"
-LEAF_GREEDY_TOP_RANGE = (1, 64)
-#: subtracted from a pruned candidate's plain mean: the head's means are signed
-#: levels a few units wide, so every pruned candidate ranks below every kept one
-LEAF_GREEDY_TOP_OFFSET = 1000.0
-_LEAF_GREEDY_TOP_REQUIRES = (
-    "leaf_greedy_top requires leaf_greedy_finish "
-    "(SHENGJI_PV_LEAF_GREEDY_TOP needs SHENGJI_PV_LEAF_GREEDY_FINISH=1)")
 _LEAF_GREEDY_DEADLINE_REQUIRES = (
     "leaf_greedy_deadline_ms requires leaf_greedy_finish "
     "(SHENGJI_PV_LEAF_GREEDY_DEADLINE needs SHENGJI_PV_LEAF_GREEDY_FINISH=1)")
@@ -929,22 +832,6 @@ VALUE_DECLARE_PARAMS = {"VALUE_DECLARE_WORLDS": "value_declare_worlds",
                         "VALUE_DECLARE_MARGIN": "value_declare_margin"}
 #: the record a value-declare decision leaves in ``last_declare_record``
 VALUE_DECLARE_RECORD_SCHEMA = "pv-value-declare-decision-v1"
-#: ``SHENGJI_PV_PARTNER_DECLARE_MARGIN=<margin in levels>``
-#: (``partner_declare_margin_milli``, token ``pdm<milli>`` after the declare
-#: tokens; requires ``value_declare``): unset, empty or 0 is off.  When the
-#: current declaration is the seat's partner's, the value declaration keeps the
-#: partner's outcome (PASS is the incumbent, whatever the heuristic chose) unless
-#: the best other outcome's mean beats it by at least the margin
-#: (`partner_declare_choice`).  The declare head's gain over PASS is about 3.7x
-#: its realised gain, so a small predicted gain over a partner's suit is noise.
-PARTNER_DECLARE_MARGIN_ENV = "PARTNER_DECLARE_MARGIN"
-PARTNER_DECLARE_MARGIN_TOKEN = "pdm"
-PARTNER_DECLARE_MARGIN_RULE_ID = "partner-declaration-incumbent-overcall-needs-margin-over-pass"
-#: the margin's range in thousandths of a signed level (the value head's units)
-PARTNER_DECLARE_MARGIN_MILLI_RANGE = (1, 2000)
-_PARTNER_DECLARE_MARGIN_REQUIRES = ("partner_declare_margin requires value_declare "
-                                    "(SHENGJI_PV_PARTNER_DECLARE_MARGIN needs "
-                                    "SHENGJI_PV_VALUE_DECLARE=1)")
 #: its first-round gate widening (requires ``value_declare``; module docstring)
 VALUE_DECLARE_EVERY_FIRST_RULE = {"VALUE_DECLARE_EVERY_FIRST": "value_declare_every_first"}
 VALUE_DECLARE_EVERY_FIRST_DEFAULTS = dict(value_declare_every_first=False)
@@ -959,15 +846,6 @@ VALUE_DECLARE_SERVED_BURY_DEFAULTS = dict(value_declare_served_bury=False)
 #: docstring, `declare_pass_worlds`)
 VALUE_DECLARE_PASS_WORLDS_RULE = {"VALUE_DECLARE_PASS_WORLDS": "value_declare_pass_worlds"}
 VALUE_DECLARE_PASS_WORLDS_DEFAULTS = dict(value_declare_pass_worlds=False)
-#: the wait option of the value declaration (requires ``value_declare``; module
-#: docstring, `declare_wait`)
-VALUE_DECLARE_WAIT_RULE = {"VALUE_DECLARE_WAIT": "value_declare_wait"}
-VALUE_DECLARE_WAIT_DEFAULTS = dict(value_declare_wait=False)
-#: the model-free first-round declaration variant (exclusive with ``value_declare``)
-DECLARE_ASAP_RULE = {"DECLARE_ASAP_FIRST": "declare_asap_first"}
-DECLARE_ASAP_DEFAULTS = dict(declare_asap_first=False)
-#: the record a declare-asap declaration leaves in ``last_declare_record``
-DECLARE_ASAP_RECORD_SCHEMA = "pv-declare-asap-decision-v1"
 #: the optional value-leaf rule (module docstring; `leaf_first_trick`): the
 #: policy head plays the leaf's first trick in the bury scoring and the value
 #: declaration; requires one of those leaves
@@ -1028,12 +906,11 @@ _BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_
 #: multi-card-lead width and the exclusive all-leads width --, public forced singleton, anchor,
 #: the doomed-throw re-select, its exact-stage guard, the value
 #: declaration, its first-round gate, the served bury in its worlds, its
-#: pass-conditioned worlds, its wait option, the model-free first-round
-#: declaration, the policy-played value leaf, the greedy-finished value leaf,
+#: pass-conditioned worlds, the policy-played value leaf, the greedy-finished value leaf,
 #: its exact-stage yield):
 #: div, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, ele, elt, elp, elm, wla, pfs, la,
 #: dtr, dtrx,
-#: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx
+#: vd, vdef, vde, vdsb, vdpw, lpft, lgf, lgfx
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
               "PUBLIC_FORCED_SINGLETON": "public_forced_singleton",
               "POLICY_FALLBACK": "policy_fallback",
@@ -1041,8 +918,8 @@ RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
               **DOOMED_THROW_RESELECT_RULE, **DOOMED_THROW_RESELECT_EXACT_GUARD_RULE,
               **VALUE_DECLARE_RULE,
               **VALUE_DECLARE_EVERY_FIRST_RULE, **VALUE_DECLARE_EVERY_RULE, **VALUE_DECLARE_SERVED_BURY_RULE,
-              **VALUE_DECLARE_PASS_WORLDS_RULE, **VALUE_DECLARE_WAIT_RULE,
-              **DECLARE_ASAP_RULE, **LEAF_POLICY_RULE, **LEAF_GREEDY_RULE,
+              **VALUE_DECLARE_PASS_WORLDS_RULE,
+              **LEAF_POLICY_RULE, **LEAF_GREEDY_RULE,
               **LEAF_GREEDY_EXACT_SKIP_RULE,
               **EXACT_LEAD_RULE,
               **EXACT_LEAD_VARIANT_RULES, **EXACT_LEAD_FULL_MINIMAX_RULE,
@@ -1067,8 +944,6 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                     declare_served_bury.TOKEN),
                                                    ("value_declare_pass_worlds",
                                                     declare_pass_worlds.TOKEN),
-                                                   ("value_declare_wait", declare_wait.TOKEN),
-                                                   ("declare_asap_first", "asap"),
                                                    ("leaf_policy_first_trick", "lpft"),
                                                    ("leaf_greedy_finish", "lgf"),
                                                    ("leaf_greedy_finish_exact_skip", "lgfx"))
@@ -1092,11 +967,6 @@ _VALUE_DECLARE_SERVED_BURY_NO_EFFECT = ("value_declare_served_bury needs the ser
 _VALUE_DECLARE_PASS_WORLDS_REQUIRES = ("value_declare_pass_worlds requires value_declare "
                                        "(SHENGJI_PV_VALUE_DECLARE_PASS_WORLDS=1 needs "
                                        "SHENGJI_PV_VALUE_DECLARE=1)")
-_VALUE_DECLARE_WAIT_REQUIRES = ("value_declare_wait requires value_declare "
-                                "(SHENGJI_PV_VALUE_DECLARE_WAIT=1 needs "
-                                "SHENGJI_PV_VALUE_DECLARE=1)")
-_DECLARE_ASAP_EXCLUSIVE = ("declare_asap_first and value_declare are exclusive "
-                           "(SHENGJI_PV_DECLARE_ASAP_FIRST=1 with SHENGJI_PV_VALUE_DECLARE=1)")
 _HISTORY_THROWS_REQUIRES = ("world_history_throws requires world_history_legal "
                             "(SHENGJI_PV_WORLD_HISTORY_THROWS=1 needs "
                             "SHENGJI_PV_WORLD_HISTORY_LEGAL=1)")
@@ -1118,8 +988,6 @@ _BELIEF_FAITHFUL_REQUIRES = ("belief_faithful requires belief_worlds and exclude
                              "SHENGJI_PV_BELIEF_WORLDS=1 and SHENGJI_PV_BELIEF_CAPACITY unset)")
 _BELIEF_DECLARATIONS_REQUIRES = ("belief_declarations requires belief_worlds "
                                  "(SHENGJI_PV_BELIEF_DECLARATIONS=1 needs SHENGJI_PV_BELIEF_WORLDS=1)")
-_BELIEF_PREP_TELEMETRY_REQUIRES = ("belief_prep_telemetry requires belief_worlds "
-                                   "(SHENGJI_PV_BELIEF_PREP_TELEMETRY=1 needs SHENGJI_PV_BELIEF_WORLDS=1)")
 #: the belief proposal's log flag: ``0`` or ``1``, unset (or empty) is the default
 BELIEF_LOG_ENV = "SHENGJI_PV_BELIEF_LOG"
 BELIEF_LOG_DEFAULT = True
@@ -1342,8 +1210,6 @@ class PVSearchConfig:
     leaf_greedy_finish_exact_skip: bool = \
         LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"]
     leaf_greedy_deadline_ms: int = 0
-    # its top-m restriction (module docstring): 0 is off and ABSENT from the payload
-    leaf_greedy_top: int = 0
     # the held-out lead confirmation (`PVSearchBot` docstring): 0 is off and ABSENT
     # from the payload
     lead_confirm: int = 0
@@ -1360,9 +1226,6 @@ class PVSearchConfig:
     value_declare: bool = VALUE_DECLARE_DEFAULTS["value_declare"]
     value_declare_worlds: int = VALUE_DECLARE_DEFAULTS["value_declare_worlds"]
     value_declare_margin: float = VALUE_DECLARE_DEFAULTS["value_declare_margin"]
-    # the partner-declaration margin in milli-levels (requires ``value_declare``):
-    # 0 is off and ABSENT from the payload
-    partner_declare_margin_milli: int = 0
     # its first-round gate widening (requires ``value_declare``); the same contract
     value_declare_every_first: bool = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"]
     # every legal chance, including rounds with a fixed banker
@@ -1372,10 +1235,6 @@ class PVSearchConfig:
     value_declare_served_bury: bool = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"]
     # its pass-conditioned worlds (requires ``value_declare``); the same contract
     value_declare_pass_worlds: bool = VALUE_DECLARE_PASS_WORLDS_DEFAULTS["value_declare_pass_worlds"]
-    # its wait option (requires ``value_declare``); the same contract
-    value_declare_wait: bool = VALUE_DECLARE_WAIT_DEFAULTS["value_declare_wait"]
-    # the model-free first-round declaration (exclusive with ``value_declare``); the same contract
-    declare_asap_first: bool = DECLARE_ASAP_DEFAULTS["declare_asap_first"]
     # the policy head playing the value leaf's first trick (module docstring; it
     # needs ``value_declare`` or a hybrid/value bury arm, checked where the arm is
     # known: the constructors and the registry); the same contract
@@ -1384,7 +1243,6 @@ class PVSearchConfig:
     # from the payload, while the rule is off
     belief_sha256: str | None = None
     belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"]
-    belief_prep_telemetry: bool = SAMPLER_DEFAULTS["belief_prep_telemetry"]
 
 
 # Keep configuration validation independent of the optional exact-follow
@@ -1398,67 +1256,6 @@ def _check_value_declare_params(worlds, margin):
         raise PVSearchPolicyError("value_declare_worlds must be a positive int")
     if type(margin) not in (int, float) or not math.isfinite(margin) or margin < 0:
         raise PVSearchPolicyError("value_declare_margin must be a finite number >= 0")
-
-
-def _check_partner_declare_margin(config) -> int:
-    """The partner-declaration margin in milli-levels, 0 when off; refuses a
-    malformed value and one without ``value_declare``."""
-    milli = config.partner_declare_margin_milli
-    lo, hi = PARTNER_DECLARE_MARGIN_MILLI_RANGE
-    if isinstance(milli, bool) or type(milli) is not int or not (milli == 0 or lo <= milli <= hi):
-        raise PVSearchPolicyError(
-            f"partner_declare_margin_milli must be 0 (off) or an int in [{lo}, {hi}]")
-    if milli and not config.value_declare:
-        raise PVSearchPolicyError(_PARTNER_DECLARE_MARGIN_REQUIRES)
-    return milli
-
-
-def partner_declare_choice(rnd, seat, outcomes, decided, best, margin):
-    """Under ``partner_declare_margin``: ``(switch, index, partner)`` for a value
-    declaration whose candidates are ``outcomes`` (`value_declare.candidate_outcomes`)
-    and whose decided means are ``decided``.  ``partner`` is False (and the caller
-    keeps its own rule) unless the current declaration is the seat's partner's:
-    same team, another seat.  Then the incumbent is the outcome PASS reaches (the
-    partner's banker and trump), and ``best`` replaces it only when
-    ``decided[best] - decided[incumbent] >= margin``; ``index`` is the outcome
-    played, ``switch`` whether it differs from the incumbent."""
-    current = rnd.declaration
-    if current is None or current["seat"] == seat or current["seat"] % 2 != seat % 2:
-        return False, best, False
-    keep = value_declare_model.outcome_key(rnd, seat, None)
-    incumbent = next(i for i, (key, _) in enumerate(outcomes) if key == keep)
-    switch = best != incumbent and float(decided[best]) - float(decided[incumbent]) >= margin
-    return switch, best if switch else incumbent, True
-
-
-def cards_of(option) -> str:
-    """A declare choice as the records write it (PASS for None)."""
-    return value_declare_model.PASS if option is None else " ".join(option)
-
-
-def _partner_declare_override(rnd, seat, outcomes, decided, best, heuristic, milli):
-    """The ``partner_declare_margin`` decision (`partner_declare_choice`) as a
-    record dict with the option ``played``; None where the rule does not apply.
-    Kept: PASS, or the heuristic's own choice when it already reaches the
-    partner's outcome (a reinforcement), never another option."""
-    switch, index, partner = partner_declare_choice(rnd, seat, outcomes, decided, best,
-                                                    milli / 1000.0)
-    if not partner:
-        return None
-    keep = value_declare_model.outcome_key(rnd, seat, None)
-    incumbent = next(i for i, (key, _) in enumerate(outcomes) if key == keep)
-    if switch:
-        played = outcomes[index][1]
-    elif heuristic is not None and value_declare_model.outcome_key(rnd, seat, heuristic) == keep:
-        played = heuristic
-    else:
-        played = None
-    return {"played": played, "partner_seat": int(rnd.declaration["seat"]),
-            "margin": milli / 1000.0, "incumbent_mean": float(decided[incumbent]),
-            "best": cards_of(outcomes[best][1]),
-            "gain": float(decided[best]) - float(decided[incumbent]),
-            "overcall_kept": bool(switch),
-            "changed": cards_of(played) != cards_of(heuristic)}
 
 
 def _check_exact_deep_cards(cards) -> None:
@@ -1547,18 +1344,6 @@ def _check_exact_follow_params(config: PVSearchConfig) -> None:
         raise PVSearchPolicyError("exact_follow_max_cards must be an int in [1, 8]")
 
 
-def _check_leaf_greedy_top(config) -> int:
-    """The top-m width, 0 when off; refuses a malformed value and one without
-    ``leaf_greedy_finish``."""
-    m = config.leaf_greedy_top
-    lo, hi = LEAF_GREEDY_TOP_RANGE
-    if isinstance(m, bool) or type(m) is not int or not (m == 0 or lo <= m <= hi):
-        raise PVSearchPolicyError(f"leaf_greedy_top must be 0 (off) or an int in [{lo}, {hi}]")
-    if m and not config.leaf_greedy_finish:
-        raise PVSearchPolicyError(_LEAF_GREEDY_TOP_REQUIRES)
-    return m
-
-
 def _check_wide_lead_k(config) -> int:
     """The lead admission width; refuses a malformed value and a non-default
     one without ``wide_lead_admission``."""
@@ -1593,7 +1378,7 @@ def _check_value_prune_lead(config) -> bool:
     """Validate the value-pruned lead lookahead (`pv_reroot`); returns whether its cap differs
     from the default.  A cap without the rule is refused, and so is the rule with another rule
     that re-prices or re-selects a lead after the served pass (``tt2``, the lead
-    confirmation, the adaptive worlds, the top-m leaf restriction)."""
+    confirmation, the adaptive worlds)."""
     on, seconds = config.value_prune_lead, config.value_prune_lead_max_seconds
     if type(on) is not bool:
         raise PVSearchPolicyError("value_prune_lead must be a bool")
@@ -1608,8 +1393,7 @@ def _check_value_prune_lead(config) -> bool:
     if on:
         clashes = [name for name, value in (
             ("two_trick_lead (SHENGJI_PV_TT2)", config.two_trick_lead),
-            ("lead_confirm (SHENGJI_PV_LEAD_CONFIRM)", config.lead_confirm),
-            ("leaf_greedy_top", config.leaf_greedy_top)) if value]
+            ("lead_confirm (SHENGJI_PV_LEAD_CONFIRM)", config.lead_confirm)) if value]
         if clashes:
             raise PVSearchPolicyError("value_prune_lead (SHENGJI_PV_VP2=1) does not combine with "
                                       + ", ".join(clashes))
@@ -1663,8 +1447,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     belief_sha = payload.pop("belief_sha256")
     if config.belief_capacity and not config.belief_worlds:
         raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
-    if config.belief_prep_telemetry and not config.belief_worlds:
-        raise PVSearchPolicyError(_BELIEF_PREP_TELEMETRY_REQUIRES)
     if config.belief_declarations and not config.belief_worlds:
         raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
     if config.belief_faithful and (config.belief_capacity or not config.belief_worlds):
@@ -1676,10 +1458,9 @@ def recipe_payload(config: PVSearchConfig) -> dict:
                 or any(c not in "0123456789abcdef" for c in belief_sha)):
             raise PVSearchPolicyError("belief_worlds needs the belief package's full sha256 "
                                       "(SHENGJI_PV_BELIEF_SHA256)")
-        prep_limit = "prep_slow_seconds" if config.belief_prep_telemetry else "prep_seconds"
         payload["belief_worlds_package"] = {"schema": BELIEF_SCHEMA, "sha256": belief_sha,
                                             "proposal": belief_proposal_id(config),
-                                            prep_limit: BELIEF_PREP_SECONDS,
+                                            "prep_seconds": BELIEF_PREP_SECONDS,
                                             "fallback": "history-legal-production-draw"}
     elif belief_sha is not None:
         raise PVSearchPolicyError("belief_sha256 needs belief_worlds (SHENGJI_PV_BELIEF_WORLDS=1)")
@@ -1739,11 +1520,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         payload["leaf_finish_exact_rule"] = LEAF_GREEDY_EXACT_SKIP_RULE_ID
     deadline_ms = _check_leaf_greedy_deadline(config)
     del payload["leaf_greedy_deadline_ms"]
-    top = _check_leaf_greedy_top(config)
-    del payload["leaf_greedy_top"]
-    if top:
-        payload["leaf_greedy_top"] = {"m": top, "rule": LEAF_GREEDY_TOP_RULE_ID,
-                                      "offset": LEAF_GREEDY_TOP_OFFSET}
     if deadline_ms:
         payload["leaf_greedy_deadline"] = {"ms": deadline_ms, "rule": LEAF_GREEDY_DEADLINE_RULE_ID}
     confirm = _check_lead_confirm(config)
@@ -1773,11 +1549,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     if config.world_history_throws and not config.world_history_legal:
         raise PVSearchPolicyError(_HISTORY_THROWS_REQUIRES)
     _check_value_declare_params(config.value_declare_worlds, config.value_declare_margin)
-    partner_margin = _check_partner_declare_margin(config)
-    del payload["partner_declare_margin_milli"]
-    if partner_margin:
-        payload["partner_declare_margin"] = {"margin_milli": partner_margin,
-                                             "rule": PARTNER_DECLARE_MARGIN_RULE_ID}
     if config.value_declare:
         payload["value_declare_margin"] = float(config.value_declare_margin)
         payload["value_declare_model"] = (value_declare_model.MODEL_POLICY_FIRST_TRICK
@@ -1796,10 +1567,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
                 "uniform-unseen", declare_pass_worlds.MODEL_UNSEEN)
             payload.update(value_declare_pass_hazard=declare_pass_worlds.HAZARD,
                            value_declare_pass_max_attempts=declare_pass_worlds.MAX_ATTEMPTS)
-        if config.value_declare_wait:
-            payload.update(value_declare_wait_model=declare_wait.MODEL,
-                           value_declare_wait_worlds=declare_wait.WORLDS_DEFAULT,
-                           value_declare_wait_inner_worlds=declare_wait.INNER_WORLDS_DEFAULT)
     else:
         if (config.value_declare_worlds != VALUE_DECLARE_DEFAULTS["value_declare_worlds"]
                 or config.value_declare_margin != VALUE_DECLARE_DEFAULTS["value_declare_margin"]):
@@ -1814,10 +1581,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         raise PVSearchPolicyError(_VALUE_DECLARE_SERVED_BURY_REQUIRES)
     if config.value_declare_pass_worlds and not config.value_declare:
         raise PVSearchPolicyError(_VALUE_DECLARE_PASS_WORLDS_REQUIRES)
-    if config.value_declare_wait and not config.value_declare:
-        raise PVSearchPolicyError(_VALUE_DECLARE_WAIT_REQUIRES)
-    if config.declare_asap_first and config.value_declare:
-        raise PVSearchPolicyError(_DECLARE_ASAP_EXCLUSIVE)
     return payload
 
 
@@ -1839,21 +1602,8 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
         # right after the greedy leaf's own tokens
         tokens.insert(tokens.index("lgfx" if "lgfx" in tokens else "lgf") + 1,
                       f"{LEAF_GREEDY_DEADLINE_TOKEN}{deadline_ms}")
-    top = _check_leaf_greedy_top(config)
-    if top:
-        # right after the greedy leaf's own tokens, the deadline included
-        last = max(i for i, t in enumerate(tokens)
-                   if t in ("lgf", "lgfx") or t.startswith(LEAF_GREEDY_DEADLINE_TOKEN))
-        tokens.insert(last + 1, f"{LEAF_GREEDY_TOP_TOKEN}{top}")
     if config.wide_lead_admission and _check_wide_lead_k(config) != WIDE_LEAD_K:
         tokens[tokens.index("wla")] = f"wla{config.wide_lead_k}"
-    partner_margin = _check_partner_declare_margin(config)
-    if partner_margin:
-        # right after the value declaration's own tokens (it requires ``vd``)
-        declare_tokens = {"vd", "vdef", "vde", declare_served_bury.TOKEN, declare_pass_worlds.TOKEN,
-                          declare_wait.TOKEN}
-        last = max(i for i, t in enumerate(tokens) if t in declare_tokens)
-        tokens.insert(last + 1, f"{PARTNER_DECLARE_MARGIN_TOKEN}{partner_margin}")
     rules = "".join(f"-{token}" for token in tokens)
     if config.exact_deep_cards:
         rules += f"-ed{config.exact_deep_cards}"
@@ -1957,13 +1707,10 @@ class PVSearchBot(PolicyValueBot):
     value_declare = VALUE_DECLARE_DEFAULTS["value_declare"]
     value_declare_worlds = VALUE_DECLARE_DEFAULTS["value_declare_worlds"]
     value_declare_margin = VALUE_DECLARE_DEFAULTS["value_declare_margin"]
-    partner_declare_margin_milli = 0
     value_declare_every_first = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"]
     value_declare_every = False
     value_declare_served_bury = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"]
     value_declare_pass_worlds = VALUE_DECLARE_PASS_WORLDS_DEFAULTS["value_declare_pass_worlds"]
-    value_declare_wait = VALUE_DECLARE_WAIT_DEFAULTS["value_declare_wait"]
-    declare_asap_first = DECLARE_ASAP_DEFAULTS["declare_asap_first"]
     leaf_policy_first_trick = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"]
     #: the greedy leaf's exact-stage yield (module docstring): class-level OFF;
     #: its per-decision flag (this decision's value pass scores `_leaf`) is
@@ -1974,12 +1721,6 @@ class PVSearchBot(PolicyValueBot):
     #: the finish deadline (module docstring), 0 = off; instance state of an ON bot only
     leaf_greedy_deadline_ms = 0
     _leaf_greedy_exact_skipped = False
-    #: the finish's top-m restriction (module docstring), 0 = off; instance state
-    #: of an ON bot only, as is its per-decision record and pruned-leaf set
-    leaf_greedy_top = 0
-    _leaf_greedy_top = None
-    _leaf_greedy_pruned = frozenset()
-    _leaf_greedy_plain_pass = False
     #: the lead admission width of ``wide_lead_admission``; instance state only
     #: when it differs from the default
     wide_lead_k = WIDE_LEAD_K
@@ -2026,7 +1767,6 @@ class PVSearchBot(PolicyValueBot):
     belief_log = BELIEF_LOG_DEFAULT
     belief_declarations = SAMPLER_DEFAULTS["belief_declarations"]
     belief_faithful = SAMPLER_DEFAULTS["belief_faithful"]
-    belief_prep_telemetry = SAMPLER_DEFAULTS["belief_prep_telemetry"]
     #: the latency switches (module docstring), OFF by default; like the
     #: belief log they enter no name or digest, and none changes a decision
     #: (``leaf_greedy_stream`` is declared on `PolicyValueBot`).
@@ -2043,9 +1783,8 @@ class PVSearchBot(PolicyValueBot):
     #: the bury arm a subclass binds BEFORE `__init__` (`PVSearchBuryBot`), so the
     #: leaf rule's effect check knows whether a bury leaf exists; None = no bury arm
     _leaf_bury_arm = None
-    #: set (only with ``value_declare`` or ``declare_asap_first`` on) by every
-    #: `decide_declare` call: the decision's record when the rule's gate
-    #: admitted it (asap: when it declared), else None
+    #: set (only with ``value_declare`` on) by every `decide_declare` call: the
+    #: decision's record when the rule's gate admitted it, else None
     last_declare_record = None
 
     def __init__(self, predict, *, evaluator, version: int, config: PVSearchConfig,
@@ -2108,12 +1847,6 @@ class PVSearchBot(PolicyValueBot):
         self.belief_capacity = bool(config.belief_capacity)
         if self.belief_capacity and not self.belief_worlds:
             raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
-        if type(config.belief_prep_telemetry) is not bool:
-            raise PVSearchPolicyError("belief_prep_telemetry must be a bool")
-        if config.belief_prep_telemetry:
-            if not self.belief_worlds:
-                raise PVSearchPolicyError(_BELIEF_PREP_TELEMETRY_REQUIRES)
-            self.belief_prep_telemetry = True
         if type(config.belief_faithful) is not bool:
             raise PVSearchPolicyError("belief_faithful must be a bool")
         if config.belief_faithful:
@@ -2189,9 +1922,6 @@ class PVSearchBot(PolicyValueBot):
         deadline_ms = _check_leaf_greedy_deadline(config)
         if deadline_ms:
             self.leaf_greedy_deadline_ms = deadline_ms
-        top = _check_leaf_greedy_top(config)
-        if top:
-            self.leaf_greedy_top = top
         confirm = _check_lead_confirm(config)
         if confirm:
             if type(self)._value_means is not PVSearchBot._value_means:
@@ -2220,12 +1950,8 @@ class PVSearchBot(PolicyValueBot):
             self.value_declare = True
             self.value_declare_worlds = config.value_declare_worlds
             self.value_declare_margin = float(config.value_declare_margin)
-        partner_margin = _check_partner_declare_margin(config)
-        if partner_margin:
-            self.partner_declare_margin_milli = partner_margin
         for key in ("value_declare_every_first", "value_declare_every", "value_declare_served_bury",
-                    "value_declare_pass_worlds", "value_declare_wait",
-                    "declare_asap_first"):
+                    "value_declare_pass_worlds"):
             if type(getattr(config, key)) is not bool:
                 raise PVSearchPolicyError(f"{key} must be a bool")
         if config.value_declare_every_first and not config.value_declare:
@@ -2243,18 +1969,10 @@ class PVSearchBot(PolicyValueBot):
             if not config.value_declare:
                 raise PVSearchPolicyError(_VALUE_DECLARE_PASS_WORLDS_REQUIRES)
             self.value_declare_pass_worlds = True
-        if config.value_declare_wait:
-            if not config.value_declare:
-                raise PVSearchPolicyError(_VALUE_DECLARE_WAIT_REQUIRES)
-            self.value_declare_wait = True
-        if config.declare_asap_first and config.value_declare:
-            raise PVSearchPolicyError(_DECLARE_ASAP_EXCLUSIVE)
         if config.value_declare_every_first:
             self.value_declare_every_first = True
         if config.value_declare_every:
             self.value_declare_every = True
-        if config.declare_asap_first:
-            self.declare_asap_first = True
         if type(config.leaf_policy_first_trick) is not bool:
             raise PVSearchPolicyError("leaf_policy_first_trick must be a bool")
         if config.leaf_policy_first_trick:
@@ -2312,13 +2030,9 @@ class PVSearchBot(PolicyValueBot):
         return heuristic, self._declare_gate_name(rnd, seat, final, heuristic) is not None
 
     def decide_declare(self, rnd, seat, final=False, *, check_budget=None):
-        """The heuristic's declaration, or under ``value_declare`` the value head's,
-        or under ``declare_asap_first`` the model-free first-round rule's.
+        """The heuristic's declaration, or under ``value_declare`` the value head's.
 
         Off: exactly `HeuristicBot.decide_declare` (no record, no attribute set).
-
-        ``declare_asap_first`` (module docstring; exclusive with
-        ``value_declare``): `_asap_declare_decision`, no model call, no budget.
 
         On: the heuristic's choice is computed FIRST and is the base decision.
         Gate: the value evaluation runs only when the seat has declare options
@@ -2362,8 +2076,6 @@ class PVSearchBot(PolicyValueBot):
         either every-chance flag only the gate changes).
         """
         heuristic = super().decide_declare(rnd, seat, final)
-        if self.declare_asap_first:
-            return self._asap_declare_decision(rnd, seat, final, heuristic)
         if not self.value_declare:
             return heuristic
         started = time.perf_counter()
@@ -2384,40 +2096,6 @@ class PVSearchBot(PolicyValueBot):
         return self._value_declare_decision(rnd, seat, final, heuristic, options, started,
                                             check_budget, gate=gate)
 
-    def _asap_declare_decision(self, rnd, seat, final, heuristic):
-        """``declare_asap_first`` (module docstring): in a first round, the
-        strongest available option at every chance that has one; with a fixed
-        banker, the heuristic's choice.  Sets ``last_declare_record``
-        (``pv-declare-asap-decision-v1``) when it declares, else None."""
-        self.last_declare_record = None
-        if rnd.banker is not None:
-            return heuristic
-        options = declare_options(rnd, seat)
-        if not options:
-            return None
-        hand = rnd.hands[seat]
-        suit_length = Counter(card_suit(c) for c in hand if not is_joker(c))
-
-        def preference(indexed):
-            index, option = indexed
-            code = option[0]
-            held = 0 if is_joker(code) else suit_length[card_suit(code)]
-            return (rnd._declaration_strength(option), held, -index)
-        _, chosen = max(enumerate(options), key=preference)
-        current = rnd.declaration
-        self.last_declare_record = {
-            "schema": DECLARE_ASAP_RECORD_SCHEMA, "policy": getattr(self, "policy_name", None),
-            "seat": int(seat), "final": bool(final),
-            "cards_dealt": sum(len(h) for h in rnd.hands),
-            "options": len(options),
-            "chosen": " ".join(chosen),
-            "strength": int(rnd._declaration_strength(chosen)),
-            "overcall": current is not None,
-            "overcall_self": current is not None and current["seat"] == seat,
-            "heuristic": value_declare_model.PASS if heuristic is None else " ".join(heuristic),
-        }
-        return list(chosen)
-
     def _value_declare_decision(self, rnd, seat, final, heuristic, options, started,
                                 check_budget, gate=None):
         """The gated decision (`decide_declare`): the optional stage over the
@@ -2436,7 +2114,7 @@ class PVSearchBot(PolicyValueBot):
                                        "worlds": 0, "attempts": 0, "fallbacks": 0}
         stage = OptionalStage(self, (), hard_check=check_budget,
                               budget_errors=PVSearchBudgetExceeded, abandon_on=Exception)
-        means = best = partner = None
+        means = best = None
         decided = None      # the means the argmax and margin used (``vdsb``: adjusted)
         served = None       # the ``vdsb`` record, only with the rule on
         with stage:
@@ -2450,19 +2128,9 @@ class PVSearchBot(PolicyValueBot):
                                                        stage.guard, served)
             switch = bool(decided[best] - decided[0] > self.value_declare_margin)
             played = outcomes[best][1] if switch else heuristic
-            if self.partner_declare_margin_milli:
-                partner = _partner_declare_override(rnd, seat, outcomes, decided, best, heuristic,
-                                                    self.partner_declare_margin_milli)
-                if partner is not None:
-                    played = partner["played"]
-                    switch = cards_of(played) != cards_of(heuristic)
             stage.publish(changed=switch)
         if stage.abandoned:
-            played, best, means, decided, partner = heuristic, None, None, None, None
-        wait = None         # the ``vdw`` record, only with the rule on
-        if (self.value_declare_wait and not final and not stage.abandoned
-                and played is not None):
-            played, wait = self._declare_wait_decision(rnd, seat, played, check_budget)
+            played, best, means, decided = heuristic, None, None, None
 
         def cards(option):
             return value_declare_model.PASS if option is None else " ".join(option)
@@ -2498,15 +2166,6 @@ class PVSearchBot(PolicyValueBot):
         if self.value_declare_pass_worlds:
             # only with the rule on: a flag-off record's key set is unchanged
             record["pass_worlds"] = dict(progress["pass_worlds"])
-        if self.partner_declare_margin_milli:
-            # only with the rule on: None where the current declaration is not
-            # the partner's or the evaluation was abandoned
-            record["partner_declare"] = (None if partner is None else
-                                         {k: v for k, v in partner.items() if k != "played"})
-        if self.value_declare_wait:
-            # likewise; None where the wait pass did not run (the grace window,
-            # an abandoned evaluation, or a value choice that already passes)
-            record["wait"] = wait
         record["model_ids"] = self.model_ids("declare")
         self.last_declare_record = record
         return None if played is None else list(played)
@@ -2570,167 +2229,6 @@ class PVSearchBot(PolicyValueBot):
         decided[0], decided[challenger] = adjusted
         best = challenger if adjusted[1] > adjusted[0] else 0
         return best, decided
-
-    def _declare_wait_decision(self, rnd, seat, now, check_budget):
-        """``value_declare_wait`` (module docstring, `declare_wait`): ``(played,
-        record)`` after the value declaration chose to declare ``now`` at a
-        chance during the deal.  One `OptionalStage` over that FINALIZED
-        choice: `_declare_wait_values` scores NOW and WAIT on the same worlds,
-        and the bot waits (``played`` None) only when WAIT's mean beats NOW's by
-        more than ``value_declare_margin``.  An expiry or any ``Exception``
-        abandons the stage to ``now`` (the value declaration's choice, NOT the
-        heuristic's) and the record says why; ``BaseException`` propagates."""
-        started = time.perf_counter()
-        progress = {"draws": 0, "worlds_accepted": 0, "worlds_completed": 0,
-                    "same_outcome_worlds": 0,
-                    "now_still_legal_worlds": 0, "wait_end_declares": 0,
-                    "end_choices_scored": 0, "leaf_first_trick_fallbacks": 0}
-        stage = OptionalStage(self, (), hard_check=check_budget,
-                              budget_errors=PVSearchBudgetExceeded, abandon_on=Exception)
-        means = None
-        waited = False
-        with stage:
-            means = self._declare_wait_values(rnd, seat, now, check_budget=stage.guard,
-                                              progress=progress)
-            waited = bool(means[1] - means[0] > self.value_declare_margin)
-            stage.publish(changed=waited)
-        if stage.abandoned:
-            means, waited = None, False
-        record = {
-            "evaluated": not stage.abandoned,
-            "now": " ".join(now),
-            "waited": waited,
-            "now_mean": None if means is None else float(means[0]),
-            "wait_mean": None if means is None else float(means[1]),
-            "worlds": declare_wait.WORLDS_DEFAULT,
-            "inner_worlds": declare_wait.INNER_WORLDS_DEFAULT,
-            "draws_cap": declare_wait.DRAWS_CAP,
-            **progress,
-            "fallback_reason": stage.reason, "fallback_error": stage.error,
-            "seconds": time.perf_counter() - started,
-        }
-        return (None if waited else now), record
-
-    def _score_declare_positions(self, positions, seat, leaf, check_budget):
-        """Value-head scores of ``positions`` from ``seat``'s team, in batches
-        of at most ``batch_size`` (the leaf's first trick played on each batch
-        under ``leaf_policy_first_trick``); ``check_budget`` around every batch."""
-        values = []
-        for start in range(0, len(positions), self.batch_size):
-            batch = positions[start:start + self.batch_size]
-            if check_budget is not None:
-                check_budget()
-            if leaf is not None:
-                leaf.play_first_tricks(batch)
-            scores = np.asarray(self.evaluator.score(list(batch), seat), dtype=np.float64)
-            if scores.shape != (len(batch),) or not np.isfinite(scores).all():
-                raise ValueError("value evaluator requires one finite root-team score per position")
-            values.append(scores)
-        if check_budget is not None:
-            check_budget()
-        return np.concatenate(values) if values else np.zeros(0, dtype=np.float64)
-
-    def _declare_wait_end_choice(self, sim, seat, rng, leaf, check_budget):
-        """The decider's one end-of-deal decision on the played-out ``sim``
-        (`declare_wait`): its distinct outcomes (PASS first), the argmax of the
-        value head's mean over `INNER_WORLDS_DEFAULT` worlds sampled from its
-        OWN end-of-deal view (lowest position on a tie).  ``(option, scored)``:
-        a single outcome needs no scoring."""
-        outcomes = declare_wait.end_candidates(sim, seat)
-        if len(outcomes) == 1:
-            return outcomes[0][1], False
-        positions = []
-        for _ in range(declare_wait.INNER_WORLDS_DEFAULT):
-            if check_budget is not None:
-                check_budget()
-            hands, kitty = value_declare_model.sample_declare_world(sim, seat, rng)
-            for _, option in outcomes:
-                positions.append(value_declare_model.declare_outcome_position(
-                    sim, seat, hands, kitty, option, first_trick=leaf is None))
-        scores = self._score_declare_positions(positions, seat, leaf, check_budget)
-        means = scores.reshape(declare_wait.INNER_WORLDS_DEFAULT, len(outcomes)).mean(axis=0)
-        best = max(range(len(outcomes)), key=lambda i: (float(means[i]), -i))
-        return outcomes[best][1], True
-
-    def _declare_wait_values(self, rnd, seat, now, check_budget=None, progress=None):
-        """``[NOW mean, WAIT mean]`` (`declare_wait`, module docstring): on the
-        first `WORLDS_DEFAULT` draws of the ordinary pass's per-decision stream
-        that pass `declare_wait.silence_consistent` (at most `DRAWS_CAP` draws;
-        none accepted raises, which abandons the stage), both branches play out the rest of the deal (the other seats by
-        the heuristic declare policy, the decider silent), the decider makes its
-        end-of-deal choice from its own view (`_declare_wait_end_choice`, the
-        same inner stream for both branches), and each branch's chosen outcome
-        is scored in the outer world.  A world whose branches end on the same
-        outcome is scored once and counts for both (difference exactly 0).
-        ``check_budget`` runs before every world and around every batch."""
-        rng = value_declare_model.decision_rng(self.seed, rnd, seat)
-        leaf = self._policy_first_trick(value_declare_model.default_finisher(), check_budget)
-        progress = {} if progress is None else progress
-        sums = np.zeros(2, dtype=np.float64)
-        pending, owners, worlds_pending = [], [], 0
-
-        def flush():
-            nonlocal worlds_pending
-            if not pending:
-                return
-            scores = self._score_declare_positions(pending, seat, leaf, check_budget)
-            for value, branches in zip(scores, owners):
-                for branch in branches:
-                    sums[branch] += value
-            progress["worlds_completed"] = progress.get("worlds_completed", 0) + worlds_pending
-            worlds_pending = 0
-            pending.clear()
-            owners.clear()
-
-        accepted = draws = 0
-        while accepted < declare_wait.WORLDS_DEFAULT and draws < declare_wait.DRAWS_CAP:
-            if check_budget is not None:
-                check_budget()
-            hands, kitty = value_declare_model.sample_declare_world(rnd, seat, rng)
-            draws += 1
-            progress["draws"] = draws
-            if not declare_wait.silence_consistent(
-                    declare_wait.continuation_round(rnd, seat, hands, kitty), seat):
-                continue
-            world = accepted
-            accepted += 1
-            progress["worlds_accepted"] = accepted
-            ends = []
-            for declare_now in (True, False):
-                sim = declare_wait.continuation_round(rnd, seat, hands, kitty)
-                if declare_now:
-                    sim.declare(seat, list(now))
-                declare_wait.play_out_deal(sim, seat)
-                choice, scored = self._declare_wait_end_choice(
-                    sim, seat, declare_wait.inner_rng(self.seed, rnd, seat, world), leaf,
-                    check_budget)
-                progress["end_choices_scored"] = progress.get("end_choices_scored", 0) + scored
-                ends.append((sim, choice, value_declare_model.outcome_key(sim, seat, choice)))
-            (now_sim, now_choice, now_key), (wait_sim, wait_choice, wait_key) = ends
-            if any(sorted(option) == sorted(now) for option in declare_options(wait_sim, seat)):
-                progress["now_still_legal_worlds"] = progress.get("now_still_legal_worlds", 0) + 1
-            if wait_choice is not None:
-                progress["wait_end_declares"] = progress.get("wait_end_declares", 0) + 1
-            if now_key == wait_key:
-                progress["same_outcome_worlds"] = progress.get("same_outcome_worlds", 0) + 1
-                pending.append(value_declare_model.declare_outcome_position(
-                    now_sim, seat, hands, kitty, now_choice, first_trick=leaf is None))
-                owners.append((0, 1))
-            else:
-                for branch, (sim, choice, _) in enumerate(ends):
-                    pending.append(value_declare_model.declare_outcome_position(
-                        sim, seat, hands, kitty, choice, first_trick=leaf is None))
-                    owners.append((branch,))
-            worlds_pending += 1
-            if len(pending) >= self.batch_size:
-                flush()
-        flush()
-        if leaf is not None:
-            progress["leaf_first_trick_fallbacks"] = int(leaf.fallbacks)
-        if accepted == 0:
-            raise value_declare_model.ValueDeclareError(
-                "no sampled world is consistent with the other seats' silence")
-        return sums / accepted
 
     def _policy_first_trick(self, fallback, check_budget=None):
         """The ``leaf_policy_first_trick`` player on this bot's own policy prior
@@ -2907,7 +2405,6 @@ class PVSearchBot(PolicyValueBot):
                 batch=self.worlds, forbidden=constraints, check_budget=check_budget,
                 capacity=getattr(self, "belief_capacity", False),
                 **({"faithful": True} if self.belief_faithful else {}),
-                **({"prep_telemetry": True} if self.belief_prep_telemetry else {}),
                 **({"condition_single_refusals": True}
                    if self.belief_faithful and getattr(self, "history_valid_fill", False) else {}),
                 **({"condition_accepted_throws": True}
@@ -2930,8 +2427,6 @@ class PVSearchBot(PolicyValueBot):
                          history_draw_forbidden=sum(sum(c.values()) for c in constraints.values()),
                          belief_fallback=0, belief_proposed=int(propose.drawn),
                          belief_ms=round(1e3 * (time.perf_counter() - t0), 3))
-            if self.belief_prep_telemetry:
-                stats.update(propose.preparation_fields())
             if self.belief_log:
                 stats.update(self._belief_log_seed(seed, refusals))
                 # the log never decides: a failure here is recorded, and the
@@ -2957,10 +2452,6 @@ class PVSearchBot(PolicyValueBot):
             stats.update(belief_fallback=1, belief_proposed=0,
                          belief_ms=round(1e3 * (time.perf_counter() - t0), 3),
                          belief_error=type(exc).__name__)
-            if self.belief_prep_telemetry:
-                stats["belief_error_stage"] = "preparation" if propose is None else "draw"
-                if propose is not None:
-                    stats.update(propose.preparation_fields())
             if recovery_enabled:
                 stats.update(history_solver_worlds=0, history_proposal_worlds=0)
             if self.belief_log and seed is not None:
@@ -3050,17 +2541,12 @@ class PVSearchBot(PolicyValueBot):
         return sums, batches
 
     def _scored_leaf(self, rnd, seat, hands, buried, action, world_index):
-        if self._leaf_greedy_exact_skipped or self._leaf_greedy_plain_pass \
-                or (self._leaf_greedy_pruned and tuple(action) in self._leaf_greedy_pruned):
-            # the greedy leaf's exact-stage yield, the top-m rule's plain pass
-            # and its pruned candidates (module docstring)
+        if self._leaf_greedy_exact_skipped:
+            # the greedy leaf's exact-stage yield (module docstring)
             return self._leaf(rnd, seat, hands, buried, action, world_index)
         return super()._scored_leaf(rnd, seat, hands, buried, action, world_index)
 
     def _value_means(self, rnd, seat, actions, worlds, check_budget=None):
-        if self._leaf_greedy_top_applies(actions):
-            sums, batches = self._leaf_greedy_top_sums(rnd, seat, actions, worlds, check_budget)
-            return sums / len(worlds), batches
         if self.leaf_greedy_finish and not self._leaf_greedy_exact_skipped:
             # the optional value-leaf rule: every leaf of this pass finished at
             # once, the replies batched, under the deadline (`policy_value_search`)
@@ -3071,62 +2557,6 @@ class PVSearchBot(PolicyValueBot):
         else:
             sums, batches = self._score_leaves(rnd, seat, actions, worlds, check_budget)
         return sums / len(worlds), batches
-
-    def _leaf_greedy_top_applies(self, actions):
-        """``leaf_greedy_top`` restricts this pass: the greedy leaf would run and
-        more than ``m`` candidates are priced."""
-        return bool(self.leaf_greedy_top and self.leaf_greedy_finish
-                    and not self._leaf_greedy_exact_skipped and len(actions) > self.leaf_greedy_top)
-
-    def _leaf_greedy_top_sums(self, rnd, seat, actions, worlds, check_budget=None, capture=None):
-        """``leaf_greedy_top`` (module docstring): ``(sums, batches)``, the ONE
-        accumulator both the value pass (``sums / W``) and `value_matrix` return.
-        Every candidate on the plain leaf, then the ``m`` best of them on the
-        greedy-finished leaf; a pruned candidate's sum is its plain sum less
-        ``W * LEAF_GREEDY_TOP_OFFSET``.  When the finish yields to its deadline
-        every leaf is the plain one, nothing is pruned and the plain sums are
-        returned: the decision is the plain decision.  ``capture`` (a W x K
-        matrix) receives the same cells, offset included."""
-        n = len(worlds)
-        self._leaf_greedy_plain_pass = True
-        try:
-            plain_sums, plain_batches = self._score_leaves(rnd, seat, actions, worlds, check_budget,
-                                                           capture=capture)
-        finally:
-            self._leaf_greedy_plain_pass = False
-        plain = plain_sums / n
-        order = sorted(range(len(actions)), key=lambda i: (-plain[i], i))
-        kept = sorted(order[:self.leaf_greedy_top])
-        kept_set = set(kept)
-        pruned = [i for i in range(len(actions)) if i not in kept_set]
-        self._leaf_greedy_pruned = frozenset(tuple(actions[i]) for i in pruned)
-        kept_actions = [actions[i] for i in kept]
-        record = {"leaf_greedy_top_applied": True, "leaf_greedy_top_kept": [int(i) for i in kept],
-                  "leaf_greedy_top_plain_means": [float(v) for v in plain]}
-        self._greedy_prefill(rnd, seat, kept_actions, worlds, check_budget)
-        if self._leaf_greedy is not None and self._leaf_greedy["deadline_cut"]:
-            # the finish passed its deadline: every leaf is plain, so is the decision
-            self._leaf_greedy_pruned = frozenset()
-            record.update(leaf_greedy_top_applied=False, leaf_greedy_top_kept=None)
-            self._leaf_greedy_top = record
-            return plain_sums, plain_batches
-        sub = None if capture is None else np.full((n, len(kept)), np.nan, dtype=np.float64)
-        kept_sums, batches = self._score_leaves(rnd, seat, kept_actions, worlds, check_budget,
-                                                capture=sub)
-        sums = plain_sums - LEAF_GREEDY_TOP_OFFSET * n
-        sums[kept] = kept_sums
-        if capture is not None:
-            capture[:, pruned] -= LEAF_GREEDY_TOP_OFFSET
-            capture[:, kept] = sub
-        self._leaf_greedy_top = record
-        return sums, plain_batches + batches
-
-    def _leaf_greedy_top_record(self):
-        if not self.leaf_greedy_top:
-            return {}
-        return dict(self._leaf_greedy_top or {"leaf_greedy_top_applied": False,
-                                              "leaf_greedy_top_kept": None,
-                                              "leaf_greedy_top_plain_means": None})
 
     def value_matrix(self, rnd, seat, actions, worlds, check_budget=None):
         """``(matrix, sums, batches)`` for the exploitability probe (#625).
@@ -3140,13 +2570,8 @@ class PVSearchBot(PolicyValueBot):
         Nothing calls this on a served path.
         """
         matrix = np.full((len(worlds), len(actions)), np.nan, dtype=np.float64)
-        if self._leaf_greedy_top_applies(actions):
-            # the restricted pass's own accumulator: ``sums / W`` is the served means
-            sums, batches = self._leaf_greedy_top_sums(rnd, seat, actions, worlds, check_budget,
-                                                       capture=matrix)
-        else:
-            sums, batches = self._score_leaves(rnd, seat, actions, worlds, check_budget,
-                                               capture=matrix)
+        sums, batches = self._score_leaves(rnd, seat, actions, worlds, check_budget,
+                                           capture=matrix)
         if not np.isfinite(matrix).all():
             raise PVSearchPolicyError("value matrix has unfilled cells", stage="value_matrix_unfilled")
         return matrix, sums, batches
@@ -3204,10 +2629,6 @@ class PVSearchBot(PolicyValueBot):
             self._leaf_greedy_deadline_at = started + self.leaf_greedy_deadline_ms / 1000.0
         if self.leaf_greedy_finish_exact_skip:
             self._leaf_greedy_exact_skipped = False
-        if self.leaf_greedy_top:
-            # no pruning of an earlier decision survives into this one
-            self._leaf_greedy_top = None
-            self._leaf_greedy_pruned = frozenset()
         single_fast = False
         legal = self._legal(rnd, seat, [anchor])
         actions = list(legal.actions)
@@ -3429,7 +2850,6 @@ class PVSearchBot(PolicyValueBot):
             **({"leaf_greedy_finish_exact_skipped": bool(self._leaf_greedy_exact_skipped)}
                if self.leaf_greedy_finish_exact_skip else {}),
             **self._leaf_greedy_deadline_record(),
-            **self._leaf_greedy_top_record(),
             **self._lead_confirm_record(),
             **(two_trick.record(self._two_trick) if self.two_trick_lead else {}),
             **(reroot.record(self._vp2) if self.value_prune_lead else {}),
@@ -3518,7 +2938,7 @@ class PVSearchBot(PolicyValueBot):
             restore_always=("_last_sampling",))
         # the base pass's finished leaves and their record, kept by reference: the
         # stage's passes build their own and never mutate these
-        kept = (self._leaf_greedy, self._leaf_greedy_pruned)
+        kept = self._leaf_greedy
         served = admitted[winner]
         confirmed = None
         try:
@@ -3556,7 +2976,7 @@ class PVSearchBot(PolicyValueBot):
                         confirmed = pool[picks[best]]
                 stage.publish(changed=confirmed is not None)
         finally:
-            self._leaf_greedy, self._leaf_greedy_pruned = kept
+            self._leaf_greedy = kept
         if stage.abandoned:
             reason = stage.reason
             if reason == "error" and stage.error == _LeadConfirmLeafCut.__name__:
@@ -3570,14 +2990,12 @@ class PVSearchBot(PolicyValueBot):
 
     def _lead_confirm_matrix(self, rnd, seat, actions, worlds, check_budget):
         """``(worlds x actions)`` values on the served leaf: greedy-finished
-        under ``leaf_greedy_finish`` (every leaf of this pass, the top-m
-        restriction not applied), else `_leaf`.  A finish cut by its deadline
-        raises: a pass that mixed leaves would not compare its candidates."""
+        under ``leaf_greedy_finish`` (every leaf of this pass), else `_leaf`.  A
+        finish cut by its deadline raises: a pass that mixed leaves would not compare its candidates."""
         if self.leaf_greedy_finish and not self._leaf_greedy_exact_skipped:
             self._greedy_prefill(rnd, seat, actions, worlds, check_budget)
             if self._leaf_greedy["deadline_cut"]:
                 raise _LeadConfirmLeafCut("the greedy finish passed its deadline")
-        self._leaf_greedy_pruned = frozenset()
         matrix = np.full((len(worlds), len(actions)), np.nan, dtype=np.float64)
         self._score_leaves(rnd, seat, actions, worlds, check_budget, capture=matrix)
         if not np.isfinite(matrix).all():
@@ -3779,10 +3197,6 @@ class PVSearchBot(PolicyValueBot):
         row["history_fill_worlds"] += int(stats.get("history_fill_worlds", 0))
         row["history_unchecked_worlds"] += int(stats.get("history_unchecked_worlds", 0))
 
-        if "belief_prep_ms" in stats:
-            row["belief_prep_ms"] = row.get("belief_prep_ms", 0.0) + stats["belief_prep_ms"]
-            row["belief_prep_slow"] = max(row.get("belief_prep_slow", 0), stats["belief_prep_slow"])
-
         if "history_solver_worlds" in stats:
             row["history_solver_worlds"] = row.get("history_solver_worlds", 0) + stats["history_solver_worlds"]
 
@@ -3803,11 +3217,6 @@ class PVSearchBot(PolicyValueBot):
         if any("history_solver_worlds" in tally[stage] for stage in DRAW_STAGES):
             out["history_solver_worlds_all_draws"] = sum(
                 tally[stage].get("history_solver_worlds", 0) for stage in DRAW_STAGES)
-        if self.belief_prep_telemetry:
-            prep_rows = [row for row in tally.values() if "belief_prep_ms" in row]
-            if prep_rows:
-                out.update(belief_prep_ms=round(sum(row["belief_prep_ms"] for row in prep_rows), 3),
-                           belief_prep_slow=max(row["belief_prep_slow"] for row in prep_rows))
         if getattr(self, "belief_worlds", False):
             fallback = by_stage("belief_fallback")
             total = sum(fallback.values())
@@ -4189,7 +3598,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
                        belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"],
                        belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
-                       belief_prep_telemetry: bool = SAMPLER_DEFAULTS["belief_prep_telemetry"],
                        belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
                        belief_checkpoint: str | None = None,
                        belief_sha256: str | None = None,
@@ -4216,7 +3624,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                        leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                        leaf_greedy_deadline_ms: int = 0,
-                       leaf_greedy_top: int = 0,
                        wide_lead_k: int = WIDE_LEAD_K,
                        lead_confirm: int = 0,
                        two_trick_lead: bool = False,
@@ -4226,13 +3633,10 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        value_declare: bool = VALUE_DECLARE_DEFAULTS["value_declare"],
                        value_declare_worlds: int = VALUE_DECLARE_DEFAULTS["value_declare_worlds"],
                        value_declare_margin: float = VALUE_DECLARE_DEFAULTS["value_declare_margin"],
-                       partner_declare_margin_milli: int = 0,
                        value_declare_every_first: bool = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"],
                        value_declare_every: bool = False,
                        value_declare_served_bury: bool = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"],
                        value_declare_pass_worlds: bool = VALUE_DECLARE_PASS_WORLDS_DEFAULTS["value_declare_pass_worlds"],
-                       value_declare_wait: bool = VALUE_DECLARE_WAIT_DEFAULTS["value_declare_wait"],
-                       declare_asap_first: bool = DECLARE_ASAP_DEFAULTS["declare_asap_first"],
                        leaf_policy_first_trick: bool = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"],
                        bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
                        bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
@@ -4276,7 +3680,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             belief_worlds=belief_worlds, belief_sha256=belief_sha256,
                             belief_capacity=belief_capacity,
                             belief_faithful=belief_faithful,
-                            belief_prep_telemetry=belief_prep_telemetry,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             tiebreak_points=tiebreak_points,
@@ -4301,7 +3704,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
-                            leaf_greedy_top=leaf_greedy_top, wide_lead_k=wide_lead_k,
+                            wide_lead_k=wide_lead_k,
                             lead_confirm=lead_confirm,
                             two_trick_lead=two_trick_lead,
                             two_trick_max_seconds=two_trick_max_seconds,
@@ -4310,13 +3713,10 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             value_declare=value_declare,
                             value_declare_worlds=value_declare_worlds,
                             value_declare_margin=value_declare_margin,
-                            partner_declare_margin_milli=partner_declare_margin_milli,
                             value_declare_every_first=value_declare_every_first,
                             value_declare_every=value_declare_every,
                             value_declare_served_bury=value_declare_served_bury,
                             value_declare_pass_worlds=value_declare_pass_worlds,
-                            value_declare_wait=value_declare_wait,
-                            declare_asap_first=declare_asap_first,
                             leaf_policy_first_trick=leaf_policy_first_trick)
     recipe_payload(config)   # refuses a non-bool rule flag before anything loads
     _check_belief_binding(config, belief_checkpoint)
@@ -4406,7 +3806,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
                         belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"],
                         belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
-                        belief_prep_telemetry: bool = SAMPLER_DEFAULTS["belief_prep_telemetry"],
                         belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
                         belief_checkpoint: str | None = None,
                         belief_sha256: str | None = None,
@@ -4433,7 +3832,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                         leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                         leaf_greedy_deadline_ms: int = 0,
-                        leaf_greedy_top: int = 0,
                         wide_lead_k: int = WIDE_LEAD_K,
                         lead_confirm: int = 0,
                         two_trick_lead: bool = False,
@@ -4443,13 +3841,10 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         value_declare: bool = VALUE_DECLARE_DEFAULTS["value_declare"],
                         value_declare_worlds: int = VALUE_DECLARE_DEFAULTS["value_declare_worlds"],
                         value_declare_margin: float = VALUE_DECLARE_DEFAULTS["value_declare_margin"],
-                        partner_declare_margin_milli: int = 0,
                         value_declare_every_first: bool = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"],
                         value_declare_every: bool = False,
                         value_declare_served_bury: bool = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"],
                         value_declare_pass_worlds: bool = VALUE_DECLARE_PASS_WORLDS_DEFAULTS["value_declare_pass_worlds"],
-                        value_declare_wait: bool = VALUE_DECLARE_WAIT_DEFAULTS["value_declare_wait"],
-                        declare_asap_first: bool = DECLARE_ASAP_DEFAULTS["declare_asap_first"],
                         leaf_policy_first_trick: bool = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"],
                         bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
                         bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
@@ -4477,7 +3872,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             belief_worlds=belief_worlds, belief_sha256=belief_sha256,
                             belief_capacity=belief_capacity,
                             belief_faithful=belief_faithful,
-                            belief_prep_telemetry=belief_prep_telemetry,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             tiebreak_points=tiebreak_points,
@@ -4502,7 +3896,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
-                            leaf_greedy_top=leaf_greedy_top, wide_lead_k=wide_lead_k,
+                            wide_lead_k=wide_lead_k,
                             lead_confirm=lead_confirm,
                             two_trick_lead=two_trick_lead,
                             two_trick_max_seconds=two_trick_max_seconds,
@@ -4511,13 +3905,10 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             value_declare=value_declare,
                             value_declare_worlds=value_declare_worlds,
                             value_declare_margin=value_declare_margin,
-                            partner_declare_margin_milli=partner_declare_margin_milli,
                             value_declare_every_first=value_declare_every_first,
                             value_declare_every=value_declare_every,
                             value_declare_served_bury=value_declare_served_bury,
                             value_declare_pass_worlds=value_declare_pass_worlds,
-                            value_declare_wait=value_declare_wait,
-                            declare_asap_first=declare_asap_first,
                             leaf_policy_first_trick=leaf_policy_first_trick)
     recipe_payload(config)   # refuses a non-bool rule flag
     _check_belief_binding(config, belief_checkpoint)
@@ -4602,7 +3993,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                belief_worlds=config.belief_worlds,
                                belief_capacity=config.belief_capacity,
                                belief_faithful=config.belief_faithful,
-                               belief_prep_telemetry=config.belief_prep_telemetry,
                                belief_declarations=config.belief_declarations,
                                belief_checkpoint=belief_checkpoint,
                                belief_sha256=config.belief_sha256,
@@ -4629,7 +4019,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                leaf_greedy_finish=config.leaf_greedy_finish,
                                leaf_greedy_finish_exact_skip=config.leaf_greedy_finish_exact_skip,
                                leaf_greedy_deadline_ms=config.leaf_greedy_deadline_ms,
-                               leaf_greedy_top=config.leaf_greedy_top,
                                wide_lead_k=config.wide_lead_k,
                                lead_confirm=config.lead_confirm,
                                two_trick_lead=config.two_trick_lead,
@@ -4639,13 +4028,10 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                value_declare=config.value_declare,
                                value_declare_worlds=config.value_declare_worlds,
                                value_declare_margin=config.value_declare_margin,
-                               partner_declare_margin_milli=config.partner_declare_margin_milli,
                                value_declare_every_first=config.value_declare_every_first,
                                value_declare_every=config.value_declare_every,
                                value_declare_served_bury=config.value_declare_served_bury,
                                value_declare_pass_worlds=config.value_declare_pass_worlds,
-                               value_declare_wait=config.value_declare_wait,
-                               declare_asap_first=config.declare_asap_first,
                                leaf_policy_first_trick=config.leaf_policy_first_trick,
                                bury_wide_value=bury_wide_value, bury_wide_k=bury_wide_k,
                                bury_wide_swaps=bury_wide_swaps,
@@ -4679,7 +4065,7 @@ def pv_env_recipe(environ=None) -> dict:
     (needs ``_LEAF_GREEDY_FINISH=1`` and ``_EXACT_LEAD_ENDGAME=1`` or ``_EXACT_FOLLOW=1``) /
     ``_VALUE_DECLARE`` /
     ``_VALUE_DECLARE_EVERY_FIRST`` / ``_VALUE_DECLARE_EVERY`` / ``_VALUE_DECLARE_SERVED_BURY`` / ``_VALUE_DECLARE_PASS_WORLDS``
-    / ``_VALUE_DECLARE_WAIT`` / ``_DECLARE_ASAP_FIRST`` / ``_POLICY_FALLBACK`` /
+    / ``_POLICY_FALLBACK`` /
     ``_LEAF_POLICY_FIRST_TRICK``
     / ``_EXACT_FOLLOW`` and its ``_EXACT_FOLLOW_MAX_NODES`` /
     ``_EXACT_FOLLOW_SOLVER`` / ``_EXACT_FOLLOW_MAX_CARDS`` DEV knobs, the exact lead
@@ -4692,8 +4078,7 @@ def pv_env_recipe(environ=None) -> dict:
     ``_VALUE_DECLARE_WORLDS`` / ``_VALUE_DECLARE_MARGIN`` parameters (refused unless
     ``_VALUE_DECLARE=1``), as keyword arguments for `pv_registry_entries`.
     ``_VALUE_DECLARE_EVERY_FIRST=1``, ``_VALUE_DECLARE_EVERY=1``,
-    ``_VALUE_DECLARE_PASS_WORLDS=1`` or ``_VALUE_DECLARE_WAIT=1`` without
-    ``_VALUE_DECLARE=1`` and ``_DECLARE_ASAP_FIRST=1`` with it are refused there (`recipe_payload`); ``_LEAF_POLICY_FIRST_TRICK=1`` without
+    or ``_VALUE_DECLARE_PASS_WORLDS=1`` without ``_VALUE_DECLARE=1`` are refused there (`recipe_payload`); ``_LEAF_POLICY_FIRST_TRICK=1`` without
     ``_VALUE_DECLARE=1`` or a hybrid/value ``_BURY_ARM`` is refused there too
     (`_check_leaf_policy_effect`), and ``_VALUE_DECLARE_SERVED_BURY=1`` without
     ``_VALUE_DECLARE=1`` or the wide chooser (`_check_served_bury_effect`).  ``_BURY_WIDE_VALUE`` (``0`` or ``1``; needs ``_BURY_ARM``,
@@ -4751,8 +4136,6 @@ def pv_env_recipe(environ=None) -> dict:
             recipe[key] = True
     if recipe.get("public_forced_singleton") and not recipe.get("doomed_throw_reselect_exact_guard"):
         raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
-    if recipe.get("belief_prep_telemetry") and not recipe.get("belief_worlds"):
-        raise PVSearchPolicyError(_BELIEF_PREP_TELEMETRY_REQUIRES)
     if recipe.get("belief_declarations") and not recipe.get("belief_worlds"):
         raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
     if recipe.get("belief_faithful") and (recipe.get("belief_capacity")
@@ -4807,23 +4190,19 @@ def pv_env_recipe(environ=None) -> dict:
             checkpoint_sha256=recipe["sha256"],
             leaf_greedy_finish=bool(recipe.get("leaf_greedy_finish", False)),
             leaf_greedy_deadline_ms=int(ms)))
-    # the finish's top-m restriction (unset, empty or 0 is off) and the lead
-    # admission width (unset or empty is the default); each needs its rule
-    for suffix, key, needs, needs_env in (
-            (LEAF_GREEDY_TOP_ENV, "leaf_greedy_top", "leaf_greedy_finish", "LEAF_GREEDY_FINISH"),
-            (WIDE_LEAD_K_ENV, "wide_lead_k", "wide_lead_admission", "WIDE_LEAD_ADMISSION")):
-        raw = env.get(ENV_PREFIX + suffix)
-        if raw in (None, "") or (raw == "0" and key == "leaf_greedy_top"):
-            continue
-        if not recipe.get(needs):
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} needs {ENV_PREFIX}{needs_env}=1")
+    # the lead admission width (unset or empty is the default); it needs its rule
+    raw = env.get(ENV_PREFIX + WIDE_LEAD_K_ENV)
+    if raw not in (None, ""):
+        if not recipe.get("wide_lead_admission"):
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{WIDE_LEAD_K_ENV} needs "
+                                      f"{ENV_PREFIX}WIDE_LEAD_ADMISSION=1")
         try:
             value = int(raw)
         except ValueError:
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} is not an int: {raw!r}") from None
-        probe = PVSearchConfig(checkpoint_sha256=recipe["sha256"], **{needs: True, key: value})
-        (_check_leaf_greedy_top if key == "leaf_greedy_top" else _check_wide_lead_k)(probe)
-        recipe[key] = value
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{WIDE_LEAD_K_ENV} is not an int: {raw!r}") from None
+        _check_wide_lead_k(PVSearchConfig(checkpoint_sha256=recipe["sha256"],
+                                          wide_lead_admission=True, wide_lead_k=value))
+        recipe["wide_lead_k"] = value
     # the held-out lead confirmation's pool width: unset, empty or 0 is off
     raw = env.get(ENV_PREFIX + LEAD_CONFIRM_ENV)
     if raw not in (None, "", "0"):
@@ -4936,22 +4315,6 @@ def pv_env_recipe(environ=None) -> dict:
                                     value if key == "value_declare_margin"
                                     else VALUE_DECLARE_DEFAULTS["value_declare_margin"])
         recipe[key] = value
-    # the partner-declaration margin in signed levels: unset, empty or 0 is off
-    raw = env.get(ENV_PREFIX + PARTNER_DECLARE_MARGIN_ENV)
-    if raw not in (None, "", "0"):
-        try:
-            margin = float(raw)
-        except ValueError:
-            raise PVSearchPolicyError(
-                f"{ENV_PREFIX}{PARTNER_DECLARE_MARGIN_ENV} is not a number: {raw!r}") from None
-        milli = round(margin * 1000) if math.isfinite(margin) else None
-        if milli is None or abs(margin * 1000 - milli) > 1e-6:
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{PARTNER_DECLARE_MARGIN_ENV} must be levels "
-                                      f"in whole thousandths: {raw!r}")
-        _check_partner_declare_margin(PVSearchConfig(
-            checkpoint_sha256=recipe["sha256"], value_declare=bool(recipe.get("value_declare")),
-            partner_declare_margin_milli=int(milli)))
-        recipe["partner_declare_margin_milli"] = int(milli)
     arm = env.get(ENV_PREFIX + "BURY_ARM")
     if arm:
         arm = BURY_ARM_ALIASES.get(arm, arm)

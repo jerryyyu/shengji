@@ -54,7 +54,7 @@ describe("a tap on the felt", () => {
   let root: ReturnType<typeof createRoot>;
   const rect = (x: number, y: number, w: number, h: number) => ({ left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, x, y }) as DOMRect;
   const RECTS: [string, [number, number, number, number]][] = [
-    ['[data-slot="R"]', [715, 60, 52, 52]], ['[data-slot="E"]', [630, 0, 40, 44]], [".felt", [0, 0, 844, 390]]];
+    ['[data-slot="R"]', [715, 60, 52, 52]], ['[data-slot="E"]', [577, 7, 44, 76]], [".felt", [0, 0, 844, 390]]];
   beforeEach(() => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
       const found = RECTS.find(([sel]) => this.matches(sel));
@@ -94,12 +94,12 @@ describe("a tap on the felt", () => {
     expect(taken(".over", 741, 86)).toBe(false);         // a control over it wins
   });
 
-  it("one widget sets off another: the bell lights the lamp", async () => {
+  it("one widget sets off another: the firecrackers light the lanterns", async () => {
     await draw(game());
-    const lit = () => host.querySelector<HTMLElement>('[data-slot="R"] .board-part')!.style.opacity;
-    expect(lit()).toBe("0");
-    expect(taken(".felt", 650, 20)).toBe(true);
-    await vi.waitFor(() => expect(lit()).toBe(""), { timeout: 2000 });
+    const unlit = () => [...host.querySelectorAll<HTMLElement>('[data-slot="R"] .board-part')].filter((el) => el.style.opacity === "0").length;
+    expect(unlit()).toBe(3);
+    expect(taken(".felt", 599, 45)).toBe(true);
+    await vi.waitFor(() => expect(unlit()).toBe(0), { timeout: 4000 });
   });
 
   it("is the felt's on your turn", async () => {

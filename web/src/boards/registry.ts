@@ -1,20 +1,16 @@
 // Every table board, in Collection order. A new board is one entry here
 // (its id and sale mirrored in the server's `boards.BOARDS`, held equal by
 // server/tests/test_boards.py) and its art module.
-import { STAND_IN } from "./art/standInTokens";
-import type { Board, Drawn } from "./types";
+import { NEWYEAR } from "./art/palettes";
+import type { Board, BoardArt, BoardTokens, Drawn } from "./types";
 
 const TABLE: Drawn = { kind: "table" };
 const UNDRAWN: Drawn = { kind: "undrawn" };
-/** One board drawn with stand-in art, so the tests have a paid board to
- *  draw. No served or shipped build sets the flag, and the bundler then
- *  drops the art. */
-const NEWYEAR: Drawn = import.meta.env.VITE_BOARD_STAND_IN === "1"
-  ? { kind: "art", tokens: STAND_IN, load: () => import("./art/standIn") } : UNDRAWN;
+const drawn = (tokens: BoardTokens, load: () => Promise<{ default: BoardArt }>): Drawn => ({ kind: "art", tokens, load });
 
 const LIST = [
   { id: "classic", sale: "free", names: { en: "Classic Felt", zh: "经典绿毡", hant: "經典綠氈" }, drawn: TABLE },
-  { id: "newyear", sale: "sold", names: { en: "New Year Courtyard", zh: "新春院子", hant: "新春院子" }, drawn: NEWYEAR },
+  { id: "newyear", sale: "sold", names: { en: "New Year Courtyard", zh: "新春院子", hant: "新春院子" }, drawn: drawn(NEWYEAR, () => import("./art/newyear")) },
   { id: "market", sale: "sold", names: { en: "Night Market", zh: "夜市", hant: "夜市" }, drawn: UNDRAWN },
   { id: "koi", sale: "sold", names: { en: "Koi Garden", zh: "锦鲤池", hant: "錦鯉池" }, drawn: UNDRAWN },
   { id: "teahouse", sale: "soon", names: { en: "Teahouse", zh: "茶馆", hant: "茶館" }, drawn: UNDRAWN },

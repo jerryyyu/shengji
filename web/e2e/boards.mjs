@@ -1,6 +1,4 @@
-// A table board in a real browser, on the build that carries the stand-in
-// board (VITE_BOARD_STAND_IN=1; run.mjs makes it apart from web/dist): where
-// its art and widgets stand on each table, that a tap on one plays it and
+// The table boards in a real browser: where each one's art and widgets stand on each table, that a tap on one plays it and
 // nothing else, that every card and control still wins its own tap, that a
 // table at rest animates nothing of the board's, and the Collection's
 // Boards. SHOTS=1 keeps a picture of each.
@@ -14,6 +12,10 @@ const wanted = (d) => !only || only.test(d);
 const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
 const PAGES = ["phone-port", "phone-port-se", "ipad11-land"].filter(wanted);
 const PRODUCT = "com.jerryyu.shengji.board.newyear";
+/** Each drawn board: the page's ground, how long its corner widget plays, and whether that leaves it changed. */
+const BOARDS = {
+  newyear: { ground: "rgb(71, 10, 17)", ms: 1700, changes: true },
+};
 
 const account = (board, boards = true) => ({
   name: "Ann", email: "ann@x", picture: null, display_name: null, name_shown: "Ann", linked: true, look: "bun/plain",
@@ -36,7 +38,6 @@ const seen = (page) => page.evaluate(() => {
   const all = (sel) => [...document.querySelectorAll(sel)];
   const box = (e) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; };
   const slot = (e) => [e.dataset.slot, { ...box(e), shown: getComputedStyle(e).visibility !== "hidden" }];
-  const lamp = document.querySelector('.board-slot[data-slot="R"] .board-part');
   const yours = document.querySelector(".tc-walk.tc-mine");
   return {
     board: document.querySelector(".table-screen").dataset.board,
@@ -45,7 +46,7 @@ const seen = (page) => page.evaluate(() => {
     slots: Object.fromEntries(all(".board-slot").map(slot)),
     controls: all(".opponent, .hud-more, .chat-launch, .last-trick-btn, .trick-play, .hand .card, .action-bar .btn")
       .map((e) => ({ name: e.className, ...box(e) })).filter((b) => b.w > 0),
-    lit: Number(getComputedStyle(lamp).opacity),
+    pose: all(".board-part").map((e) => `${e.style.transform}|${e.style.opacity}`).join(),
     moving: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length,
     ground: getComputedStyle(document.body).backgroundColor,
     you: yours.style.transform,
@@ -62,16 +63,17 @@ function centring({ centre, sides }, { w, h }) {
     : { across: Math.abs(centre.cx - w / 2), along: Math.abs(centre.cy - mean("cy")) };
 }
 
-async function table(browser, device) {
-  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
+async function table(browser, device, board) {
+  const { ground, ms, changes } = BOARDS[board];
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([THEIRS]) });
   const tap = (x, y) => (page.qa.d.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-  const expect = (what, ok, got) => rep.check(`${device} ${what}`, ok ? null : JSON.stringify(got), page);
-  await scenario(rep, `${device} board`, page, async () => {
+  const expect = (what, ok, got) => rep.check(`${device} ${board}: ${what}`, ok ? null : JSON.stringify(got), page);
+  await scenario(rep, `${device} ${board}`, page, async () => {
     await until(page, () => document.querySelectorAll(".board-slot").length === 2 && document.querySelector(".tc-walk.tc-mine"));
     await sleep(900);
     const at = await seen(page);
-    if (process.env.SHOTS) await shot(page, `board-${device}`);
-    await expect("the table wears the board and the page its ground", at.board === "newyear" && at.ground === "rgb(71, 10, 17)", [at.board, at.ground]);
+    if (process.env.SHOTS) await shot(page, `board-${board}-${device}`);
+    await expect("the table wears the board and the page its ground", at.board === board && at.ground === ground, [at.board, at.ground]);
     await expect("no sideways scroll", at.wide <= 0, at.wide);
     // upright, an iPad's side plays stand apart from the middle; elsewhere the art's middle is the side plays' line
     const { across, along } = centring(at, page.qa.d);
@@ -86,17 +88,17 @@ async function table(browser, device) {
     await tap(cx, cy);
     await sleep(150);
     const mid = await seen(page);
-    await sleep(900);
+    await sleep(ms + 200);
     const after = await seen(page);
-    const played = [at.lit, mid.moving > 0, after.lit, after.moving];
-    await expect("a tap plays the widget and it holds, still", JSON.stringify(played) === "[0,true,1,0]", played);
+    const played = [mid.moving > 0, after.pose !== at.pose, after.moving];
+    await expect("a tap plays the widget, then nothing moves", JSON.stringify(played) === JSON.stringify([true, changes, 0]), played);
     await expect("the tap does not walk your companion", after.you === at.you, [at.you, after.you]);
 
     await push(page, YOURS);
     await sleep(700);
     await tap(cx, cy);
-    await sleep(900);
-    await expect("on your turn a widget takes no tap", (await seen(page)).lit === 1, "it answered");
+    await sleep(150);
+    await expect("on your turn a widget takes no tap", (await seen(page)).moving === 0, "it answered");
     const card = await page.evaluate(() => { const b = document.querySelector(".hand .card").getBoundingClientRect(); return [b.left + 12, b.top + b.height / 2]; });
     await tap(...card);
     await sleep(300);
@@ -170,11 +172,11 @@ async function collection(browser, device) {
       const r = b.getBoundingClientRect(); return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height)]; }));
     await rep.check(`${device} each widget is a named button of 44px or more`,
       taps.length === 2 && taps.every(([n, w, h]) => n && w >= 44 && h >= 44) ? null : JSON.stringify(taps), page);
-    await page.locator('.board-tap[aria-label="Lamp"]')[press]();
-    await sleep(900);
+    await page.locator('.board-tap[aria-label="Lanterns"]')[press]();
+    await sleep(1900);
     if (process.env.SHOTS) await shot(page, `collection-boards-${device}-close`);
     await rep.check(`${device} a tap on the stage plays the widget`,
-      (await page.evaluate(() => getComputedStyle(document.querySelector('.board-stage .board-slot[data-slot="R"] .board-part')).opacity)) === "1" ? null : "unlit", page);
+      (await page.evaluate(() => [...document.querySelectorAll('.board-stage .board-slot[data-slot="R"] .board-part')].every((e) => e.style.opacity !== "0"))) ? null : "unlit", page);
     await page.locator(".coll-use")[press]();
     await sleep(400);
     const used = await page.evaluate(() => [document.querySelector(".coll-use").textContent,
@@ -187,7 +189,7 @@ async function collection(browser, device) {
 
 const browser = await launch();
 try {
-  for (const d of TABLES) await table(browser, d);
+  for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {
     await plain(browser, d, account("classic"), "Classic");

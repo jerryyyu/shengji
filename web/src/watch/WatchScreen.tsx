@@ -167,8 +167,9 @@ function useTurn(root: React.RefObject<HTMLDivElement | null>, seat: number) {
           const dx = before.left - now.left;
           const dy = before.top - now.top;
           if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-          n.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
-                    { duration: TURN_MS, easing: EASE.outExpo });
+          // a played card rests by `translate` and a nameplate by `transform`: each slides by the other
+          n.animate(n.dataset.play ? [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }]
+            : [{ translate: `${dx}px ${dy}px` }, { translate: "none" }], { duration: TURN_MS, easing: EASE.outExpo });
         }
       }
     }

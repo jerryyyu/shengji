@@ -297,8 +297,12 @@ function measure(felt: HTMLElement, phone = false, dealing = false, insets: Safe
     const r = { x: b.x - f.x, y: b.y - f.y, w: b.w, h: b.h };
     // played cards (and their LEAD / WINS label) fly in as a transform of
     // their wrapper: they are measured where they land
-    const flying = e.closest(".trick-play, .opponent");
-    return flying ? landed(flying as HTMLElement, e === flying, r, rel0(flying)) : r;
+    const flying = e.closest<HTMLElement>(".trick-play");
+    if (flying) return landed(flying, e === flying, r, rel0(flying));
+    const plate = e.closest(".opponent");
+    if (!plate) return r;
+    const [dx, dy] = slideOf(plate);
+    return { ...r, x: r.x - dx, y: r.y - dy };
   };
   const rel0 = (e: Element): Rect => { const b = framed(e, e.getBoundingClientRect()); return { x: b.x - f.x, y: b.y - f.y, w: b.w, h: b.h }; };
   const one = (sel: string): Rect | null => { const e = felt.querySelector(sel); if (!e) return null; const r = rel(e); return r.w > 0 && r.h > 0 ? r : null; };
@@ -343,6 +347,14 @@ function measure(felt: HTMLElement, phone = false, dealing = false, insets: Safe
   if (inset.b > 0) obstacles.push({ x: 0, y: f.h - inset.b, w: f.w, h: inset.b });
   return { felt: { w: f.w, h: f.h }, plates, tagline: one(".you-tagline"), row: one(".you-row"), hand: first,
            ...(safe ? { safe } : {}), ...(phone ? { phone } : {}), obstacles, fixed };
+}
+
+/** How far a nameplate is from its place, in px, while the watch screen
+ *  slides it to a new seat (`translate`). The `transform` that centres it
+ *  there is part of its place. */
+function slideOf(plate: Element): [number, number] {
+  const [x = 0, y = 0] = (getComputedStyle(plate).translate ?? "").split(" ").map((v) => parseFloat(v) || 0);
+  return [x, y];
 }
 
 /** A rect drawn inside a flying wrapper (`wrap`, itself when `self`),

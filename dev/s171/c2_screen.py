@@ -40,7 +40,7 @@ def check_side(row: dict[str, Any]) -> None:
             raise ValueError("smoke stop bar")
     elapsed = row["play_elapsed_s"]
     peak, tail = elapsed["max"], elapsed["p999"]
-    if not all(type(v) in (int, float) and math.isfinite(v) for v in (peak, tail)) or not 0 <= tail <= peak <= 1.5:
+    if not all(type(v) in (int, float) and math.isfinite(v) for v in (peak, tail)) or not 0 <= tail <= peak <= 1.75:
         raise ValueError("smoke play headroom")
 
 

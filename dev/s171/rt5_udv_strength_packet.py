@@ -21,9 +21,9 @@ from shengji.luna.benchmark_readout_receipt import run_once
 
 DIRECT_SEED0 = 3217000000
 DIRECT_DEALS = 3920
-SMOKE_SEED0 = 3217010000
+SMOKE_SEED0 = 3217020000
 SMOKE_DEALS = 16
-SMOKE_WINDOW = "s217-c2-3217010000"
+SMOKE_WINDOW = "s217-c2-3217020000"
 
 
 def _sha(path):

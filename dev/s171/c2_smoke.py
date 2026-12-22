@@ -14,11 +14,12 @@ from importlib import import_module
 import c2_witness
 from shengji.native_check import NATIVE_MODULES, require_all_native
 
-ROOT = Path("/Users/jeryyu/fleet/codex-s217-smoke-v2")
+ROOT = Path("/Users/jeryyu/fleet/codex-s217-smoke-v3")
 TREE = ROOT / "source"
 PRIOR_NAME = "codex-s217-smoke-v1"
+COMPLETED_NAME = "codex-s217-smoke-v2"
 WORKERS = 16
-WINDOW = "s217-c2-3217010000"
+WINDOW = "s217-c2-3217020000"
 MANIFEST = "6319518fa6e7d27ae45462a21952cafd066d593bac55c175ed0d12dd14bb6c51"
 
 
@@ -28,6 +29,7 @@ def digest(path: Path) -> str:
 
 def guard(root: Path) -> None:
     if root == ROOT:
+        guard(root.with_name(COMPLETED_NAME))
         prior = root.with_name(PRIOR_NAME)
         if any(
             os.path.lexists(prior / name)
@@ -47,11 +49,11 @@ def queue(path: Path, token: str) -> None:
     if path.is_symlink() or not 0 <= time.time() - path.stat().st_mtime < 30:
         raise ValueError("stale queue snapshot")
     hosts = json.loads(path.read_bytes())["hosts"]
-    # Both reservations use the same deals. Queue order cannot retire the
-    # earlier reservation, and a filler entry can still be dispatched.
-    prior_launcher = str(ROOT.with_name(PRIOR_NAME) / "source/dev/s171/c2_smoke.sh")
+    # A completed attempt can remain in history, never in the active queue.
+    retired = (PRIOR_NAME, COMPLETED_NAME)
+    launchers = {str(ROOT.with_name(name) / "source/dev/s171/c2_smoke.sh") for name in retired}
     if any(
-        row.get("id") == PRIOR_NAME or row.get("launcher") == prior_launcher
+        row.get("id") in retired or row.get("launcher") in launchers
         for entries in hosts.values()
         for row in entries
     ):
@@ -73,8 +75,8 @@ def queue(path: Path, token: str) -> None:
 def evidence(root: Path) -> None:
     exposure = json.loads((root / "exposure.json").read_bytes())
     checks = json.loads((root / "check.json").read_bytes())
-    name = "6210a45fbb04e6e83878b7cd21e75d2c1c1271583cfab0c8f6d292f3ace40a27"
-    expected = {"seed0": 3217010000, "count": 16, "deals_used": 16, "deal_keys_sha256": name}
+    name = "f65f70885affe1970aa39ae9c6899e04505da48a84eeb7fcdb6c17c3e8dc92a3"
+    expected = {"seed0": 3217020000, "count": 16, "deals_used": 16, "deal_keys_sha256": name}
     if exposure["windows"] != {WINDOW: expected} or exposure["distinct"] != WORKERS:
         raise ValueError("unexpected smoke population")
     if checks != {"holdout": 12048, "roster": 273819, "screen": 3920}:
@@ -98,7 +100,7 @@ def smoke_plan(head: str, sources: list[Path]) -> dict:
         "deal_delay_seconds": 0.2,
         "package_dirs": [str(ROOT / "models")],
         "window": WINDOW,
-        "seed0": 3217010000,
+        "seed0": 3217020000,
         "deals": WORKERS,
         "shards": [1] * WORKERS,
         "reader": {

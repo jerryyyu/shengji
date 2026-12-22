@@ -94,7 +94,7 @@ def test_wrapper(tmp_path, gate, wrapper):
     script.write_text(
         text.replace("clean_source() {", "clean_source() { return 0;")
         .replace("guard lane_require_registered_seeds 3217000000 3920", ":")
-        .replace("guard lane_require_registered_seeds 3217010000 16", ":")
+        .replace("guard lane_require_registered_seeds 3217020000 16", ":")
         .replace("LANE_MIN_FREE_GIB=40", "LANE_MIN_FREE_GIB=1")
     )
     script.with_suffix(".py").write_text("""import sys,os,pathlib

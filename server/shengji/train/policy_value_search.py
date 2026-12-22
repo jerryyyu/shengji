@@ -342,8 +342,7 @@ def _greedy_lead_aliases(clones, width):
 
 class PolicyValueBot(PolicyWorldBot):
     # class-level OFF defaults for the optional rules, so a bare instance
-    # built without __init__ (`eval.fixed_tape_policy.release38_admission`
-    # allocates one and sets only the release-38 fields) admits as an all-off bot
+    # built without __init__ admits as an all-off bot
     doomed_throw_reselect = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"]
     public_forced_singleton = False
     doomed_throw_reselect_exact_guard = \

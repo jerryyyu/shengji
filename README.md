@@ -159,10 +159,7 @@ Python from another working directory; pass the absolute script path. Use
 code fails instead of silently counting pure coverage. Pure mode unsets
 `SHENGJI_FAST` (setting it to `0` is not sufficient).
 
-For a small, model-free producer-to-consumer diagnostic rehearsal:
-`uv run python scripts/test_checkout.py --engine pure -- -q tests/test_m9_readout_persistence_roundtrip.py`.
-This exercises synthetic collection, persisted panels and final summarization;
-it is not a real-model qualification or scientific run. Frontend checks:
+Frontend checks:
 `cd web && npm ci && npm run lint && npm test && npm run build` (from repo root).
 Headless bot-vs-bot evaluation: `uv run python -m shengji.ai.env`.
 

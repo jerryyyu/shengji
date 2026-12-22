@@ -257,19 +257,3 @@ def test_producer_to_consumer_without_the_switch_harvests_finite_means(monkeypat
     assert on.last_decision_record["value_means"] == [None]
     with pytest.raises(trajectory.TrajectoryError, match="unpriced"):
         trajectory.pv_fields_from_record(on.last_decision_record, on.last_decision_record["admitted"])
-
-
-def test_the_m9_panel_refuses_the_switch(monkeypatch):
-    from shengji.eval import m9_panel_worker
-    rnd, seat = _single_root()
-    calls = []
-    monkeypatch.setenv(FLAG, "1")
-    with pytest.raises(ValueError, match=FLAG):
-        m9_panel_worker.collect_m9_panels({}, [], lambda seed: calls.append(seed),
-                                          on_panel=lambda panel: None)
-    assert calls == []
-    from shengji.eval.m9_panel_plan import _validated_ballot
-    on = bot(True, SERVED_RULES)
-    on.decide_play(copy.deepcopy(rnd), seat)
-    with pytest.raises(ValueError, match="finite"):
-        _validated_ballot(on.last_decision_record, "decision", 1)

@@ -425,27 +425,3 @@ def test_bad_values_are_refused():
     with pytest.raises(PVSearchPolicyError, match="wide_lead_admission must be a bool"):
         _served(wide_lead_admission="1")
 
-
-def test_saved_panel_without_the_field_still_binds():
-    from test_panel_rank_root import inputs
-    from shengji.eval import panel_rank_root
-    panel, fixture, bot = inputs()
-    for field in ("doomed_throw_reselect", "wide_lead_admission"):
-        del panel['config'][field]
-    root = panel_rank_root.bind_panel_rank_root(panel, fixture, bot)
-    assert root.turn == fixture.seat
-
-
-@pytest.mark.parametrize("damage", ["config_true", "bot_true"])
-def test_saved_panel_without_the_field_refuses_the_rule_on(damage):
-    from dataclasses import replace
-    from test_panel_rank_root import inputs
-    from shengji.eval import panel_rank_root
-    panel, fixture, bot = inputs()
-    del panel['config']['wide_lead_admission']
-    if damage == "config_true":
-        bot.config = replace(bot.config, wide_lead_admission=True)
-    else:
-        bot.wide_lead_admission = True
-    with pytest.raises(ValueError, match="config mismatch"):
-        panel_rank_root.bind_panel_rank_root(panel, fixture, bot)

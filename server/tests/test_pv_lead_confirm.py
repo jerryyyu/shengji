@@ -429,32 +429,6 @@ def test_the_trajectory_harvest_refuses_an_lcc_bot(monkeypatch):
         trajectory.pv_fields_from_record(rec, rec["admitted"])
 
 
-def test_the_m9_panel_refuses_an_lcc_bot(monkeypatch):
-    from shengji.eval import m9_panel_worker
-    rnd, seat = _lead()
-    # the panel's own factory wrapper refuses the built bot before any panel is collected
-    job = dict(fixture_id=m9_panel_worker.ROOTS[0], seed=7, control_ballot=[], treatment_ballot=[], mode="m",
-               fill_seed=0, expected_legal_count=1, require_m9_replay_match=False)
-    monkeypatch.setattr(m9_panel_worker, "build_m9_panel_plan", lambda analysis: [job])
-    collected = []
-
-    def panel(factory, fixture, *a, **kw):
-        factory()
-        collected.append(fixture)
-    monkeypatch.setattr(m9_panel_worker, "collect_public_fixture_panel", panel)
-    fixtures = [types.SimpleNamespace(id=r) for r in m9_panel_worker.ROOTS]
-    with pytest.raises(ValueError, match="lead_confirm"):
-        m9_panel_worker.collect_m9_panels({}, fixtures, lambda seed: _lcc_bot(), on_panel=lambda p: None)
-    assert collected == []
-    from shengji.eval.m9_panel_plan import _validated_ballot
-    evaluator = OutsideBallotEvaluator(1.0)
-    _prime(evaluator, rnd, seat)
-    bot = _on(_bot(evaluator))
-    bot.decide_play(copy.deepcopy(rnd), seat)
-    with pytest.raises(ValueError, match="finite"):
-        _validated_ballot(bot.last_decision_record, "decision", len(bot.last_decision_record["admitted"]))
-
-
 def test_the_tactical_spread_is_unknown_with_an_unpriced_entry():
     from shengji.eval.tactical import value_spread
     assert value_spread([0.25, -0.5, 0.0]) == 0.75

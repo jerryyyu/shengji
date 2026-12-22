@@ -142,6 +142,7 @@ def _busy_report(pooled):
             }
         )
     return {
+        "bury_counts": {"budget": 0, "search-error": 0, "belief": 0, "complete": 3},
         "declare_counts": {"budget": 0, "short": 0, "complete": 1000},
         "pooled": pooled,
         "arm": "off",
@@ -337,7 +338,8 @@ def _room_events(room, pooled, *, timeout=True):
             },
         }
     for phase, seconds in zip(room["timing_phases"], room["timings"], strict=True):
-        yield {"e": "bot_timing", "acted": True, "t": 102, "phase": phase, "compute_seconds": seconds}
+        work = {"bury_search_status": "complete", "bury_belief_fallbacks": 0} if phase == "bury" else {}
+        yield {"e": "bot_timing", "acted": True, "t": 102, "phase": phase, "compute_seconds": seconds, **work}
 
 
 def test_reserved_clock_and_report_consumer(tmp_path):

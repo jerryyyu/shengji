@@ -39,6 +39,17 @@ def test_publications_to_three_room_report(tmp_path, monkeypatch, stall):
         if index:
             rows[1].update(publication_gaps=[0.2] * 99, deal_seconds=19.8)
         rows.append(dict(row, room=name, t=101, publication_gaps=[1]))
+        rows.append(
+            {
+                "e": "bot_timing",
+                "phase": "bury",
+                "acted": True,
+                "t": 105,
+                "compute_seconds": 0.4,
+                "bury_search_status": "complete",
+                "bury_belief_fallbacks": 0,
+            }
+        )
         for call in item["declarations"]:
             call["elapsed_s"] = 0.125
             rows.append(

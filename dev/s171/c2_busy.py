@@ -73,11 +73,36 @@ def _work_status(work: dict[str, Any], *, pooled: bool) -> str:
     return "short" if completed < 64 else "complete"
 
 
+def _bury_status(row: dict[str, Any]) -> str:
+    status, reason = row.get("bury_search_status"), row.get("bury_fallback_reason")
+    if status == "fallback" and reason in ("budget", "search-error"):
+        return reason
+    recoveries = row.get("bury_belief_fallbacks")
+    if status != "complete" or reason is not None or type(recoveries) is not int or recoveries < 0:
+        raise ValueError("missing or inconsistent bury evidence")
+    return "belief" if recoveries else "complete"
+
+
+def _bury_counts() -> dict[str, int]:
+    return {"budget": 0, "search-error": 0, "belief": 0, "complete": 0}
+
+
+def _observe_turn(row: dict[str, Any], room: dict[str, Any], report: dict[str, Any], *, since: float) -> None:
+    end = since + report["elapsed_s"]
+    if row.get("e") == "bot_timing" and row.get("phase") == "bury" and row.get("acted"):
+        bench = import_module("scripts.ladder_capacity_bench")
+        if since <= bench._turn_start(row) < end:
+            report["bury_counts"][_bury_status(row)] += 1
+    if row.get("e") == "trump" and row.get("room") == room["room"] and since <= row["t"] < end:
+        c2_pace.collect(room, row)
+
+
 def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float) -> None:
     """Join terminal work evidence against the bench's guest-clock window per room."""
     rooms = report["per_room"]
     if len(rooms) != 3 or len({room["room"] for room in rooms}) != 3:
         raise ValueError("three distinct human rooms required")
+    report["bury_counts"] = _bury_counts()
     statuses = []
     for room in rooms:
         room.update(publication_gaps=[], missing_deals=0)
@@ -87,9 +112,7 @@ def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float
             raise ValueError("inactive room")
         for line in (logs / f"{name}.jsonl").read_text().splitlines():
             row = json.loads(line)
-            if row.get("e") == "trump" and row.get("room") == name and since <= row["t"] < since + report["elapsed_s"]:
-                c2_pace.collect(room, row)
-                continue
+            _observe_turn(row, room, report, since=since)
             if (row.get("e"), row.get("phase"), row.get("event")) != ("model_search", "declare", "completed"):
                 continue
             elapsed = row["elapsed_seconds"]
@@ -246,7 +269,7 @@ def _accumulate(total: dict[str, int], counts: dict[str, int], n: int) -> None:
         or any(type(v) is not int or v < 0 for v in counts.values())
         or sum(counts.values()) != n
     ):
-        raise ValueError("declaration counts differ")
+        raise ValueError("work counts differ")
     for key, value in counts.items():
         total[key] += value
 
@@ -258,6 +281,7 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
     if len({r["run_id"] for r in reports}) != len(reports):
         raise ValueError("repeated run")
     counts = {arm: {"budget": 0, "short": 0, "complete": 0} for arm in ("baseline", "candidate")}
+    buries = {arm: _bury_counts() for arm in counts}
     by_arm: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
     for index, report in enumerate(reports):
         pooled = index % 2 == 1
@@ -271,9 +295,13 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
         group = by_arm[arm]
         samples = _samples(report)
         _accumulate(counts[arm], report["declare_counts"], len(samples["all"]))
+        _accumulate(buries[arm], report.get("bury_counts", {}), len(samples["bury"]))
         for phase, values in samples.items():
             group.setdefault(phase, []).extend(values)
     result = _evaluate(by_arm, counts)
+    result["bury_counts"] = buries
+    if any(arm["complete"] != sum(arm.values()) for arm in buries.values()):
+        result["timing_bars_met"] = False
     result["pace_at_trump"] = {
         "baseline": c2_pace.summary(reports[::2]),
         "candidate": c2_pace.summary(reports[1::2]),

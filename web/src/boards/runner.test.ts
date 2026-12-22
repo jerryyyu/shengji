@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import art from "./art/standIn";
+import { WidgetRunner, keyframes } from "./runner";
+import type { Place, SlotId, Widget } from "./types";
+
+const [LAMP, BELL] = art.widgets;
+const PLACE: Place = { felt: [0, 0, 844, 390], centre: [-293, 90] };
+let els: Map<string, HTMLElement>;
+let animate: ReturnType<typeof vi.fn>;
+let cancel: ReturnType<typeof vi.fn>;
+let spark: ReturnType<typeof vi.fn<(slot: SlotId) => void>>;
+
+function runner(widget: Widget, ids: string[]): WidgetRunner {
+  els = new Map(ids.map((id) => {
+    const el = document.createElement("span");
+    el.animate = animate as unknown as typeof el.animate;
+    return [id, el];
+  }));
+  return new WidgetRunner(widget, ids, { part: (id) => els.get(id) ?? null, place: () => PLACE, spark });
+}
+const reduce = (on: boolean) => { window.matchMedia = ((q: string) => ({ matches: on && q.includes("reduce") })) as typeof window.matchMedia; };
+const opacity = (id: string) => els.get(id)!.style.opacity;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  cancel = vi.fn();
+  spark = vi.fn<(slot: SlotId) => void>();
+  animate = vi.fn(() => ({ cancel }));
+  reduce(false);
+});
+afterEach(() => vi.useRealTimers());
+
+describe("a widget's acts", () => {
+  it("rests on its state's still pose, plays on a tap, then rests on the next one with nothing running", () => {
+    const r = runner(LAMP, ["glow", "lit"]);
+    expect([opacity("glow"), opacity("lit")]).toEqual(["0", "0"]);
+    expect(r.tap()).toBe(true);
+    expect(animate).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(600);
+    expect([opacity("glow"), opacity("lit")]).toEqual(["", ""]);
+    expect(cancel).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(60_000);
+    expect(animate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not answer a tap during an act or its cooldown", () => {
+    const r = runner(LAMP, ["glow", "lit"]);
+    expect([r.tap(), r.tap()]).toEqual([true, false]);
+    vi.advanceTimersByTime(600);
+    expect(r.tap()).toBe(false);
+    vi.advanceTimersByTime(LAMP.cooldown);
+    expect(r.tap()).toBe(true);
+  });
+
+  it("plays a moment of the game once the act under way ends, and only one its state answers", () => {
+    const r = runner(LAMP, ["glow", "lit"]);
+    r.cue("deal");
+    expect(animate).not.toHaveBeenCalled();
+    r.tap();
+    r.cue("deal");
+    expect(animate).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(600);
+    expect(animate).toHaveBeenCalledTimes(4);
+    vi.advanceTimersByTime(600);
+    expect(opacity("lit")).toBe("0");
+  });
+
+  it("Reduce Motion: a toggle changes at once, another shows its still pose for a moment; nothing animates", () => {
+    reduce(true);
+    const lamp = runner(LAMP, ["glow", "lit"]);
+    lamp.tap();
+    expect(opacity("lit")).toBe("");
+    const bell = runner(BELL, ["bell"]);
+    bell.tap();
+    expect(els.get("bell")!.style.transform).toBe("rotate(9deg)");
+    vi.advanceTimersByTime(1000);
+    expect(els.get("bell")!.style.transform).toBe("");
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("settles at once when asked, whatever was waiting", () => {
+    const r = runner(LAMP, ["glow", "lit"]);
+    r.tap();
+    r.cue("deal");
+    r.settle();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(opacity("lit")).toBe("");
+    vi.advanceTimersByTime(5000);
+    expect(animate).toHaveBeenCalledTimes(2);
+  });
+
+  it("sets another widget off once, partway through its act; at once under Reduce Motion; settled first, it says which", () => {
+    const r = runner(BELL, ["bell"]);
+    r.tap();
+    vi.advanceTimersByTime(399);
+    expect(spark).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(5000);
+    expect(spark.mock.calls).toEqual([["R"]]);
+    r.tap();
+    expect([r.settle(), r.settle()]).toEqual(["R", null]);
+    vi.advanceTimersByTime(5000);
+    expect(spark).toHaveBeenCalledTimes(1);
+    reduce(true);
+    r.tap();
+    vi.advanceTimersByTime(0);
+    expect(spark).toHaveBeenCalledTimes(2);
+  });
+
+  it("one set off sets off no other, so two that name each other cannot run on", () => {
+    const { tap } = BELL.states.rest.on;
+    // @ts-expect-error an answer to a spark has none of its own
+    const ring: Widget = { ...BELL, states: { rest: { pose: {}, on: { sparked: tap } } } };
+    const r = runner(ring, ["bell"]);
+    r.cue("sparked");
+    expect(animate).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(5000);
+    expect(spark).not.toHaveBeenCalled();
+  });
+
+  it("set off mid-act and then settled, it still ends lit, with nothing started", () => {
+    const lamp = runner(LAMP, ["glow", "lit"]);
+    lamp.tap();
+    vi.advanceTimersByTime(600 + LAMP.cooldown);
+    lamp.tap();
+    lamp.cue("sparked");
+    lamp.settle();
+    expect(opacity("lit")).toBe("");
+    expect(animate).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a widget set off answers in the state it is in: dark it lights, lit it stays", () => {
+    const lamp = runner(LAMP, ["glow", "lit"]);
+    lamp.cue("sparked");
+    vi.advanceTimersByTime(600);
+    expect(opacity("lit")).toBe("");
+    lamp.cue("sparked");
+    expect(animate).toHaveBeenCalledTimes(2);
+  });
+
+  it("rows that cross the felt are worked out from the table as drawn", () => {
+    const rows = vi.fn((at: Place) => [[0, `translate(${at.centre[0]}px, 0px)`], [100, "none"]] as const);
+    const far: Widget = { ...BELL, acts: { ring: { ms: 100, rows: { bell: rows } } } };
+    runner(far, ["bell"]).tap();
+    expect(rows).toHaveBeenCalledWith(PLACE);
+    expect((animate.mock.calls[0][0] as Keyframe[])[0].transform).toBe("translate(-293px, 0px)");
+  });
+});
+
+it("keyframes hold the first row before it and the last after it", () => {
+  expect(keyframes([[200, null, 0], [400, null, 1]], 1000).map((k) => [k.offset, k.opacity]))
+    .toEqual([[0, 0], [0.2, 0], [0.4, 1], [1, 1]]);
+  expect(keyframes([[0, "none", null]], 10)[0]).not.toHaveProperty("opacity");
+});

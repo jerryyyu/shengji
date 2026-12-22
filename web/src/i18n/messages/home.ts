@@ -68,6 +68,9 @@ export const home = defineMessages({
   // row, and the one status line of a purchase
   "home.yours": { en: "Yours", zh: "我的", hant: "我的" },
   "home.moreCompanions": { en: "More companions", zh: "更多伙伴", hant: "更多夥伴" },
+  "home.boards": { en: "Boards", zh: "桌布", hant: "桌布" },
+  "home.moreBoards": { en: "More boards", zh: "更多桌布", hant: "更多桌布" },
+  "home.viewCloseUp": { en: "Close-up", zh: "近景", hant: "近景" },
   "home.comingSoon": { en: "Coming soon", zh: "即将推出", hant: "即將推出" },
   "home.getApp": { en: "Get the app", zh: "下载 App", hant: "下載 App" },
   "home.buyPrice": { en: "Buy {price}", zh: "购买 {price}", hant: "購買 {price}" },

@@ -1,0 +1,129 @@
+import { useState } from "react";
+import type { AuthUser } from "../auth";
+import { BoardStage, BoardStrip } from "../boards/BoardStage";
+import type { BoardView } from "../boards/BoardStage";
+import { nameOf } from "../boards/names";
+import { BOARDS, productOf } from "../boards/registry";
+import type { TableBoard } from "../boards/registry";
+import { useBoard } from "../boards/use";
+import { putBoard } from "../companion/writes";
+import { Segmented } from "../home/HomeShell";
+import { useT } from "../i18n";
+import type { ShopState } from "../store/shop";
+import { useBuyLine } from "../store/useBuyLine";
+import { telemetry } from "../telemetry";
+import { showToast } from "../toast";
+import { Tick, UseButton } from "./CharacterPage";
+import { BuyFoot } from "./StoreFoot";
+
+/** One board's tile: the middle of its table, its name and, on sale, its
+ *  price; the tick is the one in use, the ring the one on the stage. */
+function BoardTile({ board, price, dim, worn, selected, arrive, onOpen, onArrived }: {
+  board: TableBoard; price?: string | undefined; dim?: boolean; worn?: boolean; selected: boolean; arrive?: boolean;
+  onOpen: () => void; onArrived?: () => void;
+}) {
+  return (
+    <button type="button" aria-pressed={selected ? "true" : "false"} onClick={onOpen}
+            className={`coll-tile${dim ? " dim" : ""}${arrive ? " arrive" : ""}${selected ? " selected" : ""}`}
+            onAnimationEnd={(e) => { if (e.currentTarget === e.target) onArrived?.(); }}>
+      <span className="coll-tile-stage"><BoardStrip board={board} />{worn ? <Tick /> : null}</span>
+      <span className="coll-tile-name">{nameOf(board.names)}</span>
+      {price ? <span className="coll-tile-sub gold">{price}</span> : null}
+    </button>
+  );
+}
+
+/** Every board as this viewer may have it: `yours` (the one in use first),
+ *  `forSale`, with StoreKit's price, and `soon`, everything else. */
+function shelves(inUse: TableBoard, products: readonly string[], shop: ShopState) {
+  const owns = (b: TableBoard) => b.sale === "free" || products.some((p) => p === productOf(b));
+  const priceOf = (b: TableBoard) => (shop.shown && !owns(b) ? shop.prices[productOf(b) ?? ""] : undefined);
+  return {
+    priceOf,
+    yours: BOARDS.filter(owns).sort((a, b) => Number(b === inUse) - Number(a === inUse)),
+    forSale: BOARDS.filter(priceOf),
+    soon: BOARDS.filter((b) => !owns(b) && !priceOf(b)),
+  };
+}
+
+/** The status line and the one button of the board on the stage: Use, In
+ *  use or Sign in to use for one owned, Buy for one on sale, and for one
+ *  coming its name and Coming soon alone. */
+function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
+  board: TableBoard; shelf: ReturnType<typeof shelves>; user: AuthUser | null; shop: ShopState; inUse: boolean;
+  onOwned: () => void; onUsed: () => void;
+}) {
+  const t = useT();
+  const name = nameOf(board.names);
+  const product = shelf.forSale.includes(board) ? productOf(board) : null;
+  const line = useBuyLine(product);
+  const use = () => {
+    onUsed();
+    putBoard(board.id).then((ok) => { if (ok) telemetry.tap("board_use"); }, (err: unknown) => {
+      showToast(err instanceof Error ? err.message : String(err));
+    });
+  };
+  const soon = shelf.soon.includes(board);
+  const mine = inUse ? "equipped" : "owned";
+  return (
+    <>
+      <p className="coll-status" role="status">
+        {soon ? t("home.statusLine", { name, how: t("home.comingSoon") }) : line.text || name}
+      </p>
+      {shelf.yours.includes(board) ? <UseButton ownership={user ? mine : "guest"} onUse={use} /> : null}
+      {product && !line.hidden ? <BuyFoot product={product} shop={shop} onStatus={line.say} onOwned={onOwned} /> : null}
+    </>
+  );
+}
+
+/** The Collection's boards, laid out as its companions are: the selected
+ *  board on the stage, its one status line and one button, then Yours, the
+ *  ones on sale and the ones coming. A board that StoreKit did not price, or
+ *  that this viewer cannot buy, is coming; selected, it is shown live with
+ *  no button. */
+export default function BoardsSection({ user, shop, onPick }: {
+  user: AuthUser | null; shop: ShopState;
+  /** A tile was tapped: the page brings the stage back into view. */
+  onPick: () => void;
+}) {
+  const t = useT();
+  const inUse = useBoard();
+  const [picked, setPicked] = useState<TableBoard | null>(null);
+  const [view, setView] = useState<BoardView>("table");
+  const [arrived, setArrived] = useState<string | null>(null);
+  const board = picked ?? inUse;
+  const shelf = shelves(inUse, user?.products ?? [], shop);
+
+  const select = (b: TableBoard) => {
+    telemetry.tap("board_tile");
+    setPicked(b);
+    onPick();
+  };
+  const row = (title: string, className: string, boards: readonly TableBoard[]) => (boards.length === 0 ? null : (
+    <>
+      <h2 className="coll-section">{title}</h2>
+      <div className={`coll-grid ${className}`}>
+        {boards.map((b) => (
+          <BoardTile key={b.id} board={b} price={shelf.priceOf(b)} dim={boards === shelf.soon} worn={b === inUse} selected={b === board}
+                     arrive={arrived === b.id} onArrived={() => setArrived(null)} onOpen={() => select(b)} />
+        ))}
+      </div>
+    </>
+  ));
+  return (
+    <>
+      <div className="coll-stage-host">
+        <div className="char-view board-view">
+          <Segmented label={`${t("home.viewTable")} · ${t("home.viewCloseUp")}`} value={view} onChange={setView}
+                     options={[{ value: "table", label: t("home.viewTable") }, { value: "closeUp", label: t("home.viewCloseUp") }]} />
+        </div>
+        <BoardStage key={board.id} board={board} view={view} />
+      </div>
+      <BoardFoot key={board.id} board={board} shelf={shelf} user={user} shop={shop} inUse={board === inUse}
+                 onOwned={() => setArrived(board.id)} onUsed={() => setPicked(null)} />
+      {row(t("home.yours"), "coll-yours", shelf.yours)}
+      {row(t("home.moreBoards"), "coll-more", shelf.forSale)}
+      {row(t("home.comingSoon"), "coll-soon", shelf.soon)}
+    </>
+  );
+}

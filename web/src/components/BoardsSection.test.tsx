@@ -1,0 +1,114 @@
+// The Collection's boards: hidden without the switch; on it, what is owned,
+// sold and coming, and the one button's Use, Buy and Sign in to use.
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { auth } from "../auth";
+import type { AuthUser } from "../auth";
+import { forgetDeliveries } from "../store/shop";
+import CollectionPage from "./CollectionPage";
+
+vi.mock("../ws", () => ({ conn: { onlineTransportId: null, reconnect: () => {}, send: () => true } }));
+
+const NEWYEAR = "com.jerryyu.shengji.board.newyear";
+const user = (over: Partial<AuthUser> = {}): AuthUser => ({
+  name: "Ann", email: "ann@x", picture: null, display_name: null, name_shown: "Ann", look: "bun/plain", products: [], board: "classic",
+  store_token: "11111111-1111-4111-8111-111111111111", features: { collection: true, store: true, boards: true }, ...over });
+const plugin = {
+  products: async ({ ids }: { ids: string[] }) => ({ products: ids.map((id) => ({ id, displayName: id, displayPrice: "$3.99" })) }),
+  purchase: async () => ({ status: "purchased", jws: "a.b.c", productId: NEWYEAR }),
+  storefront: async () => ({ countryCode: "USA" }), pending: async () => ({ transactions: [] }),
+  addListener: async () => ({ remove: () => {} }), finish: async () => ({ finished: true }),
+};
+let host: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+let server: AuthUser;
+let puts: unknown[];
+
+beforeEach(() => {
+  localStorage.clear();
+  forgetDeliveries();
+  puts = [];
+  globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") { puts.push(JSON.parse(String(init.body))); server = { ...server, ...JSON.parse(String(init.body)) }; }
+    if (url === "/api/store/verify") server = { ...server, products: [NEWYEAR] };
+    return { status: 200, json: async () => server } as Response;
+  }) as unknown as typeof fetch;
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  delete (window as unknown as { Capacitor?: unknown }).Capacitor;
+});
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+async function draw(u: AuthUser, native = true) {
+  if (native) {
+    (window as unknown as { Capacitor?: unknown }).Capacitor = {
+      isNativePlatform: () => true, isPluginAvailable: (n: string) => n === "ShengjiStore", registerPlugin: () => plugin };
+  }
+  server = u;
+  auth.signedIn(u);
+  await act(async () => { root.render(<CollectionPage />); });
+  await settle();
+}
+const press = async (text: string) => {
+  await act(async () => { [...host.querySelectorAll("button")].find((b) => (b.querySelector(".coll-tile-name") ?? b).textContent?.startsWith(text))!.click(); });
+  await settle();
+};
+/** Opens Boards, whose section loads on its first showing. */
+const openBoards = async () => {
+  await press("Boards");
+  await vi.waitFor(async () => { await settle(); expect(host.querySelector(".board-stage")).not.toBeNull(); });
+};
+const tiles = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)].map((b) => `${b.querySelector(".coll-tile-name")!.textContent}${b.querySelector(".coll-tile-sub")?.textContent ?? ""}`);
+const status = () => host.querySelector(".coll-status")?.textContent;
+const button = () => host.querySelector(".coll-use")?.textContent ?? null;
+
+describe("the Collection's boards", () => {
+  it("are not mentioned to an account not shown them", async () => {
+    await draw(user({ features: { collection: true, store: true } }));
+    expect(host.querySelector(".coll-tabs")).toBeNull();
+    expect(host.textContent).not.toMatch(/Board|Courtyard/);
+  });
+
+  it("list what is owned, on sale and coming; a bought board moves into Yours and can be used", async () => {
+    await draw(user());
+    await openBoards();
+    expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
+    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99"]);
+    expect(tiles(".coll-soon")).toHaveLength(6);
+    expect([status(), button()]).toEqual(["Classic Felt", "In use"]);
+    await press("New Year Courtyard");
+    expect([status(), button()]).toEqual(["New Year Courtyard", "Buy $3.99"]);
+    await press("Buy");
+    expect(tiles(".coll-yours")).toEqual(["Classic Felt", "New Year Courtyard"]);
+    expect(host.querySelector(".coll-more")).toBeNull();
+    await press("Use");
+    expect(puts).toEqual([{ board: "newyear" }]);
+    expect(button()).toBe("In use");
+    expect(tiles(".coll-yours")).toEqual(["New Year Courtyard", "Classic Felt"]);
+  });
+
+  it("where nothing can be sold a paid board is coming, with no price and no button", async () => {
+    await draw(user({ features: { collection: true, boards: true } }), false);
+    await openBoards();
+    expect(host.querySelector(".coll-more")).toBeNull();
+    await press("New Year Courtyard");
+    expect([status(), button()]).toEqual(["New Year Courtyard · Coming soon", null]);
+    expect(host.textContent).not.toContain("$");
+  });
+
+  it("a refund takes the board off the table and back on sale", async () => {
+    await draw(user({ products: [NEWYEAR], board: "newyear" }));
+    await openBoards();
+    expect(button()).toBe("In use");
+    server = user();
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
+    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99"]);
+  });
+});

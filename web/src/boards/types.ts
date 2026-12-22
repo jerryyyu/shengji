@@ -34,17 +34,24 @@ export interface BoardTokens {
   cardBack?: readonly [string, string, string];
   /** The 6 px rail: its band, inner highlight, and the body behind it in the safe areas. */
   rail?: readonly [string, string, string];
+  /** A CSS background drawn 64 x 58 behind every companion, where one could match the mat. */
+  companionLight?: string;
 }
 
 /** x, y, width, height. */
 export type Box = readonly [number, number, number, number];
 
+/** A free window beside the trick cross, by its corner of the table. */
+export type WindowId = "window-tl" | "window-tr" | "window-bl" | "window-br";
+
 /** A still drawing under the cards. Its box is measured from its anchor:
  *  `centre` is the middle of the trick cross; `tl` to `br` are the corners of
  *  the centre art zone (518 x 218 on the phone table); `zone` ignores
- *  the box and covers that zone. */
+ *  the box and covers that zone. The four `window-` anchors stand between the
+ *  seats, where no play, tag or seat reaches a prop within `WINDOW_R` of one
+ *  (`slots.ts`): a prop is drawn about its own middle, (0, 0). */
 export interface Still {
-  at: "centre" | "tl" | "tr" | "bl" | "br" | "zone";
+  at: "centre" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
   box: Box;
   src: string;
   opacity?: number;
@@ -53,6 +60,22 @@ export interface Still {
 /** Where a widget sits: the top edge, the upper right corner, the floor at
  *  the right, the left wall (`slots.ts` holds their places). */
 export type SlotId = "E" | "R" | "F" | "L";
+
+/** A place for a widget, in board units: across from a safe edge or from the
+ *  middle of the trick cross, and down from the felt's top. */
+export interface Spot {
+  /** What its middle's `x` is measured from: in from that side's safe edge, or
+   *  to the right of the cross's middle, which holds it beside the centre art at every width. */
+  side: "left" | "right" | "centre";
+  x: number;
+  /** Its middle, from the felt's top. */
+  y: number;
+  /** The drawing's width and height, and the area a tap may land in, about the same middle. */
+  draw: readonly [number, number];
+  hit: readonly [number, number];
+  /** Companions walk round it; the others are low or on the wall, and one may stand before them. */
+  solid: boolean;
+}
 
 /** The table as drawn, in board units, measured from the widget's slot box. */
 export interface Place {
@@ -96,17 +119,26 @@ export interface Act {
 
 /** What a widget answers. `won`: your team won the round, once its result
  *  has closed; `trick20`: your team took a trick worth 20 or more; `deal`: a
- *  new hand is being dealt. */
-export type Cue = "tap" | "won" | "trick20" | "deal";
+ *  new hand is being dealt; `sparked`: another widget of the board set it off
+ *  (`Step.sparks`). */
+export type Cue = "tap" | "won" | "trick20" | "deal" | "sparked";
 
-/** A still state and, for each cue it answers, the act played and the state after it. */
+/** The act played, the state after it and, `at` ms into the act, another
+ *  slot's widget it sets off, which answers in the state it is in (one with
+ *  nothing to answer stays as it is) and sets off no other. */
+export interface Answer { act: string; to: string }
+export interface Step extends Answer { sparks?: { slot: SlotId; at: number } }
+
+/** A still state and what it answers each cue with. */
 export interface WidgetState {
   pose: Pose;
-  on: Partial<Record<Cue, { act: string; to: string }>>;
+  on: Partial<Record<Exclude<Cue, "sparked">, Step>> & { sparked?: Answer };
 }
 
 export interface Widget {
   slot: SlotId;
+  /** Where this board's drawing needs a place or size of its own; the slot's otherwise. */
+  spot?: Spot;
   /** Spoken in the Collection; never drawn. */
   names: Names;
   still?: string;

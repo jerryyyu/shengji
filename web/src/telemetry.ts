@@ -23,6 +23,11 @@ export type Screen =
   | "offer" | "table" | "round_end" | "leaderboard" | "me" | "games" | "game"
   | "collection";
 
+/** What the app's screen was when a screenshot was taken of it (screenshots.ts). */
+export type ScreenshotScreen =
+  | "home" | "waiting_table" | "dealing" | "in_play" | "round_result" | "match_result" | "spectating"
+  | "replay" | "games" | "leaderboard" | "collection" | "me" | "howto" | "other";
+
 export type TapId =
   | "play" | "play_bots" | "create_room" | "duo" | "join_code" | "start_with_bots"
   | "leave_queue" | "wait_people_on" | "wait_people_off" | "table_start"
@@ -155,6 +160,7 @@ type Event =
   | { e: "watch_open"; t: number; kind: WatchKind; from: WatchFrom }
   | { e: "watch_leave"; t: number; by: WatchBy; secs: number; kind?: WatchKind }
   | { e: "watch_to_play"; t: number; secs: number; by: WatchBy }
+  | { e: "screenshot"; t: number; screen: ScreenshotScreen }
   | { e: "heard"; t: number; source: HeardSource }
   | { e: "heard_shown"; t: number };
 
@@ -519,6 +525,11 @@ export class Telemetry {
   /** An online round began `secs` after a watch that ended `by`. */
   watchToPlay(secs: number, by: WatchBy): void {
     this.push({ e: "watch_to_play", t: now(), secs: clamp(secs, 0, MAX_WATCH_SECS), by });
+  }
+
+  /** The iOS app's player took a screenshot of `screen`. */
+  screenshot(screen: ScreenshotScreen): void {
+    this.push({ e: "screenshot", t: now(), screen });
   }
 
   /** The one install-source answer (heardFrom.ts), or "skip" for a

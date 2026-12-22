@@ -1596,7 +1596,7 @@ class Store:
         return "granted" if row["user_id"] == user_id else "held_by_other"
 
     def revoke_entitlement(self, txn: Mapping[str, Any], revoked_at: float, signed_at: float,
-                           companion: str | None, board: str | None = None) -> tuple[int | None, bool]:
+                           companion: str | None, *, board: str | None = None) -> tuple[int | None, bool]:
         """Apply a refund or revocation Apple signed at ``signed_at``: mark
         the purchase ``txn`` revoked at ``revoked_at`` (recording it unheld if
         no account has presented it). A notification signed no later than the
@@ -2965,6 +2965,25 @@ async def patch_me(body: DisplayNamePatch, request: Request) -> dict:
     return await account_payload(STORE, updated)
 
 
+async def _check_board(user_id: int, board: str | None) -> None:
+    """Refuse a board ``user_id`` may not put in use (``put_look``)."""
+    if board is None:
+        return
+    if not boards_for(user_id):
+        raise HTTPException(status_code=404, detail="Not found.")
+    if not boards.usable(board):
+        raise HTTPException(status_code=400, detail="unknown_board")
+    if not boards.owns(board, await STORE.run(STORE.owned_products, user_id)):
+        raise HTTPException(status_code=403, detail="locked")
+
+
+async def _set_board(row: dict | None, board: str | None) -> dict | None:
+    """``row`` once the checked ``board`` is stored; unchanged for none."""
+    if row is None or board is None:
+        return row
+    return await STORE.run(STORE.set_board, row["id"], board)
+
+
 @router.put("/me/look")
 async def put_look(body: LookPut, request: Request) -> dict:
     """Equip a companion and colour from ``LOOKS`` that the account has
@@ -2981,13 +3000,7 @@ async def put_look(body: LookPut, request: Request) -> dict:
         raise HTTPException(status_code=404, detail="Not found.")
     if body.companions is not None and body.companions not in COMPANION_MODES:
         raise HTTPException(status_code=400, detail="unknown_mode")
-    if body.board is not None:
-        if not boards_for(int(user["id"])):
-            raise HTTPException(status_code=404, detail="Not found.")
-        if not boards.usable(body.board):
-            raise HTTPException(status_code=400, detail="unknown_board")
-        if not boards.owns(body.board, await STORE.run(STORE.owned_products, int(user["id"]))):
-            raise HTTPException(status_code=403, detail="locked")
+    await _check_board(int(user["id"]), body.board)
     wanted = None
     if body.look is not None:
         wanted = parse_look(body.look)
@@ -3004,8 +3017,7 @@ async def put_look(body: LookPut, request: Request) -> dict:
         updated = await STORE.run(STORE.set_look, user["id"], *wanted)
     if updated is not None and body.companions is not None:
         updated = await STORE.run(STORE.set_companions, user["id"], body.companions)
-    if updated is not None and body.board is not None:
-        updated = await STORE.run(STORE.set_board, user["id"], body.board)
+    updated = await _set_board(updated, body.board)
     if updated is None:
         raise HTTPException(status_code=401, detail="Not signed in.")
     return await account_payload(STORE, updated)

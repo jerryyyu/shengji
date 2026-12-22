@@ -217,6 +217,13 @@ def transaction(payload: dict) -> dict:
             "account_token": token.lower() if isinstance(token, str) and token else None}
 
 
+def _refuse_unshown_board(user_id: int, product_id: str) -> None:
+    """A board is not sold yet to an account that is not shown the boards;
+    the refusal is not permanent, so the app keeps the transaction."""
+    if boards.board_of(product_id) is not None and not accounts.boards_for(user_id):
+        raise HTTPException(status_code=400, detail="unknown_product")
+
+
 def companion_of(product_id: str) -> str | None:
     return next((c for c, p in accounts.COMPANION_PRODUCTS.items() if p == product_id), None)
 
@@ -280,9 +287,7 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     except VerificationError as exc:
         log.info("store verify refused: %s", exc.code)
         raise HTTPException(status_code=400, detail=exc.code) from None
-    if boards.board_of(txn["product_id"]) and not accounts.boards_for(user_id):
-        # not sold to this account yet: the app keeps the transaction
-        raise HTTPException(status_code=400, detail="unknown_product")
+    _refuse_unshown_board(user_id, txn["product_id"])
     if (txn["storefront"] or "").upper() in BLOCKED_STOREFRONTS:
         raise HTTPException(status_code=403, detail="storefront")
     if txn["storefront"] is None and body.storefront:
@@ -346,7 +351,7 @@ async def notify(body: NotifyBody) -> dict:
         companion = companion_of(txn["product_id"])
         when = txn["revoked_at"] if txn["revoked_at"] is not None else time.time()
         user_id, removed = await store.run(store.revoke_entitlement, txn, when, signed_at, companion,
-                                           boards.board_of(txn["product_id"]))
+                                           board=boards.board_of(txn["product_id"]))
         if removed:
             _forget_look(user_id, companion)
         log.info("store purchase revoked: %s %s", kind, txn["product_id"])

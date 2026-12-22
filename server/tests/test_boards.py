@@ -38,8 +38,8 @@ def test_the_web_registry_lists_the_same_boards_and_products():
     text = REGISTRY.read_text()
     assert dict(re.findall(r'\{ id: "([a-z]+)", sale: "([a-z]+)", names: ', text)) == boards.BOARDS
     assert f"`{boards.PRODUCT_PREFIX}${{b.id}}`" in text
-    assert boards.BOARD_PRODUCTS == {b: f"com.jerryyu.shengji.board.{b}" for b in ("newyear", "market", "koi")}
-    assert telemetry.BOARD_IDS == frozenset(boards.BOARDS)
+    assert {b: f"com.jerryyu.shengji.board.{b}" for b in ("newyear", "market", "koi")} == boards.BOARD_PRODUCTS
+    assert frozenset(boards.BOARDS) == telemetry.BOARD_IDS
 
 
 def test_with_the_switch_off_nothing_says_boards_exist(accounts_on, client, shop, chain, monkeypatch):  # noqa: F811

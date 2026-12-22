@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 from collections.abc import Collection
-from typing import Any
 
 DEFAULT_BOARD = "classic"
 # Each board's sale state, in Collection order: ``free``, ``sold`` (one
@@ -45,7 +44,7 @@ def boards_listed(user_id: int) -> bool:
     return boards_enabled() or str(user_id) in ids
 
 
-def usable(board: Any) -> bool:
+def usable(board: object) -> bool:
     """Whether ``board`` names one that can be put in use (free or sold)."""
     return isinstance(board, str) and BOARDS.get(board, "soon") != "soon"
 
@@ -55,7 +54,7 @@ def owns(board: str, owned: Collection[str]) -> bool:
     return usable(board) and (board not in BOARD_PRODUCTS or BOARD_PRODUCTS[board] in owned)
 
 
-def shown_board(stored: Any, owned: Collection[str]) -> str:
+def shown_board(stored: object, owned: Collection[str]) -> str:
     """The board an account's stored choice draws: ``DEFAULT_BOARD`` for none,
     one no longer offered, or a sold one whose product is not in ``owned``."""
     return stored if isinstance(stored, str) and owns(stored, owned) else DEFAULT_BOARD

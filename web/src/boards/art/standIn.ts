@@ -1,8 +1,8 @@
 // Stand-in art that exercises every part of a board in tests: still art at
 // the centre, in a corner and across the zone; a lamp that toggles and
 // lights a part in the centre; and a bell that swings once.
-import { svg } from "./drawing";
-import type { BoardArt, Box, Part } from "./types";
+import { svg } from "../drawing";
+import type { BoardArt, Box, Part } from "../types";
 
 const LAMP: Box = [0, 0, 52, 52];
 const BELL: Box = [0, 0, 40, 44];

@@ -1,7 +1,7 @@
 // Every table board, in Collection order. A new board is one entry here
 // (its id and sale mirrored in the server's `boards.BOARDS`, held equal by
 // server/tests/test_boards.py) and its art module.
-import { STAND_IN } from "./standInTokens";
+import { STAND_IN } from "./art/standInTokens";
 import type { Board, Drawn } from "./types";
 
 const TABLE: Drawn = { kind: "table" };
@@ -10,7 +10,7 @@ const UNDRAWN: Drawn = { kind: "undrawn" };
  *  draw. No served or shipped build sets the flag, and the bundler then
  *  drops the art. */
 const NEWYEAR: Drawn = import.meta.env.VITE_BOARD_STAND_IN === "1"
-  ? { kind: "art", tokens: STAND_IN, load: () => import("./standIn") } : UNDRAWN;
+  ? { kind: "art", tokens: STAND_IN, load: () => import("./art/standIn") } : UNDRAWN;
 
 const LIST = [
   { id: "classic", sale: "free", names: { en: "Classic Felt", zh: "经典绿毡", hant: "經典綠氈" }, drawn: TABLE },

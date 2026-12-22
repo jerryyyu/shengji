@@ -1,5 +1,5 @@
 // The stand-in board's colours (`standIn.ts`): plain, and unlike Classic's.
-import type { BoardTokens } from "./types";
+import type { BoardTokens } from "../types";
 
 export const STAND_IN: BoardTokens = {
   mat: ["#a3262b", "#78141b", "#470a11"],

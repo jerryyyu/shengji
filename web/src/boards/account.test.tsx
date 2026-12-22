@@ -63,7 +63,7 @@ describe("putting a board in use", () => {
 describe("the products StoreKit is asked for", () => {
   async function asked(features: object): Promise<string[]> {
     const products = vi.fn(async (_: { ids: string[] }) => ({ products: [] }));
-    const plugin = { products, storefront: async () => ({ countryCode: "USA" }), pending: async () => ({ transactions: [] }),
+    const plugin = { products, purchase: async () => ({ status: "cancelled" }), storefront: async () => ({ countryCode: "USA" }), pending: async () => ({ transactions: [] }),
       addListener: async () => ({ remove: () => {} }) };
     (window as unknown as { Capacitor?: unknown }).Capacitor = {
       isNativePlatform: () => true, isPluginAvailable: () => true, registerPlugin: () => plugin };

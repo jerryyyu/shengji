@@ -37,6 +37,7 @@ export const watch = defineMessages({
   "watch.updated": { en: "Ratings updated {at}", zh: "评分更新于 {at}", hant: "評分更新於 {at}" },
   "watch.recent": { en: "Recent replays", zh: "最近回放", hant: "最近回放" },
   "watch.beta": { en: "Beta", zh: "测试版", hant: "測試版" },
+  "watch.forfeited": { en: "{name} forfeited", zh: "{name} 弃权", hant: "{name} 棄權" },
   "watch.replay": { en: "Replay", zh: "回放", hant: "回放" },
   "watch.liveLink": { en: "Watch a table", zh: "看一桌", hant: "看一桌" },
   "watch.rerunLink": { en: "Watch a replay", zh: "看回放", hant: "看回放" },

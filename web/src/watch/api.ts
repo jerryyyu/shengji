@@ -19,6 +19,8 @@ export interface WatchDoc {
   seat?: number;
   players?: string[];
   finished?: boolean;
+  /** A ladder game's final recorded round: nothing follows it, whether it was won or forfeited. */
+  last?: boolean;
   events?: RoundEvent[];
 }
 

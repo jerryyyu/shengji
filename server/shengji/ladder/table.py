@@ -1,17 +1,17 @@
 """One asyncio task runs a ladder match to A (``games_to_win``). Each deck
 is reproducible from ``HMAC(seed_secret, "game_id:round_no")``.
 
-Each card raises ``rev``. Cards arrive every ``deal_card_s`` seconds, to the
-end of the game even once every remote seat has forfeited: the pace is what
-bounds the house bots' work on the core the human rooms share. Any seat may
-declare during the deal. Afterward,
+Each card raises ``rev``. Cards arrive every ``deal_card_s`` seconds. Any
+seat may declare during the deal. Afterward,
 seats starting at 0 take turns passing or making a stronger declaration.
 Each declaration resets the pass count. Four consecutive passes fix trump.
 
 Remote decisions (final declarations, burial and plays) allow
 ``action_deadline_s``. Missing the deadline or reaching ``illegal_per_decision``
-triggers autoplay and a strike. Either strike limit forfeits the seat
-and autoplays it through the end. House seats have no clock or strikes.
+triggers autoplay and a strike. Either strike limit forfeits the seat and
+ends the game there, finished with no winner: no later round could count
+for any seat. Only a last play that also completes the match leaves its
+winner standing. House seats have no clock or strikes.
 Unavailable or illegal house answers cause autoplay (``AUTO_HOUSE``) or
 a mid-deal ``house_fallback`` row. Either substitution makes the game
 unrated, including on replay. A valid offer overtaken during a search
@@ -38,7 +38,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
 from functools import partial
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, cast
 
 from ..engine import legal
 from ..engine.declare_fast import declare_options
@@ -49,7 +49,8 @@ from .actions import Action, ActionType, BadAction, DecisionType, autoplay, deco
 from .house import Bot, house_bot
 from .dump import dump_unreconstructable
 from .model_worker import HouseUnavailable
-from .store import ActionRow, GameRow, LadderStore, RoundRow, StrikeRow
+from .runtime import Clock as Clock, DbRunner as DbRunner, LoopClock as LoopClock, Runtime
+from .store import ActionRow, GameRow, RoundRow, StrikeRow
 from .view import DEAL_CARDS, LadderSeat, Strikes, Unreconstructable, seat_view
 
 log = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ log = logging.getLogger(__name__)
 AUTO_NONE = 0  # the seat itself
 AUTO_TIMEOUT = 1  # autoplay after a missed deadline, with a strike
 AUTO_ILLEGAL = 2  # autoplay after too many illegal attempts, with a strike
-AUTO_FORFEIT = 3  # autoplay for a forfeited seat, no strike
+AUTO_FORFEIT = 3  # autoplay for a forfeited seat, only in the logs of games that played on after a forfeit
 AUTO_HOUSE = 4  # autoplay for a house seat whose bot gave no answer, no strike
 # a house seat's mid-deal declaration that its bot could not answer: a log
 # row that changes nothing in the round but marks the game unrated
@@ -91,38 +92,6 @@ class TableConfig:
         return cls(**{k: v for k, v in data.items() if k in names})
 
 
-class Clock(Protocol):
-    def now(self) -> float: ...
-
-    async def sleep(self, seconds: float) -> None: ...
-
-
-class LoopClock:
-    """The event loop's monotonic clock."""
-
-    def now(self) -> float:
-        return asyncio.get_running_loop().time()
-
-    async def sleep(self, seconds: float) -> None:
-        await asyncio.sleep(seconds)
-
-
-class DbRunner(Protocol):
-    def __call__[T](self, fn: Callable[[], T], /) -> Awaitable[T]: ...
-
-
-@dataclass(frozen=True)
-class Runtime:
-    """What a table needs from its surroundings. ``run_db`` runs one store
-    call; by default on a worker thread (``LadderStore.run``)."""
-    store: LadderStore
-    clock: Clock
-    run_db: DbRunner | None = None
-
-    def db(self) -> DbRunner:
-        return self.run_db if self.run_db is not None else self.store.run
-
-
 class LadderError(Exception):
     """A refused submission: ``code`` and ``status`` follow the API's
     error table, ``extra`` adds fields such as ``attempts_left``."""
@@ -133,6 +102,10 @@ class LadderError(Exception):
         self.message = message
         self.status = status
         self.extra = dict(extra or {})
+
+
+class _Forfeited(Exception):
+    """A seat struck out, so the game is over."""
 
 
 class ReplayError(RuntimeError):
@@ -259,7 +232,8 @@ class LadderTable:
         remote = not self.seats[seat].house
         timed = self._rnd.phase != "deal"
         can_act = seat not in self._forfeit and (not remote or not timed or seat in self._open)
-        return seat_view(self, seat, can_act=can_act)
+        view = seat_view(self, seat, can_act=can_act)
+        return {**view, "forfeited": sorted(self._forfeit)} if self._forfeit else view
 
     async def remote_view(self, seat: int) -> dict[str, Any]:
         """Publish a timed turn only once its answer can be accepted.
@@ -279,6 +253,10 @@ class LadderTable:
     @property
     def forfeited(self) -> frozenset[int]:
         return frozenset(self._forfeit)
+
+    @property
+    def rounds_done(self) -> int:
+        return self.game.round_no - (self.game.result is None)
 
     @property
     def replaying(self) -> bool:
@@ -306,8 +284,9 @@ class LadderTable:
 
     async def run(self) -> None:
         try:
-            while not self.game.game_over:
-                await self._round()
+            with contextlib.suppress(_Forfeited):
+                while not self.game.game_over:
+                    await self._round()
             await self._finish()
         except asyncio.CancelledError:
             if self.status == "active":
@@ -330,9 +309,9 @@ class LadderTable:
         row past the end means the log is not this game's."""
         if self._replay:
             raise ReplayError(f"log entry {self._replay[0].seq} follows the end of the game")
-        result = {"games_won": list(self.game.games_won), "levels": list(self.game.levels),
-                  "rounds": self.game.round_no,
-                  "winner_team": self.game.result.winner_team if self.game.result else None,
+        last = self.game.result
+        result = {"games_won": list(self.game.games_won), "levels": list(self.game.levels), "rounds": self.rounds_done,
+                  "winner_team": last.winner_team if last is not None and last.game_over else None,
                   "forfeited": sorted(self._forfeit), "house_fallbacks": self.house_fallbacks}
         # a substituted house decision leaves the named policy's result unrated
         await self._db(partial(self._rt.store.finish_game, self.game_id, status="finished", result=result,
@@ -415,9 +394,15 @@ class LadderTable:
                        winner_team=result.winner_team, level_change=result.level_change)
         await self._db(partial(self._rt.store.record_round, row))
 
+    def _stop_at_forfeit(self) -> None:
+        """Once the log is replayed: a log may go on past a forfeit."""
+        if self._forfeit and not self._replay:
+            raise _Forfeited
+
     async def _gap(self, seconds: float) -> None:
         """A pause in the deal or between rounds; replay does not wait."""
         self._drain()
+        self._stop_at_forfeit()
         if self._replay:
             return
         await self._rt.clock.sleep(seconds)
@@ -465,18 +450,16 @@ class LadderTable:
     # -------------------------------------------------------- decisions
     async def _decide(self, seat: int, kind: DecisionType) -> None:
         """One decision by ``seat``: from the log while it lasts, then from
-        the house bot, autoplay for a forfeited seat, or the remote seat
-        within its deadline."""
+        the house bot or the remote seat within its deadline."""
         before = self._answered
         self._drain()
         if self._answered > before:
             return
         if self._replay:
             raise ReplayError(f"log entry {self._replay[0].seq} does not answer seat {seat}'s {kind}")
+        self._stop_at_forfeit()
         if seat in self._house:
             await self._house_decide(seat, kind)
-        elif seat in self._forfeit:
-            await self._shield(self._locked_auto(seat, kind, AUTO_FORFEIT))
         else:
             await self._remote(seat, kind)
 

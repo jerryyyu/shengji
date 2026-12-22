@@ -495,7 +495,7 @@ export default function WatchScreen({ mode, ladder }: {
     };
     let poll: number | undefined;
     if (ladder) {
-      if (loaded.replay.frames.at(-1)?.result?.game_over === false) hold(ladder.advance);
+      if (!loaded.doc.last) hold(ladder.advance);
     } else {
       if (next.current) play(next.current);
       else ask();
@@ -672,7 +672,7 @@ export default function WatchScreen({ mode, ladder }: {
                        watch={{
                          note: caughtUp,
                          onDismiss: () => setEndClosed(true),
-                         primary: ladder ? (!end.game_over && <button type="button" className="btn primary big gold"
+                         primary: ladder ? (!doc.last && <button type="button" className="btn primary big gold"
                            onClick={ladder.advance}>{t("roundend.nextRound")}</button>) :
                            <button type="button" className="btn primary big gold" onClick={takeSeat}>{seatLabel}</button>,
                          leave: <button type="button" className="btn danger big dialog-leave-btn" onClick={leave}>{t("common.leave")}</button>,

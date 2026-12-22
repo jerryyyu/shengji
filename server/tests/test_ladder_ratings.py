@@ -142,9 +142,9 @@ def test_live_rounds_stop_at_a_forfeit_and_do_not_dip_when_the_game_ends(tmp_pat
 
     asyncio.run(_play_out(table, clock, lambda s, v: seeded_policy(s, v) if v["match"]["round_no"] < 3 else None,
                           until=probe))
-    assert table.status == "finished" and table.forfeited == {2} and table.game.round_no > 4
+    assert table.status == "finished" and table.forfeited == {2} and table.game.round_no == 3
     counted = [n for _, n in seen]
-    assert counted == sorted(counted) and {n for r, n in seen if r > 3} == {2}
+    assert counted == sorted(counted) and counted[-1] == 2
     assert store.live_exposure()["b_r2"] == store.rated_exposure("b_r2") == (2, 1)
 
 

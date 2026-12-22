@@ -57,7 +57,7 @@ describe("ladder replay", () => {
 
   it("links directly to rounds and displays the winning partnership", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      players: feed.players, rounds: [
+      players: feed.players, forfeited: ["Lin"], rounds: [
         { round: 1, winner_team: 1, level_change: 2, banker: 0, trump: "H", trump_rank: "2" },
         { round: 2, winner_team: 0, level_change: 0, banker: 3, trump: "NT", trump_rank: "5" },
       ],
@@ -69,6 +69,7 @@ describe("ladder replay", () => {
     expect(canonical.href).toBe(`https://playshengji.com${path}`);
     expect(link?.textContent).toContain("Li & Lin");
     expect(link?.textContent).toContain("+2");
+    expect(host.querySelector(".ladder-note")?.textContent).toBe("Lin forfeited");
     expect(link?.textContent).toContain("Trump ♥ 2 · Banker Mei");
     expect(host.querySelector("li:last-child b")?.textContent).toBe("—");
     expect(host.querySelector("li:last-child small")?.textContent).toContain("Banker Lin");
@@ -109,8 +110,8 @@ describe("ladder replay", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       urls.push(url);
       const round = Number(url.split("/").at(-1));
-      return Response.json({ ...feed, table: game, rerun: true, round,
-        events: fixture.events.map(e => e.e === "round_end" ? { ...e, game_over: round === 2 } : e) });
+      return Response.json({ ...feed, table: game, rerun: true, round, last: round === 2,
+        events: fixture.events.map(e => e.e === "round_end" ? { ...e, game_over: false } : e) });
     }));
     await act(async () => root.render(<LadderGame game={game} initial={1} />));
     for (const n of [1, 2]) {

@@ -13,6 +13,7 @@ import "./ladder.css";
 
 interface Listing {
   players: string[];
+  forfeited?: string[];
   rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string; trump_rank: string }[];
 }
 
@@ -27,6 +28,12 @@ async function read(game: string, round: number, signal: AbortSignal): Promise<P
   if (doc.table !== game || doc.round !== round || !doc.finished || !doc.rerun) return "failed";
   const replay = load(doc);
   return replay ? { replay } : "failed";
+}
+
+/** Who gave the game up: it ended there, with no winner. */
+function Forfeits({ names = [] }: { names?: string[] }) {
+  const t = useT();
+  return names.map(name => <p key={name} className="ladder-note">{t("watch.forfeited", { name })}</p>);
 }
 
 /** The tab's title and canonical link: a round by its number, the list by its teams. */
@@ -82,6 +89,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
         <small>{t("me.games.vs")}</small>
         <span>{t("watch.partnership", { a: page.list.players[1], b: page.list.players[3] })}</span>
       </h1>
+      <Forfeits names={page.list.forfeited} />
       <ol>{page.list.rounds.map(({ round: n, winner_team: team, level_change: gain, banker, trump, trump_rank }) =>
         <li key={n}><a href={`${base}/${n}`}>
           <strong>{t("me.games.round", { n })}</strong>

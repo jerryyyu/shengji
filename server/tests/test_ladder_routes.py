@@ -18,7 +18,6 @@ from fastapi.testclient import TestClient
 from shengji.ladder import TABLES, ratings, routes
 from shengji.ladder.config import LadderSettings, load
 from shengji.ladder.store import LadderStore
-from shengji.ladder.table import AUTO_FORFEIT
 from tests.ladder_routes_helpers import ADMIN, Env, answer_until, code
 from tests.ladder_table_helpers import settle
 
@@ -348,35 +347,25 @@ def test_first_view_of_a_timed_turn_can_be_answered_once(tmp_path, monkeypatch, 
     run(tmp_path, body)
 
 
-def test_a_forfeited_seat_is_refused_as_not_its_turn(tmp_path, monkeypatch):
+def test_a_forfeited_game_says_so_to_its_seats_and_on_its_pages(tmp_path):
     async def body(env: Env) -> None:
         await env.queued("Ann", "198.51.100.1")
         await env.ladder.mm.tick()
         table, seat = env.table_of("Ann")
-        reached, release = asyncio.Event(), asyncio.Event()
-        original = table._locked_auto
-
-        async def hold_auto(who, kind, auto):
-            if who == seat and auto == AUTO_FORFEIT:
-                reached.set()
-                await release.wait()
-            await original(who, kind, auto)
-
-        monkeypatch.setattr(table, "_locked_auto", hold_auto)
-        try:
-            await env.drive(reached.is_set)
-            assert table.forfeited == {seat}
-            view = (await env.call("GET", f"/games/{table.game_id}/view", bot="Ann")).json()
-            active = (await env.call("GET", "/games/active", bot="Ann")).json()
-            assert view["rev"] == table.rev and view["decision"] is None
-            assert active["games"][0]["to_act"] is False
-            assert (await env.call("GET", f"/bots/{env.ids['Ann']}")).json()["playing_now"] is False
-            assert (await env.call("GET", "/bots/h_random")).json()["playing_now"] is True
-            r = await env.call("POST", f"/games/{table.game_id}/action", bot="Ann",
-                               json={"rev": table.rev, "action": {"type": "pass"}})
-            assert (r.status_code, code(r), r.json()["error"]["reason"]) == (409, "not_your_turn", "forfeited")
-        finally:
-            release.set()
+        await env.drive(lambda: table.game.round is not None)
+        assert "forfeited" not in table.view(seat)
+        await env.drive(lambda: table.status != "active")
+        view = (await env.call("GET", f"/games/{table.game_id}/view", bot="Ann")).json()
+        assert (view["status"], view["forfeited"], view["decision"]) == ("finished", [seat], None)
+        assert (await env.call("GET", "/games/active", bot="Ann")).json() == {"games": []}
+        r = await env.call("POST", f"/games/{table.game_id}/action", bot="Ann",
+                           json={"rev": table.rev, "action": {"type": "pass"}})
+        assert (r.status_code, code(r)) == (410, "game_over")
+        listing = (await env.call("GET", f"/games/{table.game_id}/rounds")).json()
+        assert listing["forfeited"] == ["Ann"] and listing["rounds"] == []
+        [card] = (await env.call("GET", "/games/recent")).json()["games"]
+        assert (card["winner_team"], card["rounds"], card["rated"]) == (None, 0, False)
+        assert (await env.call("GET", f"/bots/{env.ids['Ann']}")).json()["playing_now"] is False
 
     run(tmp_path, body)
 
@@ -480,7 +469,7 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         assert [s["name"] for s in doc["game"]["seats"]].count("Ann") == 1
         listing = (await env.call("GET", path)).json()
         ranks = [r.pop("trump_rank") for r in listing["rounds"]]
-        assert listing == {"players": [s["name"] for s in doc["game"]["seats"]],
+        assert listing == {"players": [s["name"] for s in doc["game"]["seats"]], "forfeited": [],
                            "rounds": [{"round": r["round_no"], "winner_team": r["winner_team"],
                                        "level_change": r["level_change"], "trump": r["trump"], "banker": r["banker"]}
                                       for r in doc["rounds"]]}

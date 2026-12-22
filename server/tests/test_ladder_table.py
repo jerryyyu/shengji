@@ -16,9 +16,10 @@ import pytest
 
 from shengji.engine.round import Round
 from shengji.ladder.house import RandomBot, View
-from shengji.ladder.table import (AUTO_FORFEIT, AUTO_ILLEGAL, AUTO_NONE, AUTO_TIMEOUT, DEAL_CARD_ENV, LadderError,
+from shengji.ladder.table import (AUTO_ILLEGAL, AUTO_NONE, AUTO_TIMEOUT, DEAL_CARD_ENV, LadderError,
                                   LadderTable, TableConfig, round_seed)
 from shengji.ladder.view import DEAL_CARDS
+from shengji.ladder.watch import watch_round
 from tests.ladder_table_helpers import (FAST, GAME_ID, SECRET, Remote, VirtualClock, _final_turn, _log, _new, _play_out, _state, drive, seeded_policy, settle)
 
 # ------------------------------------------------------------ full games
@@ -258,19 +259,55 @@ def test_active_turn_matches_every_remote_view_through_a_game(tmp_path, monkeypa
     assert not any(table.remote_to_act(seat) for seat in range(4))
 
 
-def test_only_live_seats_receive_decisions_after_forfeit(tmp_path):
+def test_a_forfeit_ends_the_game_where_it_stands(tmp_path):
     table, clock = _new(tmp_path, remote=(0, 2))
-    asked = set()
+    asyncio.run(_play_out(table, clock, lambda s, v: seeded_policy(s, v) if s == 0 or v["match"]["round_no"] < 3 else None))
+    store = table._rt.store
+    assert table.status == "finished" and table.forfeited == {2} and table.game.round_no == 3
+    log, row = _log(table), store.game(GAME_ID)
+    assert [r.auto for r in log if r.seat == 2][-3:] == [AUTO_TIMEOUT] * 3
+    assert (log[-1].seat, log[-1].auto) == (2, AUTO_TIMEOUT)
+    assert row is not None and row.status == "finished" and row.rated and row.result is not None
+    assert (row.result["forfeited"], row.result["winner_team"], row.result["rounds"]) == ([2], None, 2)
+    assert [r.round_no for _, r in store.rated_rounds()] == [1, 2]
+    assert [(s.seat, s.kind) for s in store.strikes(GAME_ID)] == [(2, "timeout")] * 3
+    view = table.view(0)
+    assert view["forfeited"] == [2] and view["status"] == "finished" and view["decision"] is None
+    # every finished round still replays, the last one marked as the last
+    docs = [watch_round(store, GAME_ID, n) for n in (1, 2)]
+    assert [d is not None and d["last"] for d in docs] == [False, True]
 
-    def policy(seat, view):
-        if 2 in table.forfeited:
-            asked.add(seat)
-        return None if seat == 2 else seeded_policy(seat, view)
 
-    asyncio.run(_play_out(table, clock, policy))
-    assert table.status == "finished" and table.forfeited == {2}
-    assert any(row.seat == 2 and row.auto == AUTO_FORFEIT for row in _log(table))
-    assert asked == {0}
+@pytest.mark.parametrize("final", [False, True])
+def test_a_forfeit_on_a_rounds_last_play(tmp_path, final):
+    everyone = (0, 1, 2, 3)
+    whole, clock = _new(tmp_path / "whole", remote=everyone)
+    asyncio.run(_play_out(whole, clock))
+    ends = {r.round_no: r for r in _log(whole)}
+    number = max(ends) if final else 1
+    missed = ends[number]
+    table, clock = _new(tmp_path / "missed", remote=everyone, config=replace(FAST, strikes_in_row=1))
+    asyncio.run(_play_out(table, clock, lambda s, v: None if v["rev"] == missed.rev else seeded_policy(s, v)))
+    store, row = table._rt.store, table._rt.store.game(GAME_ID)
+    assert table.forfeited == {missed.seat} and row is not None and row.result is not None
+    # the play was forced, so the round ended as it would have; only the match's last round decides a winner
+    whole_row = whole._rt.store.game(GAME_ID)
+    assert whole_row is not None and whole_row.result is not None
+    assert row.result["winner_team"] == (whole_row.result["winner_team"] if final else None)
+    assert row.result["rounds"] == number == len(store.rounds(GAME_ID))
+    assert len(store.rated_rounds()) == number - 1
+    doc = watch_round(store, GAME_ID, number)
+    assert doc is not None and doc["last"] and doc["events"][-1]["game_over"] is final
+
+
+def test_the_first_of_two_silent_seats_to_strike_out_ends_the_game(tmp_path):
+    table, clock = _new(tmp_path, remote=(1, 2))
+    asyncio.run(_play_out(table, clock, lambda _s, _v: None))
+    [gone] = table.forfeited
+    other = 3 - gone
+    assert table.status == "finished" and table.strikes(other).in_row < 3
+    assert table._rt.store.forfeits(f"b_r{gone}") == (1, None)
+    assert table._rt.store.forfeits(f"b_r{other}") == (0, None)
 
 
 def test_a_silent_seat_is_autoplayed_struck_and_forfeited(tmp_path):
@@ -282,8 +319,7 @@ def test_a_silent_seat_is_autoplayed_struck_and_forfeited(tmp_path):
     asyncio.run(main())
     log = [r for r in _log(table) if r.seat == 2]
     autos = [r.auto for r in log]
-    assert autos[:3] == [AUTO_TIMEOUT] * 3
-    assert set(autos[3:]) == {AUTO_FORFEIT}
+    assert autos == [AUTO_TIMEOUT] * 3
     strikes = table._rt.store.strikes(table.game_id)
     assert [(s.seat, s.kind) for s in strikes] == [(2, "timeout")] * 3
     assert table.forfeited == {2}
@@ -524,18 +560,5 @@ def test_an_answer_after_the_deadline_loses_to_the_timeout_whatever_the_timer(tm
         strikes = [(x.seat, x.rev, x.kind) for x in table._rt.store.strikes(table.game_id)]
         assert strikes == ([(0, rev, "timeout")] if late else [])
         await table.stop()
-
-    asyncio.run(main())
-
-
-def test_a_forfeited_game_keeps_the_deal_pace_to_its_end(tmp_path):
-    async def main() -> None:
-        table, clock = _new(tmp_path, remote=(2,))
-        await _play_out(table, clock, lambda _s, _v: None)
-        assert table.forfeited == {2} and table.status == "finished"
-        rounds = table.game.round_no
-        assert rounds > 1
-        paced = rounds * DEAL_CARDS * FAST.deal_card_s + (rounds - 1) * FAST.round_pause_s
-        assert clock.t == paced + FAST.strikes_in_row * FAST.action_deadline_s
 
     asyncio.run(main())

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 import json
 import os
 from pathlib import Path
@@ -74,19 +74,49 @@ class Candidate:
         return totals
 
 
-class SeatedSide:
-    """One side of the duel that also lists its bots, so a fault can be traced to the seat's decision record."""
+class BeliefErrorLatch:
+    """Remember, for one play decision, that the belief draw failed and recovered.
 
-    def __init__(self, side: Any, bots: list[Any]) -> None:  # noqa: ANN401
+    The bot's own sampling record is lost when a budget expiry follows, so the error is taken at recovery entry:
+    ``_belief_worlds`` reads its draw options once inside its try block and again only while handling a belief error.
+    """
+
+    def __init__(self, bot: Any, refuse: Callable[[str], None]) -> None:  # noqa: ANN401
+        self.error: str | None = None
+        self._entered_under: BaseException | None = None
+        self._options = bot._history_throws_kw
+        self._decide_play = bot.decide_play
+        self._refuse = refuse
+        bot._history_throws_kw = self._read_options
+        bot.decide_play = self._decide
+
+    def _read_options(self) -> dict[str, Any]:
+        handled = sys.exception()
+        if handled is not None and handled is not self._entered_under and self.error is None:
+            self.error = type(handled).__name__
+        return self._options()
+
+    def _decide(self, rnd: Any, seat: int) -> Any:  # noqa: ANN401
+        self.error = None
+        self._entered_under = sys.exception()
+        cards = self._decide_play(rnd, seat)
+        if self.error is not None:
+            self._refuse(self.error)
+        return cards
+
+
+class SeatedSide:
+    """One side of the duel whose bots are latched and listed by seat."""
+
+    def __init__(self, side: Any, label: str, log: PlayFaultLog) -> None:  # noqa: ANN401
         self._side = side
-        self._bots = bots
+        self._label = label
+        self._log = log
         self.env = side.env
         self.name = side.name
 
     def make(self, seed: int) -> Any:  # noqa: ANN401
-        bot = self._side.make(seed)
-        self._bots.append(bot)
-        return bot
+        return self._log.seat(self._side.make(seed), self._label)
 
 
 def fault_problem(fault: Mapping[str, Any], policy: Mapping[str, Any]) -> str | None:
@@ -94,7 +124,8 @@ def fault_problem(fault: Mapping[str, Any], policy: Mapping[str, Any]) -> str | 
     timing = screen_duel.readout._timing
     checks = {
         "fallback record": fault.get("schema") == FALLBACK_SCHEMA and fault.get("fallback") is True,
-        "belief fallback": fault.get("belief_fallback") is False and "belief_error" not in fault,
+        "belief fallback": fault.get("belief_fallback") is False and "belief_error" not in fault
+        and "belief_error_latched" in fault and fault["belief_error_latched"] is None,
         "reason": fault.get("reason") == "budget" and fault.get("error_class") == PVSearchBudgetExceeded.__name__,
         "error stage": "error_stage" not in fault,
         "models": fault.get("model_ids") == policy["play_models"],
@@ -113,12 +144,30 @@ class PlayFaultLog:
     near-equal values mean the decision itself computed past its budget.  No card, value or score is written.
     """
 
-    def __init__(self, bots: list[Any], policy: Mapping[str, Any]) -> None:
-        self._bots = bots
+    def __init__(self, seed: int, policy: Mapping[str, Any]) -> None:
+        self._seed = seed
         self._policy = policy
+        self._seated: list[tuple[Any, BeliefErrorLatch]] = []
         self._seat = 0
         self._cpu_started = time.process_time()
         self.faults: list[dict[str, Any]] = []
+
+    def seat(self, bot: Any, side: str) -> Any:  # noqa: ANN401
+        """Take the next bot of the mirror; each mirror makes its four bots in seat order."""
+        mirror, seat = divmod(len(self._seated), 4)
+        where = {"seed": self._seed, "mirror": mirror, "seat": seat, "side": side}
+
+        def refuse(error: str) -> None:
+            self._print(dict(where, belief_error_latched=error, tolerated=False))
+            raise ValueError(f"seed {self._seed} mirror {mirror}: play fault on side {side} "
+                             f"is not a recorded timeout (belief error {error} at seat {seat})")
+
+        self._seated.append((bot, BeliefErrorLatch(bot, refuse)))
+        return bot
+
+    @staticmethod
+    def _print(row: dict[str, Any]) -> None:
+        print("S213_PLAY_FAULT " + json.dumps(row, allow_nan=False, sort_keys=True), file=sys.stderr, flush=True)
 
     def before_play(self, seat: int) -> None:
         self._seat = seat
@@ -126,16 +175,15 @@ class PlayFaultLog:
 
     def report(self, fault: dict[str, Any]) -> None:
         cpu = time.process_time() - self._cpu_started
-        # each mirror makes its four bots in seat order
-        record = self._bots[-4:][self._seat].last_decision_record or {}
+        bot, latch = self._seated[-4:][self._seat]
+        record = bot.last_decision_record or {}
         row = dict(
             fault, seat=self._seat, cpu_seconds=round(cpu, 4), at=round(time.time(), 1),
             load1=round(os.getloadavg()[0], 2), model_ids=record.get("model_ids"),
-            budget_seconds=record.get("budget_seconds"),
+            budget_seconds=record.get("budget_seconds"), belief_error_latched=latch.error,
         )
         problem = fault_problem(row, self._policy)
-        shown = dict(row, tolerated=problem is None)
-        print("S213_PLAY_FAULT " + json.dumps(shown, allow_nan=False, sort_keys=True), file=sys.stderr, flush=True)
+        self._print(dict(row, tolerated=problem is None))
         if problem is not None:
             raise ValueError(f"seed {row['seed']} mirror {row['mirror']}: play fault on side {row['side']} "
                              f"is not a recorded timeout ({problem})")
@@ -173,10 +221,10 @@ def baseline_side(directories: Sequence[Path], *, release: int = BASELINE_RELEAS
 
 def _row(arm: str, seed: int, seed0: int, *, baseline: Any, policy: dict[str, Any]) -> dict[str, Any]:  # noqa: ANN401
     candidate = Candidate(baseline, arm)
-    bots: list[Any] = []
-    log = PlayFaultLog(bots, policy)
+    log = PlayFaultLog(seed, policy)
     mirrors = screen_duel.duel.play_deal(
-        seed, seed0, SeatedSide(baseline, bots), SeatedSide(candidate, bots), PLAY_CAP, record_tricks=True, record_deal=True,
+        seed, seed0, SeatedSide(baseline, "def", log), SeatedSide(candidate, "ex", log), PLAY_CAP,
+        record_tricks=True, record_deal=True,
         play_fault_observer=log.report, before_play=log.before_play,
     )
     return {
@@ -223,11 +271,27 @@ def _validate_receipt(where: str, stage: str, report: Any, *, policy: dict[str, 
         raise ValueError(f"{where}: missing or invalid unified bury value receipt")
 
 
+def _acting_seats(mirror: dict[str, Any]) -> list[int]:
+    """The seat of every play, from the banker's first lead and each committed trick's winner."""
+    seats, leader = [], mirror["banker"]
+    for _, winner, _ in mirror["committed_tricks"]:
+        seats += [(leader + offset) % 4 for offset in range(4)]
+        leader = winner
+    return seats
+
+
 def _validate_plays(
     mirror: dict[str, Any], where: str, *, faults: Sequence[dict[str, Any]], policy: dict[str, Any],
 ) -> list[tuple[str, str, Any]]:
     """Every play is a completed search or one recorded timeout; every recorded fault belongs to one play."""
-    by_ply = {fault.get("ply"): fault for fault in faults}
+    seats = _acting_seats(mirror)
+    for fault in faults:
+        ply, seat = fault.get("ply"), fault.get("seat")
+        if type(ply) is not int or type(seat) is not int or not 0 <= ply < len(seats) or seat != seats[ply]:
+            raise ValueError(f"{where}: fault record names ply {ply!r}, seat {seat!r}, not a play and its acting seat")
+        if fault.get("side") != ("ex" if seat % 2 == mirror["ex_team"] else "def"):
+            raise ValueError(f"{where}: fault record side {fault.get('side')!r} differs from its seat's team")
+    by_ply = {fault["ply"]: fault for fault in faults}
     if len(by_ply) != len(faults):
         raise ValueError(f"{where}: two fault records for one play")
     plays = []
@@ -246,8 +310,6 @@ def _validate_plays(
         if problem is not None:
             raise ValueError(f"{where}: {cell}; not a recorded timeout ({problem})")
         plays.append((side, status, worlds))
-    if by_ply:
-        raise ValueError(f"{where}: fault records without a play: {sorted(by_ply, key=repr)}")
     return plays
 
 

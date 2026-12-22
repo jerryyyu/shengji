@@ -6,11 +6,14 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from dev.adaptive_refinement import fault_watch, refinement_duel
+from dev.adaptive_refinement.test_adaptive_refinement import _make_served_bot, _midgame_lead_state, _tiny_belief_model
 from shengji.ai.heuristic import HeuristicBot
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "r57_mirror_pair.json"
@@ -161,15 +164,22 @@ SIDES = ("ex", "def")
 SHARE = refinement_duel.screen_duel.REVISED_FAULT_SHARE
 
 
+def _acting_seat(mirror: dict[str, Any], ply: int) -> int:
+    trick, offset = divmod(ply, 4)
+    leader = mirror["committed_tricks"][trick - 1][1] if trick else mirror["banker"]
+    return (leader + offset) % 4
+
+
 def _timeout(row: dict[str, Any], policy: dict[str, Any], side: str) -> dict[str, Any]:
     """Turn the side's first play into the recorded timeout a stalled host leaves, in ``row`` itself."""
     mirror = row["mirrors"][1]
     ply = next(i for i, play in enumerate(mirror["plays"]) if play[0] == side)
+    seat = _acting_seat(mirror, ply)
     mirror["plays"][ply][1:] = ["fallback", None, None, 3.3]
     fault = {
-        "schema": "pv-search-fallback-v1", "seed": row["seed"], "mirror": 1, "ply": ply, "side": side, "seat": 0,
+        "schema": "pv-search-fallback-v1", "seed": row["seed"], "mirror": 1, "ply": ply, "side": side, "seat": seat,
         "fallback": True, "belief_fallback": False, "reason": "budget", "error_class": "PVSearchBudgetExceeded",
-        "elapsed_seconds": 3.3, "cpu_seconds": 0.01, "at": 1.0, "load1": 1.0,
+        "elapsed_seconds": 3.3, "cpu_seconds": 0.01, "at": 1.0, "load1": 1.0, "belief_error_latched": None,
         "model_ids": policy["play_models"], "budget_seconds": 3.0,
     }
     row["faults"].append(fault)
@@ -200,6 +210,7 @@ def test_a_recorded_timeout_is_kept_and_counted_on_its_own_side(side: str) -> No
     pytest.param({"error_class": "ValueError"}, id="class_only"),
     pytest.param({"error_stage": "refinement_matrix"}, id="error_stage"),
     pytest.param({"belief_fallback": True}, id="belief"),
+    pytest.param({"belief_error_latched": "RuntimeError"}, id="belief_latched"),
     pytest.param({"schema": "other"}, id="schema"),
     pytest.param({"model_ids": {"value": "deadbeef", "prior": None, "belief": None}}, id="models"),
     pytest.param({"model_ids": None}, id="models_missing"),
@@ -224,11 +235,14 @@ def test_a_timeout_and_its_record_must_agree(side: str) -> None:
     del missing["faults"]
     with pytest.raises(ValueError, match="missing or malformed fault records"):
         _validate(missing, policy)
-    for change in ({"side": SIDES[side == "ex"]}, {"elapsed_seconds": 3.4}, {"ply": 999}):
-        wrong = copy.deepcopy(row)
-        wrong["faults"][0].update(change)
-        with pytest.raises(ValueError, match=f"on side {side}: status='fallback'"):
-            _validate(wrong, policy)
+    wrong = copy.deepcopy(row)
+    wrong["faults"][0]["elapsed_seconds"] = 3.4
+    with pytest.raises(ValueError, match=f"on side {side}: status='fallback'"):
+        _validate(wrong, policy)
+    unlatched = copy.deepcopy(row)
+    del unlatched["faults"][0]["belief_error_latched"]
+    with pytest.raises(ValueError, match=r"not a recorded timeout \(belief fallback\)"):
+        _validate(unlatched, policy)
     doubled = copy.deepcopy(row)
     doubled["faults"] *= 2
     with pytest.raises(ValueError, match="two fault records for one play"):
@@ -237,6 +251,165 @@ def test_a_timeout_and_its_record_must_agree(side: str) -> None:
     miscounted["candidate"]["fallbacks"] += 1
     with pytest.raises(ValueError, match="invalid adaptive-refinement telemetry"):
         _validate(miscounted, policy)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_a_fault_names_the_acting_seat_and_its_team(side: str) -> None:
+    row, policy = _load_served_row()
+    fault = _timeout(row, policy, side)
+    seat, ply = fault["seat"], fault["ply"]
+    _validate(row, policy)
+    for change in (
+        {"seat": 99}, {"seat": (seat + 2) % 4}, {"seat": (seat + 1) % 4}, {"seat": None}, {"seat": float(seat)},
+        {"seat": bool(seat)}, {"ply": bool(ply)}, {"ply": float(ply)}, {"ply": ply + 4 * 25}, {"ply": -1}, {"ply": None},
+    ):
+        wrong = copy.deepcopy(row)
+        wrong["faults"][0].update(change)
+        with pytest.raises(ValueError, match="not a play and its acting seat"):
+            _validate(wrong, policy)
+    fault["side"] = SIDES[side == "ex"]
+    with pytest.raises(ValueError, match="differs from its seat's team"):
+        _validate(row, policy)
+
+
+@pytest.mark.parametrize("ply", [0, 1])
+def test_a_bool_ply_is_refused_where_it_equals_the_play(ply: int) -> None:
+    row, policy = _load_served_row()
+    fault = _timeout(row, policy, row["mirrors"][1]["plays"][ply][0])
+    assert fault["ply"] == ply
+    fault["ply"] = bool(ply)
+    with pytest.raises(ValueError, match="not a play and its acting seat"):
+        _validate(row, policy)
+
+
+class _Clock:
+    """The process clock plus a jump, so a budget expires at a chosen point."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.jump = 0.0
+        real = time.perf_counter
+        monkeypatch.setattr(time, "perf_counter", lambda: real() + self.jump)
+
+
+def _seated_bot(side: str, policy: dict[str, Any]) -> tuple[Any, refinement_duel.PlayFaultLog]:
+    """A real budgeted bot of the arm at seat 0, with a real belief draw and no package files."""
+    bot = _make_served_bot(lambda _w, _a, _world: 0.0, worlds=8, belief_model=_tiny_belief_model())
+    if side == "ex":
+        bot = refinement_duel.wrap_with_adaptive_refinement(bot, refinement_duel.arm_config("contender_w256_lcc32"))
+    policy["play_models"] = bot.model_ids("play")
+    log = refinement_duel.PlayFaultLog(5, policy)
+    seated = refinement_duel.SeatedSide(SimpleNamespace(env=None, name="bot", make=lambda _seed: bot), side, log)
+    seats = [seated.make(0)] + [log.seat(_make_served_bot(lambda *_: 0.0), "other") for _ in range(3)]
+    return seats[0], log
+
+
+def _play(bot: Any, log: refinement_duel.PlayFaultLog, side: str) -> dict[str, Any]:
+    """One decision as the duel makes it: hook, decide, then the observer on a fallback."""
+    rnd = _midgame_lead_state()
+    log.before_play(0)
+    started = time.perf_counter()
+    bot.decide_play(rnd, rnd.turn)
+    seconds = round(time.perf_counter() - started, 4)
+    record = bot.last_decision_record
+    if record["schema"] == refinement_duel.FALLBACK_SCHEMA:
+        log.report({
+            "seed": 5, "mirror": 0, "ply": 0, "side": side, "fallback": True,
+            "belief_fallback": bool(record.get("belief_fallback")), "elapsed_seconds": seconds,
+            **refinement_duel.screen_duel.duel._play_fault_fields(record),
+        })
+    return record
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("expiry", ["during_recovery", "after_recovery", "never"])
+def test_a_belief_error_is_refused_whenever_the_budget_expires(
+    side: str, expiry: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, policy = _load_served_row()
+    bot, log = _seated_bot(side, policy)
+    clock = _Clock(monkeypatch)
+    propose, score = bot._make_belief_proposal, bot._score_leaves
+
+    def failing_proposal(*_args: object, **_kwargs: object) -> None:
+        if expiry == "during_recovery":
+            clock.jump = 3.1
+        raise RuntimeError("proposal")
+
+    def late_score(*args: Any, **kwargs: Any) -> Any:
+        if expiry == "after_recovery":
+            assert bot._last_sampling["belief_fallback"] == 1
+            clock.jump = 3.1
+        return score(*args, **kwargs)
+
+    bot._make_belief_proposal, bot._score_leaves = failing_proposal, late_score
+    with pytest.raises(ValueError, match=f"play fault on side {side} is not a recorded timeout .belief error RuntimeError"):
+        _play(bot, log, side)
+    record = bot.last_decision_record
+    if expiry == "never":
+        assert record["belief_fallback"] == 1
+    else:
+        # the bot's own record shows a plain timeout: only the latch still knows
+        assert (record["reason"], record["error_class"]) == ("budget", "PVSearchBudgetExceeded")
+        assert "belief_fallback" not in record and "belief_error" not in record
+    assert log.faults == [] and '"belief_error_latched": "RuntimeError"' in capsys.readouterr().err
+
+    # the next decision starts clean
+    clock.jump = 0.0
+    bot._make_belief_proposal, bot._score_leaves = propose, score
+    assert _play(bot, log, side)["work_complete"] is True and log.faults == []
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("mirror", [0, 1])
+def test_the_producer_latches_both_arms_in_both_mirrors(
+    side: str, mirror: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    row, policy = _load_served_row()
+
+    class _RecoveringBot:
+        last_decision_record = None
+
+        def _history_throws_kw(self) -> dict[str, Any]:
+            return {}
+
+        def decide_play(self, _rnd: object, _seat: int) -> None:
+            try:
+                raise RuntimeError("proposal")
+            except RuntimeError:
+                self._history_throws_kw()
+
+    acting = mirror if side == "ex" else 1 - mirror
+
+    def play_deal(_seed: int, _seed0: int, defender: Any, exploiter: Any, *_args: object, **_kwargs: object) -> None:
+        for team in range(mirror + 1):
+            bots = [(exploiter if seat % 2 == team else defender).make(seat) for seat in range(4)]
+        bots[acting].decide_play(None, acting)
+        raise AssertionError("the belief error was not refused")
+
+    monkeypatch.setattr(refinement_duel.screen_duel.duel, "play_deal", play_deal)
+    monkeypatch.setattr(refinement_duel, "wrap_with_adaptive_refinement", lambda bot, _config: bot)
+    baseline = SimpleNamespace(env=None, name="bot", make=lambda _seed: _RecoveringBot())
+    with pytest.raises(ValueError, match=f"mirror {mirror}: play fault on side {side} .* at seat {acting}"):
+        refinement_duel._row(row["arm"], row["seed"], row["seed0"], baseline=baseline, policy=policy)
+    assert f'"side": "{side}"' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("where", ["in_the_proposal", "in_the_search"])
+def test_a_clean_timeout_stays_tolerated(side: str, where: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, policy = _load_served_row()
+    bot, log = _seated_bot(side, policy)
+    clock = _Clock(monkeypatch)
+    name = {"in_the_proposal": "_make_belief_proposal", "in_the_search": "_score_leaves"}[where]
+    real = getattr(bot, name)
+
+    def late(*args: Any, **kwargs: Any) -> Any:
+        clock.jump = 3.1
+        return real(*args, **kwargs)
+
+    setattr(bot, name, late)
+    assert _play(bot, log, side)["reason"] == "budget"
+    assert [(f["side"], f["seat"], f["reason"], f["belief_error_latched"]) for f in log.faults] == [(side, 0, "budget", None)]
 
 
 @pytest.mark.parametrize("kind", ["play_fallback", "belief_fallback"])
@@ -291,9 +464,11 @@ def test_capture_keeps_a_timeout_and_stops_at_once_on_any_other_fault(
     def play_deal(*args: Any, play_fault_observer: Any, before_play: Any, **_kwargs: object) -> Any:
         row = copy.deepcopy(clean)
         fault = _timeout(row, policy, side)
-        for seat in range(4):
-            args[2 + seat % 2].make(seat)
-        before_play(1)
+        # mirror 1: seats 1 and 3 are the candidate's; mirror 0 comes first
+        for team in (0, 1):
+            for seat in range(4):
+                args[2 + (seat % 2 == team)].make(seat)
+        before_play(fault["seat"])
         play_fault_observer({key: fault[key] for key in (
             "schema", "seed", "mirror", "ply", "side", "fallback", "belief_fallback", "elapsed_seconds",
         )} | {"reason": seen["reason"], "error_class": seen["error_class"]})
@@ -304,6 +479,12 @@ def test_capture_keeps_a_timeout_and_stops_at_once_on_any_other_fault(
         def __init__(self) -> None:
             self.last_decision_record = {"model_ids": policy["play_models"], "budget_seconds": 3.0}
             self._ref_totals = dict(clean["candidate"], fallbacks=int(side == "ex"))
+
+        def _history_throws_kw(self) -> dict[str, Any]:
+            return {}
+
+        def decide_play(self, _rnd: object, _seat: int) -> None:
+            raise AssertionError("the stand-in deal plays no card")
 
     class _Side:
         env = None
@@ -322,7 +503,8 @@ def test_capture_keeps_a_timeout_and_stops_at_once_on_any_other_fault(
     kept = tmp_path / "kept.jsonl"
     refinement_duel.capture(clean["arm"], where, baseline=_Side(), policy=policy, out=kept)
     row = json.loads(kept.read_text())
-    assert [(f["side"], f["reason"], f["elapsed_seconds"], f["seat"]) for f in row["faults"]] == [(side, "budget", 3.3, 1)]
+    assert [(f["side"], f["reason"], f["elapsed_seconds"]) for f in row["faults"]] == [(side, "budget", 3.3)]
+    assert row["faults"][0]["seat"] % 2 == (side == "ex")
     assert 0 <= row["faults"][0]["cpu_seconds"] < 1.0
     assert json.loads(kept.with_suffix(".counts").read_text())[side]["play_fallback"] == 1
     assert '"tolerated": true' in capsys.readouterr().err

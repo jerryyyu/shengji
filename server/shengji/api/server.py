@@ -4986,8 +4986,8 @@ _LADDER_BOT_PAGE = re.compile(r"ladder/bots/(?:b_[0-9a-f]{12}|h_(?:" + "|".join(
 
 class WebFiles(StaticFiles):
     """The built page. Vite names every file under assets/ by its content
-    hash, so those may be cached forever, and the sound clips are fetched
-    with a ``?v=`` version, so those may too; everything else (index.html,
+    hash, so those may be cached forever, and the sound clips and the tech
+    report's fonts are fetched with a ``?v=`` version, so those may too; everything else (index.html,
     the icons, the og/ preview) keeps its name across deploys, so a browser
     re-checks it each load and picks up a new deploy at once instead of
     holding the old page, which points at the old assets.
@@ -5020,7 +5020,7 @@ class WebFiles(StaticFiles):
                 return invite
         response = await super().get_response(path, scope)
         query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
-        versioned = path.startswith("sounds/") and bool(query.get("v"))
+        versioned = path.startswith(("sounds/", "report/fonts/")) and bool(query.get("v"))
         if versioned and response.status_code in (200, 304):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:

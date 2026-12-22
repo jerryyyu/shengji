@@ -9,6 +9,7 @@
     "dev": "vite",
     "guides": "node --experimental-strip-types scripts/build_guides.ts",
     "guides:check": "node --experimental-strip-types scripts/build_guides.ts --check",
+    "report": "node --experimental-strip-types scripts/import_report.ts",
     "prebuild": "npm run guides",
     "build": "tsc -b && vite build",
     "lint": "oxlint",

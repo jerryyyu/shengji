@@ -109,6 +109,15 @@ def test_a_versioned_sound_is_cached_for_good_and_an_unversioned_one_is_not(tmp_
     assert c.get("/sounds/bi.mp3").headers["cache-control"] == "no-cache"
     assert c.get("/sounds/bi.mp3?x=9").headers["cache-control"] == "no-cache"
 
+
+def test_the_reports_fonts_are_cached_for_good_by_version(tmp_path):
+    c = _client(tmp_path)
+    (tmp_path / "report" / "fonts").mkdir(parents=True)
+    (tmp_path / "report" / "fonts" / "a.woff2").write_bytes(b"wOF2")
+    r = c.get("/report/fonts/a.woff2?v=9")
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable" and r.headers["content-type"] == "font/woff2"
+    assert c.get("/report/fonts/a.woff2").headers["cache-control"] == "no-cache"
+
 def test_ladder_game_links_serve_the_shell_only_when_enabled(tmp_path, monkeypatch):
     client = _client(tmp_path)
     path = "/ladder/games/g_0123456789abcdef"

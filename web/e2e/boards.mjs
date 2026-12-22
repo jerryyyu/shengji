@@ -85,6 +85,7 @@ async function table(browser, device, board) {
     const drawn = Object.entries(at.slots).filter(([, s]) => s.shown);
     const clash = drawn.flatMap(([n, s]) => at.controls.filter((c) => meets(s, c)).map((c) => `${n} on ${c.name}`));
     await expect("no widget is drawn on a card, a seat or a control", clash.length === 0, clash);
+    await expect("the two widgets stand apart", !meets(at.slots.R, at.slots.E), at.slots);
     await expect("the corner widget has room", at.slots.R.shown, "hidden");
     await expect("nothing of the board moves at rest", at.moving === 0, at.moving);
     await expect("each widget shows it can be tapped", at.sparks === 2, at.sparks);

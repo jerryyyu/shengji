@@ -1,4 +1,4 @@
-// A board's pictures: its still art, its rail and its widgets, under
+// A board's pictures: its still art and its widgets, edge to edge under
 // everything else on the felt. It takes no taps itself; whoever draws it
 // (the table, the Collection's stage) hears them and tells the runners.
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
@@ -163,7 +163,6 @@ export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = fa
         {WINDOW_IDS.map((w) => <Stills key={w} art={art} place={w} by={WINDOWS[w]} />)}
         {propsOf(art).map((prop) => <PropArt key={prop.at} prop={prop} keep={keep(prop.at)} />)}
       </div>
-      <div className="board-rail" />
       <div className="board-centre" style={{ transform }} ref={centre}>
         {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === "centre")} keep={keep(w.slot)} />)}
       </div>

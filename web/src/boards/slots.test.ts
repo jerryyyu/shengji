@@ -8,6 +8,10 @@ describe("where a widget stands", () => {
     expect(edgeOf({ ...SLOTS.E, side: "centre", x: 177 }, 44, 1)).toEqual({ edge: "left", at: "calc(50% + 155px)" });
   });
 
+  it("one placed from the middle stays clear of the right edge on a narrow table", () => {
+    expect(edgeOf({ ...SLOTS.E, side: "centre", x: 177, inFrom: 100 }, 44, 1.5)).toEqual({ edge: "left", at: "min(50% + 232.5px, 100% - var(--safe-r, 0px) - 216px)" });
+  });
+
   it("its touch area is about the same middle as its drawing", () => {
     expect(hitArea(SLOTS.R.hit, [715, 60, 52, 52], 1)).toEqual([711, 56, 60, 60]);
   });

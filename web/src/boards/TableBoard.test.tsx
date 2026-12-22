@@ -96,12 +96,49 @@ describe("a tap on the felt", () => {
     expect(taken(".over", 741, 86)).toBe(false);         // a control over it wins
   });
 
-  it("one widget sets off another: the firecrackers light the lanterns", async () => {
-    await draw(game());
+  describe("New Year's firecrackers", () => {
+    const show = (state: GameState) => act(() => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={board} state={state} /></div></div>);
+    });
+    /** Follows the wheel, the one part at the centre with parts of its own: when each turn starts, from now. */
+    const follow = () => {
+      vi.useFakeTimers();
+      const from = Date.now();
+      const turns: number[] = [];
+      const wheel = [...host.querySelectorAll<HTMLElement>(".board-centre > .board-part")].find((el) => el.querySelector(".board-part"))!;
+      wheel.animate = (() => { turns.push(Date.now() - from); return { cancel: () => {} }; }) as unknown as typeof wheel.animate;
+      return turns;
+    };
     const unlit = () => [...host.querySelectorAll<HTMLElement>('[data-slot="R"] .board-part')].filter((el) => el.style.opacity === "0").length;
-    expect(unlit()).toBe(3);
-    expect(taken(".felt", 599, 45)).toBe(true);
-    await vi.waitFor(() => expect(unlit()).toBe(0), { timeout: 4000 });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("set the wheel turning once as the last spark lands, dark as it is", async () => {
+      await draw(game());
+      const turns = follow();
+      expect(taken(".felt", 599, 45)).toBe(true);
+      vi.advanceTimersByTime(20_000);
+      expect([turns, unlit()]).toEqual([[1212], 3]);
+    });
+
+    it("turn it lit where the lanterns are lit", async () => {
+      await draw(game());
+      const turns = follow();
+      taken(".felt", 741, 86);
+      vi.advanceTimersByTime(5000);
+      taken(".felt", 599, 45);
+      vi.advanceTimersByTime(20_000);
+      expect([turns, unlit()]).toEqual([[6212], 0]);
+    });
+
+    it("on a round won, pop, wait for the lanterns to light, then turn it once, lit", async () => {
+      await draw(game({ phase: "round_end", round_result: { winner_team: 0 } }));
+      const turns = follow();
+      show(game({ phase: "deal" }));
+      vi.advanceTimersByTime(1699);
+      expect([turns, unlit()]).toEqual([[], 0]);
+      vi.advanceTimersByTime(20_000);
+      expect([turns, unlit()]).toEqual([[1700], 0]);
+    });
   });
 
   it("lifts the widget while the finger is down, and three taps are enough to lose its spark", async () => {
@@ -110,18 +147,18 @@ describe("a tap on the felt", () => {
     const press = () => host.querySelector('[data-slot="R"] .board-press')!.hasAttribute("data-pressed");
     const down = (x: number, y: number) => host.querySelector(".felt")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: x, clientY: y }));
     const up = () => document.dispatchEvent(new Event("pointerup"));
-    const sparks = () => [...host.querySelectorAll<HTMLElement>(".board-spark")].map((e) => e.parentElement!.dataset.slot);
+    const sparks = () => [...host.querySelectorAll<HTMLElement>(".board-spark")].map((e) => e.parentElement!.dataset.slot).sort();
     down(600, 200);
     expect(press()).toBe(false);
     down(741, 86);
     expect(press()).toBe(true);
     up();
     expect(press()).toBe(false);
-    expect(sparks()).toEqual(["R", "E"]);
+    expect(sparks()).toEqual(["E", "R"]);
     const clock = vi.spyOn(Date, "now");
     for (let n = 1; n <= 3; n++) {
       act(() => { taken(".felt", 741, 86); });
-      expect(sparks()).toEqual(n < 3 ? ["R", "E"] : ["E"]);
+      expect(sparks()).toEqual(n < 3 ? ["E", "R"] : ["E"]);
       // the act ends at once on a hidden page, and its cooldown with the clock
       vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
       act(() => { document.dispatchEvent(new Event("visibilitychange")); });

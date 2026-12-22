@@ -299,7 +299,9 @@ def _evaluate(by_arm: dict[str, dict[str, list[float]]], counts: dict[str, dict[
     phase_ok = all(tails["candidate"][phase]["p99_s"] <= limit for phase, limit in limits.items())
     enough = tails["candidate"]["mid"]["n"] >= 1000
     within = all(tails["candidate"][phase]["p99_s"] <= 0.150 for phase in ("mid", "all"))
-    clears = enough and within and not counts["candidate"]["budget"] and not counts["candidate"]["short"]
+    # A fast percentile can hide a deadline or missing worlds on either side.
+    complete = all(not arm["budget"] and not arm["short"] for arm in counts.values())
+    clears = enough and within and complete
     return {
         "declare_counts": counts,
         "phase_limits_s": limits,

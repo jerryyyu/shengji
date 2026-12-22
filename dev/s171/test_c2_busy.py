@@ -224,7 +224,7 @@ def test_busy_report_rejects_replayed_or_mismatched_arms():
 
 
 @pytest.mark.parametrize(("reason", "completed", "key"), [("hard_budget", 64, "budget"), (None, 63, "short")])
-def test_incomplete_candidate_fails_with_tails_retained(reason, completed, key):
+def test_incomplete_work_fails_with_tails_retained(reason, completed, key):
     reports = [_busy_report(False), _busy_report(True)]
     work = c2_busy.witness(
         {
@@ -248,6 +248,8 @@ def test_incomplete_candidate_fails_with_tails_retained(reason, completed, key):
     reports[1]["declare_counts"][key] = 0
     with pytest.raises(ValueError, match="counts"):
         c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+    reports[1]["declare_counts"]["complete"] += 1
+    assert not c2_busy.busy_tails(reports, baseline="served", candidate="pooled")["timing_bars_met"]
 
 
 def test_per_phase_noise_allowance():
@@ -289,7 +291,8 @@ def test_deadline_before_first_draw_is_a_measured_stall(monkeypatch):
             c2_busy._work_status({**work, **change}, pooled=True)
 
 
-def test_single_early_deadline_fails_even_when_p99_passes(tmp_path):
+@pytest.mark.parametrize("fault_arm", ["baseline", "candidate"])
+def test_single_early_deadline_fails_even_when_p99_passes(tmp_path, fault_arm):
     reports = []
     for pooled in (False, True):
         report = _busy_report(pooled)
@@ -297,7 +300,7 @@ def test_single_early_deadline_fails_even_when_p99_passes(tmp_path):
         logs = tmp_path / report["run_id"]
         logs.mkdir()
         for room in report["per_room"]:
-            events = _room_events(room, pooled)
+            events = _room_events(room, pooled, timeout=pooled == (fault_arm == "candidate"))
             path = logs / (room["room"] + ".jsonl")
             path.write_text("".join(json.dumps(event) + "\n" for event in events))
             room.pop("timing_phases")
@@ -307,13 +310,13 @@ def test_single_early_deadline_fails_even_when_p99_passes(tmp_path):
         reports.append(json.loads((logs / "report.json").read_text()))
     result = c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
     assert result["tails"]["candidate"]["mid"] == {"n": 1000, "p99_s": 0.15}
-    assert result["declare_counts"]["candidate"] == {"budget": 1, "complete": 999, "short": 0}
+    assert result["declare_counts"][fault_arm] == {"budget": 1, "complete": 999, "short": 0}
     assert not result["clears_150ms"] and not result["timing_bars_met"]
 
 
-def _room_events(room, pooled):
+def _room_events(room, pooled, *, timeout=True):
     for index, _ in enumerate(room["declarations"]):
-        expired = pooled and room["room"] == "ABCD" and index == 0
+        expired = timeout and room["room"] == "ABCD" and index == 0
         yield {
             "e": "model_search",
             "phase": "declare",

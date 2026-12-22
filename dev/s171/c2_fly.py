@@ -96,6 +96,7 @@ def _binding(root: Path, policies: tuple[str, str]) -> dict[str, Any]:
 
 class Session:
     def __init__(self, plan: Plan, root: Path, transport: FlyCLI, *, guest: tuple[Path, str] | None = None) -> None:
+        self.publisher: Callable[[], None] | None = None
         self.guest = guest
         self.plan = plan
         self.root = root
@@ -281,6 +282,13 @@ class Session:
     def provision(self) -> None:
         if any(self.inventory(kind) for kind in ("machine", "secrets", "volumes", "ips")):
             raise ValueError("nonempty app")
+        if self.publisher is not None:
+            self.remaining()
+            self.publisher()
+            self.record("published.json", {"image": self.plan.image})
+            self.remaining()
+        elif isinstance(self.transport, FlyCLI):
+            raise ValueError("missing timing publisher")
         self.started = elapsed()
         output = self.fly(
             "machine",

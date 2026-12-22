@@ -140,3 +140,90 @@ def test_read_waits_only_between_attempts(monkeypatch):
     with pytest.raises(subprocess.TimeoutExpired):
         c2_cli.retry_read("inventory", fail)
     assert waits == [3, 3]
+
+
+@pytest.mark.parametrize("fault", ["none", "digest", "target", "local", "hold", "auth", "timeout"])
+def test_publication_before_provision_and_inside_cleanup(cli, tmp_path, monkeypatch, fault):
+    import json
+    from pathlib import Path
+
+    import c2_dispatch as dispatch
+    from c2_fly import Plan, Session
+    from test_c2_fly import Fake
+
+    digest = "sha256:" + "a" * 64
+    repo = "registry.fly.io/" + ("other" if fault == "target" else APP)
+    image = repo + "@" + digest
+    fake = Fake()
+    session = Session(Plan("fixture1", image), tmp_path / "run", fake)
+    events = []
+
+    def inspect(tag, expected, pin):
+        assert tag == repo + ":guest-" + "a" * 64 and expected == digest
+        assert ("apps", "create") in fake.calls and ("machine", "run") not in fake.calls
+        if fault == "local":
+            raise ValueError("local drift")
+
+    def auth(args, **kwargs):
+        assert args == [str(cli.binary), "auth", "docker"]
+        conf = Path(kwargs["env"]["DOCKER_CONFIG"])
+        assert conf.parent == cli.directory
+        events.append(conf)
+        if fault == "hold":
+            (session.root / "HOLD").touch()
+        if fault == "auth":
+            raise RuntimeError("login refused")
+
+    def push(args, **kwargs):
+        assert args[1:] == ["image", "push", "--platform", "linux/amd64", repo + ":guest-" + "a" * 64]
+        assert Path(kwargs["env"]["DOCKER_CONFIG"]) == events[0]
+        if fault == "timeout":
+            raise subprocess.TimeoutExpired(args, 240)
+        return "digest: " + ("sha256:" + "b" * 64 if fault == "digest" else digest)
+
+    monkeypatch.setattr(dispatch, "local_image", inspect)
+    monkeypatch.setattr(subprocess, "run", auth)
+    monkeypatch.setattr(subprocess, "check_output", push)
+    session.publisher = lambda: dispatch.publish(cli, image, "pin", root=session.root)
+    if fault == "none":
+        session.run(fake.collect)
+        assert json.loads((session.root / "published.json").read_text()) == {"image": image}
+        assert len(fake.arms) == 108
+    else:
+        with pytest.raises((ValueError, RuntimeError, subprocess.TimeoutExpired)):
+            session.run(fake.collect)
+        assert ("machine", "run") not in fake.calls
+        assert not (session.root / "terminal.json").exists()
+    assert fake.calls[-2:] == [("apps", "destroy"), ("apps", "list")]
+    assert all(not conf.exists() for conf in events)
+
+
+@pytest.mark.parametrize("fault", ["none", "busy", "queue", "release", "hold", "occupied", "host", "duplicate"])
+def test_timing_admission(tmp_path, monkeypatch, fault):
+    import json
+
+    import c2_dispatch as dispatch
+
+    token = "a" * 64
+    row = {"id": dispatch.NAME, "state": "released", "sha": token, "kind": "benchmark", "launcher": str(dispatch.SCRIPT)}
+    hosts = {"cloud": [row], "ultra": []}
+    if fault == "busy":
+        hosts["ultra"].append({"state": "running"})
+    if fault == "queue":
+        row["sha"] = "b" * 64
+    if fault == "duplicate":
+        hosts["cloud"].append(row)
+    if fault == "hold":
+        (tmp_path / "READOUT.HOLD").touch()
+    if fault == "occupied":
+        (tmp_path / "run").mkdir()
+    queue = tmp_path / "queue"
+    queue.write_text(json.dumps({"hosts": hosts}))
+    (tmp_path / "launcher.RELEASE").write_text("bad" if fault == "release" else token)
+    monkeypatch.setattr(dispatch, "BASE", tmp_path)
+    monkeypatch.setattr(dispatch.socket, "gethostname", lambda: "wrong" if fault == "host" else "Jerrys-Mac-mini.local")
+    if fault == "none":
+        dispatch.admission(tmp_path, queue, token)
+    else:
+        with pytest.raises(ValueError):
+            dispatch.admission(tmp_path, queue, token)

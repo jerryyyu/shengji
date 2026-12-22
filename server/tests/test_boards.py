@@ -12,7 +12,7 @@ import pytest
 
 from shengji.api import boards, telemetry
 from tests.test_accounts import (  # noqa: F401
-    V1_SCHEMA, _claims, _columns, _session_cookie, accounts_on, accounts_sqlite, keypair)
+    _claims, _columns, _session_cookie, accounts_on, accounts_sqlite, keypair)
 from tests.test_purchases import _notification, _txn, chain, shop  # noqa: F401
 from tests.test_server_ws import _drain, client  # noqa: F401
 
@@ -175,18 +175,87 @@ def test_no_other_player_is_ever_sent_a_board(accounts_on, client, shop, on, mon
     silent(ratings.leaderboard(accounts_on.STORE, "all", 1)["me"])
 
 
-def test_the_migration_adds_the_column_once_and_chooses_nothing(accounts_on, tmp_path):  # noqa: F811
-    path = tmp_path / "old" / "accounts.sqlite3"
+V15 = 15
+
+
+def _rows(path, *tables: str) -> dict[str, list]:
+    with accounts_sqlite(path) as db:
+        return {t: db.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in tables}
+
+
+@pytest.fixture
+def v15(accounts_on, tmp_path, monkeypatch):  # noqa: F811
+    """A database made and used by the schema's first fifteen versions alone:
+    two accounts, a look, a purchase and a session. The path."""
+    path = tmp_path / "v15" / "accounts.sqlite3"
     path.parent.mkdir()
-    with accounts_sqlite(path) as db:
-        db.executescript(V1_SCHEMA)
-    store = accounts_on.Store(path)
-    assert store.schema_version() == len(accounts_on.SCHEMA)
-    assert store.user(1)["board"] is None
-    with accounts_sqlite(path) as db:
-        db.row_factory = accounts_on.sqlite3.Row
-        accounts_on._migrate_v16(db)
-    assert _columns(path, "users").count("board") == 1
+    with monkeypatch.context() as old:
+        old.setattr(accounts_on, "SCHEMA", accounts_on.SCHEMA[:V15])
+        store = accounts_on.Store(path)
+        for sub in ("one", "two"):
+            store.upsert_user(_claims(sub=sub, email=f"{sub}@example.com"))
+        store.set_look(1, "bun", "taro", now=5.0)
+        store.create_session(1)
+        assert store.claim_entitlement(1, _entitlement(NEWYEAR)) == "granted"
+        assert store.schema_version() == V15
+    assert "board" not in _columns(path, "users")
+    return path
+
+
+def _entitlement(product: str, original: str = "9") -> dict:
+    return {"product_id": product, "original_transaction_id": original, "transaction_id": original,
+            "environment": "Sandbox", "storefront": "USA", "purchased_at": 1.0}
+
+
+def test_a_v15_database_gains_the_board_and_loses_nothing(accounts_on, v15):  # noqa: F811
+    a = accounts_on
+    kept = ("sessions", "entitlements", "look_uses", "play_days", "round_credits", "store_tokens")
+    before = _rows(v15, "users", *kept)
+    store = a.Store(v15)
+    assert a.SCHEMA[V15] is a._migrate_v16
+    assert store.schema_version() == len(a.SCHEMA) > V15
+    after = _rows(v15, "users", *kept)
+    assert after["users"] == [(*row, None) for row in before["users"]]       # one empty column, at the end
+    assert {t: after[t] for t in kept} == {t: before[t] for t in kept}
+    # the copy taken first is the database as it stood
+    backup = store.backup_path(V15)
+    assert _rows(backup, "users", *kept) == before and "board" not in _columns(backup, "users")
+    with accounts_sqlite(backup) as db:
+        assert db.execute("SELECT version FROM schema_version").fetchall() == [(V15,)]
+
+
+def test_the_board_migration_reruns_and_keeps_a_choice(accounts_on, v15):  # noqa: F811
+    a = accounts_on
+    a.Store(v15).set_board(1, "newyear")
+    # a file whose version was written back, as by a restore of that table alone
+    with accounts_sqlite(v15) as db:
+        db.execute("UPDATE schema_version SET version = ?", (V15,))
+        db.commit()
+    again = a.Store(v15)
+    assert again.schema_version() == len(a.SCHEMA)
+    assert _columns(v15, "users").count("board") == 1
+    assert (again.user(1)["board"], again.user(2)["board"]) == ("newyear", None)
+
+
+def test_the_previous_schema_opens_and_uses_a_newer_file_and_the_choice_survives(
+        accounts_on, v15, monkeypatch):  # noqa: F811
+    """A rollback by image: code that knows fifteen versions, on a file at sixteen."""
+    a = accounts_on
+    newer = len(a.SCHEMA)
+    a.Store(v15).set_board(1, "newyear")
+    with monkeypatch.context() as old:
+        old.setattr(a, "SCHEMA", a.SCHEMA[:V15])
+        store = a.Store(v15)
+        assert store.schema_version() == newer                      # nothing runs, and nothing is written back
+        third = store.upsert_user(_claims(sub="three", email="three@example.com"))["id"]
+        store.upsert_user(_claims(sub="one", email="one@example.com"))
+        store.set_look(1, "chick", "ink")
+        assert store.claim_entitlement(third, _entitlement("com.jerryyu.shengji.companion.lamb", "10")) == "granted"
+        assert store.delete_user(2)
+    store = a.Store(v15)
+    assert store.schema_version() == newer
+    assert (store.user(1)["board"], store.user(1)["look_companion"]) == ("newyear", "chick")
+    assert store.user(third)["board"] is None and store.user(2) is None
 
 
 def test_a_round_of_widget_taps_keeps_only_its_counts():

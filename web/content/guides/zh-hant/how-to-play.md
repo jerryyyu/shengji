@@ -6,8 +6,8 @@ slug: how-to-play
 order: 1
 section: learn
 short: "怎麼打"
-related: [cheat-sheet, pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
-updated: 2026-12-05
+related: [pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
+updated: 2026-12-22
 published: 2026-12-05
 author: Jerry Yu
 lang: hant
@@ -32,7 +32,7 @@ kind: seats
 caption: 對家坐對面。本站順時針出牌：北、東、南、西。
 ```
 
-下面這局不是編的：電腦隨機發牌，機器人從頭打到尾，新手容易卡住的地方都停下來講。出牌可以點 ▶ 自動播放，也可以一步一步點。只想查規則，看[速查表](/zh-hant/guides/cheat-sheet)。
+下面這局不是編的：電腦隨機發牌，機器人從頭打到尾，新手容易卡住的地方都停下來講。出牌可以點 ▶ 自動播放，也可以一步一步點。只想查規則，看[規則頁](/rules/zh-hant)。
 
 ## 發牌、亮主
 
@@ -347,4 +347,4 @@ caption: 一共 21 輪：有幾輪首家出的是對子或甩牌，25 張牌就�
 - 底裡有分時，莊家要給最後一輪留一張大牌。北家提前一輪把大王打了出去，最後只剩 ♣5。
 - 第四輪北家那一斃，就保住了 10 分。哪門出完了（絕門），別人被迫跟出來的 10 和 K，你用主就能收走。
 
-接著看：[速查表](/zh-hant/guides/cheat-sheet)，[對子、拖拉機和甩牌](/zh-hant/guides/pairs-tractors-throws)裡的全部跟牌規矩，還有拿真實牌局出題的[難題精選](/zh-hant/guides/toughest-decisions)。
+接著看：打牌時查規則用的[規則頁](/rules/zh-hant)，[對子、拖拉機和甩牌](/zh-hant/guides/pairs-tractors-throws)裡的全部跟牌規矩，還有拿真實牌局出題的[難題精選](/zh-hant/guides/toughest-decisions)。

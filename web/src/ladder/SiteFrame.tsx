@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useLocale, useT } from "../i18n";
-import { GUIDES_PATH as GUIDES } from "../site/links";
+import { GUIDES_PATH as GUIDES, RULES_PATH } from "../site/links";
 
 /** The site's header and footer around a ladder page, the same frame the
  *  guides and the rules draw from site/pages.ts: the mark goes home, the Bot
@@ -8,7 +8,7 @@ import { GUIDES_PATH as GUIDES } from "../site/links";
 export default function SiteFrame({ children, atTab = false, wide = false }: { children: ReactNode; atTab?: boolean; wide?: boolean }) {
   const t = useT();
   const locale = useLocale();
-  const rules = locale === "en" ? "/rules" : "/rules/zh";
+  const rules = RULES_PATH[locale];
   return <>
     <header className="site-top">
       <a className="site-mark" href="/"><b lang={locale === "zh-Hant" ? "zh-Hant" : "zh-Hans"}>{t("common.mark")}</b><span>Sheng Ji</span></a>

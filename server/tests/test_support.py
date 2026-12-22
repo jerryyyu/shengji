@@ -281,15 +281,15 @@ def test_the_ladder_stays_unindexed_until_it_is_announced(tmp_path):
     with LADDER_ON_HOME in web/src/site/links.ts."""
     import xml.etree.ElementTree as ET
 
-    client = _public_client(tmp_path)
+    site = _public_client(tmp_path)
     assert '<meta name="robots" content="noindex">' in (PUBLIC.parent / "ladder.html").read_text(encoding="utf-8")
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
-    locs = [e.text or "" for e in ET.fromstring(client.get("/sitemap.xml").content).findall("s:url/s:loc", ns)]
+    locs = [e.text or "" for e in ET.fromstring(site.get("/sitemap.xml").content).findall("s:url/s:loc", ns)]
     assert not [loc for loc in locs if "/ladder" in loc]
-    llms = client.get("/llms.txt").text
+    llms = site.get("/llms.txt").text
     assert "The one exception is the bot ladder (https://playshengji.com/ladder)" in llms
     assert "https://playshengji.com/ladder/start" in llms
-    robots = client.get("/robots.txt").text
+    robots = site.get("/robots.txt").text
     assert "# exception is the bot ladder (/ladder)" in robots
     assert "Disallow: /ladder" not in robots
     links = (PUBLIC.parent / "src" / "site" / "links.ts").read_text(encoding="utf-8")

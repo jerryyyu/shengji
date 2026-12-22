@@ -615,7 +615,7 @@ a link per finished round showing trump, banker, winners and levels gained (— 
 after the usual hold or on Next round. The final card stays. Leave returns to the list.
 No live spectator session, human queue, native entry or lobby link.
 Every ladder page has its own tab title (a bot's name, a replay's teams or round) and canonical link, and stays out of search.
-After a bot forfeits, its game goes on at the same deal pace to the end, autoplayed.
+After a bot forfeits, its game goes on at the same deal pace to the end, autoplayed; those rounds never join the live round counts.
 
 ## Watching a table (Jerry 2026-11-26: "The spectate flow looks great in the video, let's build it")
 Behind the server's `SPECTATE_ENABLED`, or for the accounts its `SPECTATE_ACCOUNTS` lists (a tester before

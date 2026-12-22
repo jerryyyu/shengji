@@ -23,6 +23,7 @@ interface Game {
   ended_at: number;
   rated: boolean;
   rated_rounds?: number;
+  house_fallbacks?: number;
 }
 interface Data {
   bots: Standing[];
@@ -129,7 +130,9 @@ function Replays({ games }: { games: Game[] }) {
             {" · "}{game.rated_rounds === undefined
               ? t("me.games.rounds", { n: game.rounds })
               : t("watch.ratedRounds", { n: game.rated_rounds })}
-            {!game.rated && <>{" · "}<span className="excluded">{t("watch.excluded")}</span></>}
+            {!game.rated && <>{" · "}<span className="excluded">
+              {game.house_fallbacks ? t("watch.houseFallback") : t("watch.excluded")}
+            </span></>}
           </small>
         </span>
         <span className="grp-value chev" />

@@ -562,6 +562,9 @@ class LadderStore:
                 seats = json.loads(row["seats_json"])
                 rated = bool(row["rated"])
                 counts: dict[str, int] = {}
+                fallbacks = result.get("house_fallbacks")
+                if not rated and type(fallbacks) is int and fallbacks > 0:
+                    counts["house_fallbacks"] = fallbacks
                 if rated and result.get("forfeited"):
                     stop = exposure.forfeit_round(conn, row["id"], result["forfeited"])
                     n = exposure.count(conn, row["id"], stop) if stop is not None else 0

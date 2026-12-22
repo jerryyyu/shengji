@@ -665,6 +665,8 @@ def test_house_fallback_excludes_live_rounds_before_game_end(tmp_path, monkeypat
     assert store.live_exposure() == {}
     game = store.game(table.game_id)
     assert game is not None and game.rated is False
+    card, = routes._profile(store, "b_r1", None, house=("h_random",))["games"]
+    assert card["rated"] is False and card["house_fallbacks"] == table.house_fallbacks
 
 
 def test_a_refused_house_answer_is_a_fallback_through_replay_and_unrates_the_game(tmp_path):

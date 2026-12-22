@@ -52,6 +52,7 @@
 .ladder-table.history tbody td:nth-child(2) { font-weight: 600; color: var(--text-strong); }
 .ladder .lb-rank.top { color: var(--ground); }
 .ladder .grp-label { overflow-wrap: anywhere; }
+.ladder .grp-label small:has(.excluded) { -webkit-line-clamp: unset; }
 .ladder .grp-label small .excluded { color: var(--text-dim); font-style: italic; }
 
 .ladder .placement { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }

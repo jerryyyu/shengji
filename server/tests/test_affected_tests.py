@@ -95,6 +95,31 @@ def test_own_tests_are_derived():
     assert at.plan_for(["README.md"]).pure == []
 
 
+def test_an_accounts_change_runs_every_test_that_opens_its_store():
+    """The rating tests rewind ``accounts.SCHEMA`` inside a test body and the
+    board tests borrow the ``accounts_on`` fixture: a schema change breaks both."""
+    plan = at.plan_for(["server/shengji/api/accounts.py"])
+    assert {"test_accounts", "test_ratings", "test_ratings_new_label", "test_boards"} <= set(plan.pure)
+    assert at.IMPORTERS_WHY in plan.reasons
+
+
+def test_importers_are_followed_through_helpers_and_nested_imports(tmp_path):
+    tests = tmp_path / "server" / "tests"
+    tests.mkdir(parents=True)
+    for name, source in {
+        "test_top": "import shengji.api.accounts",
+        "test_nested": "def test_x():\n    from shengji.api import accounts, ratings",
+        "test_borrows": "from tests.test_nested import env",
+        "test_borrows_twice": "from test_borrows import env",
+        "test_other": "from shengji.api import ratings\nTEXT = 'shengji.api.accounts'",
+    }.items():
+        (tests / f"{name}.py").write_text(source + "\n")
+    imports = at.imports_by_test(tmp_path)
+    assert at.importing_tests("shengji.api.accounts", imports) == [
+        "test_borrows", "test_borrows_twice", "test_nested", "test_top"]
+    assert at.importing_tests("shengji.api.boards", imports) == []
+
+
 def test_unrelated_paths_need_nothing():
     plan = at.plan_for(["docs/notes.md"])
     assert at.commands_for(plan, "origin/main") == []

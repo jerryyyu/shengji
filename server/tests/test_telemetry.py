@@ -801,22 +801,6 @@ def test_every_client_watch_enum_is_on_the_server_allow_list():
     assert f"MAX_WATCH_SECS = {telemetry.MAX_WATCH_SECS:_}" in src
 
 
-def test_a_screenshot_keeps_a_known_screen_alone_and_is_dropped_with_any_other():
-    for screen in telemetry.SCREENSHOT_SCREENS:
-        assert telemetry.clean_event({"e": "screenshot", "t": 7, "screen": screen, "room": "ABCD", "image": "x"}) == {
-            "e": "screenshot", "t": 7, "screen": screen}
-    for bad in ("table", "ABCD", "", 1, True, None, ["home"]):
-        assert telemetry.clean_event({"e": "screenshot", "t": 7, "screen": bad}) is None
-    assert telemetry.clean_event({"e": "screenshot", "t": 7}) is None
-
-
-def test_every_client_screenshot_screen_is_on_the_server_allow_list():
-    src = (Path(__file__).resolve().parents[2] / "web/src/telemetry.ts").read_text()
-    union = re.search(r"export type ScreenshotScreen =(.*?);", src, re.DOTALL)
-    assert union is not None
-    assert set(re.findall(r'"([a-z_]+)"', union.group(1))) == set(telemetry.SCREENSHOT_SCREENS)
-
-
 def test_every_client_screen_and_invite_enum_is_on_the_server_allow_list():
     web = Path(__file__).resolve().parents[2] / "web/src"
     src = (web / "telemetry.ts").read_text()

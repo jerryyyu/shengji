@@ -115,23 +115,23 @@
       "internalID" : "76C146DD-826D-4351-A402-02275EE46F73",
       "localizations" : [
         {
-          "description" : "An autumn spirit fox with maple leaves and foxfire.",
-          "displayName" : "Fortune Fox",
+          "description" : "An autumn fox with maple leaves and foxfire.",
+          "displayName" : "Spirit Fox",
           "locale" : "en_US"
         },
         {
-          "description" : "秋日灵狐，枫叶相随，狐火点点。",
-          "displayName" : "福狐",
+          "description" : "秋风起，枫叶相随，狐火点点。",
+          "displayName" : "灵狐",
           "locale" : "zh_Hans"
         },
         {
-          "description" : "秋日靈狐，楓葉相隨，狐火點點。",
-          "displayName" : "福狐",
+          "description" : "秋風起，楓葉相隨，狐火點點。",
+          "displayName" : "靈狐",
           "locale" : "zh_Hant"
         }
       ],
       "productID" : "com.jerryyu.shengji.companion.fox",
-      "referenceName" : "Fortune Fox",
+      "referenceName" : "Spirit Fox",
       "type" : "NonConsumable"
     },
     {
@@ -140,7 +140,7 @@
       "internalID" : "3440D00F-A82C-4D35-A8B7-CC2A4408D272",
       "localizations" : [
         {
-          "description" : "A New Year dragon riding clouds after its pearl.",
+          "description" : "A New Year dragon chasing its pearl.",
           "displayName" : "Little Dragon",
           "locale" : "en_US"
         },

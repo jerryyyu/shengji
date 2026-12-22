@@ -605,7 +605,7 @@ try {
         }, sel);
         await view("Table");
         const bad = [];
-        for (const name of ["Little Dragon", "Fortune Fox", "Jade Rabbit", "Dancing Lion", "Lucky Cat", "Spring Lamb", "Baby Panda", "Tractor"]) {
+        for (const name of ["Little Dragon", "Spirit Fox", "Jade Rabbit", "Dancing Lion", "Lucky Cat", "Spring Lamb", "Baby Panda", "Tractor"]) {
           await page.evaluate(() => { document.querySelector(".coll-page").scrollTop = 0; });
           await view("Table");
           await page.locator(".coll-tile", { hasText: name }).first().scrollIntoViewIfNeeded();

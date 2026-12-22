@@ -20,6 +20,10 @@ def test_partial(line):
     [
         ("zsh /tmp/catan-gen2/qwait.sh", "catan"),
         ("uv run scripts/onpolicy_rows.py --workers 28", "catan"),
+        ("zsh -c cd ladder-load-1222; nice -n 19 venv/bin/python bots.py", "ladder"),
+        ("python bots.py https://shengji-ladder-load-1222.fly.dev/api/ladder keys.json", "ladder"),
+        ("python humans_seeded.py --url https://shengji-ladder-load-1222.fly.dev --tables 6", "ladder"),
+        ("python scripts/ladder_capacity_bench.py --arm off", "ladder"),
         ("bash claude_post_leg.r2.sh", "census"),
         ("python scripts/launch.py", "census"),
         ("python y_datagen.py", "census"),

@@ -96,7 +96,11 @@ def admitted(tmp_path, monkeypatch):
     monkeypatch.setattr(lane.socket, "gethostname", lambda: "Jerrys-Mac-Studio.local")
     monkeypatch.delenv("SHENGJI_ALLOW_PURE", raising=False)
     monkeypatch.setattr(lane, "require_all_native", lambda _: None)
-    monkeypatch.setattr(lane.subprocess, "check_output", lambda *args, **kwargs: "fixture")
+    monkeypatch.setattr(
+        lane.subprocess,
+        "check_output",
+        lambda cmd, **kwargs: f"1 0 launchd\n{lane.os.getpid()} 0 python" if cmd[0] == "/bin/ps" else "fixture",
+    )
     (root / "reservation.json").write_text(json.dumps({"head": "fixture", "smoke": True}))
     monkeypatch.setenv("LANE_ARMED_ID", "exact")
     entry = {"id": root.name, "sha": "exact", "state": "released", "launcher": str(lane.TREE / "dev/s171/c2_smoke.sh")}
@@ -149,3 +153,16 @@ def test_smoke_guard_load(admitted, monkeypatch, load):
     else:
         with pytest.raises(ValueError, match="Ultra load ceiling"):
             lane.main()
+
+
+@pytest.mark.parametrize("action", ["stage", "guard", "capture"])
+def test_light_ladder_load_blocks_before_writes(admitted, monkeypatch, action):
+    sample = f"1 0 launchd\n{lane.os.getpid()} 0 python\n73 0.1 python humans_seeded.py --url https://shengji-ladder-load-1222.fly.dev"
+    monkeypatch.setattr(lane.subprocess, "check_output", lambda cmd, **kw: sample if cmd[0] == "/bin/ps" else "fixture")
+    monkeypatch.setattr(sys, "argv", ["c2_smoke.py", action])
+    calls = []
+    monkeypatch.setattr(lane, "stage", lambda *_: calls.append("stage"))
+    monkeypatch.setattr(lane, "supervise", lambda *_: calls.append("capture"))
+    with pytest.raises(ValueError, match="Ultra"):
+        lane.main()
+    assert not calls and not (admitted / "attempt/capture").exists()

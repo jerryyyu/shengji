@@ -260,6 +260,7 @@ def test_freeze_through_registered_packet(smoke, monkeypatch):
     assert plan["shard_seconds"] == 2120
     assert plan["lane_seconds"] == 53480
     assert Path(lane.packet.__file__).resolve() in paths
+    assert Path(lane.smoke.c2_witness.__file__).resolve() in paths
     path = root / "reservation.json"
     path.write_text(json.dumps(plan))
     assert lane.packet._reservation(root, lane.smoke.digest(path)) == plan

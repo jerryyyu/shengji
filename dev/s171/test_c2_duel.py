@@ -11,6 +11,7 @@ import pytest
 
 
 def test_queue(tmp_path, monkeypatch):
+    monkeypatch.setattr(duel.screen.smoke.c2_witness, "processes", lambda: {"producer": [42]})
     path = tmp_path.resolve() / "queue.json"
     monkeypatch.setattr(os, "getloadavg", lambda: (8, 8, 50))
     row = {"id": duel.ROOT.name, "launcher": str(duel.SCRIPT), "sha": "token", "state": "released", "kind": "screen"}
@@ -158,7 +159,11 @@ def test_dispatch(tmp_path, monkeypatch):
     monkeypatch.setattr(duel.socket, "gethostname", lambda: duel.HOST)
     monkeypatch.setattr(duel, "require_all_native", lambda _: None)
     monkeypatch.setattr(duel.screen.smoke, "ROOT", tmp_path / "smoke")
-    monkeypatch.setattr(duel.subprocess, "check_output", lambda *_a, **_k: "head")
+    monkeypatch.setattr(
+        duel.subprocess,
+        "check_output",
+        lambda cmd, **kw: f"1 0 launchd\n{os.getpid()} 0 python" if cmd[0] == "/bin/ps" else "head",
+    )
     monkeypatch.delenv("SHENGJI_ALLOW_PURE", raising=False)
     monkeypatch.setenv("C2_PLAN_SHA", "plan")
     monkeypatch.setenv("LANE_ARMED_ID", "token")
@@ -191,5 +196,11 @@ def test_dispatch(tmp_path, monkeypatch):
     monkeypatch.setenv("LANE_MAX_SECONDS", str(plan["lane_seconds"]))
     duel.main("guard")
     assert not calls
+    with monkeypatch.context() as conflict:
+        sample = f"1 0 launchd\n{os.getpid()} 0 python\n73 0.2 python bots.py https://shengji-ladder-load-1222.fly.dev/api/ladder"
+        conflict.setattr(subprocess, "check_output", lambda cmd, **kw: sample if cmd[0] == "/bin/ps" else "head")
+        with pytest.raises(ValueError, match="busy Ultra"):
+            duel.main("capture")
+        assert not calls
     duel.main("capture")
     assert calls == [(root, "plan")]

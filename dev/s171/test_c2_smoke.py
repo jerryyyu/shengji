@@ -86,8 +86,8 @@ def test_smoke_requires_prior_retirement(tmp_path, host, alias):
     lane.queue(path, "exact")
 
 
-@pytest.mark.parametrize("load", [(8.01, 1, 1), (1, 8.01, 1), (8, 8, 50)])
-def test_smoke_guard_load(tmp_path, monkeypatch, load):
+@pytest.fixture
+def admitted(tmp_path, monkeypatch):
     root = tmp_path.resolve() / lane.ROOT.name
     root.mkdir()
     monkeypatch.chdir(root)
@@ -101,6 +101,48 @@ def test_smoke_guard_load(tmp_path, monkeypatch, load):
     monkeypatch.setenv("LANE_ARMED_ID", "exact")
     entry = {"id": root.name, "sha": "exact", "state": "released", "launcher": str(lane.TREE / "dev/s171/c2_smoke.sh")}
     (root / "queue.json").write_text(json.dumps({"hosts": {"ultra": [entry]}}))
+    monkeypatch.setenv("C2_PLAN_SHA", lane.digest(root / "reservation.json"))
+    monkeypatch.setenv("C2_OWNER", "42")
+    monkeypatch.setattr(lane.os, "getpriority", lambda *_: 19)
+    monkeypatch.setattr(lane.os, "getloadavg", lambda: (1, 1, 1))
+    lock = root.parent / ".claude-host.lock"
+    lock.mkdir()
+    (lock / "owner").write_text(f"42 {root.name} extra")
+    (root / "launcher.RELEASE").write_text("exact")
+    (root / "attempt").mkdir()
+    return root
+
+
+@pytest.mark.parametrize("change", ["reservation", "owner", "release", "queue", "load", "priority", "repeat"])
+def test_capture_admission(admitted, monkeypatch, change):
+    root = admitted
+    calls = []
+    monkeypatch.setattr(sys, "argv", ["c2_smoke.py", "capture"])
+    monkeypatch.setattr(lane, "supervise", lambda _, command, seconds: calls.append(command))
+    if change == "reservation":
+        (root / "reservation.json").write_text(json.dumps({"head": "fixture", "smoke": True, "workers": 1}))
+    elif change == "owner":
+        (root.parent / ".claude-host.lock/owner").write_text(f"99 {root.name}")
+    elif change == "release":
+        (root / "launcher.RELEASE").write_text("other")
+    elif change == "queue":
+        lane.os.utime(root / "queue.json", (1, 1))
+    elif change == "load":
+        monkeypatch.setattr(lane.os, "getloadavg", lambda: (9, 1, 1))
+    elif change == "priority":
+        monkeypatch.setattr(lane.os, "getpriority", lambda *_: 18)
+    else:
+        lane.main()
+        (command,) = calls
+        assert command[command.index("--reservation-sha256") + 1] == lane.os.environ["C2_PLAN_SHA"]
+        calls.clear()
+    with pytest.raises((ValueError, FileExistsError)):
+        lane.main()
+    assert not calls
+
+
+@pytest.mark.parametrize("load", [(8.01, 1, 1), (1, 8.01, 1), (8, 8, 50)])
+def test_smoke_guard_load(admitted, monkeypatch, load):
     monkeypatch.setattr(lane.os, "getloadavg", lambda: load)
     if load == (8, 8, 50):
         lane.main()

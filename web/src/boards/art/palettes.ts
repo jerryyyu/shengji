@@ -14,7 +14,6 @@ export const NEWYEAR: BoardTokens = {
   emblem: "transparent",
   cardBack: ["#2a1a1a", "#170d0d", "#c9a04a"],
   companionLight: COMPANION_LIGHT,
-  rail: ["#2a1a1a", "#4a2e2a", "#1c1012"],
 };
 
 export const MARKET: BoardTokens = {
@@ -27,7 +26,6 @@ export const MARKET: BoardTokens = {
   tag: "rgba(5, 18, 24, 0.82)",
   emblem: "transparent",
   cardBack: ["#2f6f78", "#1f4f58", "#5fa3ac"],
-  rail: ["#7d8790", "#aab3bb", "#141a24"],
 };
 
 export const KOI: BoardTokens = {
@@ -41,5 +39,4 @@ export const KOI: BoardTokens = {
   emblem: "transparent",
   cardBack: ["#175a78", "#0c3a54", "#8fc8e0"],
   companionLight: COMPANION_LIGHT,
-  rail: ["#7f97a3", "#aec2cb", "#3d5560"],
 };

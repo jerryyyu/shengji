@@ -1,6 +1,7 @@
-// New Year Courtyard: a lacquer disc of eight petals ringed by lanterns,
-// with 春 in the middle. The three lanterns in the corner light the centre,
-// one lantern after another; the string of firecrackers sets them off.
+// New Year Courtyard: a lacquer disc with 春 in the middle and, round it, a
+// wheel of eight petals and eight lanterns. The three lanterns in the corner
+// light the centre, one lantern after another; the string of firecrackers
+// sets the wheel turning, lit or dark, as it is.
 // The centre is drawn about the middle of the trick cross, (0, 0).
 import { ball, drawn, radial, radialAt, round } from "../drawing";
 import { fade, fadeOut, heldAt, move, scale, turn } from "../moves";
@@ -21,7 +22,9 @@ const PETAL_LIGHT = "M0 -42C-6.2 -44.2 -6.5 -57.8 0 -64C6.5 -57.8 6.2 -44.2 0 -4
 const PETAL_SHADE = `<path d="${PETAL}" fill="#45090f"/>`;
 const petal = (base: string, light: string, vein: string, edge: string) =>
   `<path d="${PETAL}" fill="${base}"/><path d="${PETAL_LIGHT}" fill="${light}"/><path d="M0 -38V-66" stroke="${vein}"/><path d="${PETAL}" ${edge}/>`;
-const UNLIT = petal("#8a1a22", "#a8301a", "#6a1219", gold(1.2));
+/** The petals shade once round the wheel, deepest at the top, so a turn can be seen. */
+const UNLIT = [["#6a1219", "#8c221a"], ["#731619", "#90241a"], ["#7c1b19", "#94271a"], ["#851f19", "#98281a"],
+  ["#8d231a", "#9c2a1a"], ["#96271a", "#a02c1a"], ["#9f2c1a", "#a42e1a"], ["#a8301a", "#a8301a"]].map(([base, light]) => petal(base, light, "#45090f", gold(1.2)));
 const LIT = petal("#c62e16", "#dc341a", "#b42a12", `fill="none" stroke="#5e0d12" stroke-opacity=".8"`);
 const rotated = (n: number, body: string) => `<g transform="rotate(${45 * n})">${body}</g>`;
 
@@ -48,13 +51,14 @@ const ROUNDEL = 29.4;
 const LIT_ROUNDEL = `${radial("warm", [[0, "#dc341a"], [1, "#b42a12"]])}<circle r="${ROUNDEL}" fill="url(#warm)"/>`;
 const LIT_SPRING = `<g fill="#fff0c0">${SPRING}</g>`;
 
-const centre = radialAt("disc", [[0, "#681019"], [1, "#4a0a11"]], [-22, -26, 131]) + SILK
-  + `<circle r="${DISC}" fill="url(#disc)"/>`
-  + EIGHT.map((n) => `<g transform="translate(2 3)">${rotated(n, PETAL_SHADE)}</g>${rotated(n, UNLIT)}${rotated(n + 0.5, `<circle cy="-60" r="2.6" fill="${GOLD}" fill-opacity=".3"/>`)}`).join("")
-  + `<circle r="${DISC}" ${gold(1.5)}/>`
-  + RING.map(([x, y]) => `<g transform="translate(${x} ${y})">${LANTERN}</g>`).join("")
+const centre = `${radialAt("disc", [[0, "#681019"], [1, "#4a0a11"]], [-22, -26, 131])}<circle r="${DISC}" fill="url(#disc)"/><circle r="${DISC}" ${gold(1.5)}/>`
   + `<circle cx="1" cy="1.6" r="30" fill="#45090f"/><circle r="30" fill="#38161a"/><path d="M-27 -6a28 28 0 0 1 22 -21.6a34 34 0 0 0 -17 22.6Z" fill="#4a1a1e"/>`
   + `<circle r="30" ${gold(1.2)}/><circle r="25.5" ${gold(0.8, 0.3)}/><g fill="${GOLD}" fill-opacity=".42">${SPRING}</g>`;
+
+/** The wheel unlit: petals, the dots between them, large and small by turns, and the ring's lanterns. */
+const wheel = SILK
+  + EIGHT.map((n) => `<g transform="translate(2 3)">${rotated(n, PETAL_SHADE)}</g>${rotated(n, UNLIT[n])}${rotated(n + 0.5, `<circle cy="-60" r="${n % 2 ? 2.6 : 3.4}" fill="${GOLD}" fill-opacity=".3"/>`)}`).join("")
+  + RING.map(([x, y]) => `<g transform="translate(${x} ${y})">${LANTERN}</g>`).join("");
 
 // the rest of the mat
 
@@ -103,19 +107,23 @@ const small = (x: number) => `<path d="M${x} -9V-2" stroke="#3a2026"/><rect x="$
 const smallLit = (id: string, x: number): Part => ({ id, ...drawn([x - 14, -10, 28, 28], `${LIT_RED}<circle cx="${x}" cy="4" r="12" fill="url(#glow)"/><ellipse cx="${x}" cy="4" rx="5" ry="6" fill="url(#silk)"/>`) });
 const CAPS = `<rect x="18" y="1" width="16" height="4" rx="1.5" fill="#3a2026"/><rect x="19" y="31" width="14" height="4" rx="1.5" fill="#3a2026"/>`;
 const BIG_RIBS = [4.5, 10, 15, 19].map((r) => `<ellipse cx="26" cy="18" rx="${r}" ry="14" fill="none" stroke="#f2d27c" stroke-opacity=".55" stroke-width=".8"/>`).join("");
-/** The arm they hang from, out from the right rail; and the two small ones. */
-const arm = `<path d="M82 -10H-14" stroke="#2a1a1a" stroke-width="3" stroke-linecap="round"/><path d="M82 -11H-14" stroke="#4a2e2a"/><circle cx="-14" cy="-10" r="2.4" fill="#c9a04a"/>`;
+/** The arm they hang from, in from the screen's right edge, past any notch; and the two small ones. */
+const ARM = 180;
+const arm = `<path d="M${ARM} -10H-14" stroke="#2a1a1a" stroke-width="3" stroke-linecap="round"/><path d="M${ARM} -11H-14" stroke="#4a2e2a"/><circle cx="-14" cy="-10" r="2.4" fill="#c9a04a"/>`;
 
 const on = (id: string, body: string, box: Box = round(DISC)): Part => ({ id, at: "centre", ...drawn(box, body) });
 const centreLights: Part[] = [
   on("rim", `${radial("rim", [[0, "#ffc878", 0], [0.815, "#ffc878", 0], [0.905, "#ffc878", 0.22], [1, "#ffc878", 0]])}<circle r="106" fill="url(#rim)"/>`, round(106)),
   on("floor", `${radial("floor", [[0, "#b42a12", 0.92], [0.55, "#b42a12", 0.74], [1, "#b42a12", 0]])}<circle r="${DISC}" fill="url(#floor)"/>`),
-  ...EIGHT.map((n) => on(`petal${n}`, rotated(n, LIT), round(72))),
-  ...RING.map(([x, y], n) => on(`ring${n}`, `${LIT_SILK}<g transform="translate(${x} ${y})">${LIT_LANTERN}</g>`, [x - 15, y - 15, 30, 32])),
+  { id: "wheel", at: "centre", box: round(110), parts: [
+    { id: "unlit", ...drawn(round(110), wheel) },
+    ...EIGHT.map((n): Part => ({ id: `petal${n}`, ...drawn(round(72), rotated(n, LIT)) })),
+    ...RING.map(([x, y], n): Part => ({ id: `ring${n}`, ...drawn([x - 15, y - 15, 30, 32], `${LIT_SILK}<g transform="translate(${x} ${y})">${LIT_LANTERN}</g>`) })),
+  ] },
   on("roundel", LIT_ROUNDEL, round(30)),
   on("spring", LIT_SPRING, round(16)),
 ];
-const LIGHTS = [...centreLights.map((p) => p.id), "lit", "left", "right"];
+const LIGHTS = ["rim", "floor", ...EIGHT.map((n) => `petal${n}`), ...EIGHT.map((n) => `ring${n}`), "roundel", "spring", "lit", "left", "right"];
 const DARK: Pose = Object.fromEntries(LIGHTS.map((id) => [id, { opacity: 0 }]));
 const swing: Row[] = [[0, turn(0)], [200, turn(5)], [480, turn(-3)], [800, turn(0)]];
 const light: Act = { ms: 1700, rows: {
@@ -128,11 +136,13 @@ const douse: Act = { ms: 1500, rows: {
   ...Object.fromEntries(EIGHT.map((n) => [`ring${n}`, fadeOut(600 + 55 * n, 130)])),
   ...Object.fromEntries(EIGHT.map((n) => [`petal${n}`, fadeOut(100 + 35 * n, 140)])),
   rim: fadeOut(0, 200), floor: fadeOut(100, 300), spring: fadeOut(480, 120), roundel: fadeOut(520, 140) } };
+/** Two whole turns, fast first with a long ease out, a little past and back: it rests as it was. */
+const spin: Act = { ms: 2600, ease: "cubic-bezier(0.12, 0.7, 0.2, 1)", rows: { wheel: [[0, turn(0)], [2150, turn(732)], [2600, turn(720)]] } };
 const lanterns: Widget = {
   slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" },
   parts: [
     ...centreLights,
-    { id: "arm", ...drawn([-18, -14, 100, 32], RED_SILK + arm + small(-10) + small(66)) },
+    { id: "arm", ...drawn([-18, -14, 18 + ARM, 32], RED_SILK + arm + small(-10) + small(66)) },
     smallLit("left", -10), smallLit("right", 66),
     { id: "lantern", origin: [26, 0], ...drawn([4, -8, 44, 56], `${RED_SILK}<path d="M26 -8V4" stroke="#3a2026" stroke-width="1.2"/><ellipse cx="26" cy="18" rx="21" ry="14" fill="url(#silk)"/>${BIG_RIBS}${CAPS}<circle cx="26" cy="36.5" r="1.6" fill="#b3212b"/><path d="M24.5 37h3l1 9h-5z" fill="#b3212b"/>`),
       parts: [{ id: "lit", ...drawn([-18, -26, 88, 88], `${LIT_RED}<circle cx="26" cy="18" r="44" fill="url(#glow)"/><ellipse cx="26" cy="18" rx="21" ry="14" fill="url(#silk)"/>${BIG_RIBS}<ellipse cx="26" cy="19" rx="11" ry="7" fill="#ffe6cc" fill-opacity=".7"/>${CAPS}`) }] },
@@ -140,20 +150,20 @@ const lanterns: Widget = {
   start: "dark",
   festive: "lit",
   states: {
-    dark: { pose: DARK, on: { tap: { act: "light", to: "lit" }, won: { act: "light", to: "lit" }, sparked: { act: "light", to: "lit" } } },
-    lit: { pose: {}, on: { tap: { act: "douse", to: "dark" }, deal: { act: "douse", to: "dark" } } },
+    dark: { pose: DARK, on: { tap: { act: "light", to: "lit" }, won: { act: "light", to: "lit" }, sparked: { act: "spin", to: "dark" } } },
+    lit: { pose: {}, on: { tap: { act: "douse", to: "dark" }, deal: { act: "douse", to: "dark" }, sparked: { act: "spin", to: "lit" } } },
   },
-  acts: { light, douse },
+  acts: { light, douse, spin },
   cooldown: 300,
 };
 
 // the string of firecrackers
 
-const STRING = "M22 1.8L14.8 21.6L29.2 36L14.8 50.4L29.2 64.8L25.6 75.6";
+const STRING = "M22 -9V1.8L14.8 21.6L29.2 36L14.8 50.4L29.2 64.8L25.6 75.6";
 /** The crackers, top to bottom, and which way each leans. */
 const CRACKERS = [[14.8, 21.6, -28], [29.2, 36, 28], [14.8, 50.4, -28], [29.2, 64.8, 28]] as const;
 const [TOP, FOOT] = [[22, 1.8], [29.2, 64.8]] as const;
-/** Four pops 334 ms apart, under three a second; the last one's spark lands on 春 at `HIT`. */
+/** Four pops 334 ms apart, under three a second; the last one's spark lands on 春 at `HIT` and sets the wheel turning. */
 const popAt = (n: number) => 40 + 334 * n;
 const HIT = popAt(3) + 170;
 const END = 2750;
@@ -182,7 +192,6 @@ const spent: Act["rows"] = {
     ] satisfies [string, Row[]][];
   })),
   fuse: [[0, move(0, 0), 1], ...CRACKERS.map(([x, y], n): Row => [popAt(n), move(x - TOP[0], y - TOP[1]), 1]), [popAt(3) + 30, move(FOOT[0] - TOP[0], FOOT[1] - TOP[1]), 0]],
-  flare: [[0, scale(0.85), 0], [HIT, scale(0.85), 0], [HIT + 130, scale(1), 1], [END - 350, scale(1), 1], [END - 100, scale(1), 0]],
   ...Object.fromEntries(PAPER.map(([x, y, a], n) => {
     const t = HIT + 20 + 15 * (n % 4);
     return [`paper${n}`, [[0, move(0, 0), 0], [t, move(0, 0), 0], [t + 40, move(0, 0), 1], [t + 480, move(x * 0.9, y * 0.9, Math.round(a * 0.8)), 1], [t + 1000, move(x, y, a), 0]] satisfies Row[]];
@@ -198,16 +207,16 @@ const go: Act = {
       return [[0, move(0, 0), 0], [popAt(3) + 40, move(0, 0), 0], [popAt(3) + 60, move(0, 0), 1], [HIT, there, 1], [HIT + 50, there, 0]];
     } },
 };
-const UNSEEN = ["flare", "fuse", "spark", ...CRACKERS.map((_, n) => `burst${n}`), ...PAPER.map((_, n) => `paper${n}`)];
-const off = { act: "go", to: "hung", sparks: { slot: "R", at: HIT + 150 } } as const;
+const UNSEEN = ["fuse", "spark", ...CRACKERS.map((_, n) => `burst${n}`), ...PAPER.map((_, n) => `paper${n}`)];
+const off = { act: "go", to: "hung", sparks: { slot: "R", at: HIT } } as const;
 const firecrackers: Widget = {
   slot: "E", names: { en: "Firecrackers", zh: "鞭炮", hant: "鞭炮" },
-  // beside the centre art, wholly below the rail: the widest free column on that side
-  spot: { side: "centre", x: 177, y: 45, draw: [44, 76], hit: [56, 90], spark: [49, 39], solid: true },
+  // beside the centre art, on the widest free column on that side, and clear of the lanterns on an
+  // upright iPad, where that column is gone; its cord runs up to the table's edge
+  spot: { side: "centre", x: 177, inFrom: 100, y: 45, draw: [44, 76], hit: [56, 90], spark: [49, 39], solid: true },
   parts: [
-    on("flare", LIT_ROUNDEL + LIT_SPRING, round(30)),
     ...PAPER.map((p, n) => on(`paper${n}`, paper(p, n), round(9))),
-    { id: "string", origin: TOP, ...drawn([0, -2, 44, 80], `<circle cx="22" cy=".8" r="2.4" fill="#8a6a3a"/><path d="${STRING}" stroke="#5e0d18" stroke-width="2" fill="none" stroke-linejoin="round"/>`),
+    { id: "string", origin: TOP, ...drawn([0, -10, 44, 88], `<circle cx="22" cy=".8" r="2.4" fill="#8a6a3a"/><path d="${STRING}" stroke="#5e0d18" stroke-width="2" fill="none" stroke-linejoin="round"/>`),
       parts: CRACKERS.map(([x, y, lean], n) => ({ id: `cracker${n}`, ...drawn(about([x, y], 13), placed([x, y], `<g transform="rotate(${lean}) scale(1.8)">${cracker}</g>`)) })) },
     ...CRACKERS.map(([x, y], n) => ({ id: `burst${n}`, ...drawn(about([x, y], 22), placed([x, y], burst)) })),
     { id: "fuse", ...drawn(about(TOP, 7), placed(TOP, dot(2.2, 6))) },
@@ -226,6 +235,7 @@ const art: BoardArt = {
     corner("tl", 1, 1, 1), corner("tr", -1, 1, 1), corner("bl", 1, -1, 0.5), corner("br", -1, -1, 0.5),
     prop("window-tl", oranges), prop("window-tr", envelope), prop("window-bl", blossom), prop("window-br", coins),
   ],
-  widgets: [lanterns, firecrackers],
+  // the paper flies out under the wheel, so the firecrackers are drawn first
+  widgets: [firecrackers, lanterns],
 };
 export default art;

@@ -32,8 +32,6 @@ export interface BoardTokens {
   emblem?: string;
   /** Card back: top, bottom, border. */
   cardBack?: readonly [string, string, string];
-  /** The 6 px rail: its band, inner highlight, and the body behind it in the safe areas. */
-  rail?: readonly [string, string, string];
   /** A CSS background drawn 64 x 58 behind every companion, where one could match the mat. */
   companionLight?: string;
 }
@@ -90,6 +88,9 @@ export interface Spot {
    *  to the right of the cross's middle, which holds it beside the centre art at every width. */
   side: "left" | "right" | "centre";
   x: number;
+  /** For one placed from the cross's middle: how far in from the right safe
+   *  edge its own right side always stays, on a table too narrow for `x`. */
+  inFrom?: number;
   /** Its middle, from the felt's top. */
   y: number;
   /** The drawing's width and height, and the area a tap may land in, about the same middle. */

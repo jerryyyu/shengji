@@ -8,9 +8,6 @@
   --board-tag: rgba(var(--white-rgb), 0.14);
   --board-emblem: rgba(var(--white-rgb), 0.06);
   --board-companion-light: none;
-  --board-rail: transparent;
-  --board-rail-hi: transparent;
-  --board-frame: transparent;
   /* the trick cross's middle, from the felt's top */
   --board-mid: 42%;
 }
@@ -67,21 +64,6 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-centre { top: var(--board-mid); left: 50%; }
 .board-corner.tr, .board-corner.br { left: 100%; }
 .board-corner.bl, .board-corner.br { top: 100%; }
-/* the body fills the safe areas, the 6px rail stands in their inner edge, or on the screen's edge with none */
-.board-rail {
-  position: absolute;
-  inset: 0;
-  border: 0 solid var(--board-frame);
-  border-width: 0 max(0px, calc(var(--safe-r, 0px) - 6px)) 0 max(0px, calc(var(--safe-l, 0px) - 6px));
-}
-.board-rail::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: solid var(--board-rail);
-  border-width: 6px 6px 0;
-  box-shadow: inset 0 1px 0 var(--board-rail-hi), inset 1px 0 0 var(--board-rail-hi), inset -1px 0 0 var(--board-rail-hi);
-}
 .board-slot, .board-part { position: absolute; }
 .board-part { display: block; }
 /* a widget lifts under the finger; the one that hangs swells from its hook */

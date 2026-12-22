@@ -14,9 +14,10 @@ function draw() {
 
 it("links back to the ladder and out to the public repo, its spec and its fair-play rules", () => {
   const { host, root } = draw();
-  expect(host.querySelector("header a")?.getAttribute("href")).toBe("/ladder");
+  expect(host.querySelector("header .topbar-tab.on")?.getAttribute("href")).toBe("/ladder");
+  expect(host.querySelectorAll(".btn.gold")).toHaveLength(1);
   expect(host.querySelector("h1")?.textContent).toBe("Build a bot Beta");
-  expect(host.querySelector("a.action")?.getAttribute("href")).toBe(REPO);
+  expect(host.querySelector("a.btn.secondary")?.getAttribute("href")).toBe(REPO);
   expect([...host.querySelectorAll("ul a")].map(a => a.getAttribute("href")))
     .toEqual([REPO, `${REPO}/blob/main/SPEC.md`, `${REPO}#fair-play`]);
   expect(host.textContent).toContain("30 counted rounds with 2 different partners");
@@ -38,7 +39,9 @@ it("shows the README's commands and gives every copy button a name", () => {
     "python my_bot.py",
     "python -m open_shengji.status",
   ]);
-  const names = [...host.querySelectorAll(".copy-box button")].map(b => b.getAttribute("aria-label"));
+  // Copy sits on the title line of the block it copies
+  for (const button of host.querySelectorAll("button.copy")) expect(button.parentElement?.className).toMatch(/^step-h/);
+  const names = [...host.querySelectorAll("button.copy")].map(b => b.getAttribute("aria-label"));
   expect(names).toHaveLength(6);
   expect(names[0]).toBe("Copy: With an AI coding tool");
   expect(new Set(names).size).toBe(names.length);
@@ -49,7 +52,7 @@ it("copies the agent prompt exactly and says so", async () => {
   const writeText = vi.fn(async () => undefined);
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
   const { host, root } = draw();
-  const button = host.querySelector<HTMLButtonElement>(".copy-box.prompt button");
+  const button = host.querySelector<HTMLButtonElement>(".step-h.sect button.copy");
   await act(async () => button?.click());
   expect(writeText).toHaveBeenCalledWith("Read the README. Build a Sheng Ji bot that beats the greedy example in the "
     + "offline eval, with 0 rejected and 0 slow decisions. Then stop and show me the eval report.");

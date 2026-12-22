@@ -87,7 +87,7 @@ describe("ladder replay", () => {
     })));
     await act(async () => root.render(<LadderGame game={game} initial={1} />));
     expect(tabs()).toHaveLength(0);
-    expect(host.querySelector(".ladder-content a")?.getAttribute("href")).toBe(path);
+    expect(host.querySelector(".ladder > a")?.getAttribute("href")).toBe(path);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

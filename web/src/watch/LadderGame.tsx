@@ -5,6 +5,8 @@ import SiteFrame from "../ladder/SiteFrame";
 import { usePhoneLayout } from "../phoneLayout";
 import WatchScreen, { load, type Loaded } from "./WatchScreen";
 import type { WatchDoc } from "./api";
+import "../site/site.css";
+import "../ladder/ladder.css";
 import "./ladder.css";
 
 interface Listing {
@@ -51,9 +53,9 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
       <WatchScreen mode="ranked" ladder={{ round: page.replay, leave, advance }} />
     </div>;
   }
-  return <main className="ladder-game">
-    <SiteFrame back>
-    <div className="ladder-game-label"><span className="ladder-beta">{t("watch.beta")}</span> {t("watch.replay")}</div>
+  return <div className="site ladder-game">
+    <SiteFrame>
+    <p className="ladder-game-label">{t("watch.replay")}</p>
     {typeof page === "string" ? <>
       <p role="status">{t(page === "loading" ? "common.loading" : "watch.failed")}</p>
       {round > 0 && <a href={base}>{t("me.games.roundsHead")}</a>}
@@ -76,5 +78,5 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
         </a></li>)}</ol>
     </>}
     </SiteFrame>
-  </main>;
+  </div>;
 }

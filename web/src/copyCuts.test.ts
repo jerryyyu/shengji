@@ -53,6 +53,13 @@ const CUT = [
   "Waiting for {n} players",
   "本周上升",
   "本周下降",
+  "push Sheng Ji AI research forward",
+  "推动升级 AI 研究",
+  "推動升級 AI 研究",
+  "Build a bot and join the ladder",
+  "编写机器人，加入排行",
+  "編寫機器人，加入排行",
+  "Recent replays ›",
 ];
 
 const SRC = fileURLToPath(new URL(".", import.meta.url));

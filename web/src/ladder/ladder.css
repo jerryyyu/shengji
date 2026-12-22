@@ -1,0 +1,71 @@
+/* The ladder's own parts, on top of the site frame (site/site.css) and the
+   app's recipes (site/chrome.css): the standings and history tables drawn as
+   grouped leaderboard rows, the title's tags, placement progress, and the
+   Build a bot page's steps and code blocks. Scoped to .ladder. */
+
+.ladder { font-variant-numeric: tabular-nums; }
+.ladder .ladder-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; overflow-wrap: anywhere; }
+.ladder .ladder-title .lb-new { margin-left: 0; font-size: var(--fs-13); }
+.ladder .ladder-note { margin: 0; font-size: var(--fs-14); line-height: 1.45; color: var(--text-dim); }
+.ladder a.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ctl-h); text-decoration: none; }
+.ladder a.btn.wide { display: flex; width: 100%; font-size: var(--fs-17); }
+
+/* A mark inside a line: Beta on the gold wash, Playing now in the table's green. */
+.ladder .tag {
+  flex: none; padding: 1px 6px; border: 1px solid var(--gold-wash-edge); border-radius: var(--r-xs);
+  background: var(--gold-wash); color: var(--gold-ink); font-size: var(--fs-11); font-weight: 700; letter-spacing: 0; line-height: 1.5;
+}
+.ladder .tag.live { border-color: var(--positive); background: none; color: var(--positive); font-weight: 600; }
+
+/* Standings and rating history: the Leaderboard's rows, in a table so each
+   number keeps its column header. */
+.ladder-table { width: 100%; border-collapse: separate; border-spacing: 0; border-radius: var(--r-m); overflow: hidden; background: var(--raised); }
+.ladder-table :is(th, td) { height: 48px; padding: 0 8px; text-align: right; font-size: var(--fs-15); font-weight: 400; color: var(--text-dim); white-space: nowrap; }
+.ladder-table thead :is(th, td) { height: 32px; font-size: var(--fs-13); font-weight: 600; }
+.ladder-table tbody tr > * { border-top: 0.5px solid var(--grp-line); }
+.ladder-table tr > :first-child { padding-left: 16px; }
+.ladder-table tr > :last-child { padding-right: 16px; }
+.ladder-table.standings tr > :first-child { width: 26px; text-align: center; }
+.ladder-table.standings tbody th { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; font-size: var(--fs-17); }
+.ladder-table.standings thead th:nth-child(2) { text-align: left; }
+.ladder-table tbody th a { color: var(--text); text-decoration: none; }
+.ladder-table tbody th a::after { content: ""; position: absolute; inset: 0; }
+.ladder-table tbody tr { position: relative; }
+.ladder-table.standings tbody td:nth-child(3) { font-weight: 600; color: var(--text-strong); }
+.ladder-table .ci { font-size: var(--fs-13); font-weight: 400; color: var(--text-dim); }
+.ladder-table.history tbody th { text-align: left; color: var(--text); }
+.ladder-table.history tbody td:nth-child(2) { font-weight: 600; color: var(--text-strong); }
+.ladder .lb-rank.top { color: var(--ground); }
+.ladder .grp-label small .excluded { color: var(--text-dim); font-style: italic; }
+
+.ladder .placement { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ladder .placement label { min-width: 0; color: var(--text-2); font-size: var(--fs-14); }
+.ladder .placement strong { float: right; color: var(--text-strong); }
+.ladder progress { display: block; width: 100%; accent-color: var(--gold); }
+
+/* Build a bot: a section title, numbered steps whose Copy sits on the title
+   line, and code in a well that scrolls sideways and never wraps. */
+.ladder .sect { margin: 16px 0 0; font-size: var(--fs-20); font-weight: 700; color: var(--text-strong); }
+.ladder .step-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ladder .step-h.sect h2 { margin: 0; font-size: inherit; }
+.ladder .step-h h3 { margin: 0; font-size: var(--fs-17); font-weight: 700; color: var(--text-strong); }
+.ladder .steps { display: flex; flex-direction: column; gap: 18px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.ladder .steps.join { counter-reset: step 3; }
+.ladder .steps li { display: flex; flex-direction: column; gap: 8px; counter-increment: step; }
+.ladder .steps h3::before { content: counter(step) " "; margin-right: 4px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.ladder .copy {
+  position: relative; flex: none; height: 32px; padding: 0 12px; border: 1px solid var(--edge-raised); border-radius: var(--r-s);
+  background: var(--raised); color: var(--text); font: inherit; font-size: var(--fs-14); font-weight: 600; cursor: pointer;
+}
+.ladder .copy::before { content: ""; position: absolute; inset: -6px 0; }
+.ladder .copy:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ladder .code {
+  box-sizing: border-box; margin: 0; padding: 12px 14px; overflow-x: auto; border: 1px solid var(--edge); border-radius: var(--r-m);
+  background: var(--well); color: var(--text); font: var(--fs-13)/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
+}
+.ladder .code.prompt { white-space: normal; font: var(--fs-15)/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+@media (hover: hover) and (pointer: fine) { .ladder .copy:hover { background: var(--raised-on); } }
+
+/* The mark's wordmark: the brand as written, set in capitals like the static pages' header. */
+.site-top .site-mark span { text-transform: uppercase; }
+.ladder-table.history thead th:first-child { text-align: left; }

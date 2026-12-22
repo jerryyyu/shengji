@@ -32,7 +32,8 @@ const LINKS: { name: MessageKey; href: string }[] = [
   { name: "watch.linkFair", href: `${REPO}#fair-play` },
 ];
 
-function CopyBox({ text, what, prompt = false }: { text: string; what: string; prompt?: boolean }) {
+/** Copy, on the title line of the block it copies. */
+function CopyButton({ text, what }: { text: string; what: string }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -44,40 +45,44 @@ function CopyBox({ text, what, prompt = false }: { text: string; what: string; p
       timer.current = window.setTimeout(() => setCopied(false), COPIED_MS);
     }, () => undefined);
   };
-  return <div className={prompt ? "copy-box prompt" : "copy-box"}>
-    {prompt ? <p>{text}</p> : <pre><code>{text}</code></pre>}
-    <button type="button" onClick={copy} aria-label={t("watch.copyWhat", { what })} aria-live="polite">
-      {t(copied ? "watch.copied" : "watch.copy")}
-    </button>
-  </div>;
+  return <button type="button" className="copy" onClick={copy} aria-label={t("watch.copyWhat", { what })} aria-live="polite">
+    {t(copied ? "watch.copied" : "watch.copy")}
+  </button>;
 }
 
 function Steps({ steps, join = false }: { steps: Step[]; join?: boolean }) {
   const t = useT();
   return <ol className={join ? "steps join" : "steps"}>{steps.map(step => <li key={step.name}>
-    <h3>{t(step.name)}</h3>
-    {step.code && <CopyBox text={step.code} what={t(step.name)} />}
-    <p>{t(step.note)}</p>
-    {step.extra && <p>{t(step.extra)}</p>}
+    <div className="step-h">
+      <h3>{t(step.name)}</h3>
+      {step.code && <CopyButton text={step.code} what={t(step.name)} />}
+    </div>
+    {step.code && <pre className="code"><code>{step.code}</code></pre>}
+    <p className="ladder-note">{t(step.note)}</p>
+    {step.extra && <p className="ladder-note">{t(step.extra)}</p>}
   </li>)}</ol>;
 }
 
 export default function Start() {
   const t = useT();
-  return <SiteFrame back>
-    <h1>{t("watch.build")} <small>{t("watch.beta")}</small></h1>
+  const prompt = t("watch.buildPrompt");
+  return <SiteFrame>
+    <h1 className="large-title ladder-title">{t("watch.build")} <span className="tag">{t("watch.beta")}</span></h1>
     <p className="lead">{t("watch.buildLead")}</p>
-    <a className="action" href={REPO}>{t("watch.buildCode")}</a>
-    <h2>{t("watch.buildAgent")}</h2>
-    <CopyBox text={t("watch.buildPrompt")} what={t("watch.buildAgent")} prompt />
-    <p>{t("watch.buildPaste")}</p>
-    <h2>{t("watch.buildSteps")}</h2>
+    <a className="btn secondary wide" href={REPO}>{t("watch.buildCode")}</a>
+    <div className="step-h sect">
+      <h2>{t("watch.buildAgent")}</h2>
+      <CopyButton text={prompt} what={t("watch.buildAgent")} />
+    </div>
+    <p className="code prompt">{prompt}</p>
+    <p className="ladder-note">{t("watch.buildPaste")}</p>
+    <h2 className="sect">{t("watch.buildSteps")}</h2>
     <Steps steps={STEPS.slice(0, JOIN_AT)} />
-    <h2>{t("watch.join")}</h2>
-    <p>{t("watch.joinNote")}</p>
+    <h2 className="sect">{t("watch.join")}</h2>
+    <p className="ladder-note">{t("watch.joinNote")}</p>
     <Steps steps={STEPS.slice(JOIN_AT)} join />
-    <ul>{LINKS.map(link => <li key={link.href}>
-      <a href={link.href}><strong>{t(link.name)}</strong><span aria-hidden="true">›</span></a>
+    <ul className="grp">{LINKS.map(link => <li key={link.href}>
+      <a className="grp-row" href={link.href}><span className="grp-label">{t(link.name)}</span><span className="grp-value chev" /></a>
     </li>)}</ul>
   </SiteFrame>;
 }

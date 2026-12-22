@@ -63,22 +63,34 @@ async function readBoard(signal: AbortSignal, id?: string): Promise<Data | Profi
   return { bots, fit, games };
 }
 
-function Standings({ bots, profile = false }: { bots: Standing[]; profile?: boolean }) {
+/** A rank as the Leaderboard draws it: the top three on medal discs. */
+function Rank({ bot }: { bot: Standing }) {
+  if (bot.provisional || bot.rank === null) return <span className="lb-rank">—</span>;
+  return bot.rank <= 3
+    ? <span className={`lb-rank top medal-${bot.rank}`}>{bot.rank}</span>
+    : <span className="lb-rank">{bot.rank}</span>;
+}
+
+function Rating({ bot }: { bot: Standing }) {
+  return <>{bot.rating === null ? "—" : bot.rating.toFixed(0)}{!bot.pinned && bot.ci95 &&
+    <span className="ci"> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(0)}</span>}</>;
+}
+
+function Standings({ bots }: { bots: Standing[] }) {
   const t = useT();
-  if (!bots.length) return <p>{t("watch.noRatings")}</p>;
-  return <table className={profile ? "summary" : "standings"}>
+  if (!bots.length) return <p className="ladder-note">{t("watch.noRatings")}</p>;
+  return <table className="ladder-table standings">
     <thead><tr>
-      <th scope="col">#</th>{!profile && <th scope="col">{t("watch.bot")}</th>}
+      <th scope="col">#</th><th scope="col">{t("watch.bot")}</th>
       <th scope="col">{t("watch.rating")}</th><th scope="col">{t("me.games.roundsHead")}</th>
     </tr></thead>
     <tbody>{bots.map(bot => <tr key={bot.id}>
-      <td>{bot.provisional ? "—" : bot.rank}</td>
-      {!profile && <th scope="row">
+      <td><Rank bot={bot} /></td>
+      <th scope="row">
         <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
-        {bot.provisional && <small className="new-bot">{t("watch.newBot")}</small>}
-      </th>}
-      <td>{bot.rating === null ? "—" : bot.rating.toFixed(0)}{!bot.pinned && bot.ci95 &&
-        <span> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(0)}</span>}</td>
+        {bot.provisional && <span className="lb-new">{t("watch.newBot")}</span>}
+      </th>
+      <td><Rating bot={bot} /></td>
       <td>{bot.rounds}</td>
     </tr>)}</tbody>
   </table>;
@@ -87,33 +99,33 @@ function Standings({ bots, profile = false }: { bots: Standing[]; profile?: bool
 function Replays({ games }: { games: Game[] }) {
   const t = useT();
   const locale = useLocale();
-  if (!games.length) return <p>{t("me.games.noRounds")}</p>;
-  return <ul>{games.map(game => <li key={game.id}>
-    <a href={`/ladder/games/${game.id}`}>
-      <div>
-        <strong>{t("watch.partnership", { a: game.seats[0].name, b: game.seats[2].name })}</strong>
-        {" "}{t("me.games.vs")}{" "}
-        <strong>{t("watch.partnership", { a: game.seats[1].name, b: game.seats[3].name })}</strong>
-        <div className="detail">
-          {new Date(game.ended_at * 1000).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
-          {" · "}{game.rated_rounds === undefined
-            ? t("me.games.rounds", { n: game.rounds })
-            : t("watch.ratedRounds", { n: game.rated_rounds })}
-          {!game.rated && <small>{t("watch.excluded")}</small>}
-        </div>
-      </div>
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <path fill="currentColor" d="M4 2 L15 8 L4 14 Z" />
-      </svg>
-    </a>
-  </li>)}</ul>;
+  return <>
+    <h2 className="grp-head" id="recent">{t("watch.recent")}</h2>
+    {games.length ? <ul className="grp">{games.map(game => <li key={game.id}>
+      <a className="grp-row two" href={`/ladder/games/${game.id}`}>
+        <span className="grp-label">
+          {t("watch.partnership", { a: game.seats[0].name, b: game.seats[2].name })}
+          {" "}{t("me.games.vs")}{" "}
+          {t("watch.partnership", { a: game.seats[1].name, b: game.seats[3].name })}
+          <small>
+            {new Date(game.ended_at * 1000).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
+            {" · "}{game.rated_rounds === undefined
+              ? t("me.games.rounds", { n: game.rounds })
+              : t("watch.ratedRounds", { n: game.rated_rounds })}
+            {!game.rated && <>{" · "}<span className="excluded">{t("watch.excluded")}</span></>}
+          </small>
+        </span>
+        <span className="grp-value chev" />
+      </a>
+    </li>)}</ul> : <p className="ladder-note">{t("me.games.noRounds")}</p>}
+  </>;
 }
 
 function Placement({ profile }: { profile: Profile }) {
   const t = useT();
   const { standing, placement_needed: needed, placement_target: target, rounds, partners } = profile;
   if (!target || !needed || rounds === undefined || partners === undefined || (standing && !standing.provisional)) return null;
-  if (!needed.rounds && !needed.partners) return <p>{t("watch.awaitFit")}</p>;
+  if (!needed.rounds && !needed.partners) return <p className="ladder-note">{t("watch.awaitFit")}</p>;
   const roundProgress = Math.min(rounds, target.rounds);
   const partnerProgress = Math.min(partners, target.partners);
   return <div className="placement">
@@ -126,25 +138,35 @@ function Placement({ profile }: { profile: Profile }) {
   </div>;
 }
 
+/** Me's three stat tiles: rank, rating (with its half-width while estimated) and rounds. */
+function Tiles({ standing, rounds }: { standing: Standing; rounds: number }) {
+  const t = useT();
+  return <div className="me-tiles summary">
+    <div className="me-tile"><b>{standing.provisional || standing.rank === null ? "—" : standing.rank}</b><span>{t("watch.rank")}</span></div>
+    <div className="me-tile"><b>{standing.rating === null ? "—" : standing.rating.toFixed(0)}</b>
+      <span>{t("watch.rating")}{!standing.pinned && standing.ci95 && ` ± ${((standing.ci95[1] - standing.ci95[0]) / 2).toFixed(0)}`}</span></div>
+    <div className="me-tile"><b>{rounds}</b><span>{t("me.games.roundsHead")}</span></div>
+  </div>;
+}
+
 function BotPage({ profile }: { profile: Profile }) {
   const t = useT();
   const locale = useLocale();
   const { bot, standing, history } = profile;
   const note = Object.hasOwn(HOUSE_NOTES, bot.id) ? HOUSE_NOTES[bot.id] : undefined;
+  const isNew = !standing || standing.provisional;
   return <>
-    <h1><bdi>{bot.name}</bdi> <small>{t("watch.beta")}</small></h1>
-    {note && <p>{t(note)}</p>}
-    <div className="status">
-      {(!standing || standing.provisional) && <small className="new-bot">{t("watch.newBot")}</small>}
-      {profile.playing_now && <small>{t("watch.playingNow")}</small>}
-    </div>
-    {standing && <Standings bots={[{ ...standing, rounds: profile.rounds ?? standing.rounds }]} profile />}
+    <h1 className="large-title ladder-title"><bdi>{bot.name}</bdi>
+      {isNew && <span className="lb-new">{t("watch.newBot")}</span>}
+      {profile.playing_now && <span className="tag live">{t("watch.playingNow")}</span>}
+    </h1>
+    {note && <p className="lead">{t(note)}</p>}
+    {standing && <Tiles standing={standing} rounds={profile.rounds ?? standing.rounds} />}
     <Placement profile={profile} />
-    <h2>{t("watch.recent")}</h2>
     <Replays games={profile.games} />
     {history && history.length > 0 && <>
-      <h2>{t("watch.daily")}</h2>
-      <table>
+      <h2 className="grp-head">{t("watch.daily")}</h2>
+      <table className="ladder-table history">
         <thead><tr>
           <th scope="col">{t("watch.day")}</th>
           <th scope="col">{t("watch.rating")}</th>
@@ -152,7 +174,7 @@ function BotPage({ profile }: { profile: Profile }) {
         </tr></thead>
         <tbody>{history.slice().reverse().map(point => <tr key={point.at}>
           <th scope="row">{new Date(point.at * 1000).toLocaleDateString(locale, { timeZone: "UTC" })}</th>
-          <td>{point.rating.toFixed(0)}{point.provisional && <small className="new-bot">{t("watch.newBot")}</small>}</td>
+          <td>{point.rating.toFixed(0)}{point.provisional && <span className="lb-new">{t("watch.newBot")}</span>}</td>
           <td>{point.rounds}</td>
         </tr>)}</tbody>
       </table>
@@ -174,19 +196,16 @@ export default function Board({ botId }: { botId?: string }) {
     return () => controller.abort();
   }, [botId]);
   if (data === null) return null;
-  if (typeof data === "string") return <>
-    <p role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>
-    {botId && data === "failed" && <a href="/ladder">{t("watch.ladder")}</a>}
-  </>;
-  if ("bot" in data) return <SiteFrame back><BotPage profile={data} /></SiteFrame>;
-  return <SiteFrame>
-    <h1>{t("watch.ladder")} <small>{t("watch.beta")}</small></h1>
+  if (typeof data === "string") return <SiteFrame>
+    <p className="ladder-note" role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>
+  </SiteFrame>;
+  if ("bot" in data) return <SiteFrame><BotPage profile={data} /></SiteFrame>;
+  return <SiteFrame atTab>
+    <h1 className="large-title ladder-title">{t("watch.ladder")} <span className="tag">{t("watch.beta")}</span></h1>
     <p className="lead">{t("watch.ladderAbout")}</p>
-    <a className="action wide" href="/ladder/start">{t("watch.joinCta")} ›</a>
-    <a className="more" href="#recent">{t("watch.recent")} ›</a>
-    {data.fit && <p>{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
+    <a className="btn secondary wide" href="/ladder/start">{t("watch.build")}</a>
     <Standings bots={data.bots} />
-    <h2 id="recent">{t("watch.recent")}</h2>
+    {data.fit && <p className="ladder-note">{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
     <Replays games={data.games} />
   </SiteFrame>;
 }

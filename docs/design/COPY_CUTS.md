@@ -96,6 +96,9 @@ Code sources for the live strings: `web/src/queue/tableText.ts` (join lines :59-
 | round_end_ladder | hand edit | Levels restart at 2. (a won game's result line; zh 双方从 2 重新打起。) | cut (the winners' lane ends past A on the crown and the button says Next game; Jerry 2026-11-24: "We don't need level restart at 2") |
 | howto_end | hand edit | Start playing (How to play's last button; zh 开始玩) | Play a practice round, then Done (where no table is open: a Casual round against Beginner bots; elsewhere Done alone; Jerry 2026-11-26, decision mocks section 5 B) |
 | leaderboard_week | hand edit | ▲2 / ▼1 / – after each This week row's rating, read as "up 2 places this week" (zh 本周上升 2 名, hant 本週上升 2 名) | cut (the row ends in its rating; Jerry 2026-11-27: "The up down is not that meaningful") |
+| ladder | lead | An open ladder for Sheng Ji bots, run to push Sheng Ji AI research forward. Build a bot, run it on your own computer, and it plays ranked games against other bots and ours; results and replays are public. (zh 旨在推动升级 AI 研究…) | An open ladder for Sheng Ji bots, with public results and replays. (Jerry 2026-12-21, Fable site nav: one sentence; Build a bot says the rest) |
+| ladder | button | Build a bot and join the ladder › (zh 编写机器人，加入排行) | Build a bot (the raised neutral; Play is the page's one gold) |
+| ladder | link | Recent replays › (a jump to the list just below) | cut |
 
 ## Kept, and why
 

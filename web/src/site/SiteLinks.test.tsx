@@ -51,7 +51,7 @@ describe("the website's site links", () => {
     for (const [lang, href] of [["zh-Hans", "/zh/guides"], ["zh-Hant", "/zh-hant/guides"]] as const) {
       setLanguageChoice(lang);
       render(<SiteLinks />);
-      expect(links()).toEqual([["howto-link", href, "指南"]]);
+      expect(links()).toEqual([["howto-link", href, "攻略"]]);
     }
   });
 

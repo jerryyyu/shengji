@@ -108,13 +108,10 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-strip { position: relative; display: block; width: 0; height: 92px; }
 .board-strip > .board-frame { top: 46px; }
 .board-stage {
-  max-width: 480px;
-  margin-inline: auto;
   padding: 0;
   overflow: hidden;
   aspect-ratio: var(--board-window);
 }
-@media (max-width: 511px) { .board-stage { margin-inline: 16px; } }
 /* the foot of the stage: a board's widgets are at its top */
 .board-view { top: auto; bottom: 12px; }
 .board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }

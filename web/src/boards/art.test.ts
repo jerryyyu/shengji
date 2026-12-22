@@ -1,0 +1,136 @@
+// Every board with art keeps to the contract a table draws it by. A new
+// art module is held to all of this as soon as the registry names it.
+import { describe, expect, it } from "vitest";
+import standIn from "./art/standIn";
+import { propParts, propsOf } from "./props";
+import { BOARDS } from "./registry";
+import { movesOf } from "./runner";
+import type { Moves } from "./runner";
+import { WINDOW_BOX, ZONE, spotOf } from "./slots";
+import type { BoardArt, Part, Row, Step } from "./types";
+
+const PLACE = { felt: [-715, -60, 844, 390], centre: [-293, 90] } as const;
+/** The most parts one widget may move, and the most bytes all of a board's inline drawings may take. */
+const MAX_PARTS = 40;
+const MAX_BYTES = 150_000;
+/** The longest act: a lap of the table. */
+const MAX_MS = 7200;
+/** The longest a part may play on once its act is over. */
+const MAX_TRAIL = 1200;
+/** A poke is a small local move: the longest, and the widest its touch area may be. */
+const MAX_POKE_MS = 1500;
+const MAX_POKE_HIT = WINDOW_BOX + 8;
+const TRANSFORM = /^(none|((translate[XY]?|scale[XY]?|skew[XY]|rotate)\([^()]*\)\s*)+)$/;
+
+const flat = (parts: readonly Part[]): Part[] => parts.flatMap((p) => [p, ...flat(p.parts ?? [])]);
+const sources = (a: BoardArt) => [...a.still.map((s) => s.src),
+  ...(a.fixtures ?? []).flatMap((f) => flat(f.parts).map((p) => p.src)),
+  ...a.widgets.flatMap((w) => [w.still, ...flat(w.parts).map((p) => p.src)])].filter((s) => s !== undefined);
+
+/** What is wrong with one part's rows in an act `ms` long. */
+function rowProblems(rows: readonly Row[], ms: number): string[] {
+  const late = rows.some(([at], i) => at < 0 || at > ms + MAX_TRAIL || (i > 0 && at < rows[i - 1][0]));
+  const odd = rows.map(([, t]) => t).filter((t) => t !== null && !TRANSFORM.test(t));
+  const moving = rows[rows.length - 1]?.[0] > ms && rows.some(([, t]) => t !== null);
+  return [...(moving ? ["moves on past its act: only a fade may"] : []), ...(rows.length ? [] : ["no rows"]), ...(late ? ["times out of order"] : []), ...odd.map((t) => `transform ${t}`)];
+}
+
+/** What is wrong with how something moves, which every state must answer `asked`. */
+function movesProblems(w: Moves, parts: readonly Part[], asked: "tap" | "sparked" = "tap"): string[] {
+  const ids = flat(parts).map((p) => p.id);
+  const acts = Object.entries(w.acts);
+  const hidden = Object.entries(w.states[w.start]?.pose ?? {}).filter(([, p]) => p.opacity === 0).map(([id]) => id);
+  const steps = Object.values(w.states).flatMap((s) => Object.values(s.on));
+  const named = [...Object.values(w.states).flatMap((s) => Object.keys(s.pose)),
+    ...acts.flatMap(([, a]) => [...Object.keys(a.rows), ...Object.keys(a.still?.pose ?? {})])];
+  const rules: [string, boolean][] = [
+    ["two parts share an id", new Set(ids).size !== ids.length],
+    [`${ids.length} parts`, ids.length > MAX_PARTS],
+    ["a part named slot", ids.includes("slot")],
+    [`starts in ${w.start}, no such state`, !(w.start in w.states)],
+    [`opens a festival in ${w.festive}, no such state`, w.festive !== undefined && !(w.festive in w.states)],
+    [`a state a ${asked} does nothing in`, Object.values(w.states).some((s) => !s.on[asked])],
+    ["a step to an act or a state it does not have", steps.some((s) => !(s.act in w.acts) || !(s.to in w.states))],
+    ["a pose or act of a part it does not have", named.some((id) => !ids.includes(id))],
+    // held still, an act must say how each part stands that rests hidden: one it leaves out is shown
+    ["a hidden part a still act does not place", acts.some(([, a]) => a.still && hidden.some((id) => !(id in a.still!.pose)))],
+    ["an act too long", acts.some(([, a]) => !(a.ms > 0 && a.ms <= MAX_MS))],
+  ];
+  return [...rules.filter(([, bad]) => bad).map(([why]) => why),
+    ...acts.flatMap(([name, a]) => Object.entries(a.rows).flatMap(([id, rows]) =>
+      rowProblems(typeof rows === "function" ? rows(PLACE) : rows, a.ms).map((p) => `${name}/${id}: ${p}`)))];
+}
+
+/** Every drawn board, and the one the tests draw, which has a part of every kind. */
+const DRAWN = [...BOARDS, { id: "the stand-in", drawn: { kind: "art", load: async () => ({ default: standIn }) } } as const].filter((b) => b.drawn.kind === "art");
+
+describe.each(DRAWN)("$id's art", ({ drawn }) => {
+  const load = async (): Promise<BoardArt> => {
+    if (drawn.kind !== "art") throw new Error("no art");
+    return (await drawn.load()).default;
+  };
+
+  it("each widget has its own slot, and states and acts that name only its parts", async () => {
+    const { widgets } = await load();
+    expect(new Set(widgets.map((w) => w.slot)).size).toBe(widgets.length);
+    for (const w of widgets) {
+      const { draw, hit } = spotOf(w);
+      expect(hit[0] >= draw[0] && hit[1] >= draw[1] && hit[0] >= 44 && hit[1] >= 44).toBe(true);
+      expect([w.names.en, movesProblems(w, w.parts)]).toEqual([w.names.en, []]);
+    }
+  });
+
+  it("each prop to poke has one short move of its own parts, and a touch area that stays in its window", async () => {
+    const art = await load();
+    expect(propsOf(art)).toHaveLength(art.still.filter((s) => s.poke).length);
+    for (const prop of propsOf(art)) {
+      const { names, hit, act } = prop.poke;
+      expect(hit.every((side) => side >= 44 && side <= MAX_POKE_HIT) && act.ms <= MAX_POKE_MS).toBe(true);
+      expect([names.en, movesProblems(movesOf(prop.poke), propParts(prop))]).toEqual([names.en, []]);
+    }
+  });
+
+  it("a widget sets off only another, or a fixture, that answers it, within its act", async () => {
+    const { widgets, fixtures = [] } = await load();
+    const answers = new Map<string, Moves["states"]>([...widgets.map((w) => [w.slot, w.states] as const), ...fixtures.map((f) => [f.id, f.states] as const)]);
+    for (const w of widgets) {
+      for (const { act, sparks = [] } of Object.values(w.states).flatMap((s): Step[] => Object.values(s.on))) {
+        for (const { to, at } of sparks) {
+          expect(to !== w.slot && Object.values(answers.get(to) ?? {}).some((s) => s.on.sparked)).toBe(true);
+          const ms = typeof at === "number" ? at : at([-63, 172], PLACE);
+          expect(ms >= 0 && ms <= w.acts[act].ms).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("each fixture has its own name, one start, and moves only parts of its own", async () => {
+    const { fixtures = [] } = await load();
+    expect(new Set(fixtures.map((f) => f.id)).size).toBe(fixtures.length);
+    for (const f of fixtures) expect([f.id, movesProblems({ ...f, cooldown: 0 }, f.parts, "sparked")]).toEqual([f.id, []]);
+  });
+
+  it("its pictures are small, still and self-contained", async () => {
+    const all = sources(await load());
+    expect(all.join("").length).toBeLessThan(MAX_BYTES);
+    for (const src of all) {
+      const text = decodeURIComponent(src);
+      expect(text).not.toMatch(/<(script|foreignObject|animate|filter|image|text)\b|mix-blend-mode|(?:href|src)\s*=|url\((?!#)/i);
+    }
+  });
+
+  it("each window prop is a picture of the one size about its own middle", async () => {
+    const half = WINDOW_BOX / 2;
+    for (const { box, at } of (await load()).still.filter((p) => p.at.startsWith("window-"))) {
+      expect([at, ...box]).toEqual([at, -half, -half, WINDOW_BOX, WINDOW_BOX]);
+    }
+  });
+
+  it("its centre art stays in the centre art zone", async () => {
+    const EDGE = 1; // half an outline
+    for (const s of (await load()).still.filter((p) => p.at === "centre")) {
+      const [x, y, w, h] = s.box;
+      expect(x >= -ZONE.w / 2 && x + w <= ZONE.w / 2 && y >= -ZONE.up - EDGE && y + h <= ZONE.down).toBe(true);
+    }
+  });
+});

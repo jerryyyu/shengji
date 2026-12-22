@@ -606,6 +606,21 @@ fly secrets set STORE_COMP_ACCOUNTS=<id>,<id> -a shengji   # gift every sold com
 fly secrets unset STORE_COMP_ACCOUNTS -a shengji           # take every gift away
 ```
 
+### Table boards: one switch
+
+`BOARDS_ACCESS` decides who is shown the illustrated table boards (`server/shengji/api/boards.py`). Unset, nobody: no
+payload, page or App Store request names a board. `<id>,<id>` turns them on for those accounts, `all` for everyone
+the Collection is on for. An account also needs the store on to buy one. Turning it off puts every table back on
+Classic Felt; the board each account chose, and what it bought, stay stored. An open page follows at its next account
+read (opening the Collection, or a reload). Setting it restarts the machine, so it is a deploy decision (Jerry's).
+While it is set, `STORE_COMP_ACCOUNTS` gifts the sold boards too.
+
+**After the first board sale, do not roll back to an image from before #2755.** An older server opens the newer database
+safely, and every board choice and purchase is kept. But it does not know the board products: it acknowledges Apple's
+refund notice for one and drops it, Apple does not send it again, and the refunded board stays owned. To take boards
+away in a hurry, unset `BOARDS_ACCESS` instead. If such a rollback was unavoidable, check App Store Connect for board
+refunds from that time before going forward again.
+
 ### Option B: any VPS with Docker
 
 ```bash

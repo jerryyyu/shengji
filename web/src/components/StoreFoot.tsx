@@ -39,7 +39,7 @@ export function RestoreRow({ onStatus }: { onStatus: (s: string) => void }) {
   );
 }
 
-/** A store character's foot on its page, in the one button's place: Buy
+/** A store character's (or board's) foot on its page, in the one button's place: Buy
  *  with StoreKit's price, Sign in to buy (the price shown above it) for the
  *  app's device account, or the price button held until the server has
  *  given the account its payer token. A purchase ends in `onOwned` (the

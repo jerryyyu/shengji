@@ -273,6 +273,7 @@ jobs:
           tests/test_health_activity.py
           tests/test_accounts.py
           tests/test_look.py
+          tests/test_boards.py
           tests/test_companion_share.py
           tests/test_purchases.py
           tests/test_apple_signin.py
@@ -288,6 +289,7 @@ jobs:
           tests/test_ladder_table.py
           tests/test_ladder_table_resume.py
           tests/test_ladder_routes.py
+          tests/test_ladder_pages.py
           tests/test_ladder_liveness.py
           tests/test_ladder_queue_order.py
           tests/test_ladder_rating_honesty.py
@@ -332,6 +334,7 @@ jobs:
           tests/test_table_router.py
           tests/test_telemetry.py
           tests/test_telemetry_heard.py
+          tests/test_telemetry_screenshot.py
           tests/test_deploy_web_only.py
           tests/test_room_bot_seed.py
           tests/test_relaxed_bots.py
@@ -392,6 +395,7 @@ jobs:
           tests/test_ladder_table.py
           tests/test_ladder_table_resume.py
           tests/test_ladder_routes.py
+          tests/test_ladder_pages.py
           tests/test_ladder_liveness.py
           tests/test_ladder_queue_order.py
           tests/test_ladder_rating_honesty.py

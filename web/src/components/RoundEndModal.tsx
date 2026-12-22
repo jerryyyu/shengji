@@ -1,5 +1,6 @@
 import { RANKS } from "../protocol";
 import type { GameState, RoundResult } from "../protocol";
+import { SITE_ORIGIN } from "../siteOrigin";
 import { conn } from "../ws";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -227,6 +228,15 @@ function RankLane({ team, label, from, to, crown, live }: {
   );
 }
 
+/** The game's name and address under the card, there all the time so that a
+ *  screenshot of a result says where it is from. Not a control, and nothing a
+ *  screen reader needs; the same in every language. */
+const APP_MARK = (
+  <div className="app-mark" aria-hidden="true">
+    <p><b lang="zh-Hans">升级</b> {new URL(SITE_ORIGIN).host}</p>
+  </div>
+);
+
 /** The attackers' points on a bar to 160, the 80 that takes the deal
  *  marked at its middle, in the attackers' colour. */
 function PointsBar({ team, points }: { team: 0 | 1 | null; points: number }) {
@@ -421,6 +431,7 @@ export default function RoundEndModal({ state, result, clock = null, clockEnd = 
           )}
         </div>
       </div>
+      {APP_MARK}
     </ResultDialog>
   );
 }

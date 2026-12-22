@@ -1,5 +1,5 @@
 // The Collection's reads and writes of the account. Every choice of a
-// field (the look, the companions mode) takes the next generation of that
+// field (the look, the companions mode, the board) takes the next generation of that
 // field. A read started before a choice never overwrites that field; a
 // write's answer shows only while its choice is still the latest, and
 // becomes the confirmed value only if no later choice has been confirmed. A
@@ -14,7 +14,8 @@ import { onSessionChange, viewerScope } from "../home/session";
 import { lookCatalogue } from "./look";
 import type { CompanionMode } from "./look";
 
-type Field = "look" | "companions";
+const FIELDS = ["look", "companions", "board"] as const;
+type Field = (typeof FIELDS)[number];
 type Value = string;
 
 interface FieldState {
@@ -44,7 +45,7 @@ function fields(): Record<Field, FieldState> {
   if (session?.scope !== scope) {
     if (session) settleSession(session.fields);
     const fresh = (): FieldState => ({ intent: 0, gen: 0, confirmed: null, sending: null, waiting: null });
-    session = { scope, fields: { look: fresh(), companions: fresh() }, reads: 0, applied: 0 };
+    session = { scope, fields: { look: fresh(), companions: fresh(), board: fresh() }, reads: 0, applied: 0 };
   }
   return session.fields;
 }
@@ -52,7 +53,7 @@ function fields(): Record<Field, FieldState> {
 /** A session that ended: its waiting choices are never sent, and they
  *  resolve as overtaken. */
 function settleSession(old: Record<Field, FieldState>): void {
-  for (const field of ["look", "companions"] as const) {
+  for (const field of FIELDS) {
     const waiting = old[field].waiting;
     old[field].waiting = null;
     for (const s of waiting?.settle ?? []) s.resolve(false);
@@ -75,7 +76,12 @@ export function intend(field: Field): number {
 }
 
 const valueOf = (user: AuthUser, field: Field): Value =>
-  field === "look" ? user.look ?? "" : user.companions ?? "team";
+  field === "companions" ? user.companions ?? "team" : user[field] ?? "";
+
+/** `field` set to `value`, as the account holds it and as a write sends it. */
+function fieldOf(field: Field, value: Value): { look?: string; board?: string; companions?: CompanionMode } {
+  return field === "companions" ? { companions: value as CompanionMode } : { [field]: value };
+}
 
 /** `user`'s value of `field` as confirmed at `gen`: the look keeps its order of use with it. */
 const confirmedOf = (user: AuthUser, field: Field, gen: number): Confirmed =>
@@ -85,9 +91,13 @@ const confirmedOf = (user: AuthUser, field: Field, gen: number): Confirmed =>
 function show(field: Field, value: Value, recent?: string[]): void {
   const now = signedInUser();
   if (!now) return;
-  auth.updated(field === "look" ? { ...now, look: value, ...(recent ? { recent_looks: recent } : {}) }
-    : { ...now, companions: value as CompanionMode });
+  auth.updated({ ...now, ...fieldOf(field, value), ...(field === "look" && recent ? { recent_looks: recent } : {}) });
 }
+
+/** What a read that `field` outran leaves as it was: its value, and with the
+ *  look its order of use. */
+const heldOf = (now: AuthUser, field: Field): Partial<AuthUser> =>
+  field === "look" ? { look: now.look, recent_looks: now.recent_looks } : { [field]: now[field] };
 
 /** Read the account again: its counts and what they unlock. A read answers
  *  only if no later read has answered first. A field (the look with its
@@ -101,20 +111,16 @@ export async function refreshAccount(): Promise<AuthUser | null> {
   const scope = scopeNow();
   const own = session!;
   const n = ++own.reads;
-  const started = { look: f.look.gen, companions: f.companions.gen };
-  const busyAtStart = { look: busy(f.look), companions: busy(f.companions) };
+  const started = { look: f.look.gen, companions: f.companions.gen, board: f.board.gen };
+  const busyAtStart = { look: busy(f.look), companions: busy(f.companions), board: busy(f.board) };
   const user = await fetchMe().catch(() => null);
   const now = signedInUser();
   if (!user || !now || scopeNow() !== scope || n < own.applied) return null;
   own.applied = n;
   const next = { ...user };
-  for (const field of ["look", "companions"] as const) {
+  for (const field of FIELDS) {
     if (f[field].gen !== started[field] || busyAtStart[field] || busy(f[field])) {
-      // the order of use belongs to the look: a read the look outran keeps both
-      if (field === "look") {
-        next.look = now.look;
-        next.recent_looks = now.recent_looks;
-      } else next.companions = now.companions;
+      Object.assign(next, heldOf(now, field));
     } else if (f[field].confirmed === null || f[field].confirmed.gen <= f[field].gen) {
       f[field].confirmed = confirmedOf(user, field, f[field].gen);
     }
@@ -131,8 +137,7 @@ function send(field: Field, gen: number, value: Value, scope: string, settle: Se
     const now = signedInUser();
     if (now) f[field].confirmed = confirmedOf(now, field, 0);
   }
-  const change = field === "look" ? { look: value } : { companions: value as CompanionMode };
-  putLook(change).then(
+  putLook(fieldOf(field, value)).then(
     (user) => {
       if (scopeNow() !== scope) return finish(false, null);
       const st = fields()[field];
@@ -212,6 +217,9 @@ export async function equip(look: string, unlockedHere: boolean): Promise<boolea
   }
   return choose("look", look, token);
 }
+
+/** Put `board`, one the account owns, in use (`choose`). */
+export const putBoard = (board: string): Promise<boolean> => choose("board", board);
 
 /** Show `mode` at once, then store it (`choose`). */
 export async function writeMode(mode: CompanionMode): Promise<void> {

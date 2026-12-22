@@ -15,12 +15,18 @@ import { locale } from "./i18n";
 import { DeviceStamps, playedBefore, type Lang, type Script } from "./telemetryStamps";
 import { setInviteReporter, type InviteStep, type InviteVia } from "./codes";
 import type { CompanionKind } from "./companion/look";
+import type { BoardId } from "./boards/registry";
 import type { HeardSource } from "./heardFrom";
 
 export type Screen =
   | "play" | "howto" | "name_sheet" | "duo_sheet" | "room" | "waiting_table"
   | "offer" | "table" | "round_end" | "leaderboard" | "me" | "games" | "game"
   | "collection";
+
+/** What the app's screen was when a screenshot was taken of it (screenshots.ts). */
+export type ScreenshotScreen =
+  | "home" | "waiting_table" | "dealing" | "in_play" | "round_result" | "match_result" | "spectating"
+  | "replay" | "games" | "leaderboard" | "collection" | "me" | "howto" | "other";
 
 export type TapId =
   | "play" | "play_bots" | "create_room" | "duo" | "join_code" | "start_with_bots"
@@ -29,7 +35,7 @@ export type TapId =
   | "menu_leave" | "chip_leave" | "leave_confirm" | "leave_keep" | "howto_open" | "guides_open" | "ladder_open"
   | "signin_open" | "coach_on" | "coach_off" | "invite_share" | "copy_code" | "app_store_badge"
   | "hint_preselect" | "rejoin_duo"
-  | "companions_on" | "companions_off" | "look_use" | "collection_tile"
+  | "companions_on" | "companions_off" | "look_use" | "collection_tile" | "board_use" | "board_tile"
   // a legacy wire value the server still accepts, which no control emits
   | "try_on";
 
@@ -106,6 +112,17 @@ export interface CompanionRound {
   nudges: number;
 }
 
+/** A round's taps on the widgets of the board the table drew, by slot (`boards/types.ts`). */
+export interface BoardRound {
+  board: BoardId;
+  top: number;
+  right: number;
+  floor: number;
+  left: number;
+}
+
+/** Each board_round count stops here. */
+export const MAX_BOARD_TAPS = 500;
 /** Each companion_round count stops here. */
 export const MAX_COMPANION_TAPS = 500;
 
@@ -139,9 +156,11 @@ type Event =
   | { e: "invite"; t: number; step: InviteStep; via?: InviteVia; h?: string }
   | ({ e: "companions"; t: number } & CompanionsSeen)
   | ({ e: "companion_round"; t: number } & CompanionRound)
+  | ({ e: "board_round"; t: number } & BoardRound)
   | { e: "watch_open"; t: number; kind: WatchKind; from: WatchFrom }
   | { e: "watch_leave"; t: number; by: WatchBy; secs: number; kind?: WatchKind }
   | { e: "watch_to_play"; t: number; secs: number; by: WatchBy }
+  | { e: "screenshot"; t: number; screen: ScreenshotScreen }
   | { e: "heard"; t: number; source: HeardSource }
   | { e: "heard_shown"; t: number };
 
@@ -485,6 +504,12 @@ export class Telemetry {
                 specials: clamp(c.specials, 0, MAX_COMPANION_TAPS), nudges: clamp(c.nudges, 0, MAX_COMPANION_TAPS) });
   }
 
+  /** A round's widget taps on the board drawn, counted on the page and sent once at its end (boards/usage.ts). */
+  boardRound(c: BoardRound): void {
+    const n = (v: number) => clamp(v, 0, MAX_BOARD_TAPS);
+    this.push({ e: "board_round", t: now(), board: c.board, top: n(c.top), right: n(c.right), floor: n(c.floor), left: n(c.left) });
+  }
+
   /** A watched table drawn first, and how its watch began (watch/usage.ts). */
   watchOpen(kind: WatchKind, from: WatchFrom): void {
     this.push({ e: "watch_open", t: now(), kind, from });
@@ -500,6 +525,11 @@ export class Telemetry {
   /** An online round began `secs` after a watch that ended `by`. */
   watchToPlay(secs: number, by: WatchBy): void {
     this.push({ e: "watch_to_play", t: now(), secs: clamp(secs, 0, MAX_WATCH_SECS), by });
+  }
+
+  /** The iOS app's player took a screenshot of `screen`. */
+  screenshot(screen: ScreenshotScreen): void {
+    this.push({ e: "screenshot", t: now(), screen });
   }
 
   /** The one install-source answer (heardFrom.ts), or "skip" for a

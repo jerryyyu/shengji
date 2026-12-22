@@ -14,10 +14,11 @@ if (isNative()) location.replace("/");
 else if (root) {
   document.documentElement.lang = locale();
   const start = /^\/ladder\/start\/?$/.test(location.pathname);
-  document.title = t(start ? "watch.build" : "watch.ladder") + " · Sheng Ji";
   const botId = /^\/ladder\/bots\/([^/]+)\/?$/.exec(location.pathname)?.[1];
-  let page = <Board />;
-  if (start) page = <Start />;
-  else if (botId) page = <Board botId={botId} />;
-  createRoot(root).render(page);
+  if (!botId) document.title = start ? `${t("watch.build")} · Sheng Ji` : t("watch.ladderTitle");
+  // The server's page is in English and already shows the standings, so an
+  // English reader keeps it until the script's own is drawn with its data.
+  const drawn = locale() === "en" && !start ? document.createElement("div") : root;
+  const show = drawn === root ? undefined : () => root.replaceChildren(drawn);
+  createRoot(drawn).render(start ? <Start /> : <Board botId={botId} onSettled={show} />);
 }

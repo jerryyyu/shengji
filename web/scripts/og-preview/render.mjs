@@ -2,6 +2,12 @@
 // frame time and screenshots at 2x, plus the poster frame.
 //
 //   node render.mjs --out /tmp/og-scene --fps 60
+//
+// The bot ladder's picture is a still, ladder.html: one 2x shot, sized down to
+// web/public/og/ladder.jpg.
+//
+//   node render.mjs --still ladder.html --out /tmp/og-ladder
+//   ffmpeg -i /tmp/og-ladder/still.png -vf scale=1200:630:flags=lanczos -q:v 3 web/public/og/ladder.jpg
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -18,9 +24,18 @@ const out = arg("out", "/tmp/og-scene");
 const fps = Number(arg("fps", "60"));
 const only = arg("frames");  // optional "t1,t2,..." seconds for spot checks
 
+const still = arg("still");
+
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 2 });
+if (still) {
+  await page.goto(pathToFileURL(join(here, still)).href);
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: join(out, "still.png"), type: "png" });
+  await browser.close();
+  process.exit(0);
+}
 await page.goto(pathToFileURL(join(here, "scene.html")).href + "#render");
 await page.waitForFunction(() => typeof window.seekScene === "function");
 await page.evaluate(() => document.fonts.ready);

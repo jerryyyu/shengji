@@ -14,7 +14,7 @@
 import { scrollActiveTabToTop } from "./home/session";
 
 export type ScreenKind = "lobby" | "game";
-export type HapticKind = "select" | "turn" | "clock" | "declare" | "won" | "game" | "error" | "refresh" | "tab" | "sheet";
+export type HapticKind = "select" | "turn" | "clock" | "declare" | "won" | "game" | "error" | "refresh" | "tab" | "sheet" | "board";
 
 interface PluginProxy {
   [method: string]: ((opts?: Record<string, unknown>) => Promise<unknown>) | undefined;
@@ -166,7 +166,8 @@ export async function lockFor(screen: ScreenKind): Promise<void> {
  *  is a selection tick; your own play and a won trick are silent. A pull to
  *  refresh ticks lightly as it passes the point where letting go reloads,
  *  a swipe that lands on the next home tab ticks lightly too, and so does a
- *  sheet dragged down past the point where letting go dismisses it. */
+ *  sheet dragged down past the point where letting go dismisses it, and a
+ *  tap a table board's widget answers. */
 export function hapticCall(kind: HapticKind): { method: string; opts?: Record<string, unknown> } {
   switch (kind) {
     case "select": return { method: "selectionChanged" };
@@ -174,7 +175,8 @@ export function hapticCall(kind: HapticKind): { method: string; opts?: Record<st
     case "clock":
     case "refresh":
     case "tab":
-    case "sheet": return { method: "impact", opts: { style: "LIGHT" } };
+    case "sheet":
+    case "board": return { method: "impact", opts: { style: "LIGHT" } };
     case "declare": return { method: "impact", opts: { style: "MEDIUM" } };
     case "won":
     case "game": return { method: "notification", opts: { type: "SUCCESS" } };
@@ -270,6 +272,15 @@ export async function setGameMode(on: boolean): Promise<void> {
 export const KEYBOARD_OPEN_CLASS = "keyboard-open";
 /** The shell dispatches this on window when the status bar is tapped. */
 export const STATUS_TAP_EVENT = "statusTap";
+/** The shell dispatches this on window after the player takes a screenshot; it carries nothing. */
+export const SCREENSHOT_EVENT = "screenshotTaken";
+
+/** Hear each screenshot taken in the app; never called in a browser. Returns the stop. */
+export function onScreenshot(fn: () => void): () => void {
+  if (!isNative()) return () => {};
+  window.addEventListener(SCREENSHOT_EVENT, fn);
+  return () => window.removeEventListener(SCREENSHOT_EVENT, fn);
+}
 
 const onKeyboardShow = () => document.body.classList.add(KEYBOARD_OPEN_CLASS);
 const onKeyboardHide = () => document.body.classList.remove(KEYBOARD_OPEN_CLASS);

@@ -118,6 +118,7 @@ def _to_v14(store):
     with closing(store._open()) as conn:
         conn.execute("UPDATE users SET online_rounds = 0")
         conn.execute("DROP TABLE round_credits")
+        conn.execute("ALTER TABLE users DROP COLUMN board")
         conn.execute("UPDATE schema_version SET version = 14")
     for p in store.path.parent.glob("*.bak"):
         p.unlink()
@@ -146,7 +147,7 @@ def test_the_migration_counts_only_proven_finishes(request):
     assert store.rounds_played(uid) == 20
     migrated = _to_v14(store)
     for opened in (migrated, type(store)(store.path)):     # a second open changes nothing
-        assert opened.schema_version() == len(accounts.SCHEMA) == 15
+        assert opened.schema_version() == len(accounts.SCHEMA)
         assert (opened.user(uid)["online_rounds"], opened.user(other)["online_rounds"]) == (19, 21)
     assert _new(migrated, uid, other) is True
 

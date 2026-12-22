@@ -24,9 +24,10 @@ const TOKENS = cssTokens(TOKENS_CSS);
 
 // Files whose colours are art or a third party's, not the app's chrome: card
 // faces and backs (drawn as SVG in TS), the companions and their palettes,
+// the table boards' art and palettes,
 // Google's sign-in mark, and two developer-only pages that never ship a
 // player-facing screen.
-const ART = [/^companion\//, /(^|\/)cards\.ts$/, /^components\/GoogleSignIn\.tsx$/, /^nearbyDebug\.tsx$/, /^offline\/server\/nearby\/spike\.ts$/];
+const ART = [/^companion\//, /^boards\/art\//, /(^|\/)cards\.ts$/, /^components\/GoogleSignIn\.tsx$/, /^nearbyDebug\.tsx$/, /^offline\/server\/nearby\/spike\.ts$/];
 const isTest = (f: string) => /\.test\.tsx?$/.test(f) || f.includes("__");
 const CSS = FILES.filter((f) => f.endsWith(".css") && f !== "tokens.css" && !ART.some((re) => re.test(f)));
 const TS = FILES.filter((f) => /\.tsx?$/.test(f) && !isTest(f) && f !== "tokens.ts" && !ART.some((re) => re.test(f)));

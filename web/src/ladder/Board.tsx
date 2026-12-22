@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useT, useLocale, type MessageKey } from "../i18n";
+import { BOT_GUIDE_PATH } from "../site/links";
 
 import { ladderDisabled } from "./disabled";
 import SiteFrame from "./SiteFrame";
@@ -212,7 +213,17 @@ function BotPage({ profile }: { profile: Profile }) {
   </>;
 }
 
-export default function Board({ botId }: { botId?: string }) {
+/** What the ladder is and how a bot joins, linked to the guide that explains it. */
+function Lead() {
+  const t = useT();
+  const locale = useLocale();
+  const [before, after] = t("watch.ladderHow", { guide: "\n" }).split("\n");
+  return <p className="lead">{t("watch.ladderAbout")}{locale === "en" && " "}{before}
+    <a href={BOT_GUIDE_PATH[locale]}>{t("watch.ladderGuide")}</a>{after}</p>;
+}
+
+/** `onSettled` runs once the data is drawn, or its failure is. */
+export default function Board({ botId, onSettled }: { botId?: string | undefined; onSettled?: (() => void) | undefined }) {
   const t = useT();
   const locale = useLocale();
   const [data, setData] = useState<Data | Profile | null | "loading" | "failed">("loading");
@@ -225,6 +236,8 @@ export default function Board({ botId }: { botId?: string }) {
     });
     return () => controller.abort();
   }, [botId]);
+  const settled = data !== "loading";
+  useLayoutEffect(() => { if (settled) onSettled?.(); }, [settled, onSettled]);
   if (data === null) return null;
   if (typeof data === "string") return <SiteFrame>
     <p className="ladder-note" role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>
@@ -234,7 +247,7 @@ export default function Board({ botId }: { botId?: string }) {
     <div className="ladder-head">
       <div>
         <h1 className="large-title ladder-title">{t("watch.ladder")} <span className="tag">{t("watch.beta")}</span></h1>
-        <p className="lead">{t("watch.ladderAbout")}</p>
+        <Lead />
       </div>
       <a className="btn secondary wide" href="/ladder/start">{t("watch.build")}</a>
     </div>

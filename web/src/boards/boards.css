@@ -1,0 +1,113 @@
+/* A table board: its colours over the table's own (the custom properties
+   `tokens.ts` sets on the table), and its art under everything on the
+   felt. Classic Felt sets no [data-board], so none of this reaches it. */
+[data-board] {
+  --board-pill-a: 0.72;
+  --board-surface: linear-gradient(transparent, transparent);
+  --board-vignette: rgba(var(--black-rgb), 0.45);
+  --board-tag: rgba(var(--white-rgb), 0.14);
+  --board-emblem: rgba(var(--white-rgb), 0.06);
+  --board-companion-light: none;
+  /* the trick cross's middle, from the felt's top */
+  --board-mid: 42%;
+}
+.phone-landscape .table-screen[data-board] {
+  --pill-bg: rgba(var(--felt-ink-rgb), var(--board-pill-a));
+  /* as in play, whatever the phase, so the art never moves with the deal:
+     the side slots' middle (`--trick-top` and `--cross-bottom` there) */
+  --board-top: calc(var(--header-bottom) + var(--space-s));
+  --board-foot: max(calc(var(--hand-h) + var(--lift) + var(--space-s)),
+    calc(var(--board-top) - var(--view-h) + 2 * var(--zone-bottom) + 2 * var(--row-h) + 2 * var(--space-s) + var(--tag-s) + var(--trick-ch)));
+  --board-mid: calc((var(--board-top) + var(--view-h) - var(--board-foot)) / 2 + var(--side-dy));
+}
+.tablet-table .table-screen[data-board] { --board-mid: var(--cross-mid); }
+/* TABLET_UPRIGHT (phoneLayout.ts): the plays stand by their seats */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 744px) and (min-height: 900px) {
+  .tablet-table .table-screen[data-board] { --board-mid: calc(var(--l1-side-t) + var(--l1-side-h) / 2); }
+}
+
+[data-board] .felt {
+  background: var(--board-surface),
+    radial-gradient(ellipse 130% 100% at 50% 30%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
+  box-shadow: inset 0 0 120px var(--board-vignette);
+}
+[data-board] .lead-tag { background: var(--board-tag); }
+[data-board] .table-emblem { color: var(--board-emblem); }
+/* the light a companion stands in: it moves with the figure, behind it */
+[data-board] .tc-walk::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 32px);
+  top: calc(50% - 29px);
+  width: 64px;
+  height: 58px;
+  z-index: -1;
+  background: var(--board-companion-light);
+  pointer-events: none;
+}
+html:has(.table-screen[data-board]),
+html:has(.table-screen[data-board]) body { background: var(--board-ground, var(--felt-3)); }
+
+.board-host, .board { position: absolute; inset: 0; pointer-events: none; }
+.board { contain: layout; }
+.board img { display: block; position: absolute; max-width: none; }
+.board-zone {
+  position: absolute;
+  top: var(--board-mid);
+  left: 50%;
+  width: min(var(--board-zone), 100% - 24px);
+  translate: -50% 0;
+}
+.phone-landscape .board-zone { width: calc(var(--side-out) * 2); }
+.board .board-field { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.board-centre, .board-corner { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
+.board-centre { top: var(--board-mid); left: 50%; }
+.board-corner.tr, .board-corner.br { left: 100%; }
+.board-corner.bl, .board-corner.br { top: 100%; }
+.board-slot, .board-part { position: absolute; }
+.board-part { display: block; }
+/* a widget lifts under the finger; the one that hangs swells from its hook */
+.board-press { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 100%; transition: scale var(--dur-fast) ease-out, translate var(--dur-fast) ease-out; }
+.board-press[data-hangs] { transform-origin: 50% 0; }
+.board-press[data-pressed] { scale: 1.06; translate: 0 -2px; transition-duration: var(--dur-instant); }
+.board-press[data-hangs][data-pressed] { translate: none; }
+.board-spark { opacity: 0.9; transition: opacity var(--dur-fast) linear; }
+[data-resting] .board-spark { opacity: 0.35; }
+@media (prefers-reduced-motion: reduce) {
+  .board-press[data-pressed] { scale: none; translate: none; }
+  .board-press, .board-spark { transition: none; }
+}
+
+@media (prefers-contrast: more) {
+  .board-host { display: none; }
+  [data-board] .felt { background: var(--felt-3); }
+}
+@media (forced-colors: active) {
+  .board-host { display: none; }
+}
+
+/* The Collection's boards (BoardStage.tsx): the phone table's frame drawn small. */
+.board-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  width: 844px;
+  height: 390px;
+  transform-origin: 0 0;
+  --board-mid: 150px;
+}
+.board-frame .table-emblem { top: var(--board-mid); font-size: 48px; }
+.board-strip { position: relative; display: block; width: 0; height: 92px; }
+.board-strip > .board-frame { top: 46px; }
+.board-stage {
+  padding: 0;
+  overflow: hidden;
+  aspect-ratio: var(--board-window);
+}
+/* the foot of the stage: a board's widgets are at its top */
+.board-view { top: auto; bottom: 12px; }
+.board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.board-tap:focus-visible { outline: 2px solid var(--gold); border-radius: var(--r-s); }
+.coll-tabs { margin: 8px 16px 12px; }
+.coll-tile-stage:has(.board-strip) { padding: 0; overflow: hidden; }

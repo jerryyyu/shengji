@@ -44,10 +44,14 @@ import { useFirstGameHint } from "./useFirstGameHint";
 import { Portrait } from "../companion/Companion";
 import { useCollection } from "../companion/feature";
 import TableCompanions from "../companion/TableCompanions";
+import { boardProps } from "../boards/tokens";
+import { useBoard } from "../boards/use";
 import type { SharedMoves } from "../companion/TableCompanions";
 
 // the debug overlay loads on its first open, so a player's page never carries it
 const XrayPanel = lazy(() => import("./XrayPanel"));
+// a board's art and widgets load only at a table drawn on one
+const TableBoard = lazy(() => import("../boards/TableBoard"));
 
 /** The declare window's full length, for the countdown ring (server.py DECLARE_GRACE). */
 const DECLARE_WINDOW_SECS = 5;
@@ -372,6 +376,7 @@ function TableContent({ state }: { state: GameState }) {
   const lastLive = useRef<{ receipt: Receipt; levels: [string, string] } | null>(null);
   if (state.round_result === null) lastLive.current = receipt ? { receipt, levels: state.levels } : null;
   const liveHere = lastLive.current !== null && sameSocket(lastLive.current.receipt, receipt);
+  const board = useBoard();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [shownLastTrick, setShownLastTrick] = useState<LastTrick | null>(null);
   // Hidden debug overlay — only reachable when localStorage["shengji.debug"]
@@ -768,10 +773,11 @@ function TableContent({ state }: { state: GameState }) {
   }
 
   return (
-    <div className={`table-screen phase-${state.phase}${showingLast ? " showing-last" : ""}${isYourTurnCue(state) ? " my-turn" : ""}`}>
+    <div className={`table-screen phase-${state.phase}${showingLast ? " showing-last" : ""}${isYourTurnCue(state) ? " my-turn" : ""}`} {...boardProps(board)}>
       <Hud state={state} />
       <PopLayer />
       <div className="felt">
+        {board.drawn.kind === "art" ? <Suspense fallback={null}><TableBoard board={board} state={state} /></Suspense> : null}
         <TableCompanions state={state} shared={shared} onShare={(m) => conn.send(m)} />
         {opponents.map((p) => (
           <OpponentPanel key={p.seat} player={p} state={state} />

@@ -1,0 +1,230 @@
+// A board at a live table: when its widgets take taps, which moments of the
+// game they answer, and that a tap is taken only from bare felt.
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GameState } from "../protocol";
+import { NEWYEAR } from "./art/palettes";
+import standIn from "./art/standIn";
+import TableBoard from "./TableBoard";
+import { cueOf, widgetsOn } from "./moments";
+import { parseBoard } from "./registry";
+import { boardProps } from "./tokens";
+
+const PLAYERS = [0, 1, 2, 3].map((seat) => ({ seat, name: `P${seat}`, is_bot: seat % 2 === 1, team: seat % 2 }));
+const game = (over: object = {}) => ({ room: "AB", you: 0, phase: "play", turn: 1, banker: 1, passed: [], players: PLAYERS,
+  last_trick: null, tricks_done: 3, round_result: null, ...over }) as unknown as GameState;
+
+describe("when widgets take taps", () => {
+  it.each([
+    ["another seat's turn", {}, true], ["your turn", { turn: 0 }, false],
+    ["the deal", { phase: "deal", turn: null }, false], ["the round's result", { phase: "round_end", turn: null }, false],
+    ["a declaration waiting on you", { phase: "declare", turn: null }, false],
+    ["the declaration once you passed", { phase: "declare", turn: null, passed: [0] }, true],
+    ["your bury", { phase: "bury", turn: null, banker: 0 }, false], ["another's bury", { phase: "bury", turn: 1 }, true],
+  ])("%s", (_, over, on) => expect(widgetsOn(game(over), false)).toBe(on));
+
+  it("a watcher has no turn", () => {
+    expect(widgetsOn(game({ turn: 0 }), true)).toBe(true);
+    expect(widgetsOn(game({ phase: "round_end" }), true)).toBe(false);
+  });
+});
+
+describe("the moments a widget answers", () => {
+  const trick = (winner: number, points: number) => game({ tricks_done: 4, last_trick: { winner, points, leader: 0, plays: [] } });
+  it("a trick of 20 your team took, and no other", () => {
+    expect(cueOf(trick(2, 20), game())).toBe("trick20");
+    expect(cueOf(trick(1, 20), game())).toBeNull();
+    expect(cueOf(trick(2, 15), game())).toBeNull();
+    expect(cueOf(trick(2, 20), trick(2, 20))).toBeNull();
+  });
+
+  it("a round won as its result closes, in place of the new deal; another deal is a deal", () => {
+    const end = (winner_team: number) => game({ phase: "round_end", round_result: { winner_team } });
+    const deal = game({ phase: "deal" });
+    expect(cueOf(end(0), game())).toBeNull();
+    expect(cueOf(deal, end(0))).toBe("won");
+    expect(cueOf(deal, end(1))).toBe("deal");
+    expect(cueOf(deal, game({ phase: "lobby" }))).toBe("deal");
+    expect(cueOf(deal, null)).toBeNull();
+    expect(cueOf(deal, game({ room: "CD", phase: "round_end" }))).toBeNull();
+  });
+});
+
+describe("a tap on the felt", () => {
+  let host: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  const rect = (x: number, y: number, w: number, h: number) => ({ left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, x, y }) as DOMRect;
+  const RECTS: [string, [number, number, number, number]][] = [
+    ['[data-slot="R"]', [715, 60, 52, 52]], ['[data-slot="E"]', [577, 7, 44, 76]], [".felt", [0, 0, 844, 390]]];
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const found = RECTS.find(([sel]) => this.matches(sel));
+      return found ? rect(...found[1]) : rect(0, 0, 0, 0);
+    });
+    for (const [name, v] of [["offsetWidth", 844], ["offsetHeight", 390]] as const) {
+      vi.spyOn(HTMLElement.prototype, name, "get").mockReturnValue(v);
+    }
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  });
+  const board = parseBoard("newyear");
+  const draw = async (state: GameState) => {
+    await act(async () => {
+      root.render(<div className="table-screen" {...boardProps(board)}><div className="felt"><TableBoard board={board} state={state} />
+        <button type="button" className="over" /></div></div>);
+    });
+    await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
+  };
+  /** Whether a tap at (x, y) on `sel` was the widget's. */
+  const taken = (sel: string, x: number, y: number) => {
+    const e = new MouseEvent("click", { bubbles: true, cancelable: true, clientX: x, clientY: y });
+    host.querySelector(sel)!.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+
+  it("is the widget's inside its touch area, and the felt's or a control's anywhere else", async () => {
+    await draw(game());
+    expect(taken(".felt", 741, 86)).toBe(true);
+    expect(taken(".felt", 713, 86)).toBe(true);          // the area reaches past the drawing
+    expect(taken(".felt", 700, 86)).toBe(false);
+    expect(taken(".over", 741, 86)).toBe(false);         // a control over it wins
+  });
+
+  describe("New Year's firecrackers", () => {
+    const show = (state: GameState) => act(() => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={board} state={state} /></div></div>);
+    });
+    /** Follows the wheel, the one part at the centre with parts of its own: when each turn starts, from now. */
+    const follow = () => {
+      vi.useFakeTimers();
+      const from = Date.now();
+      const turns: number[] = [];
+      const wheel = [...host.querySelectorAll<HTMLElement>(".board-centre > .board-part")].find((el) => el.querySelector(".board-part"))!;
+      wheel.animate = (() => { turns.push(Date.now() - from); return { cancel: () => {} }; }) as unknown as typeof wheel.animate;
+      return turns;
+    };
+    const unlit = () => [...host.querySelectorAll<HTMLElement>('[data-slot="R"] .board-part')].filter((el) => el.style.opacity === "0").length;
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("set the wheel turning once as the last spark lands, dark as it is", async () => {
+      await draw(game());
+      const turns = follow();
+      expect(taken(".felt", 599, 45)).toBe(true);
+      vi.advanceTimersByTime(20_000);
+      expect([turns, unlit()]).toEqual([[1212], 3]);
+    });
+
+    it("turn it lit where the lanterns are lit", async () => {
+      await draw(game());
+      const turns = follow();
+      taken(".felt", 741, 86);
+      vi.advanceTimersByTime(5000);
+      taken(".felt", 599, 45);
+      vi.advanceTimersByTime(20_000);
+      expect([turns, unlit()]).toEqual([[6212], 0]);
+    });
+
+    it("on a round won, pop, wait for the lanterns to light the middle and not the props, then turn it once, lit", async () => {
+      await draw(game({ phase: "round_end", round_result: { winner_team: 0 } }));
+      const turns = follow();
+      show(game({ phase: "deal" }));
+      vi.advanceTimersByTime(1699);
+      expect([turns, unlit()]).toEqual([[], 0]);
+      vi.advanceTimersByTime(20_000);
+      expect([turns, unlit()]).toEqual([[1700], 0]);
+    });
+  });
+
+  it("lifts the widget while the finger is down, and three taps are enough to lose its spark", async () => {
+    localStorage.clear();
+    await draw(game());
+    const press = () => host.querySelector('[data-slot="R"] .board-press')!.hasAttribute("data-pressed");
+    const down = (x: number, y: number) => host.querySelector(".felt")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: x, clientY: y }));
+    const up = () => document.dispatchEvent(new Event("pointerup"));
+    const sparks = () => [...host.querySelectorAll<HTMLElement>(".board-spark")].map((e) => e.parentElement!.dataset.slot).sort();
+    down(600, 200);
+    expect(press()).toBe(false);
+    down(741, 86);
+    expect(press()).toBe(true);
+    up();
+    expect(press()).toBe(false);
+    expect(sparks()).toEqual(["E", "R"]);
+    const clock = vi.spyOn(Date, "now");
+    for (let n = 1; n <= 3; n++) {
+      act(() => { taken(".felt", 741, 86); });
+      expect(sparks()).toEqual(n < 3 ? ["E", "R"] : ["E"]);
+      // the act ends at once on a hidden page, and its cooldown with the clock
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      clock.mockReturnValue(9e12 + n * 10_000);
+    }
+  });
+
+  /** The board only the tests draw: a globe that fills in steps, and a tree to poke. */
+  const standInBoard = { ...parseBoard("koi"), drawn: { kind: "art", tokens: NEWYEAR, load: async () => ({ default: standIn }) } } as const;
+
+  it.each([["raises it by two", {}, 2], ["is dropped when your turn comes", { turn: 0 }, 1], ["is dropped when the phase changes", { phase: "bury" }, 1]])("a second quick shake of the globe %s", async (_, over, level) => {
+    RECTS.push(['[data-slot="F"]', [700, 225, 44, 36]]);
+    const show = (state: GameState) => act(async () => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={standInBoard} state={state} /></div></div>);
+    });
+    const empty = () => [...host.querySelectorAll<HTMLElement>(".board-centre .board-part")].filter((el) => el.style.opacity === "0").length;
+    await show(game());
+    await vi.waitFor(() => expect(host.querySelector('[data-slot="F"]')).not.toBeNull());
+    vi.useFakeTimers();
+    const before = empty();
+    expect([taken(".felt", 722, 243), taken(".felt", 722, 243)]).toEqual([true, true]);
+    await show(game(over));
+    vi.advanceTimersByTime(10_000);
+    expect(before - empty()).toBe(level);
+    vi.useRealTimers();
+    RECTS.pop();
+  });
+
+  it("a prop is poked where no widget or companion takes the tap, and only while widgets do", async () => {
+    const show = (state: GameState, companion: boolean) => act(async () => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={standInBoard} state={state} />
+        {companion ? <div className="tc-walk" /> : null}</div></div>);
+    });
+    const at: Record<string, [number, number, number, number]> = { '[data-window="window-br"]': [526, 216, 48, 48], ".tc-walk": [530, 220, 44, 44], '[data-slot="F"]': [0, 0, 1, 1] };
+    for (const [sel, box] of Object.entries(at)) RECTS.push([sel, box]);
+    await show(game(), false);
+    await vi.waitFor(() => expect(host.querySelector('[data-window="window-br"]')).not.toBeNull());
+    const sway = vi.fn(() => ({ cancel: () => {} }));
+    for (const el of host.querySelectorAll<HTMLElement>(".board-part")) el.animate = sway as unknown as typeof el.animate;
+    await show(game({ turn: 0 }), false);
+    expect(taken(".felt", 550, 240)).toBe(false);
+    await show(game(), true);
+    expect([taken(".felt", 550, 240), sway.mock.calls.length]).toEqual([false, 0]);
+    await show(game(), false);
+    expect([taken(".felt", 400, 240), taken(".felt", 550, 240), sway.mock.calls.length]).toEqual([false, true, 2]);
+    // a widget over the same spot is answered in its place
+    RECTS.unshift(['[data-slot="R"]', [530, 220, 52, 52]]);
+    sway.mockClear();
+    expect(taken(".felt", 550, 240)).toBe(true);
+    expect(sway.mock.contexts.every((el) => (el as unknown as HTMLElement).closest('[data-window]') === null)).toBe(true);
+    expect(sway).toHaveBeenCalled();
+    RECTS.splice(0, 1);
+    RECTS.splice(-3);
+  });
+
+  it("is the felt's on your turn", async () => {
+    await draw(game({ turn: 0 }));
+    expect(taken(".felt", 741, 86)).toBe(false);
+    expect(host.querySelector(".board")!.hasAttribute("data-resting")).toBe(true);
+  });
+
+  it("the board is decoration: no name, no tab stop, and Classic adds nothing to the table", async () => {
+    await draw(game());
+    expect(host.querySelector(".board")!.getAttribute("aria-hidden")).toBe("true");
+    expect(host.querySelectorAll(".board button, .board [tabindex]")).toHaveLength(0);
+    expect(boardProps(parseBoard("classic"))).toEqual({});
+  });
+});

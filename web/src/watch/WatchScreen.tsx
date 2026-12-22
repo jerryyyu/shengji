@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { GameState, HandCard, LastTrick, RoundResult } from "../protocol";
 import { buildReplay } from "../replay/reducer";
 import type { Replay, RoundEndRecord } from "../replay/reducer";
@@ -27,8 +27,12 @@ import { watch } from "./store";
 import { watchUsage } from "./usage";
 import type { WatchBy } from "../telemetry";
 import TableCompanions, { CHEER_POINTS } from "../companion/TableCompanions";
+import { boardProps } from "../boards/tokens";
+import { useBoard } from "../boards/use";
 import { PopLayer, usePopLayer } from "../popLayer";
 import "./watch.css";
+
+const TableBoard = lazy(() => import("../boards/TableBoard"));
 
 /** How often a caught-up watcher asks whether the round in play finished. */
 export const FOLLOW_MS = 15000;
@@ -257,6 +261,7 @@ export default function WatchScreen({ mode, ladder }: {
   // what a waiting reply says now: the round in play, and the code Take a seat joins
   const [live, setLive] = useState<{ round: number | null; code: string | null; watchers?: number | undefined }>({ round: null, code: null });
   const root = useRef<HTMLDivElement>(null);
+  const board = useBoard();
   const handRects = useRef<HandRects>(new Map());
 
   const dropNext = () => {
@@ -568,7 +573,7 @@ export default function WatchScreen({ mode, ladder }: {
   const seatLabel = doc.mode === "ranked" || !live.code ? t("home.play") : t("watch.takeSeat");
 
   return (
-    <div ref={root} className="table-screen watch-screen phase-play">
+    <div ref={root} className="table-screen watch-screen phase-play" {...boardProps(board)}>
       <div className="hud watch-hud">
         <div className="hud-bar">
           <div className="hud-group" />
@@ -612,6 +617,7 @@ export default function WatchScreen({ mode, ladder }: {
       </div>
       <PopLayer />
       <div className="felt">
+        {board.drawn.kind === "art" ? <Suspense fallback={null}><TableBoard board={board} state={state} watching /></Suspense> : null}
         <TableCompanions key={doc.table} state={state} watch={{ quiet: jumped, fast: speed === 2, cardShown, cheer: big }} />
         {opponents.map((p) => (
           <div key={p.seat} className="watch-seat" onClick={() => setSeat(p.seat)}>

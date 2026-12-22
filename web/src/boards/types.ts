@@ -1,0 +1,225 @@
+// What a table board is made of. A board is data: its entry in
+// `registry.ts` and one art module (`BoardArt`) loaded when it is drawn.
+// Every drawing is a picture address (an imported .svg, or `drawing.ts`'s
+// `svg`), so no board carries markup or code into the page.
+//
+// Units are the board's own: px on the 844 x 390 phone table, scaled up
+// together on a tablet or desktop.
+
+export interface Names { en: string; zh: string; hant: string }
+
+/** `free`; `sold`, one App Store product (`productOf`); or `soon`, listed
+ *  as Coming soon and never put in use. */
+export type Sale = "free" | "sold" | "soon";
+
+/** The colours a board gives the table; one it leaves out stays Classic's. */
+export interface BoardTokens {
+  /** The mat's radial gradient, centre to edge; the last is the page's ground too. */
+  mat: readonly [string, string, string];
+  /** `r, g, b` under every pill and tag on the table. */
+  ink: string;
+  /** The header and seat pills' opacity. */
+  pillAlpha?: number;
+  /** Secondary text drawn straight on the mat. */
+  textDim?: string;
+  /** CSS background layers over the mat's gradient. */
+  surface?: string;
+  /** The colour of the shade round the mat's edge. */
+  vignette?: string;
+  /** The ground of the LEAD tag, which may sit on centre art. */
+  tag?: string;
+  /** The 升级 emblem's colour; `transparent` where centre art takes its place. */
+  emblem?: string;
+  /** Card back: top, bottom, border. */
+  cardBack?: readonly [string, string, string];
+  /** A CSS background drawn 64 x 58 behind every companion, where one could match the mat. */
+  companionLight?: string;
+}
+
+/** x, y, width, height. */
+export type Box = readonly [number, number, number, number];
+
+/** A free window beside the trick cross, by its corner of the table. */
+export type WindowId = "window-tl" | "window-tr" | "window-bl" | "window-br";
+
+/** A still drawing under the cards. Its box is measured from its anchor:
+ *  `centre` is the middle of the trick cross; `tl` to `br` are the corners of
+ *  the centre art zone (518 x 218 on the phone table); `zone` ignores
+ *  the box and covers that zone. The four `window-` anchors stand between the
+ *  seats, where no play, tag or seat reaches a prop within `WINDOW_R` of one
+ *  (`slots.ts`): a prop is drawn about its own middle, (0, 0). */
+export interface Still {
+  at: "centre" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
+  box: Box;
+  src: string;
+  opacity?: number;
+  /** Only for one in a window: what a tap on it does. */
+  poke?: Poke;
+}
+
+/** One short move of a window's prop, where it stands, when it is tapped. A
+ *  widget or a companion under the same finger is answered first. */
+export interface Poke {
+  /** Spoken in the Collection; never drawn. */
+  names: Names;
+  /** The area a tap may land in, about the window's middle. */
+  hit: readonly [number, number];
+  /** The point the picture turns and scales about, in its box's own frame; its middle by default. */
+  origin?: readonly [number, number];
+  /** Drawn over the picture and moving with it. */
+  parts?: readonly Part[];
+  /** How the parts rest. */
+  pose?: Pose;
+  /** Its rows name `prop`, the whole picture, or one of `parts`. */
+  act: Omit<Act, "rows"> & { rows: Readonly<Record<string, readonly Row[]>> };
+}
+
+/** A spot on a board that takes a tap: a widget's slot, or a window with a prop to poke. */
+export type TapId = SlotId | WindowId;
+
+/** Where a widget sits: the top edge, the upper right corner, the floor at
+ *  the right, the left wall (`slots.ts` holds their places). */
+export type SlotId = "E" | "R" | "F" | "L";
+
+/** A place for a widget, in board units: across from a safe edge or from the
+ *  middle of the trick cross, and down from the felt's top. */
+export interface Spot {
+  /** What its middle's `x` is measured from: in from that side's safe edge, or
+   *  to the right of the cross's middle, which holds it beside the centre art at every width. */
+  side: "left" | "right" | "centre";
+  x: number;
+  /** For one placed from the cross's middle: how far in from the right safe
+   *  edge its own right side always stays, on a table too narrow for `x`. */
+  inFrom?: number;
+  /** Its middle, from the felt's top. */
+  y: number;
+  /** The drawing's width and height, and the area a tap may land in, about the same middle. */
+  draw: readonly [number, number];
+  hit: readonly [number, number];
+  /** The middle of the spark that says it can be tapped, in the drawing. */
+  spark: readonly [number, number];
+  /** Companions walk round it; the others are low or on the wall, and one may stand before them. */
+  solid: boolean;
+}
+
+/** The table as drawn, in board units, measured from the widget's slot box. */
+export interface Place {
+  /** The felt's top left corner and size. */
+  felt: Box;
+  /** The middle of the trick cross. */
+  centre: readonly [number, number];
+}
+
+/** One moving part. `box` is in its slot's px, or with `at: "centre"` px from
+ *  the middle of the trick cross. A part inside another moves with it, its
+ *  box still measured from the same corner. */
+export interface Part {
+  id: string;
+  box: Box;
+  /** The point it turns and scales about, in the box's own frame; its middle by default. */
+  origin?: readonly [number, number];
+  at?: "centre";
+  src?: string;
+  parts?: readonly Part[];
+}
+
+/** One moment of a part: the time in ms, then a CSS `transform` and an
+ *  `opacity`, null where the moment leaves it alone. Nothing else animates. */
+export type Row = readonly [ms: number, transform: string | null, opacity?: number | null];
+export type Rows = readonly Row[] | ((at: Place) => readonly Row[]);
+
+/** A part's still look; a part not named is untransformed and opaque. */
+export type Pose = Readonly<Record<string, { transform?: string; opacity?: number }>>;
+
+/** One animation of a widget. */
+export interface Act {
+  /** When it is over and the next tap or cue is answered. A part whose rows
+   *  run on past it plays them out behind whatever comes next, and an act that
+   *  moves that part takes it from as bright as it is. */
+  ms: number;
+  /** Between one row and the next; `ease-in-out` by default. */
+  ease?: string;
+  rows: Readonly<Record<string, Rows>>;
+  /** Under Reduce Motion: the pose held for a moment in place of the move
+   *  (none: the widget goes straight to its next state). */
+  still?: { pose: Pose; ms: number };
+}
+
+/** What a widget answers. `won`: your team won the round, once its result
+ *  has closed; `trick20`: your team took a trick worth 20 or more; `deal`: a
+ *  new hand is being dealt; `sparked`: another widget of the board set it off
+ *  (`Step.sparks`). */
+export type Cue = "tap" | "won" | "trick20" | "deal" | "sparked";
+
+/** The act played and the state after it. */
+export interface Answer { act: string; to: string }
+/** Something a widget sets off partway through an act: another widget, or a
+ *  fixture, which answers in the state it is in (one with nothing to answer
+ *  stays as it is) and sets off no other. */
+export interface Spark {
+  to: SlotId | FixtureId;
+  /** Ms into the act, or how to tell from where the middle of that thing
+   *  stands, in board units from this widget's slot box. */
+  at: number | ((middle: readonly [number, number], place: Place) => number);
+}
+export interface Step extends Answer { sparks?: readonly Spark[] }
+
+/** A still state and what it answers each cue with. */
+export interface WidgetState {
+  pose: Pose;
+  on: Partial<Record<Exclude<Cue, "sparked">, Step>> & { sparked?: Answer };
+}
+
+export interface Widget {
+  slot: SlotId;
+  /** Where this board's drawing needs a place or size of its own; the slot's otherwise. */
+  spot?: Spot;
+  /** Spoken in the Collection; never drawn. */
+  names: Names;
+  still?: string;
+  parts: readonly Part[];
+  /** The state at a new table. */
+  start: string;
+  /** Its state at a new table in Spring Festival, which a new deal then leaves alone. */
+  festive?: string;
+  states: Readonly<Record<string, WidgetState>>;
+  acts: Readonly<Record<string, Act>>;
+  /** Ms after an act ends before the next tap is answered. */
+  cooldown: number;
+  /** For one that fills in steps: a tap made too soon is kept and played next,
+   *  so quick taps each count. Left out, it is ignored: a double tap must not
+   *  switch something on and off again. */
+  keepsTap?: boolean;
+}
+
+export type FixtureId = `fixture-${string}`;
+/** A small thing on the board with a state of its own that widgets change, as
+ *  they play: a lily pad whose flower is open or closed. It takes no tap. It
+ *  answers `sparked`; one that comes mid-act waits, one at most. */
+export interface Fixture extends Pick<Widget, "start" | "states" | "acts"> {
+  id: FixtureId;
+  /** What its parts' boxes are measured from. */
+  at: "centre" | "tl" | "tr" | "bl" | "br";
+  parts: readonly Part[];
+}
+
+export interface BoardArt {
+  still: readonly Still[];
+  /** Drawn over the still art and under every widget. */
+  fixtures?: readonly Fixture[];
+  widgets: readonly Widget[];
+}
+
+/** How a board is drawn: `table`, the table as it is, nothing added;
+ *  `undrawn`, no art yet, so it is never drawn, sold or put in use; `art`. */
+export type Drawn =
+  | { kind: "table" }
+  | { kind: "undrawn" }
+  | { kind: "art"; tokens: BoardTokens; load: () => Promise<{ default: BoardArt }> };
+
+export interface Board {
+  id: string;
+  sale: Sale;
+  names: Names;
+  drawn: Drawn;
+}

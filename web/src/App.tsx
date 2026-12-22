@@ -41,7 +41,7 @@ import QueueLayer from "./queue/QueueLayer";
 import { queue, useQueue } from "./queue/store";
 import type { QueueView } from "./queue/store";
 import { queueLeaveContext } from "./queue/tableModel";
-import { firstJoinerText } from "./queue/tableText";
+import { firstJoinerText, panelKind } from "./queue/tableText";
 import { offlineGame, startName } from "./components/offlineGame";
 import { codes, useCodes } from "./codeJoin";
 import { isZh, t, tIn, useLocale } from "./i18n";
@@ -50,6 +50,8 @@ import { MESSAGES } from "./i18n/messages";
 import { useNearbyHostLeft, useNearbyUi } from "./nearbyGate";
 import { setSeatSafe, startReloadGate } from "./reloadGate";
 import { rounds } from "./roundTelemetry";
+import { countScreenshots, screenshotScreen } from "./screenshots";
+import { boardUsage } from "./boards/usage";
 import { companionUsage } from "./companion/usage";
 import WatchScreen from "./watch/WatchScreen";
 import { watch, useWatching } from "./watch/store";
@@ -332,8 +334,16 @@ export default function App() {
   const inRoom = room !== null || game !== null;
   // every state and room frame, shown or not, for the round telemetry
   useEffect(() => { rounds.noteRoom(room); }, [room]);
-  useEffect(() => { rounds.observe(game); companionUsage.observe(game); }, [game]);
+  useEffect(() => { rounds.observe(game); companionUsage.observe(game); boardUsage.observe(game); }, [game]);
   const q = useQueue();
+  // the screen a screenshot taken now would show, for the iOS app's count
+  const shown = screenshotScreen({
+    info: infoRoute !== null, howto: howtoRoute !== null, games: gamesRoute, home: homeRoute,
+    watching: watchShown, game, waiting: room !== null || panelKind(q) !== "play",
+  });
+  const shownRef = useRef(shown);
+  useEffect(() => { shownRef.current = shown; }, [shown]);
+  useEffect(() => countScreenshots(() => shownRef.current), []);
   const account = useAuth();
   // A sign-in config read that failed is asked again when the socket opens
   // and when the app comes back to the foreground: once per event, never in

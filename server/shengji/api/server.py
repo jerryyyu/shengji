@@ -34,8 +34,9 @@ from ..engine.legal import IllegalPlay
 from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from ..ladder.house import HOUSE_POLICIES
+from ..ladder.pages import ladder_page
 from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, saved_games, spectate, support, tables, telemetry
-from .web_assets import accepted_encodings, ladder_page
+from .web_assets import accepted_encodings
 from .model_serving import run_model_search
 from .table_view import CardForm, round_core
 from .table_view import trick_json as trick_json
@@ -5007,7 +5008,7 @@ class WebFiles(StaticFiles):
         if ladder and scope["method"] in ("GET", "HEAD"):
             if ladder_routes.LADDER is None:
                 return Response(status_code=404, headers={"Cache-Control": "no-store"})
-            return ladder_page(Path(self.directory) / ("ladder.html" if board else "index.html"), path)
+            return await ladder_page(ladder_routes.LADDER, Path(self.directory) / ("ladder.html" if board else "index.html"), path)
         if path.startswith("assets/"):
             response = await self._precompressed(path, scope)
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"

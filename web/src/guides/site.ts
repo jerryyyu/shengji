@@ -17,9 +17,11 @@ import { HOWTO_CSS, hasHowto, trustBlock } from "./howto.ts";
 import { SITE_ORIGIN } from "../siteOrigin.ts";
 import { CALCULATOR_SLUG, calculatorHtml } from "./calculator.ts";
 import { esc, resetIds, type Lang } from "./cards.ts";
+import { COPY_CSS, copyPageButton, copyScript, pageMarkdown, withCodeCopy } from "./copyPage.ts";
 import { PUZZLE_CSS, PUZZLE_HUB, favouredOptions, neutralTitle, puzzleBody, puzzleHubHtml, puzzleScript } from "./puzzle.ts";
 import { GuideError, SECTIONS, parseFrontMatter, plain, render, type FrontMatter, type Heading, type Section } from "./markdown.ts";
 import { RULES_PATHS, SITE_CSS, sideToc, siteFooter, siteHeader } from "../site/pages.ts";
+import { tocScript } from "../site/tocCurrent.ts";
 import { TOK } from "../tokens.ts";
 
 export interface Source {
@@ -30,6 +32,8 @@ export interface Source {
 
 export interface Guide {
   meta: FrontMatter;
+  /** The source below its front matter. */
+  source: string;
   html: string;
   headings: Heading[];
 }
@@ -38,6 +42,8 @@ export interface Guide {
 const IMAGE = `${SITE_ORIGIN}/og/preview.jpg`;
 const IMAGE_ALT = "Four cards on a green card table: the ace of spades led and the big joker glowing gold as it wins the trick.";
 const SITE_NAME = "Sheng Ji 升级";
+/** The byline of a guide the site signs itself, rather than a person. */
+export const SITE_AUTHOR = "Sheng Ji";
 /** Safari's Smart App Banner, the same tag web/index.html carries. */
 const APP_STORE_SMART_BANNER = `app-id=${/id(\d+)$/.exec(APP_STORE_URL)![1]}`;
 
@@ -74,7 +80,7 @@ const T = {
     hubH1: "Sheng Ji guides",
     hubSub: "How to play Sheng Ji (升级, Tractor), and how to play it well. Each guide covers one part of the game, with real hands.",
     hubDescription: "Learn Tractor (升级) from one real hand, then the details: declaring trump, burying the kitty, pairs and throws, a score calculator and five hard decisions.",
-    sections: { learn: "Learn the game", better: "Play better", tough: "Toughest decisions", games: "Other card games" },
+    sections: { learn: "Learn the game", better: "Play better", tough: "Toughest decisions", bots: "Build a bot", games: "Other card games" },
     updated: "Updated",
     by: "By ",
     sep: " · ",
@@ -89,7 +95,7 @@ const T = {
     hubH1: "升级攻略",
     hubSub: "升级（拖拉机）怎么打、怎么打好。每篇讲一个环节，用真实的牌例说明。",
     hubDescription: "升级（拖拉机、八十分）从入门到进阶：一局完整牌例讲规则，亮主、埋底、拖拉机和甩牌、计分升级怎么算，还有 5 道难题。可在浏览器或 iPhone 免费玩。",
-    sections: { learn: "学会规则", better: "打得更好", tough: "难题精选", games: "其他纸牌游戏" },
+    sections: { learn: "学会规则", better: "打得更好", tough: "难题精选", bots: "写机器人", games: "其他纸牌游戏" },
     updated: "更新于",
     by: "作者：",
     sep: " · ",
@@ -104,7 +110,7 @@ const T = {
     hubH1: "升級攻略",
     hubSub: "升級（拖拉機）怎麼打、怎麼打好。每篇講一個環節，用真實的牌例說明。",
     hubDescription: "升級（拖拉機、八十分）從入門到進階：一局完整牌例講規則，亮主、埋底、拖拉機和甩牌、計分升級怎麼算，還有 5 道難題。可在瀏覽器或 iPhone 免費玩。",
-    sections: { learn: "學會規則", better: "打得更好", tough: "難題精選", games: "其他紙牌遊戲" },
+    sections: { learn: "學會規則", better: "打得更好", tough: "難題精選", bots: "寫機器人", games: "其他紙牌遊戲" },
     updated: "更新於",
     by: "作者：",
     sep: " · ",
@@ -160,6 +166,23 @@ ${SITE_CSS}
   .toc ol { margin: 0 0 12px; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
   .toc li { margin: 2px 0; break-inside: avoid; }
 ${APP_CARD_CSS}`;
+
+/** Code in a well that scrolls sideways, on the pages that show any; the
+ *  look is the Build a bot page's (ladder.css). */
+const CODE_CSS = `
+  .prose pre.code { box-sizing: border-box; margin: 12px 0; padding: 12px 14px; overflow-x: auto; border: 1px solid var(--edge); border-radius: var(--r-m); background: var(--well); }
+  .prose pre.code code { font-size: var(--fs-13); line-height: 1.55; white-space: pre; }
+`;
+
+const codeCss = (html: string) => (html.includes('<pre class="code">') ? CODE_CSS : "");
+
+/** The parts a guide with `copy: yes` adds: the button under its byline, a
+ *  Copy on each code block, and their look and script. */
+function copyParts({ meta, html }: Guide): { button: string; html: string; css: string; script: string } {
+  if (!meta.copy) return { button: "", html, css: "", script: "" };
+  const { lang } = meta;
+  return { button: copyPageButton(lang, guidePath(lang, meta.slug)), html: withCodeCopy(lang, html), css: COPY_CSS, script: copyScript(lang) };
+}
 
 function head(opts: {
   lang: Lang; title: string; description: string; url: string; alternates: readonly (readonly [string, string])[];
@@ -309,6 +332,11 @@ function interactiveBody(body: string, { slug, lang }: FrontMatter): string {
   return `<style>${css}${examples ? EXAMPLE_CSS : ""}</style>\n${cardDefs()}\n${body}\n<script>${interactiveScript(lang)}${examples ? EXAMPLE_JS : ""}</script>`;
 }
 
+function authorLd(name: string): unknown {
+  return name === SITE_AUTHOR
+    ? { "@type": "Organization", name: SITE_NAME, url: `${SITE_ORIGIN}/` } : { "@type": "Person", name };
+}
+
 export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   const { meta } = guide;
   const lang = meta.lang;
@@ -329,7 +357,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
       image: IMAGE,
       dateModified: meta.updated,
       datePublished: meta.published,
-      author: { "@type": "Person", name: meta.author },
+      author: authorLd(meta.author),
       publisher: { "@type": "Organization", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
       about: meta.about
         ? { "@type": "Thing", name: meta.about }
@@ -370,7 +398,8 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   const refs = puzzles.map((g) => ({ slug: g.meta.slug, href: guidePath(lang, g.meta.slug), favoured: favouredOptions(g.meta) }));
   const puzzleAt = puzzles.indexOf(guide);
   const puzzleTools = `<style>${PUZZLE_CSS}</style>\n`;
-  let body = guide.html;
+  const copy = copyParts(guide);
+  let body = copy.html;
   // a puzzle's title and lede give the answer away, so its script swaps them
   // for a neutral title until a pick (puzzle.ts); the static HTML keeps both
   const neutral = puzzleAt >= 0 ? esc(neutralTitle(meta, guide.headings)) : "";
@@ -400,6 +429,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   return `${head({
     lang, title: seoTitle ?? title, description, url, alternates: alternateLinks(meta.langs, meta.slug),
     ogTitle: seoTitle ?? title, ogType: "article", ld: { "@context": "https://schema.org", "@graph": graph },
+    css: codeCss(guide.html) + copy.css,
   })}
 <body class="site">
 ${frameTop(lang, false)}
@@ -409,7 +439,7 @@ ${side}
 <h1 class="large-title long"${titleAttrs}>${esc(title).replaceAll("Sheng Ji", "Sheng&nbsp;Ji")}</h1>
 <p class="lead"${ledeAttrs}>${esc(description)}</p>
 <p class="byline">${t.by}${esc(meta.author)}${t.sep}${t.updated} ${meta.updated}</p>
-${meta.slug === CALCULATOR_SLUG ? `${calculatorHtml(lang)}\n` : ""}${body}
+${copy.button}${meta.slug === CALCULATOR_SLUG ? `${calculatorHtml(lang)}\n` : ""}${body}
 </article>
 <h2 class="grp-head">${t.related}</h2>
 <ul class="grp">
@@ -419,7 +449,7 @@ ${row("/ladder", t.ladderText)}
 </ul>
 ${pageCta}${frameFoot(lang, meta.langs, meta.slug)}
 </main>
-</body>
+${copy.script}${tocScript(side)}</body>
 </html>
 `;
 }
@@ -507,6 +537,7 @@ function rulesPage(lang: Lang, src: Source): string {
     },
     faqLd(lang, url, src.path, headings),
   ];
+  const side = sideToc(lang, headings.filter((h) => h.level === 2).map((h) => [h.id, esc(plain(h.text))] as const));
   const withCard = beforeH2(html, RULES_QUICK_SECTIONS, appCard(lang, `rules-${lang}-top`));
   return `${head({
     lang, title: plain(meta.seotitle ?? meta.title), description, url, alternates: alternatesOf(LANGS, (l) => RULES_PATHS[l]),
@@ -515,7 +546,7 @@ function rulesPage(lang: Lang, src: Source): string {
 <body class="site">
 ${siteHeader(lang, "rules", true)}
 <main class="site-col wide read">
-${sideToc(lang, headings.filter((h) => h.level === 2).map((h) => [h.id, esc(plain(h.text))] as const))}
+${side}
 <article class="prose">
 <h1 class="large-title">${esc(title).replaceAll("Sheng Ji", "Sheng&nbsp;Ji")}</h1>
 ${beforeH2(withCard, 0, toc(lang, headings, true))}
@@ -523,7 +554,7 @@ ${beforeH2(withCard, 0, toc(lang, headings, true))}
 ${appCard(lang, `rules-${lang}`)}
 ${siteFooter(lang, "rules", LANGS.map((l) => [l, RULES_PATHS[l]] as const))}
 </main>
-</body>
+${tocScript(side)}</body>
 </html>
 `;
 }
@@ -537,7 +568,7 @@ export function parseGuides(sources: Source[]): Guide[] {
     if (CONTENT_DIRS[meta.lang] !== m[1] || meta.slug !== m[2]) throw new GuideError(`${src.path}: lang and slug must match the path`);
     resetIds();
     const { html, headings } = render(body, meta.lang);
-    guides.push({ meta, html, headings });
+    guides.push({ meta, source: body, html, headings });
   }
   const order = (a: Guide, b: Guide) => a.meta.order - b.meta.order || a.meta.slug.localeCompare(b.meta.slug);
   guides.sort(order);
@@ -617,7 +648,11 @@ export function buildSite(sources: Source[], sitemap: string, llms: string, rule
   for (const lang of LANGS) {
     const mine = guides.filter((g) => g.meta.lang === lang);
     out.set(outputFile(guidePath(lang)), hubPage(lang, mine));
-    for (const g of mine) out.set(outputFile(guidePath(lang, g.meta.slug)), guidePage(g, byKey));
+    for (const g of mine) {
+      const path = guidePath(lang, g.meta.slug);
+      out.set(outputFile(path), guidePage(g, byKey));
+      if (g.meta.copy) out.set(`${path.slice(1)}.md`, pageMarkdown(g.meta, g.source, path));
+    }
   }
   out.set("sitemap.xml", withGuidesInSitemap(sitemap, guides));
   out.set("llms.txt", withGuidesInLlms(llms, guides));

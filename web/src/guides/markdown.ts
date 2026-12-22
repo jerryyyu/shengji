@@ -3,8 +3,8 @@
 // guide can hold no raw HTML; links may only point at a site path or https.
 //
 // Blocks: # to ### headings, paragraphs, - and 1. lists, pipe tables,
-// > notes, and ```cards fences (cards.ts; the play, ladder and quiz kinds are
-// interactive.ts). Inline: **bold**, *italic*,
+// > notes, ```cards fences (cards.ts; the play, ladder and quiz kinds are
+// interactive.ts), and ```python, ```sh and ```json fences shown as written. Inline: **bold**, *italic*,
 // `code`, [text](href). A heading may end in {#id} to fix its anchor. A red suit sign with its rank (♥K, ♦10) is coloured.
 
 import { esc, parseBlock, renderBlock, type Lang } from "./cards.ts";
@@ -34,6 +34,8 @@ export interface FrontMatter {
   trust?: boolean;
   /** `toc: yes` puts a table of contents of the ## headings before the first one. */
   toc?: boolean;
+  /** `copy: yes` gives the page and its code Copy buttons, and a Markdown file beside it (copyPage.ts). */
+  copy?: boolean;
   /** A puzzle's favoured option letters, e.g. "A" or "B C D" (puzzle.ts). */
   answer?: string;
   /** The hub section the guide is listed under (SECTIONS). */
@@ -43,7 +45,7 @@ export interface FrontMatter {
 }
 
 /** The hub's sections, in their order on the page. */
-export const SECTIONS = ["learn", "better", "tough", "games"] as const;
+export const SECTIONS = ["learn", "better", "tough", "bots", "games"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export class GuideError extends Error {}
@@ -82,7 +84,7 @@ export function parseFrontMatter(src: string, where: string, defaults: Readonly<
     meta: {
       title: raw.title, seotitle: raw.seotitle, description: raw.description, slug: raw.slug, order, related,
       updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang as Lang, schema: raw.schema, answer: raw.answer,
-      langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes", section, short: raw.short,
+      langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes", copy: raw.copy === "yes", section, short: raw.short,
     },
     body: src.slice(m[0].length),
   };
@@ -138,6 +140,8 @@ function fixedId(id: string, used: Set<string>): string {
   return id;
 }
 
+const CODE_FENCES: ReadonlySet<string> = new Set(["python", "sh", "json"]);
+
 export interface Heading {
   level: number;
   text: string;
@@ -158,6 +162,21 @@ function tableHtml(rows: string[]): string {
   const body = rows.slice(2).map((r) => "<tr>" + cells(r).map((c, i) =>
     `<td${align[i] ? ` style="text-align:${align[i]}"` : ""}>${inline(c)}</td>`).join("") + "</tr>").join("\n");
   return `<div class="table"><table>\n<thead><tr>${th}</tr></thead>\n<tbody>\n${body}\n</tbody>\n</table></div>`;
+}
+
+/** The figures with a renderer of their own; cards.ts draws every other kind. */
+const FIGURES: ReadonlyMap<string, typeof renderPlay> = new Map([
+  ["play", renderPlay], ["ladder", renderLadder], ["quiz", renderQuiz], ["seats", renderSeats],
+  ["verdicts", renderVerdicts], ["slider", renderSlider], ["follow", renderFollow], ["timeline", renderTimeline],
+]);
+
+/** A fence's HTML: a figure for ```cards, the text itself for code. */
+function fenceHtml(kind: string, src: string, lang: Lang): string {
+  if (CODE_FENCES.has(kind)) return `<pre class="code"><code>${esc(src)}</code></pre>`;
+  if (kind !== "cards") throw new GuideError(`unknown fence ${JSON.stringify(kind)}`);
+  const { kind: figure, fields } = parseBlock(src);
+  const draw = FIGURES.get(figure);
+  return draw ? draw(fields, lang, inline) : renderBlock(src, lang, inline);
 }
 
 /** Markdown body to HTML. The page's h1 comes from the front matter, so a
@@ -189,18 +208,7 @@ export function render(body: string, lang: Lang): Rendered {
       let end = start;
       while (end < lines.length && !lines[end].startsWith("```")) end += 1;
       if (end >= lines.length) throw new GuideError("unclosed fence");
-      if (kind !== "cards") throw new GuideError(`unknown fence ${JSON.stringify(kind)}`);
-      const src = lines.slice(start, end).join("\n");
-      const { kind: figure, fields } = parseBlock(src);
-      if (figure === "play") html.push(renderPlay(fields, lang, inline));
-      else if (figure === "ladder") html.push(renderLadder(fields, lang, inline));
-      else if (figure === "quiz") html.push(renderQuiz(fields, lang, inline));
-      else if (figure === "seats") html.push(renderSeats(fields, lang, inline));
-      else if (figure === "verdicts") html.push(renderVerdicts(fields, lang, inline));
-      else if (figure === "slider") html.push(renderSlider(fields, lang, inline));
-      else if (figure === "follow") html.push(renderFollow(fields, lang, inline));
-      else if (figure === "timeline") html.push(renderTimeline(fields, lang, inline));
-      else html.push(renderBlock(src, lang, inline));
+      html.push(fenceHtml(kind, lines.slice(start, end).join("\n"), lang));
       i = end + 1;
       continue;
     }

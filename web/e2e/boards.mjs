@@ -1,0 +1,274 @@
+// The table boards in a real browser: where each one's art and widgets stand on each table, that a tap on one plays it and
+// nothing else, that every card and control still wins its own tap, that a
+// table at rest animates nothing of the board's, and the Collection's
+// Boards. SHOTS=1 keeps a picture of each.
+//   node e2e/boards.mjs [device-regex]
+import { Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
+import { base, fakeSocketScript, plays, push } from "./fake.mjs";
+
+const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
+const rep = new Report("boards", { partial: !!only });
+const wanted = (d) => !only || only.test(d);
+const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
+const PAGES = ["phone-port", "phone-port-se", "ipad11-land"].filter(wanted);
+const PRODUCT = "com.jerryyu.shengji.board.newyear";
+/** Each drawn board: the page's ground, how long its corner widget plays, and whether that leaves it changed. */
+const BOARDS = {
+  newyear: { ground: "rgb(71, 10, 17)", ms: 2760, changes: true },
+  market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
+  koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
+};
+
+const account = (board, boards = true) => ({
+  name: "Ann", email: "ann@x", picture: null, display_name: null, name_shown: "Ann", linked: true, look: "bun/plain",
+  companions: "individual", products: [PRODUCT], features: { collection: true, ...(boards ? { boards } : {}) }, ...(boards ? { board } : {}) });
+const signedIn = (user) => async (page) => {
+  let me = user;
+  await page.route("**/api/**", (r) => r.fulfill({ status: 404, json: { detail: "none" } }));
+  await page.route("**/api/auth/config", (r) => r.fulfill({ json: { google_client_id: "cid", collection: true } }));
+  await page.route("**/api/me", (r) => r.fulfill({ json: me }));
+  await page.route("**/api/me/look", (r) => { me = { ...me, ...r.request().postDataJSON() }; return r.fulfill({ json: me }); });
+};
+const me = { 0: { look: "bun/plain" }, 2: { look: "chick/yellow" } };
+const frame = (over) => { const f = base(over, { banker: 1 }); return { ...f, players: f.players.map((p) => ({ ...p, ...(me[p.seat] ?? {}) })) }; };
+const THEIRS = frame({ turn: 3, trick: { leader: 1, plays: plays(1, 2, 2) } });
+const YOURS = frame({ turn: 0, trick: { leader: 1, plays: plays(1, 3, 2) } });
+const OPTIONS = { storage: { "shengji.coach": "off", "shengji.muted": "1" } };
+
+/** What the page draws of the board, in viewport px. */
+const seen = (page) => page.evaluate(() => {
+  const all = (sel) => [...document.querySelectorAll(sel)];
+  const box = (e) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; };
+  const slot = (e) => [e.dataset.slot, { ...box(e), shown: getComputedStyle(e).visibility !== "hidden" }];
+  const yours = document.querySelector(".tc-walk.tc-mine");
+  return {
+    board: document.querySelector(".table-screen").dataset.board,
+    centre: box(document.querySelector(".board-centre")),
+    sides: all(".trick-play.pos-left .trick-cards, .trick-play.pos-right .trick-cards").map(box),
+    slots: Object.fromEntries(all(".board-slot").map(slot)),
+    controls: all(".opponent, .hud-more, .chat-launch, .last-trick-btn, .trick-play, .hand .card, .action-bar .btn")
+      .map((e) => ({ name: e.className, ...box(e) })).filter((b) => b.w > 0),
+    pose: all(".board-part").map((e) => `${e.style.transform}|${e.style.opacity}`).join(),
+    sparks: all(".board-spark").filter((e) => e.getBoundingClientRect().width > 0).length,
+    lifted: all(".board-press[data-pressed]").length,
+    moving: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length,
+    ground: getComputedStyle(document.body).backgroundColor,
+    you: yours.style.transform,
+    wide: document.documentElement.scrollWidth - innerWidth,
+  };
+});
+/** Watches the four lily pads for `ms`: how near the red koi's middle comes to each, in the board's px, and how many are open at the end. */
+function lilies(page, ms) { return page.evaluate((ms) => new Promise((done) => {
+  const mid = (e) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
+  const pads = [...document.querySelectorAll("[data-fixture]")].map((f) => f.querySelector(".board-part"));
+  const red = [...document.querySelectorAll('.board-slot[data-slot="R"] .board-part:has(> .board-part)')].at(-1);
+  const u = new DOMMatrix(getComputedStyle(document.querySelector(".board-centre")).transform).a;
+  const near = pads.map(() => Infinity);
+  const until = performance.now() + ms;
+  const look = () => {
+    const [x, y] = mid(red);
+    for (const [n, pad] of pads.entries()) { const [px, py] = mid(pad); near[n] = Math.min(near[n], Math.round(Math.hypot(px - x, py - y) / u)); }
+    if (performance.now() < until) requestAnimationFrame(look);
+    else done({ near, open: pads.filter((p) => p.querySelector(".board-part").style.transform.startsWith("scale(1)")).length });
+  };
+  look();
+}), ms).then((got) => ({ ...got, ok: got.near.length === 4 && got.open === 4 && got.near.every((d) => d <= 40) })); }
+/** Any other board: only the wait. */
+const idle = (_page, ms) => sleep(ms).then(() => ({ ok: true }));
+const meets = (a, b) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+
+/** How far the centre art is from the middle of the trick cross: across the screen, and along the side plays' line. */
+function centring({ centre, sides }, { w, h }) {
+  const mean = (k) => sides.reduce((n, b) => n + b[k], 0) / sides.length;
+  const turned = w < h && w < 600;
+  return turned ? { across: Math.abs(centre.cy - h / 2), along: Math.abs(centre.cx - mean("cx")) }
+    : { across: Math.abs(centre.cx - w / 2), along: Math.abs(centre.cy - mean("cy")) };
+}
+
+async function table(browser, device, board) {
+  const { ground, ms, changes, over = idle } = BOARDS[board];
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([THEIRS]) });
+  const tap = (x, y) => (page.qa.d.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  const expect = (what, ok, got) => rep.check(`${device} ${board}: ${what}`, ok ? null : JSON.stringify(got), page);
+  await scenario(rep, `${device} ${board}`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2 && document.querySelector(".tc-walk.tc-mine"));
+    await sleep(900);
+    const at = await seen(page);
+    if (process.env.SHOTS) await shot(page, `board-${board}-${device}`);
+    await expect("the table wears the board and the page its ground", at.board === board && at.ground === ground, [at.board, at.ground]);
+    await expect("no sideways scroll", at.wide <= 0, at.wide);
+    // upright, an iPad's side plays stand apart from the middle; elsewhere the art's middle is the side plays' line
+    const { across, along } = centring(at, page.qa.d);
+    await expect("the centre art stands in the middle of the trick cross", across <= 1 && along <= (device === "ipad-mini-port" ? 90 : 16), { across, along });
+    const drawn = Object.entries(at.slots).filter(([, s]) => s.shown);
+    const clash = drawn.flatMap(([n, s]) => at.controls.filter((c) => meets(s, c)).map((c) => `${n} on ${c.name}`));
+    await expect("no widget is drawn on a card, a seat or a control", clash.length === 0, clash);
+    await expect("the two widgets stand apart", !meets(at.slots.R, at.slots.E), at.slots);
+    await expect("the corner widget has room", at.slots.R.shown, "hidden");
+    await expect("nothing of the board moves at rest", at.moving === 0, at.moving);
+    await expect("each widget shows it can be tapped", at.sparks === 2, at.sparks);
+
+    const { cx, cy } = at.slots.R;
+    const finger = await page.context().newCDPSession(page);
+    if (page.qa.d.touch) {
+      await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: cx, y: cy }] });
+      await sleep(150);
+      const { lifted } = await seen(page);
+      await finger.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+      await sleep(200);
+      const { lifted: after, moving } = await seen(page);
+      await expect("a widget lifts under a finger, and one taken away plays nothing", lifted === 1 && after === 0 && moving === 0, [lifted, after, moving]);
+    }
+    await tap(cx, cy);
+    await sleep(150);
+    const mid = await seen(page);
+    await sleep(500);
+    // at once, before your companion next takes a walk of its own
+    const { you } = await seen(page);
+    await expect("the tap does not walk your companion", you === at.you, [at.you, you]);
+    const lap = await over(page, ms - 300);
+    await expect("any koi reach all four of their lily pads, and each opens", lap.ok, lap);
+    const after = await seen(page);
+    const played = [mid.moving > 0, after.pose !== at.pose, after.moving];
+    await expect("a tap plays the widget, then nothing moves", JSON.stringify(played) === JSON.stringify([true, changes, 0]), played);
+
+    await push(page, YOURS);
+    await sleep(700);
+    await tap(cx, cy);
+    await sleep(150);
+    await expect("on your turn a widget takes no tap", (await seen(page)).moving === 0, "it answered");
+    const card = await page.evaluate(() => { const b = document.querySelector(".hand .card").getBoundingClientRect(); return [b.left + 12, b.top + b.height / 2]; });
+    await tap(...card);
+    await sleep(300);
+    const chosen = await page.evaluate(() => document.querySelectorAll(".hand .card.selected").length);
+    await expect("a card still takes its tap", chosen === 1, chosen);
+  });
+  await page.context().close();
+}
+
+/** Switched off as soon as the middle is lit and a tap counts again: how bright each lit prop then gets, against how bright it was. */
+async function early(browser, device, { board, slot, lit }) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([THEIRS]) });
+  await scenario(rep, `${device} ${board} early`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    await sleep(900);
+    const got = await page.evaluate(async ({ slot: s, lit: ms }) => {
+      const b = document.querySelector(`.board-slot[data-slot="${s}"]`).getBoundingClientRect();
+      const at = [b.left + b.width / 2, b.top + b.height / 2];
+      const tap = () => document.elementFromPoint(...at).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: at[0], clientY: at[1] }));
+      const props = [...document.querySelectorAll(".board-centre > .board-part")].filter((e) => e.style.width === "48px" && e.style.height === "48px");
+      const look = () => props.map((e) => Number(getComputedStyle(e).opacity));
+      tap();
+      await new Promise((r) => setTimeout(r, ms + 320));
+      const was = look();
+      const took = !tap();
+      const most = look();
+      for (const end = performance.now() + 2200; performance.now() < end; await new Promise(requestAnimationFrame)) {
+        for (const [n, o] of look().entries()) most[n] = Math.max(most[n], o);
+      }
+      return { took, was, most, last: look(), moving: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length };
+    }, { slot, lit });
+    const { took, was, most, last, moving } = got;
+    const ok = took && was.length === 4 && was[0] > 0 && was[3] < 1 && most.every((o, n) => o <= was[n] + 0.03) && last.every((o) => o === 0) && moving === 0;
+    await rep.check(`${device} ${board}: off again while its props are lighting, none of them brighter for it`, ok ? null : JSON.stringify(got), page);
+  });
+  await page.context().close();
+}
+
+/** Each window prop's nearest play, tag, seat or header group on the page now: how far its middle is, in the board's px. */
+const nearest = (page) => page.evaluate(() => {
+  const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+  const near = ([x0, y0, x1, y1], [a0, b0, a1, b1]) => {
+    const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 48];
+    return Math.hypot(Math.max(a0 - x, 0, x - a1), Math.max(b0 - y, 0, y - b1)) / k;
+  };
+  const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")]
+    .map((e) => ({ name: e.classList[0], at: box(e) })).filter(({ at }) => at[2] > at[0]);
+  // the props are the 48 x 48 pictures round the cross
+  const props = [...document.querySelectorAll(".board-centre img")].filter((i) => i.style.width === "48px").map(box);
+  return props.map((p) => things.map(({ name, at }) => ({ name, d: near(p, at) })).sort((a, b) => a.d - b.d)[0]);
+});
+
+/** The four window props against every play of 1, 2, 4 and 8 cards, led and won from each side. A prop is
+ *  a circle of 22 inside its square. */
+async function windows(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, still: true, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
+  const run = ["H3", "H3", "H4", "H4", "H5", "H5", "H6", "H6"];
+  const cases = [1, 2, 4, 8].flatMap((n) => [{ n, leader: 1 }, { n, leader: 3 }]);
+  await scenario(rep, `${device} windows`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-centre img").length >= 5);
+    const found = [];
+    for (const { n, leader } of cases) {
+      const trick = { leader, plays: [0, 1, 2, 3].map((k) => ({ seat: (leader + k) % 4, cards: run.slice(0, n) })) };
+      await push(page, frame({ turn: null, tricks_done: 5, trick }));
+      await sleep(250);
+      await push(page, frame({ turn: null, tricks_done: 6, trick: { leader, plays: [] }, last_trick: { ...trick, winner: leader, points: 0 } }));
+      await sleep(400);
+      found.push(...(await nearest(page)).map((p, prop) => ({ prop, n, ...p })));
+    }
+    const least = [0, 1, 2, 3].map((prop) => found.filter((f) => f.prop === prop).sort((a, b) => a.d - b.d)[0]);
+    console.log(`     ${device} least clearance ${least.map(({ d, name, n }) => `${d.toFixed(1)} (${name} n=${n})`).join(", ")}`);
+    await rep.check(`${device} no play, tag or seat reaches a window prop`, least.every(({ d }) => d >= 22) ? null : JSON.stringify(least), page);
+  });
+  await page.context().close();
+}
+
+async function plain(browser, device, user, name) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(user), fakeSocket: fakeSocketScript([THEIRS]) });
+  await scenario(rep, `${device} ${name}`, page, async () => {
+    await until(page, () => document.querySelector(".hand .card"));
+    await sleep(500);
+    const got = await page.evaluate(() => [document.querySelectorAll("[data-board], [class^=board]").length, document.querySelector(".table-screen").getAttribute("style")]);
+    await rep.check(`${device} ${name}: nothing of a board on the table`, got[0] === 0 && !/--(felt|board|card)/.test(got[1] ?? "") ? null : JSON.stringify(got), page);
+  });
+  await page.context().close();
+}
+
+async function collection(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, url: "#/collection", setup: signedIn(account("classic")), fakeSocket: fakeSocketScript([]) });
+  const press = page.qa.d.touch ? "tap" : "click";
+  await scenario(rep, `${device} Collection boards`, page, async () => {
+    await page.locator(".coll-tabs .segmented-btn", { hasText: "Boards" })[press]();
+    await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 2);
+    await page.locator(".coll-yours .coll-tile", { hasText: "New Year Courtyard" })[press]();
+    await sleep(900);
+    if (process.env.SHOTS) await shot(page, `collection-boards-${device}`);
+    await page.locator(".char-view .segmented-btn", { hasText: "Close-up" })[press]();
+    await sleep(400);
+    const taps = await page.evaluate(() => [...document.querySelectorAll(".board-tap")].map((b) => {
+      const r = b.getBoundingClientRect(); return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height)]; }));
+    await rep.check(`${device} each widget is a named button of 44px or more`,
+      taps.length === 2 && taps.every(([n, w, h]) => n && w >= 44 && h >= 44) ? null : JSON.stringify(taps), page);
+    await page.locator('.board-tap[aria-label="Lanterns"]')[press]();
+    await sleep(1900);
+    if (process.env.SHOTS) await shot(page, `collection-boards-${device}-close`);
+    await rep.check(`${device} a tap on the stage plays the widget`,
+      (await page.evaluate(() => [...document.querySelectorAll('.board-stage .board-slot[data-slot="R"] .board-part')].every((e) => e.style.opacity !== "0"))) ? null : "unlit", page);
+    await page.locator(".coll-use")[press]();
+    await sleep(400);
+    const used = await page.evaluate(() => [document.querySelector(".coll-use").textContent,
+      document.querySelector(".coll-yours .coll-tile .coll-tick")?.closest(".coll-tile").querySelector(".coll-tile-name").textContent,
+      document.documentElement.scrollWidth - innerWidth]);
+    await rep.check(`${device} Use puts it in use`, JSON.stringify(used) === JSON.stringify(["In use", "New Year Courtyard", 0]) ? null : JSON.stringify(used), page);
+  });
+  await page.context().close();
+}
+
+const browser = await launch();
+try {
+  for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);
+  for (const d of TABLES.slice(0, 1)) {
+    await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });
+    await early(browser, d, { board: "market", slot: "E", lit: 2400 });
+  }
+  for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
+  for (const d of TABLES.slice(0, 1)) {
+    await plain(browser, d, account("classic"), "Classic");
+    await plain(browser, d, account("newyear", false), "the switch off");
+    await plain(browser, d, account("a-later-board"), "a board this build does not know");
+  }
+  for (const d of PAGES) await collection(browser, d);
+} finally {
+  await browser.close();
+}
+process.exit(rep.done());

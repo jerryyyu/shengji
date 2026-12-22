@@ -133,6 +133,27 @@ def test_release57_is_release56_without_the_unconsulted_packages():
         "-c66a3d463079-", "-a6b2b21dc5d2-")
 
 
+def test_release_witness_counts_declare_draws_once_across_both_paths():
+    from shengji.engine.round import Round
+    from shengji.train import value_declare
+
+    rnd = Round("2", None, random.Random(7))
+    rnd.deal_next()
+    prepare = value_declare.declare_world_sampler
+    rng = random.Random(11)
+    expected = random.Random(11)
+    witness = releases._Witness({})
+    witness.stage = "declare"
+    with witness.active():
+        draw = value_declare.declare_world_sampler(rnd, 0)
+        assert not witness.stage_report("declare")["counts"]
+        for _ in range(2):
+            assert draw(rng) == prepare(rnd, 0)(expected)
+        assert value_declare.sample_declare_world(rnd, 0, rng) == prepare(rnd, 0)(expected)
+    assert witness.stage_report("declare")["counts"] == {"worlds uniform-declare": 3}
+    assert value_declare.declare_world_sampler is prepare
+
+
 def test_release_witness_counts_grouped_bury_value_rows(monkeypatch):
     from types import SimpleNamespace
 
@@ -600,7 +621,14 @@ def test_declare_pool_from_registry_matches_prepared_worlds(release50_packages, 
         await srv._schedule_async_mid_deal_declare(room, rnd, seat, active, set(), [False])
         await active[seat]
 
-    asyncio.run(schedule())
+    witness = releases._Witness({RT5_SHA: "rt5"})
+    witness.stage = "declare"
+    with witness.active():
+        asyncio.run(schedule())
+    report = witness.stage_report("declare")
+    assert report["worlds"] == ["uniform-declare"]
+    assert report["counts"]["worlds uniform-declare"] == 64
+    assert report["value"] == ["rt5"]
     completed, = [data for kind, data in room.records if kind == "model_search" and data["event"] == "completed"]
     assert completed["seat"] == seat and completed["policy"] == name and not completed["final"]
     assert rnd.declaration["seat"] == seat and rnd.declaration["cards"] == expected

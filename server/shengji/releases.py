@@ -42,9 +42,8 @@ RELEASES_DIR = Path(__file__).resolve().parents[1] / "releases"
 STAGES = ("declare", "bury", "lead", "follow", "endgame")
 #: the world samplers a stage can draw from, besides ``belief:<package>``
 SAMPLERS = {
-    # `value_declare.sample_declare_world`: a uniform deal given the seat's hand and the
-    # current declaration
-    "uniform-declare": "value_declare.sample_declare_world",
+    # A uniform deal given the seat's hand and the current declaration.
+    "uniform-declare": "value_declare.declare_world_sampler",
     # `MCBot._sample_hands`, the split sampler (directly, or as the history-legal draw's fill)
     "mcbot-split": "ai.mcbot.MCBot._sample_hands",
 }
@@ -355,7 +354,9 @@ class _Witness:
         patch(unified_slots, "root_prior_preferences", unified_root)
         patch(belief_numpy.BeliefProposal, "__init__", belief_proposal)
         patch(mcbot.MCBot, "_sample_hands", sampler("mcbot-split"))
-        patch(value_declare, "sample_declare_world", sampler("uniform-declare"))
+        # Both one-shot and pooled sampling call the returned draw. Count draws, not preparation.
+        patch(value_declare, "declare_world_sampler",
+              lambda prepare: lambda *args, **kwargs: sampler("uniform-declare")(prepare(*args, **kwargs)))
         try:
             yield self
         finally:

@@ -285,6 +285,9 @@ class Session:
         if self.publisher is not None:
             self.remaining()
             self.publisher()
+            # Spawn serializes the session through the guest's bound commands.
+            # The supervisor's local image publisher has finished its only job.
+            self.publisher = None
             self.record("published.json", {"image": self.plan.image})
             self.remaining()
         elif isinstance(self.transport, FlyCLI):

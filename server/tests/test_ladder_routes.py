@@ -8,7 +8,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator
-from dataclasses import replace
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -370,6 +370,8 @@ def test_a_forfeited_seat_is_refused_as_not_its_turn(tmp_path, monkeypatch):
             active = (await env.call("GET", "/games/active", bot="Ann")).json()
             assert view["rev"] == table.rev and view["decision"] is None
             assert active["games"][0]["to_act"] is False
+            assert (await env.call("GET", f"/bots/{env.ids['Ann']}")).json()["playing_now"] is False
+            assert (await env.call("GET", "/bots/h_random")).json()["playing_now"] is True
             r = await env.call("POST", f"/games/{table.game_id}/action", bot="Ann",
                                json={"rev": table.rev, "action": {"type": "pass"}})
             assert (r.status_code, code(r), r.json()["error"]["reason"]) == (409, "not_your_turn", "forfeited")
@@ -432,7 +434,7 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
     run(tmp_path, body)
 
 
-def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, monkeypatch):
+def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
     async def body(env: Env) -> None:
         await env.queued("Ann", "198.51.100.1")
         await env.ladder.mm.tick()
@@ -497,14 +499,15 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, m
             assert events[-1]["attacker_points"] == doc["rounds"][number - 1]["attacker_points"]
             assert [e["cards"] for e in events if e["e"] == "play"] == [
                 a["played"] or a["cards"] for a in doc["actions"] if a["round_no"] == number and a["kind"] == "play"]
-        with monkeypatch.context() as patch:
-            patch.setattr(env.store, "game", lambda _: replace(row, engine_digest="other"))
-            assert (await env.call("GET", f"{path}/1")).status_code == 404
-        with monkeypatch.context() as patch:
-            rounds = env.store.rounds(gid)
-            rounds[0] = replace(rounds[0], attacker_points=rounds[0].attacker_points + 5)
-            patch.setattr(env.store, "rounds", lambda _: rounds)
-            assert (await env.call("GET", f"{path}/1")).status_code == 404
+        first = (await env.call("GET", f"{path}/1")).json()
+        with closing(env.store._open()) as conn, conn:      # played on an older engine, with a setting since dropped
+            conn.execute("UPDATE ladder_games SET engine_digest = 'older', config_json = json_set(config_json, '$.old', 1)")
+        assert [g["id"] for g in (await env.call("GET", "/games/recent")).json()["games"]] == [gid]
+        assert (await env.call("GET", path)).status_code == 200
+        assert (await env.call("GET", f"{path}/1")).json() == first
+        with closing(env.store._open()) as conn, conn:
+            conn.execute("UPDATE ladder_rounds SET attacker_points = attacker_points + 5 WHERE round_no = 1")
+        assert [(await env.call("GET", f"{path}/{r}")).status_code for r in (1, n)] == [404, 200]
         # the ended table still answers its seat's view, as over
         view = (await env.call("GET", f"/games/{gid}/view", bot="Ann")).json()
         assert view["phase"] == "over" and view["status"] == "finished"

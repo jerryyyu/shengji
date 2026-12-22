@@ -461,8 +461,8 @@ async def profile(bot_id: str, request: Request, *, current_engine: bool = False
     ladder.limit(ladder.limits.public, client_ip(request))
     engine = ladder.mm.engine if current_engine else None
     result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=_house_ids(ladder)))
-    result["playing_now"] = any(table.status == "active" and any(seat.bot_id == bot_id for seat in table.seats)
-                                for table in ladder.mm.tables.values())
+    result["playing_now"] = any(table.status == "active" and info.bot_id == bot_id and seat not in table.forfeited
+                                for table in ladder.mm.tables.values() for seat, info in enumerate(table.seats))
     return result
 
 
@@ -556,7 +556,7 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
 
     def listing() -> dict[str, Any]:
         row = ladder.store.game(game_id)
-        if row is None or row.status != "finished" or row.engine_digest != ladder.mm.engine:
+        if row is None or row.status != "finished":
             raise ApiError(404, "not_found", "no replayable finished game with that id")
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
         return {"players": names, "rounds": round_listing(row, ladder.store.rounds(game_id))}
@@ -570,7 +570,7 @@ async def round_replay(game_id: str, number: str, request: Request) -> dict[str,
     ladder.limit(ladder.limits.public, client_ip(request))
     if not re.fullmatch(r"[1-9][0-9]{0,8}", number):
         raise ApiError(400, "bad_request", "expected a positive round number")
-    doc = await ladder.db(partial(watch_round, ladder.store, game_id, int(number), engine=ladder.mm.engine))
+    doc = await ladder.db(partial(watch_round, ladder.store, game_id, int(number)))
     if doc is None:
         raise ApiError(404, "not_found", "no replayable finished round with that id")
     return doc

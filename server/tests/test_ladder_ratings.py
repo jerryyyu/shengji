@@ -20,7 +20,7 @@ from shengji.ladder import TABLES, matchmaker, ratings, routes
 from shengji.ladder.house import NAMES
 from shengji.ladder.store import ActionRow, LadderStore, RoundRow, StrikeRow
 from tests.ladder_routes_helpers import ADMIN, Env, answer_until
-from tests.ladder_table_helpers import _new, _play_out, settle
+from tests.ladder_table_helpers import _new, _play_out, seeded_policy, settle
 from tests.test_ladder_matchmaker import _fail
 from tests.test_ladder_routes import run
 
@@ -129,6 +129,23 @@ def test_first_round_forfeit_has_no_rating_effect(tmp_path):
     assert store.rated_rounds() == []
     assert store.rated_exposure("b_r2") == (0, 0)
     assert ratings.refit(store) is None
+
+
+def test_live_rounds_stop_at_a_forfeit_and_do_not_dip_when_the_game_ends(tmp_path):
+    table, clock = _new(tmp_path, remote=(2,))
+    store = table._rt.store
+    seen: list[tuple[int, int]] = []
+
+    def probe() -> bool:
+        seen.append((table.game.round_no, store.live_exposure().get("b_r2", (0, 0))[0]))
+        return False
+
+    asyncio.run(_play_out(table, clock, lambda s, v: seeded_policy(s, v) if v["match"]["round_no"] < 3 else None,
+                          until=probe))
+    assert table.status == "finished" and table.forfeited == {2} and table.game.round_no > 4
+    counted = [n for _, n in seen]
+    assert counted == sorted(counted) and {n for r, n in seen if r > 3} == {2}
+    assert store.live_exposure()["b_r2"] == store.rated_exposure("b_r2") == (2, 1)
 
 
 def test_first_forfeit_limits_all_seats_and_corrupt_game_is_skipped(tmp_path, caplog):

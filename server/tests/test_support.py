@@ -289,6 +289,7 @@ def test_the_ladder_stays_unindexed_until_it_is_announced(tmp_path):
     llms = site.get("/llms.txt").text
     assert "The one exception is the bot ladder (https://playshengji.com/ladder)" in llms
     assert "https://playshengji.com/ladder/start" in llms
+    assert llms.count("https://github.com/jerryyyu/open-shengji#readme") == 2
     robots = site.get("/robots.txt").text
     assert "# exception is the bot ladder (/ladder)" in robots
     assert "Disallow: /ladder" not in robots

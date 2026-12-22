@@ -50,14 +50,14 @@ interface Profile {
 
 async function readBoard(signal: AbortSignal, id?: string): Promise<Data | Profile | null> {
   if (id) {
-    const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}?current_engine=true`, { signal });
+    const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}`, { signal });
     if (response.status === 503) return null;
     if (!response.ok) throw new Error("profile unavailable");
     const result: Profile = await response.json();
     if (result.bot.id !== id) throw new Error("wrong profile");
     return result;
   }
-  const [board, recent] = await Promise.all(["leaderboard", "games/recent?current_engine=true"]
+  const [board, recent] = await Promise.all(["leaderboard", "games/recent"]
     .map(path => fetch("/api/ladder/" + path, { signal })));
   if (board.status === 503 || recent.status === 503) return null;
   if (!board.ok || !recent.ok) throw new Error("ladder unavailable");
@@ -192,6 +192,7 @@ function BotPage({ profile }: { profile: Profile }) {
   const { bot, standing, history } = profile;
   const note = houseNote(bot.id);
   const isNew = !standing || standing.provisional;
+  useEffect(() => { document.title = `${bot.name} · ${t("watch.ladder")} · Sheng Ji`; }, [bot.name, t]);
   return <>
     <h1 className="large-title ladder-title"><bdi>{bot.name}</bdi>
       {isNew && <span className="lb-new">{t("watch.newBot")}</span>}

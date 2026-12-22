@@ -35,7 +35,7 @@ from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from ..ladder.house import HOUSE_POLICIES
 from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, saved_games, spectate, support, tables, telemetry
-from .web_assets import accepted_encodings
+from .web_assets import accepted_encodings, ladder_page
 from .model_serving import run_model_search
 from .table_view import CardForm, round_core
 from .table_view import trick_json as trick_json
@@ -5003,13 +5003,11 @@ class WebFiles(StaticFiles):
         if path.casefold() == "ladder.html":
             return Response(status_code=404, headers={"Cache-Control": "no-store"})
         board = path in ("ladder", "ladder/start") or re.fullmatch(_LADDER_BOT_PAGE, path)
-        if board or re.fullmatch(r"ladder/games/g_[0-9a-f]{16}(?:/[1-9][0-9]{0,8})?", path):
+        ladder = board or re.fullmatch(r"ladder/games/g_[0-9a-f]{16}(?:/[1-9][0-9]{0,8})?", path)
+        if ladder and scope["method"] in ("GET", "HEAD"):
             if ladder_routes.LADDER is None:
                 return Response(status_code=404, headers={"Cache-Control": "no-store"})
-            page = await super().get_response("ladder.html" if board else "index.html", scope)
-            page.headers["Cache-Control"] = "no-store"
-            page.headers["X-Robots-Tag"] = "noindex"
-            return page
+            return ladder_page(Path(self.directory) / ("ladder.html" if board else "index.html"), path)
         if path.startswith("assets/"):
             response = await self._precompressed(path, scope)
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"

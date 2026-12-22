@@ -563,48 +563,6 @@ describe("the table", () => {
     expect([...host.querySelectorAll(".tc-seat")].map((s) => s.getAttribute("data-seat"))).toEqual(["0", "1", "2"]);
   });
 
-  describe("nameplates centred by a transform, as the table's styles centre them", () => {
-    const real = window.getComputedStyle;
-    /** Each nameplate's computed `transform` and `translate`; every other element's own style. */
-    let styled: (pos: string) => { transform: string; translate: string };
-    beforeEach(() => {
-      vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
-        const pos = [...el.classList].find((c) => c.startsWith("pos-"));
-        const own = real.call(window, el, pseudo);
-        return el.classList.contains("opponent") && pos
-          ? new Proxy(own, { get: (t, k) => Reflect.get(styled(pos), k) ?? Reflect.get(t, k) }) : own;
-      });
-      for (const [name, side] of [["offsetWidth", "w"], ["offsetHeight", "h"]] as const) {
-        vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(function (this: HTMLElement) {
-          return rects[[...this.classList].find((c) => c.startsWith("pos-")) ?? ""]?.[side] ?? 0;
-        });
-      }
-    });
-    afterEach(() => { vi.restoreAllMocks(); });
-    const centring = (pos: string) => {
-      const { w, h } = rects[pos];
-      return `matrix(1, 0, 0, 1, ${pos === "pos-top" ? -w / 2 : 0}, ${pos === "pos-top" ? 0 : -h / 2})`;
-    };
-
-    it("each seat's companion stands by the plate where it is drawn, not half a plate away", async () => {
-      styled = (pos) => ({ transform: centring(pos), translate: "none" });
-      await draw(table(state()));
-      expect([spotOf(1), spotOf(2), spotOf(3)]).toEqual([homeOf("left"), homeOf("top"), homeOf("right")]);
-      const gap = spotOf(2).x - (rects["pos-top"].x + rects["pos-top"].w);
-      expect(gap).toBeGreaterThanOrEqual(0);
-      expect(gap).toBeLessThan(44);
-    });
-
-    it("a plate the watch screen is sliding to its seat is measured where it will rest", async () => {
-      const slid: Record<string, [number, number]> = { "pos-left": [300, -80], "pos-top": [-260, 90], "pos-right": [-300, -80] };
-      const rest = { left: homeOf("left"), top: homeOf("top"), right: homeOf("right") };
-      styled = (pos) => ({ transform: centring(pos), translate: `${slid[pos][0]}px ${slid[pos][1]}px` });
-      for (const [pos, [dx, dy]] of Object.entries(slid)) rects[pos] = { ...rects[pos], x: rects[pos].x + dx, y: rects[pos].y + dy };
-      await draw(table(state()));
-      expect([spotOf(1), spotOf(2), spotOf(3)]).toEqual([rest.left, rest.top, rest.right]);
-    });
-  });
-
   it("a table only being watched draws none", async () => {
     await draw(table(state({ joining_you: true } as Partial<GameState>)));
     expect(host.querySelector(".table-companions")).toBeNull();

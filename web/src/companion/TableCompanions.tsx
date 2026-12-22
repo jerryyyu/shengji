@@ -44,6 +44,7 @@ import { BEAT_MAX, BIG, BeatLog, CHUGS, DROOPS, GROW, LOOK_BACK_MS, LOOK_MS, PER
 import { ARRIVES, GAITS, GOLD_LEVEL, LUNGERS, PLAIN_GAIT, QUIRKS, accentPieces, burstPieces, cuePieces, droopPiece, entrancePieces, gaitFrames, materialOf, restPieces,
   showerPieces, trailPieces, walkAt } from "./flair";
 import type { Material, Piece, Stance } from "./flair";
+import { atRest } from "./atRest";
 import { useCue, useFlairLayer } from "./flairHooks";
 import type { FlairLayer, Tag } from "./flairLayer";
 import type { Beat, Facing, TableMove } from "./beats";
@@ -295,14 +296,7 @@ function measure(felt: HTMLElement, phone = false, dealing = false, insets: Safe
     seen?.(e, raw);
     const b = framed(e, raw);
     const r = { x: b.x - f.x, y: b.y - f.y, w: b.w, h: b.h };
-    // played cards (and their LEAD / WINS label) fly in as a transform of
-    // their wrapper: they are measured where they land
-    const flying = e.closest<HTMLElement>(".trick-play");
-    if (flying) return landed(flying, e === flying, r, rel0(flying));
-    const plate = e.closest(".opponent");
-    if (!plate) return r;
-    const [dx, dy] = slideOf(plate);
-    return { ...r, x: r.x - dx, y: r.y - dy };
+    return atRest(e, r, rel0);
   };
   const rel0 = (e: Element): Rect => { const b = framed(e, e.getBoundingClientRect()); return { x: b.x - f.x, y: b.y - f.y, w: b.w, h: b.h }; };
   const one = (sel: string): Rect | null => { const e = felt.querySelector(sel); if (!e) return null; const r = rel(e); return r.w > 0 && r.h > 0 ? r : null; };
@@ -347,47 +341,6 @@ function measure(felt: HTMLElement, phone = false, dealing = false, insets: Safe
   if (inset.b > 0) obstacles.push({ x: 0, y: f.h - inset.b, w: f.w, h: inset.b });
   return { felt: { w: f.w, h: f.h }, plates, tagline: one(".you-tagline"), row: one(".you-row"), hand: first,
            ...(safe ? { safe } : {}), ...(phone ? { phone } : {}), obstacles, fixed };
-}
-
-/** How far a nameplate is from its place, in px, while the watch screen
- *  slides it to a new seat (`translate`). The `transform` that centres it
- *  there is part of its place. */
-function slideOf(plate: Element): [number, number] {
-  const [x = 0, y = 0] = (getComputedStyle(plate).translate ?? "").split(" ").map((v) => parseFloat(v) || 0);
-  return [x, y];
-}
-
-/** A rect drawn inside a flying wrapper (`wrap`, itself when `self`),
- *  where it will be once the wrapper's transform is gone: the wrapper's own
- *  box at its laid-out size, and anything inside it carried back with it.
- *  Any affine transform (a move, a scale, a turn) about its transform-origin
- *  is undone; a rect with none, or one that cannot be undone, is as drawn. */
-export function landed(wrap: HTMLElement, self: boolean, r: Rect, box: Rect): Rect {
-  const cs = getComputedStyle(wrap);
-  const m = /^matrix\(([^)]+)\)$/.exec(cs.transform ?? "");
-  if (!m) return r;
-  const [a, b, c, d, tx, ty] = m[1].split(",").map((n) => Number(n.trim()));
-  const det = a * d - b * c;
-  if (![a, b, c, d, tx, ty].every(Number.isFinite) || Math.abs(det) < 1e-6) return r;
-  if (a === 1 && b === 0 && c === 0 && d === 1 && tx === 0 && ty === 0) return r;
-  // laid-out size (no transform), else the drawn box scaled back
-  const w = wrap.offsetWidth || box.w / Math.max(1e-6, Math.hypot(a, b));
-  const h = wrap.offsetHeight || box.h / Math.max(1e-6, Math.hypot(c, d));
-  const [ox, oy] = (cs.transformOrigin || `${w / 2}px ${h / 2}px`).split(" ").map((v) => parseFloat(v));
-  const O = { x: Number.isFinite(ox) ? ox : w / 2, y: Number.isFinite(oy) ? oy : h / 2 };
-  // the drawn centre is the origin plus the turned and scaled centre, moved
-  const C = { x: w / 2 - O.x, y: h / 2 - O.y };
-  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-  const p0 = { x: cx - O.x - (a * C.x + c * C.y) - tx, y: cy - O.y - (b * C.x + d * C.y) - ty };
-  if (self) return { x: p0.x, y: p0.y, w, h };
-  // a point drawn at q lands at p0 + O + inverse(q - t - p0 - O)
-  const back = (qx: number, qy: number) => {
-    const vx = qx - tx - p0.x - O.x, vy = qy - ty - p0.y - O.y;
-    return { x: p0.x + O.x + (d * vx - c * vy) / det, y: p0.y + O.y + (-b * vx + a * vy) / det };
-  };
-  const pts = [back(r.x, r.y), back(r.x + r.w, r.y), back(r.x, r.y + r.h), back(r.x + r.w, r.y + r.h)];
-  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
 /** The screen's safe-area insets (a notch, the Dynamic Island), in px:

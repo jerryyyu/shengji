@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 import json
 import os
 from pathlib import Path
@@ -18,14 +18,20 @@ from dev.s175 import screen_duel
 from dev.s198 import role_replacements as matched
 from shengji import releases, seeds
 from shengji.engine import fast, rules_profile
-from shengji.train.pv_search_policy import PVSearchBot
+from shengji.engine.round import HAND_SIZE
+from shengji.train.pv_search_policy import FALLBACK_SCHEMA, PVSearchBot, PVSearchBudgetExceeded
 from shengji.train.seed_clearance import key_for_seed
 
 BASELINE_RELEASE = 57
 DEALS = 1_000
 PLAY_CAP = 300
+INVALID_EXIT = 5
 MIN_MEAN = 0.015
 MAX_P90_GAP = 0.5
+#: A play timeout plays the served heuristic answer, so each side may have the same small share of them.  A belief
+#: fallback stays at zero: the bot re-raises a budget expiry from its belief draw, so one always means another error.
+FAULT_CEILINGS = {"play_fallback": screen_duel.REVISED_FAULT_SHARE, "belief_fallback": 0}
+MAX_SIDE_PLAYS_PER_DEAL = 2 * 2 * HAND_SIZE  # two seats, two mirrors, at most one play per card
 _TELEMETRY = (
     "decisions",
     "applied",
@@ -68,23 +74,84 @@ class Candidate:
         return totals
 
 
+class SeatedSide:
+    """One side of the duel that also lists its bots, so a fault can be traced to the seat's decision record."""
+
+    def __init__(self, side: Any, bots: list[Any]) -> None:  # noqa: ANN401
+        self._side = side
+        self._bots = bots
+        self.env = side.env
+        self.name = side.name
+
+    def make(self, seed: int) -> Any:  # noqa: ANN401
+        bot = self._side.make(seed)
+        self._bots.append(bot)
+        return bot
+
+
+def fault_problem(fault: Mapping[str, Any], policy: Mapping[str, Any]) -> str | None:
+    """Why this fault is not a recorded play timeout of the served models, or None when it is one."""
+    timing = screen_duel.readout._timing
+    checks = {
+        "fallback record": fault.get("schema") == FALLBACK_SCHEMA and fault.get("fallback") is True,
+        "belief fallback": fault.get("belief_fallback") is False and "belief_error" not in fault,
+        "reason": fault.get("reason") == "budget" and fault.get("error_class") == PVSearchBudgetExceeded.__name__,
+        "error stage": "error_stage" not in fault,
+        "models": fault.get("model_ids") == policy["play_models"],
+        "budget": fault.get("budget_seconds") == policy["play_budget"],
+        "timing": timing(fault.get("cpu_seconds")) and timing(fault.get("elapsed_seconds"))
+        and fault["elapsed_seconds"] >= policy["play_budget"],
+    }
+    failed = [name for name, ok in checks.items() if not ok]
+    return ", ".join(failed) or None
+
+
 class PlayFaultLog:
-    """Write each faulted play decision to stderr, before validation refuses the row.
+    """Record each faulted play decision, write it to stderr, and refuse at once anything but a play timeout.
 
     ``cpu_seconds`` far below ``elapsed_seconds`` means the process was not running (host stall, swapping);
     near-equal values mean the decision itself computed past its budget.  No card, value or score is written.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, bots: list[Any], policy: Mapping[str, Any]) -> None:
+        self._bots = bots
+        self._policy = policy
+        self._seat = 0
         self._cpu_started = time.process_time()
+        self.faults: list[dict[str, Any]] = []
 
-    def before_play(self, _seat: int) -> None:
+    def before_play(self, seat: int) -> None:
+        self._seat = seat
         self._cpu_started = time.process_time()
 
     def report(self, fault: dict[str, Any]) -> None:
         cpu = time.process_time() - self._cpu_started
-        row = dict(fault, cpu_seconds=round(cpu, 4), at=round(time.time(), 1), load1=round(os.getloadavg()[0], 2))
-        print("S213_PLAY_FAULT " + json.dumps(row, allow_nan=False, sort_keys=True), file=sys.stderr, flush=True)
+        # each mirror makes its four bots in seat order
+        record = self._bots[-4:][self._seat].last_decision_record or {}
+        row = dict(
+            fault, seat=self._seat, cpu_seconds=round(cpu, 4), at=round(time.time(), 1),
+            load1=round(os.getloadavg()[0], 2), model_ids=record.get("model_ids"),
+            budget_seconds=record.get("budget_seconds"),
+        )
+        problem = fault_problem(row, self._policy)
+        shown = dict(row, tolerated=problem is None)
+        print("S213_PLAY_FAULT " + json.dumps(shown, allow_nan=False, sort_keys=True), file=sys.stderr, flush=True)
+        if problem is not None:
+            raise ValueError(f"seed {row['seed']} mirror {row['mirror']}: play fault on side {row['side']} "
+                             f"is not a recorded timeout ({problem})")
+        self.faults.append(row)
+
+
+def load_policy(release: int = BASELINE_RELEASE) -> dict[str, Any]:
+    """The release's readout policy plus the models and budget every play record must carry."""
+    manifest, _ = matched.load_manifest(release)
+    models = releases.expected_model_ids(manifest)
+    if models["lead"] != models["follow"]:
+        raise ValueError(f"R{release} leads and follows with different models")
+    return dict(
+        matched.load_policy(release), play_models=models["lead"],
+        play_budget=float(manifest["env"]["SHENGJI_PV_SERVING_BUDGET_SECONDS"]),
+    )
 
 
 def baseline_side(directories: Sequence[Path], *, release: int = BASELINE_RELEASE) -> Any:  # noqa: ANN401
@@ -106,10 +173,11 @@ def baseline_side(directories: Sequence[Path], *, release: int = BASELINE_RELEAS
 
 def _row(arm: str, seed: int, seed0: int, *, baseline: Any, policy: dict[str, Any]) -> dict[str, Any]:  # noqa: ANN401
     candidate = Candidate(baseline, arm)
-    faults = PlayFaultLog()
+    bots: list[Any] = []
+    log = PlayFaultLog(bots, policy)
     mirrors = screen_duel.duel.play_deal(
-        seed, seed0, baseline, candidate, PLAY_CAP, record_tricks=True, record_deal=True,
-        play_fault_observer=faults.report, before_play=faults.before_play,
+        seed, seed0, SeatedSide(baseline, bots), SeatedSide(candidate, bots), PLAY_CAP, record_tricks=True, record_deal=True,
+        play_fault_observer=log.report, before_play=log.before_play,
     )
     return {
         "schema": SCHEMA,
@@ -118,6 +186,7 @@ def _row(arm: str, seed: int, seed0: int, *, baseline: Any, policy: dict[str, An
         "seed0": seed0,
         "release_sha256": policy["manifest_sha256"],
         "mirrors": mirrors,
+        "faults": log.faults,
         "candidate": candidate.take_telemetry(),
     }
 
@@ -154,7 +223,37 @@ def _validate_receipt(where: str, stage: str, report: Any, *, policy: dict[str, 
         raise ValueError(f"{where}: missing or invalid unified bury value receipt")
 
 
-def _validate_execution(mirror: dict[str, Any], where: str, *, policy: dict[str, Any]) -> None:
+def _validate_plays(
+    mirror: dict[str, Any], where: str, *, faults: Sequence[dict[str, Any]], policy: dict[str, Any],
+) -> list[tuple[str, str, Any]]:
+    """Every play is a completed search or one recorded timeout; every recorded fault belongs to one play."""
+    by_ply = {fault.get("ply"): fault for fault in faults}
+    if len(by_ply) != len(faults):
+        raise ValueError(f"{where}: two fault records for one play")
+    plays = []
+    for ply, (side, status, worlds, belief, seconds) in enumerate(mirror["plays"]):
+        fault = by_ply.pop(ply, None)
+        cell = (f"incomplete play or play/belief fallback on side {side}: "
+                f"status={status!r}, worlds={worlds!r}, belief_fallback={belief!r}, seconds={seconds!r}")
+        searched = fault is None and status == "search" and type(belief) is int and belief == 0
+        timed_out = (
+            fault is not None and status == "fallback" and worlds is None and belief is None
+            and fault.get("side") == side and fault.get("elapsed_seconds") == seconds
+        )
+        if not (searched or timed_out) or not screen_duel.readout._timing(seconds):
+            raise ValueError(f"{where}: {cell}")
+        problem = None if fault is None else fault_problem(fault, policy)
+        if problem is not None:
+            raise ValueError(f"{where}: {cell}; not a recorded timeout ({problem})")
+        plays.append((side, status, worlds))
+    if by_ply:
+        raise ValueError(f"{where}: fault records without a play: {sorted(by_ply, key=repr)}")
+    return plays
+
+
+def _validate_execution(
+    mirror: dict[str, Any], where: str, *, policy: dict[str, Any], faults: Sequence[dict[str, Any]] = (),
+) -> None:
     common = screen_duel.readout
     checks = common._declare_accounting(where, mirror)
     if checks:
@@ -175,14 +274,7 @@ def _validate_execution(mirror: dict[str, Any], where: str, *, policy: dict[str,
     wall, cap = mirror.get("play_wall"), mirror.get("play_cap")
     if not common._timing(wall) or not common._timing(cap) or wall > cap:
         raise ValueError(f"{where}: malformed play wall or cap")
-    plays = []
-    for side, status, worlds, belief, seconds in mirror["plays"]:
-        if status != "search" or type(belief) is not int or belief != 0 or not common._timing(seconds):
-            raise ValueError(
-                f"{where}: incomplete play or play/belief fallback on side {side}: "
-                f"status={status!r}, worlds={worlds!r}, belief_fallback={belief!r}, seconds={seconds!r}"
-            )
-        plays.append((side, status, worlds))
+    plays = _validate_plays(mirror, where, faults=faults, policy=policy)
     play_worlds = {"ex": policy["play_worlds"], "def": policy["play_worlds"]}
     result = common.va.combine([
         common.va.worlds_delivered(plays, play_worlds),
@@ -217,23 +309,29 @@ def _validate_mirror_header(
 
 
 def _validate_mirrors(
-    seed: int, seed0: int, mirrors: Any, *, policy: dict[str, Any],  # noqa: ANN401
+    seed: int, seed0: int, mirrors: Any, *, policy: dict[str, Any], faults: Any = (),  # noqa: ANN401
 ) -> list[dict[str, Any]]:
     if not isinstance(mirrors, list) or len(mirrors) != 2:
         raise ValueError(f"seed {seed}: expected two ordered mirrors")
+    if not isinstance(faults, (list, tuple)) or not all(
+        isinstance(fault, dict) and fault.get("seed") == seed
+        and type(fault.get("mirror")) is int and fault["mirror"] in (0, 1) for fault in faults
+    ):
+        raise ValueError(f"seed {seed}: missing or malformed fault records")
     names = {"ex": policy["bot_name"], "def": policy["bot_name"]}
     plan = screen_duel.duel.round_plan(seed - seed0)
     for index, mirror in enumerate(mirrors):
         _validate_mirror_header(mirror, index, seed=seed, plan=plan, names=names)
         screen_duel._validate_score(mirror, f"seed {seed} mirror {index}")
-        _validate_execution(mirror, f"seed {seed} mirror {index}", policy=policy)
+        _validate_execution(mirror, f"seed {seed} mirror {index}", policy=policy,
+                            faults=[fault for fault in faults if fault["mirror"] == index])
     validity = screen_duel.readout.va.outcome_consistency(mirrors, require=screen_duel.readout.ROW_FIELDS)
     if validity["verdict"] != screen_duel.readout.va.VALID:
         raise ValueError(f"seed {seed}: inconsistent role or score: {validity['reasons']}")
     return mirrors
 
 
-def _valid_telemetry(telemetry: Any, *, arm: str, observed: int) -> bool:  # noqa: ANN401
+def _valid_telemetry(telemetry: Any, *, arm: str, observed: int, timeouts: int) -> bool:  # noqa: ANN401
     if not isinstance(telemetry, dict) or set(telemetry) != set(_TELEMETRY):
         return False
     if any(type(n) is not int or n < 0 for n in telemetry.values()):
@@ -248,7 +346,7 @@ def _valid_telemetry(telemetry: Any, *, arm: str, observed: int) -> bool:  # noq
         <= telemetry["lead_confirm_completed"]
         <= telemetry["lead_confirm_attempted"]
     )
-    faults_ok = not telemetry["errors"] and not telemetry["fallbacks"]
+    faults_ok = not telemetry["errors"] and telemetry["fallbacks"] == timeouts
     arm_ok = arm != "contender_w256" or not (
         telemetry["lead_confirm_attempted"]
         or telemetry["lead_confirm_completed"]
@@ -259,15 +357,40 @@ def _valid_telemetry(telemetry: Any, *, arm: str, observed: int) -> bool:  # noq
 
 def _validate(row: dict[str, Any], arm: str, seed: int, *, seed0: int, policy: dict[str, Any]) -> list[dict[str, Any]]:
     validate_tape_identity(row, arm, seed, seed0=seed0, policy=policy)
-    mirrors = _validate_mirrors(seed, seed0, row.get("mirrors"), policy=policy)
+    mirrors = _validate_mirrors(seed, seed0, row.get("mirrors"), policy=policy, faults=row.get("faults"))
     if any(mirror.get("deal_key") != key_for_seed(seed) for mirror in mirrors):
         raise ValueError(f"seed {seed}: deal differs from the reserved generator")
     if any(mirror.get("play_cap") != PLAY_CAP for mirror in mirrors):
         raise ValueError(f"seed {seed}: wrong play cap")
     observed = sum(play[0] == "ex" for mirror in mirrors for play in mirror["plays"])
-    if not _valid_telemetry(row.get("candidate"), arm=arm, observed=observed):
+    timeouts = sum(fault["side"] == "ex" for fault in row["faults"])
+    if not _valid_telemetry(row.get("candidate"), arm=arm, observed=observed, timeouts=timeouts):
         raise ValueError(f"seed {seed}: invalid adaptive-refinement telemetry or fault evidence")
     return mirrors
+
+
+def fault_counts(mirrors: Iterable[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """Per side, the decisions, completed searches and faults of validated mirrors."""
+    keys = ("decisions", "search", "play_fallback", "belief_fallback")
+    counts = {side: dict.fromkeys(keys, 0) for side in screen_duel.readout.SIDES}
+    for mirror in mirrors:
+        for side, status, _, belief, _ in mirror["plays"]:
+            counts[side]["decisions"] += 1
+            counts[side]["search" if status == "search" else "play_fallback"] += 1
+            counts[side]["belief_fallback"] += int(belief or 0)
+    return counts
+
+
+def add_counts(total: dict[str, dict[str, int]], part: Mapping[str, Mapping[str, int]]) -> None:
+    for side, counts in total.items():
+        for key in counts:
+            counts[key] += part[side][key]
+
+
+def fault_validity(counts: Mapping[str, Mapping[str, int]]) -> dict[str, Any]:
+    """The same ceilings on both sides, each against its own play count."""
+    readout = screen_duel.readout
+    return readout.va.arm_fault_ceilings(counts, FAULT_CEILINGS, arms=readout.SIDES)
 
 
 def summarize(
@@ -280,8 +403,16 @@ def summarize(
 ) -> dict[str, Any]:
     deltas, baseline, candidate = [], [], []
     totals = dict.fromkeys(_TELEMETRY, 0)
+    counts = fault_counts(())
+    validated = []
     for seed, row in zip(range(seed0, seed0 + deals), slots, strict=True):
         mirrors = _validate(row, arm, seed, seed0=seed0, policy=policy)
+        add_counts(counts, fault_counts(mirrors))
+        validated.append((row, mirrors))
+    validity = fault_validity(counts)
+    if validity["verdict"] != screen_duel.readout.va.VALID:
+        return {"arm": arm, "deals": deals, "verdict": "INVALID", "validity": validity}
+    for row, mirrors in validated:
         deltas.append(sum(mirror["ex_levels"] for mirror in mirrors) / 2.0)
         for mirror in mirrors:
             for side, _, _, _, seconds in mirror["plays"]:
@@ -302,6 +433,7 @@ def summarize(
     return {
         "arm": arm,
         "deals": deals,
+        "validity": validity,
         "levels": levels,
         "baseline_p90_seconds": base_p90,
         "candidate_p90_seconds": cand_p90,
@@ -319,13 +451,16 @@ def capture(
     out: Path,
 ) -> None:
     seed0, start, count = seed_range
-    with out.open("xb") as tape:
+    # the counts file carries no outcome, so a running lane can watch the ceilings without opening a tape
+    with out.open("xb") as tape, out.with_suffix(".counts").open("x") as counts:
         for seed in range(start, start + count):
             row = _row(arm, seed, seed0, baseline=baseline, policy=policy)
-            _validate(row, arm, seed, seed0=seed0, policy=policy)
+            mirrors = _validate(row, arm, seed, seed0=seed0, policy=policy)
             tape.write((json.dumps(row, allow_nan=False, sort_keys=True) + "\n").encode())
             tape.flush()
             os.fsync(tape.fileno())
+            counts.write(json.dumps(fault_counts(mirrors), sort_keys=True) + "\n")
+            counts.flush()
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -353,7 +488,7 @@ def main(argv: list[str] | None = None) -> int:
     seed0, length = matched.reservation(args.window, args.registry)
     if length < DEALS:
         raise ValueError(f"{args.window}: needs at least {DEALS} reserved seeds")
-    policy = matched.load_policy(BASELINE_RELEASE)
+    policy = load_policy()
     if args.mode == "capture":
         if args.start is None or args.count is None or args.count < 1:
             raise ValueError("capture requires --start and positive --count")
@@ -365,8 +500,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.tape_sha256:
         raise ValueError("read requires --tape-sha256")
     rows = list(matched._pinned_slots(args.tape, args.tape_sha256))
-    print(json.dumps(summarize(rows, args.arm, seed0, deals=len(rows), policy=policy), indent=2, sort_keys=True))
-    return 0
+    result = summarize(rows, args.arm, seed0, deals=len(rows), policy=policy)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return INVALID_EXIT if result.get("verdict") == "INVALID" else 0
 
 
 if __name__ == "__main__":

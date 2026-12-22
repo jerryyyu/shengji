@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
+import c2_busy
 import c2_remote as remote
 import pytest
 from test_c2_fly import PLAN
@@ -278,13 +279,19 @@ def test_registry_name_from_pinned_recipe(tmp_path, monkeypatch):
 
     def registry(env):
         assert env["SHENGJI_ASYNC_DEAL_DECLARES"] == "1"
-        assert all(env[k] == v for k, v in remote.served_config.NAMED_OVERRIDES["udv"].items())
+        assert all(env[k] == v for k, v in c2_busy.served_config.NAMED_OVERRIDES["udv"].items())
         return "candidate"
 
-    monkeypatch.setattr(remote.served_config, "registry_name", registry)
+    monkeypatch.setattr(c2_busy.served_config, "registry_name", registry)
     pins, policies = remote.arm_inputs(tmp_path)
     assert policies == (manifest["env"]["SHENGJI_BOT"], "candidate")
     assert len(pins) == 3
+    overrides = c2_busy.served_config.NAMED_OVERRIDES
+    for key in ("SHENGJI_PV_SERVING_BUDGET_SECONDS", "SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS"):
+        with monkeypatch.context() as patch:
+            patch.setitem(overrides, "udv", {**overrides["udv"], key: "30"})
+            with pytest.raises(ValueError, match="timing policy override"):
+                remote.arm_inputs(tmp_path)
 
 
 @pytest.mark.parametrize("lost", [False, True])
@@ -313,6 +320,7 @@ def inspect_guest(app, **kwargs):
     assert health["bot"] == sys.argv[2] and health["fast"] and not health["ladder"]["enabled"]
     bot = server.make_bot(health["bot"], seed=13)
     assert bot.unified_declare_reuse_world_pool is pooled
+    assert bot.serving_budget_seconds == bot.bury_serving_budget_seconds == 3
     if sys.argv[4] == "lost":
         room = server.Room(log_dir=Path.cwd(), code="ABCD")
         with patch.object(server, "open", create=True, side_effect=OSError("full")):

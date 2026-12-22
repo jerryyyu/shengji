@@ -13,6 +13,7 @@ from typing import BinaryIO
 
 UPLOAD_SECONDS = 240
 READ_ATTEMPTS = 3
+READ_DELAY_SECONDS = 3
 READ_ERRORS = (subprocess.CalledProcessError, subprocess.TimeoutExpired)
 
 
@@ -32,6 +33,7 @@ def retry_read[T](operation: str, read: Callable[[], T]) -> T:
             print(f"{label}: {type(error).__name__}", file=sys.stderr, flush=True)
             if attempt == READ_ATTEMPTS:
                 raise
+            time.sleep(READ_DELAY_SECONDS)
         else:
             print(f"{label}: success", file=sys.stderr, flush=True)
             return value

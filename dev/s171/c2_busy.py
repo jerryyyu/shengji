@@ -375,7 +375,8 @@ def _verdict(
     elif not result["clears_150ms"] or any(p["verdict"] == "FAIL" for p in result["phases"].values()):
         verdict = "FAIL"
     else:
-        verdict = "PASS" if result["timing_bars_met"] else "INCONCLUSIVE"
+        passed = all(result["phases"][phase]["verdict"] == "PASS" for phase in ("play", "bury"))
+        verdict = "PASS" if result["timing_bars_met"] and passed else "INCONCLUSIVE"
     return verdict
 
 
@@ -415,6 +416,21 @@ def _require_complete_logs(failures: int) -> None:
         raise RuntimeError("room log write failed")
 
 
+def timing_env(base: dict[str, str], *, pooled: bool) -> dict[str, str]:
+    if any(
+        base.get(key) != "3" for key in ("SHENGJI_PV_SERVING_BUDGET_SECONDS", "SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS")
+    ):
+        raise ValueError("expected three-second timing budgets")
+    env = dict(base, SHENGJI_ASYNC_DEAL_DECLARES="1" if pooled else "0")
+    if pooled:
+        expected = dict(env, SHENGJI_PV_UNIFIED_DECLARE_VALUE="1")
+        if served_config.apply_overrides(env, ("udv",)) != expected:
+            raise ValueError("unexpected timing policy override")
+        env = expected
+        env["SHENGJI_BOT"] = served_config.registry_name(env)
+    return env
+
+
 def serve(models: Path, *, pooled: bool) -> None:
     """Use a fresh process per arm. Only the candidate enables asynchronous declaration."""
 
@@ -439,12 +455,7 @@ def serve(models: Path, *, pooled: bool) -> None:
     paths = releases.package_paths(manifest, models)
     if paths.keys() != manifest["packages"].keys() or manifest["release"] != 57:
         raise ValueError("incomplete R57 models")
-    env = releases.local_env(manifest, paths)
-    env["SHENGJI_ASYNC_DEAL_DECLARES"] = "1" if pooled else "0"
-
-    if pooled:
-        env = served_config.apply_overrides(env, ("udv",))
-        env["SHENGJI_BOT"] = served_config.registry_name(env)
+    env = timing_env(releases.local_env(manifest, paths), pooled=pooled)
     os.environ.update(env)
     server = import_module("shengji.api.server")
 
@@ -455,6 +466,8 @@ def serve(models: Path, *, pooled: bool) -> None:
     def build(name: str, *, seed: int) -> object:
         bot = make(name, seed=seed)
         if name == env["SHENGJI_BOT"]:
+            if bot.serving_budget_seconds != 3 or bot.bury_serving_budget_seconds != 3:
+                raise ValueError("unexpected timing bot budgets")
             bot.unified_declare_reuse_world_pool = pooled
         return bot
 

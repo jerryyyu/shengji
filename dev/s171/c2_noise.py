@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,12 @@ PAIRS = 54
 TRIALS = 5000
 
 
-def _dec22_rooms(archive: Path, extracts: Path, bot: str) -> list[dict[str, Any]]:
+def _dec22_rooms(archive: Path, bot: str) -> list[dict[str, Any]]:
+    extracts = archive / "2026-12-22-ladder-deal-speed-aa-extracts"
+    manifest = (extracts / "SHA256SUMS").read_bytes()
+    if sha256(manifest).hexdigest() != "b928bb0440638f6a23edefb4a30a382d6a7333ed37fc6181884c75ad368da389":
+        raise ValueError("unexpected control extract manifest")
+    pins = {path: digest for digest, path in (line.split(maxsplit=1) for line in manifest.decode().splitlines())}
     rooms = []
     for index in (1, 2, 3, 4):
         run = f"A-{index}"
@@ -29,31 +35,39 @@ def _dec22_rooms(archive: Path, extracts: Path, bot: str) -> list[dict[str, Any]
         codes = [room["room"] for room in report["rooms"]]
         if len(codes) != 2 or len(set(codes)) != 2 or any(not re.fullmatch(r"[A-Z0-9]{4}", code) for code in codes):
             raise ValueError(f"expected two human-room windows in {run}")
-        if not report["health"] or any(sample["bot"] != bot or sample["ladder"]["enabled"] for sample in report["health"]):
+        if not report["health"] or any(
+            sample["bot"] != bot or sample["ladder"]["enabled"] for sample in report["health"]
+        ):
             raise ValueError(f"unexpected health for control {run}")
+        for code in codes:
+            name = f"./A{index}/{code}.jsonl"
+            if sha256((extracts / name).read_bytes()).hexdigest() != pins.get(name):
+                raise ValueError(f"unexpected control log {name}")
         rooms.extend(
             room_timings(extracts / f"A{index}", code, report["since"], elapsed=report["elapsed"]) for code in codes
         )
     return rooms
 
 
-def _load_windows(archive: Path, extracts: Path) -> list[dict[str, list[float]]]:
+def _load_windows(archive: Path) -> list[dict[str, list[float]]]:
     reports = []
     for index in (1, 2):
         run = f"ll1220-off-{index}"
         path = archive / "2026-12-20-ladder-load" / "runs" / run / "report.json"
         report = json.loads(path.read_bytes())
-        if (
-            (report["run_id"], report["verdict"], report["arm"], report["seconds"], report["rooms"])
-            != (run, "VALID", "off", 600, 2)
-            or len(report["per_room"]) != 2
-        ):
+        if (report["run_id"], report["verdict"], report["arm"], report["seconds"], report["rooms"]) != (
+            run,
+            "VALID",
+            "off",
+            600,
+            2,
+        ) or len(report["per_room"]) != 2:
             raise ValueError(f"expected saved ladder-off control {run}")
         reports.append(report)
     bot = reports[0]["expect_bot"]
     if reports[1]["expect_bot"] != bot:
         raise ValueError("Dec 20 controls used different bots")
-    rooms = reports[0]["per_room"] + reports[1]["per_room"] + _dec22_rooms(archive, extracts, bot)
+    rooms = reports[0]["per_room"] + reports[1]["per_room"] + _dec22_rooms(archive, bot)
     windows = []
     for room in rooms:
         window: dict[str, list[float]] = {phase: [] for phase in PHASES}
@@ -72,9 +86,7 @@ def _excess(arm_tails: np.ndarray) -> np.ndarray:
     return candidate - tolerance(baseline)
 
 
-def _outcomes(
-    indexes: dict[str, PooledP99], pair_windows: np.ndarray, bootstrap_counts: np.ndarray
-) -> dict[str, str]:
+def _outcomes(indexes: dict[str, PooledP99], pair_windows: np.ndarray, bootstrap_counts: np.ndarray) -> dict[str, str]:
     # Columns are room-window multiplicities by arm. Each bootstrap weight stays paired.
     observed = pair_windows.sum(axis=0)
     tails = {phase: index(observed) for phase, index in indexes.items()}
@@ -93,8 +105,8 @@ def _outcomes(
     return outcomes
 
 
-def estimate(archive: Path, extracts: Path) -> dict:
-    windows = _load_windows(archive, extracts)
+def estimate(archive: Path) -> dict:
+    windows = _load_windows(archive)
     indexes = {phase: PooledP99([room[phase] for room in windows]) for phase in PHASES}
     outer_seed = np.random.SeedSequence(SEED).spawn(1)[0]
     outer = np.random.default_rng(outer_seed)
@@ -134,6 +146,5 @@ def estimate(archive: Path, extracts: Path) -> dict:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, help="Shengji archive root holding the two control cohorts")
-    parser.add_argument("extracts", type=Path, help="Review directory with the saved A1–A4 control log extracts")
     args = parser.parse_args()
-    print(json.dumps(estimate(args.archive, args.extracts), indent=2))
+    print(json.dumps(estimate(args.archive), indent=2))

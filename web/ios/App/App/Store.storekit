@@ -158,6 +158,81 @@
       "productID" : "com.jerryyu.shengji.companion.dragon",
       "referenceName" : "Little Dragon",
       "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "FADE4C75-96AD-460F-AFBF-48976E23E5C9",
+      "localizations" : [
+        {
+          "description" : "Light the lanterns. Set off firecrackers.",
+          "displayName" : "New Year Courtyard",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "点亮灯笼，燃放鞭炮。",
+          "displayName" : "新春院子",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "點亮燈籠，燃放鞭炮。",
+          "displayName" : "新春院子",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.board.newyear",
+      "referenceName" : "New Year Courtyard",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "05FE5A6C-8E39-48C0-860F-C59172FB8AC7",
+      "localizations" : [
+        {
+          "description" : "Shake the boba. Switch on the neon sign.",
+          "displayName" : "Night Market",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "摇一摇奶茶，点亮霓虹招牌。",
+          "displayName" : "夜市",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "搖一搖奶茶，點亮霓虹招牌。",
+          "displayName" : "夜市",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.board.market",
+      "referenceName" : "Night Market",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "0058CED4-D735-4202-975E-7997E2B5FC04",
+      "localizations" : [
+        {
+          "description" : "Spin the lotus. Send the koi for a swim.",
+          "displayName" : "Koi Garden",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "转动莲花，让锦鲤游上一圈。",
+          "displayName" : "锦鲤池",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "轉動蓮花，讓錦鯉游上一圈。",
+          "displayName" : "錦鯉池",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.board.koi",
+      "referenceName" : "Koi Garden",
+      "type" : "NonConsumable"
     }
   ],
   "settings" : {

@@ -10,14 +10,16 @@ from pathlib import Path
 
 import pytest
 
-from shengji.api import boards, telemetry
+from shengji.api import accounts, boards, telemetry
 from tests.test_accounts import (  # noqa: F401
     _claims, _columns, _session_cookie, accounts_on, accounts_sqlite, keypair)
 from tests.test_purchases import _notification, _txn, chain, shop  # noqa: F401
 from tests.test_server_ws import _drain, client  # noqa: F401
 
 NEWYEAR = "com.jerryyu.shengji.board.newyear"
-REGISTRY = Path(__file__).resolve().parents[2] / "web" / "src" / "boards" / "registry.ts"
+WEB = Path(__file__).resolve().parents[2] / "web"
+REGISTRY = WEB / "src" / "boards" / "registry.ts"
+STOREKIT = WEB / "ios" / "App" / "App" / "Store.storekit"
 
 
 @pytest.fixture
@@ -29,8 +31,8 @@ def _put(client, session, **body):  # noqa: F811
     return client.put("/api/me/look", json=body, headers=session)
 
 
-def _buy(client, session, chain, **over):  # noqa: F811
-    return client.post("/api/store/verify", json={"jws": chain.sign(_txn(productId=NEWYEAR, **over)),
+def _buy(client, session, chain, product=NEWYEAR, **over):  # noqa: F811
+    return client.post("/api/store/verify", json={"jws": chain.sign(_txn(productId=product, **over)),
                                                   "storefront": "USA"}, headers=session)
 
 
@@ -40,6 +42,36 @@ def test_the_web_registry_lists_the_same_boards_and_products():
     assert f"`{boards.PRODUCT_PREFIX}${{b.id}}`" in text
     assert {b: f"com.jerryyu.shengji.board.{b}" for b in ("newyear", "market", "koi")} == boards.BOARD_PRODUCTS
     assert frozenset(boards.BOARDS) == telemetry.BOARD_IDS
+
+
+def test_the_apps_local_store_sells_what_the_server_does():
+    """Xcode's StoreKit file, which the app buys from in a simulator: every
+    product the server grants and no other, each inside the App Store's
+    limits, and a board named as the Collection names it."""
+    products = {p["productID"]: p for p in json.loads(STOREKIT.read_text())["products"]}
+    assert set(products) == {*accounts.COMPANION_PRODUCTS.values(), *boards.BOARD_PRODUCTS.values()}
+    assert len({p["internalID"] for p in products.values()}) == len(products)
+    for p in products.values():
+        assert (p["type"], p["familyShareable"]) == ("NonConsumable", False)
+        assert all(len(x["displayName"]) <= 30 and len(x["description"]) <= 45 for x in p["localizations"])
+    listed = {b: (en, zh, hant) for b, en, zh, hant in re.findall(
+        r'\{ id: "([a-z]+)", .*?names: \{ en: "(.+?)", zh: "(.+?)", hant: "(.+?)" \}', REGISTRY.read_text())}
+    for board, product in boards.BOARD_PRODUCTS.items():
+        names = {x["locale"]: x["displayName"] for x in products[product]["localizations"]}
+        assert (names["en_US"], names["zh_Hans"], names["zh_Hant"]) == listed[board]
+
+
+@pytest.mark.parametrize("board", boards.BOARD_PRODUCTS)
+def test_each_board_is_bought_put_in_use_and_refunded(board, accounts_on, client, shop, chain, on):  # noqa: F811
+    product = boards.BOARD_PRODUCTS[board]
+    assert _put(client, shop, board=board).status_code == 403
+    assert product in _buy(client, shop, chain, product).json()["products"]
+    assert _put(client, shop, board=board).json()["board"] == board
+    refunded = _txn(productId=product, revocationDate=int(time.time() * 1000), revocationReason=0)
+    assert client.post("/api/store/notify", json=_notification(chain, "REFUND", refunded)).status_code == 200
+    me = client.get("/api/me", headers=shop).json()
+    assert me["board"] == "classic" and product not in me["products"]
+    assert accounts_on.STORE.owned_products(1) == frozenset()
 
 
 def test_with_the_switch_off_nothing_says_boards_exist(accounts_on, client, shop, chain, monkeypatch):  # noqa: F811

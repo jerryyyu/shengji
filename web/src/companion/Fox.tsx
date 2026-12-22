@@ -1,4 +1,4 @@
-// The Fortune Fox, drawn in its 400-unit box on the store characters' rig:
+// The Spirit Fox, drawn in its 400-unit box on the store characters' rig:
 // gradients only, no SVG filters. An autumn spirit fox: a flower mark on its
 // brow, cheek ruffs, a neckerchief, a red maple leaf held by its stem, and
 // one small foxfire that keeps by the tip of its tail. Its tail is behind it

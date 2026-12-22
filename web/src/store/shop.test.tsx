@@ -34,11 +34,11 @@ const RABBIT = "com.jerryyu.shengji.companion.rabbit";
 const FOX = "com.jerryyu.shengji.companion.fox";
 const DRAGON = "com.jerryyu.shengji.companion.dragon";
 const STORE_IDS = [LAMB, PANDA, CAT, LION, RABBIT, FOX, DRAGON];
-const STORE_NAMES = ["Spring Lamb", "Baby Panda", "Lucky Cat", "Dancing Lion", "Jade Rabbit", "Fortune Fox", "Little Dragon"];
+const STORE_NAMES = ["Spring Lamb", "Baby Panda", "Lucky Cat", "Dancing Lion", "Jade Rabbit", "Spirit Fox", "Little Dragon"];
 const STORE_TILES = STORE_NAMES.map((name) => `${name}$3.99`);
 const newCompanions = [
   { kind: "rabbit", product: RABBIT, name: "Jade Rabbit", special: "Mooncake", colours: ["moon", "osmanthus", "jade", "lotus"] },
-  { kind: "fox", product: FOX, name: "Fortune Fox", special: "Foxfire", colours: ["orange", "snow", "silver", "black"] },
+  { kind: "fox", product: FOX, name: "Spirit Fox", special: "Foxfire", colours: ["orange", "snow", "silver", "black"] },
   { kind: "dragon", product: DRAGON, name: "Little Dragon", special: "Pearl chase", colours: ["red", "jade", "indigo", "lacquer"] },
 ];
 const newLooks = newCompanions.flatMap(({ kind, product, colours }) => colours.map((c) => (
@@ -909,13 +909,13 @@ describe("Coming soon, where the store cannot sell", () => {
     try {
       await draw();
       expect(sections()).toEqual(["我的", "即将推出"]);
-      expect(names(".coll-soon")).toEqual(["小羊", "熊猫宝宝", "招财猫", "醒狮", "玉兔", "福狐", "小龙"]);
+      expect(names(".coll-soon")).toEqual(["小羊", "熊猫宝宝", "招财猫", "醒狮", "玉兔", "灵狐", "小龙"]);
       await openTile(".coll-soon", 3);
       expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("即将推出");
       setLanguageChoice("zh-Hant");
       await draw();
       expect(sections()).toEqual(["我的", "即將推出"]);
-      expect(names(".coll-soon")).toEqual(["小羊", "熊貓寶寶", "招財貓", "醒獅", "玉兔", "福狐", "小龍"]);
+      expect(names(".coll-soon")).toEqual(["小羊", "熊貓寶寶", "招財貓", "醒獅", "玉兔", "靈狐", "小龍"]);
     } finally {
       setLanguageChoice("system");
     }

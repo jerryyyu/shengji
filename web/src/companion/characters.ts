@@ -26,7 +26,7 @@ export const STORE_NAMES: Record<SoldKind, { en: string; zh: string; hant: strin
   panda: { en: "Baby Panda", zh: "熊猫宝宝", hant: "熊貓寶寶" },
   rabbit: { en: "Jade Rabbit", zh: "玉兔", hant: "玉兔" },
   cat: { en: "Lucky Cat", zh: "招财猫", hant: "招財貓" },
-  fox: { en: "Fortune Fox", zh: "福狐", hant: "福狐" },
+  fox: { en: "Spirit Fox", zh: "灵狐", hant: "靈狐" },
   lion: { en: "Dancing Lion", zh: "醒狮", hant: "醒獅" },
   dragon: { en: "Little Dragon", zh: "小龙", hant: "小龍" },
 };

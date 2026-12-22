@@ -50,6 +50,7 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     # value package (`unified_serving.SITE_KEYS`); off in fly.toml
     "ubv": {"SHENGJI_PV_UNIFIED_BURY_VALUE": "1"},
     "udv": {"SHENGJI_PV_UNIFIED_DECLARE_VALUE": "1"},
+    "udv-pool": {"SHENGJI_PV_UNIFIED_DECLARE_VALUE": "1", "SHENGJI_PV_UNIFIED_DECLARE_POOL": "1"},
     # declare at fixed-banker chances and vary how simulated leaves are played and buried
     "vde": {"SHENGJI_PV_VALUE_DECLARE_EVERY": "1"},
     "lpft": {"SHENGJI_PV_LEAF_POLICY_FIRST_TRICK": "1"},

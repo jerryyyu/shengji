@@ -586,6 +586,7 @@ import json
 import math
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -3979,6 +3980,21 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
     return {name: factory}
 
 
+def unified_declare_pool(env: Mapping[str, str]) -> bool:
+    """The prepared pool draws unconditional worlds. Pass-conditioned draws use a different sampler."""
+    key = ENV_PREFIX + "UNIFIED_DECLARE_POOL"
+    raw = env.get(key)
+    if raw not in (None, "", "0", "1"):
+        raise PVSearchPolicyError(f"{key} must be 0 or 1")
+    if raw != "1":
+        return False
+    if not env.get(ENV_PREFIX + "UNIFIED_CKPT") or env.get(ENV_PREFIX + "UNIFIED_DECLARE_VALUE") != "1":
+        raise PVSearchPolicyError(f"{key} needs the unified package and {ENV_PREFIX}UNIFIED_DECLARE_VALUE=1")
+    if env.get(ENV_PREFIX + "VALUE_DECLARE_PASS_WORLDS") == "1":
+        raise PVSearchPolicyError(f"{key} conflicts with {ENV_PREFIX}VALUE_DECLARE_PASS_WORLDS")
+    return True
+
+
 def pv_env_recipe(environ=None) -> dict:
     """``SHENGJI_PV_CKPT`` + ``_SHA256`` (both required: an unpinned package is refused),
     the optional ``_PRIOR_CKPT`` + ``_PRIOR_SHA256`` pair (a separate hash-pinned policy
@@ -4176,6 +4192,7 @@ def pv_env_recipe(environ=None) -> dict:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{reroot.VP2_ENV}=1 needs the unified package "
                                       f"({ENV_PREFIX}UNIFIED_CKPT): the rule re-roots its trunk")
         recipe["value_prune_lead"] = True
+    unified_declare_pool(env)
     # the readout's bury and declaration value leaves (`unified_serving.SITE_KEYS`): the
     # unified entry reads them, so without its package a set flag would change nothing
     for key in ("UNIFIED_BURY_VALUE", "UNIFIED_DECLARE_VALUE"):

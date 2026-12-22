@@ -62,7 +62,7 @@ from __future__ import annotations
 import os
 
 from . import unified_slots as slots
-from .pv_search_policy import ENV_PREFIX, PVSearchPolicyError
+from .pv_search_policy import ENV_PREFIX, PVSearchPolicyError, unified_declare_pool
 
 CKPT_KEY = ENV_PREFIX + "UNIFIED_CKPT"
 SHA256_KEY = ENV_PREFIX + "UNIFIED_SHA256"
@@ -70,6 +70,7 @@ SHA256_KEY = ENV_PREFIX + "UNIFIED_SHA256"
 #: the per-decision row memo): the same model and search, float32 rounding apart, so it enters the name
 FAST_KEY = ENV_PREFIX + "UNIFIED_FAST"
 FAST_TOKEN = "ufast"
+DECLARE_POOL_TOKEN = "declare-pool"
 LEAD_BRANCH_REUSE_KEY = ENV_PREFIX + "UNIFIED_LEAD_BRANCH_REUSE"
 LEAD_BRANCH_REUSE_TOKEN = "lgfr"
 NATIVE_GELU_KEY = ENV_PREFIX + "UNIFIED_NATIVE_GELU"
@@ -146,14 +147,15 @@ def unified_sites(environ=None) -> tuple[str, ...]:
     return tuple(out)
 
 
-def unified_name(served_name: str, sha256: str, fast: bool = False, sites=(),
-                 *, lead_branch_reuse: bool = False, native_gelu: bool = False) -> str:
+def unified_name(served_name: str, sha256: str, fast: bool = False, sites: tuple[str, ...] = (),
+                 *, lead_branch_reuse: bool = False, native_gelu: bool = False, declare_pool: bool = False) -> str:
     sha8 = sha256[:8]
     return (f"{served_name}-{slots.SHARED_TOKEN}{sha8}-{slots.VALUE_TOKEN}{sha8}"
             f"-{slots.REPLY_TOKEN}{sha8}" + (f"-{FAST_TOKEN}" if fast else "")
             + "".join(f"-{slots.SITE_TOKENS[name]}" for name in slots.SITE_TOKENS if name in sites)
             + (f"-{LEAD_BRANCH_REUSE_TOKEN}" if lead_branch_reuse else "")
-            + (f"-{NATIVE_GELU_TOKEN}" if native_gelu else ""))
+            + (f"-{NATIVE_GELU_TOKEN}" if native_gelu else "")
+            + (f"-{DECLARE_POOL_TOKEN}" if declare_pool else ""))
 
 
 def activate() -> None:
@@ -226,6 +228,9 @@ def unified_registry_entries(*, environ=None, **recipe) -> dict:
     from .pv_search_policy import _load_belief, pv_registry_entries, singleton_registry_entries
     env = os.environ if environ is None else environ
     pinned = unified_env(env)
+    pool = unified_declare_pool(env)
+    if pool and recipe.get("value_declare_pass_worlds"):
+        raise PVSearchPolicyError("UNIFIED_DECLARE_POOL conflicts with pass-conditioned worlds")
     reuse = env.get(LEAD_BRANCH_REUSE_KEY)
     if reuse not in (None, "", "0", "1"):
         raise PVSearchPolicyError(f"{LEAD_BRANCH_REUSE_KEY} must be 0 or 1")
@@ -271,12 +276,16 @@ def unified_registry_entries(*, environ=None, **recipe) -> dict:
                 bot.policy_name = f"{bot.policy_name}-{LEAD_BRANCH_REUSE_TOKEN}"
             if gelu:
                 bot.policy_name = f"{bot.policy_name}-{NATIVE_GELU_TOKEN}"
+            if pool:
+                bot.unified_declare_reuse_world_pool = True
+                bot.policy_name = f"{bot.policy_name}-{DECLARE_POOL_TOKEN}"
             if bot.policy_name != name:
                 raise PVSearchPolicyError(f"built {bot.policy_name!r}, expected {name!r}")
             return bot
         return build
     entries = {}
     for served, make in base.items():
-        name = unified_name(served, sha256, fast, sites, lead_branch_reuse=reuse, native_gelu=gelu)
+        name = unified_name(served, sha256, fast, sites, lead_branch_reuse=reuse, native_gelu=gelu,
+                            declare_pool=pool)
         entries[name] = named(make, served, name)
     return entries

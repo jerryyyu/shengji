@@ -68,6 +68,21 @@ def _check_direct_play(decision: dict[str, Any], models: dict[str, str]) -> None
         raise ValueError("invalid direct room play receipt")
 
 
+def _check_direct_bury(record: dict[str, Any], models: dict[str, str]) -> None:
+    # Projection keeps only the value ID. Both arms must also use the same belief sampler and no prior.
+    expected = {"value": models["value"], "belief": models["belief"], "prior": None}
+    if not isinstance(record, dict) or record.get("model_ids") != expected or record.get("arm") != "hybrid":
+        raise ValueError("direct room bury model or arm mismatch")
+    if record.get("fallback_reason") is not None:
+        return  # Preserve partial work for the reader's fallback refusal.
+    wide, counts = record.get("wide_value"), record.get("world_counts")
+    if not isinstance(wide, dict) or not isinstance(counts, dict):
+        raise ValueError("missing direct room bury work")
+    worlds = (wide.get("worlds"), record.get("model_worlds"), counts.get("model"))
+    if wide.get("k") != 64 or worlds != (32, 32, 32):
+        raise ValueError("direct room bury work mismatch")
+
+
 class RoundEvidence:
     def __init__(self, *, smoke: bool = False, play_models: dict[str, str] | None = None) -> None:
         self.play_models = play_models
@@ -80,6 +95,8 @@ class RoundEvidence:
         if kind == "bury":
             if self.bury is not None or self.plays:
                 raise ValueError("unexpected bury in strength room")
+            if self.play_models is not None:
+                _check_direct_bury(bot.last_bury_record, self.play_models)
             self.bury = dict(seat=fields["seat"], cards=fields["cards"],
                              receipt=room.dev.duel._receipt("bury", bot.last_bury_record))
         elif kind == "play":

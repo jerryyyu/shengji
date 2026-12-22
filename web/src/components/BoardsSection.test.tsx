@@ -58,6 +58,11 @@ const press = async (text: string) => {
   await act(async () => { [...host.querySelectorAll("button")].find((b) => (b.querySelector(".coll-tile-name") ?? b).textContent?.startsWith(text))!.click(); });
   await settle();
 };
+/** Opens Boards, whose section loads on its first showing. */
+const openBoards = async () => {
+  await press("Boards");
+  await vi.waitFor(async () => { await settle(); expect(host.querySelector(".board-stage")).not.toBeNull(); });
+};
 const tiles = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)].map((b) => `${b.querySelector(".coll-tile-name")!.textContent}${b.querySelector(".coll-tile-sub")?.textContent ?? ""}`);
 const status = () => host.querySelector(".coll-status")?.textContent;
 const button = () => host.querySelector(".coll-use")?.textContent ?? null;
@@ -71,7 +76,7 @@ describe("the Collection's boards", () => {
 
   it("list what is owned, on sale and coming; a bought board moves into Yours and can be used", async () => {
     await draw(user());
-    await press("Boards");
+    await openBoards();
     expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
     expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99"]);
     expect(tiles(".coll-soon")).toHaveLength(6);
@@ -89,7 +94,7 @@ describe("the Collection's boards", () => {
 
   it("where nothing can be sold a paid board is coming, with no price and no button", async () => {
     await draw(user({ features: { collection: true, boards: true } }), false);
-    await press("Boards");
+    await openBoards();
     expect(host.querySelector(".coll-more")).toBeNull();
     await press("New Year Courtyard");
     expect([status(), button()]).toEqual(["New Year Courtyard · Coming soon", null]);
@@ -98,7 +103,7 @@ describe("the Collection's boards", () => {
 
   it("a refund takes the board off the table and back on sale", async () => {
     await draw(user({ products: [NEWYEAR], board: "newyear" }));
-    await press("Boards");
+    await openBoards();
     expect(button()).toBe("In use");
     server = user();
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });

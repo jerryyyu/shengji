@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "../auth";
 import { appStoreUrl } from "../appStore";
 import { COMPANIONS, COMPANION_KINDS, COMPANION_PRODUCTS, FREE_KINDS, isKind, lookCatalogue, lookId, parseLook, yoursOrder } from "../companion/look";
@@ -21,10 +21,12 @@ import { useBuyLine } from "../store/useBuyLine";
 import { showToast } from "../toast";
 import { telemetry, useScreen } from "../telemetry";
 import CharacterPage, { SHORT_SCREEN, Stage, Tick, ViewSwitch, kindName, stageSize, useStageView } from "./CharacterPage";
-import BoardsSection from "./BoardsSection";
 import { BuyFoot, RestoreRow } from "./StoreFoot";
 import { materialOf } from "../companion/flair";
 import "../companion/collection.css";
+
+// loaded only by a viewer shown the boards who opens them
+const BoardsSection = lazy(() => import("./BoardsSection"));
 
 /** How long a smooth scroll back to the stage may take before it is finished at once. */
 const SCROLL_UP_MS = 700;
@@ -330,7 +332,9 @@ export default function CollectionPage() {
                      options={[{ value: "companions", label: t("home.companions") }, { value: "boards", label: t("home.boards") }]} />
         </div>
       ) : null}
-      {boards ? <BoardsSection user={user} shop={shop} onPick={() => setScrollUp((n) => n + 1)} /> : <>
+      {boards ? (
+        <Suspense fallback={null}><BoardsSection user={user} shop={shop} onPick={() => setScrollUp((n) => n + 1)} /></Suspense>
+      ) : <>
       {/* the Stage · Table switch rides over the stage, outside the stage each tile swaps in, so it stays put */}
       <div className="coll-stage-host">
         {!selectedPreview ? <ViewSwitch view={view} onView={setView} /> : null}

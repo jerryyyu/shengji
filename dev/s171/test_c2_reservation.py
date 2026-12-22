@@ -34,6 +34,10 @@ def test_frozen_binding_reaches_inventory(link, tmp_path, monkeypatch):
     assert packet["binding"]["policies"] == list(link.policies)
     assert packet["binding"]["pairs"] == 54
     assert packet["compute"]["region"] == "iad"
+    workload = packet["workload"]
+    assert workload["read_attempts_max"] == 3 and workload["upload_before_arms_s"] == 240
+    assert workload["order"] == fly.arm_ids(PLAN.token, 54)
+    assert packet["bar"]["bootstrap"]["draws"] == 10_000
     monkeypatch.setattr(fly, "verify_guest", lambda *_: None)
     monkeypatch.setattr(fly, "check_guest_inputs", lambda *_: None)
 

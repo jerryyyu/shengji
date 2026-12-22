@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from c2_cleanup import arm_cleanup
-from c2_cli import FlyCLI, elapsed, retry_read
+from c2_cli import READ_ATTEMPTS, UPLOAD_SECONDS, FlyCLI, elapsed, retry_read
+from c2_phase import DRAWS, SEED
 from c2_image import R57, check_guest_inputs, verify_guest
 from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
 from c2_watch import check_launch_hold, guarded
@@ -141,7 +142,7 @@ class Session:
         for source in [binding["reader"], *binding["scoring"].values()]:
             Path(source["path"]).relative_to(repo)
         packet = {
-            "schema": "c2-timing-v1",
+            "schema": "c2-timing-v2",
             "binding": binding,
             "controller": controller,
             "app": self.app,
@@ -149,12 +150,15 @@ class Session:
             "archive": str(archive.resolve(strict=True)),
             "revision": revision,
             "r57_manifest": R57,
+            "guest_source": "main with timing instrumentation and R57 settings, distinct from production df5d2973",
             "cli": [str(self.transport.binary), self.transport.pin],
             "compute": compute_cost(GUEST_SECONDS),
             "work_seconds": WORK_SECONDS,
             "cap_nano_usd": CAP_NANO_USD,
             "workload": {
-                "order": ["baseline", "pooled"],
+                "order": arm_ids(self.plan.token, PAIRS),
+                "read_attempts_max": READ_ATTEMPTS,
+                "upload_before_arms_s": UPLOAD_SECONDS,
                 "rooms": 3,
                 "seconds": 600,
                 "warmup": 20,
@@ -169,6 +173,15 @@ class Session:
                 "candidate_mid_min": 1000,
                 "mid_and_all_max_s": 0.150,
                 "play_and_bury_max_s": "max(1.1 * baseline, baseline + 0.005)",
+                "phase_rule": "PASS at or below limit. Above limit FAIL only for positive lower excess bound, else INCONCLUSIVE.",
+                "bootstrap": {
+                    "unit": "whole pair",
+                    "seed": SEED,
+                    "draws": DRAWS,
+                    "lower_percentile": 5,
+                    "excess": "candidate p99 minus recomputed limit",
+                    "mean_ratio_interval": [2.5, 97.5],
+                },
                 "either_budget": "FAIL",
                 "either_search_error_belief_or_short": "NOT CLEARED",
                 "below_floor": "INCONCLUSIVE",
@@ -476,12 +489,19 @@ def _machine_evidence(terminal: dict[str, Any], plan: Plan) -> dict[str, Any]:
     return {**observed[0]["before"], "arms_verified": len(expected)}
 
 
-def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) -> dict[str, Any]:
+def _reserved_terminal(root: Path, pin: str, reservation_pin: str) -> dict[str, Any]:
     check_readout(root)
     raw = _payload(root / "terminal.json")
     if sha256(raw).hexdigest() != pin:
         raise ValueError("terminal seal differs")
     terminal = json.loads(raw)
+    if not re.fullmatch("[a-f0-9]{64}", reservation_pin) or terminal.get("reservation_sha256") != reservation_pin:
+        raise ValueError("wrong reviewed reservation")
+    return terminal
+
+
+def read_timing(root: Path, plan: Plan, pin: str, *, reservation_pin: str, policies: tuple[str, str]) -> dict[str, Any]:
+    terminal = _reserved_terminal(root, pin, reservation_pin)
     proof = _payload(root / "teardown.json")
     if terminal["image"] != plan.image or terminal["teardown"] != sha256(proof).hexdigest():
         raise ValueError("wrong image or teardown")

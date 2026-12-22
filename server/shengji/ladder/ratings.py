@@ -18,12 +18,14 @@ the Hessian is always invertible. Newton's method with step halving runs
 for at most ``MAX_ITERATIONS``, and a fit that does not converge is never
 saved.
 
-**The standard errors** are the inverse Hessian's, scaled by the dispersion
-the games show (``_dispersion``). The Hessian alone assumes each round is won
-or lost, but a graded score varies about a third as much. The dispersion
-pools every game's residual for one side, so rounds of one game may be
-correlated. It is one number for the ladder: a per-bot sandwich estimate
-covers 45 to 86% on bots with few games, where the pooled one covers about 95%.
+**The standard errors** (``_errors``) have two parts. The noise of the games
+is scaled by the dispersion they show (``_dispersion``): the Hessian alone
+assumes each round is won or lost, but a graded score varies about a third as
+much. The dispersion pools every game's residual for one side, so rounds of
+one game may be correlated. It is one number for the ladder, because a bot's
+own residuals say little until it has many games. The other part is the pull
+of the virtual rounds against 1000: a bot may be ``PRIOR_SD`` from there, and
+so may the whole field, which matters while few games seat an anchor.
 
 **What counts** is what the table marked: only rounds of ``finished`` games
 stored with ``rated`` (``LadderStore.rated_rounds``). A game with a house
@@ -80,6 +82,8 @@ RANK_SE = 2.0
 # rounds, and the information (about 20 games) a young ladder starts it with
 DISPERSION_PRIOR = 0.10
 DISPERSION_WEIGHT = 100.0
+# how far from PRIOR_MEAN one bot, and the field as a whole, may truly be
+PRIOR_SD = 100.0
 _C = math.log(10.0) / 400.0
 # a round's terms: at most four seats and one banker edge
 _TERMS = 5
@@ -223,6 +227,19 @@ def _dispersion(rounds: Rounds, obj: _Objective, theta: Array, *, inverse: Array
     return float((DISPERSION_PRIOR * DISPERSION_WEIGHT + residual @ residual) / (DISPERSION_WEIGHT + left.sum()))
 
 
+def _errors(rounds: Rounds, obj: _Objective, theta: Array, *, hess: Array) -> tuple[Array, float]:
+    """The standard error of every parameter, and the dispersion."""
+    inverse = np.linalg.inv(hess)
+    dispersion = _dispersion(rounds, obj, theta, inverse=inverse)
+    n = obj.d.n_free
+    pb = _sigmoid(obj._x(theta)[1])
+    pull = PRIOR_GAMES * _C * _C * pb * (1.0 - pb)      # the information of each bot's virtual rounds
+    prior = np.diag(np.append(pull, [obj.lam, obj.lam]))
+    spread = np.diag(np.append((PRIOR_SD * pull)**2, [obj.lam, obj.lam]))
+    spread[:n, :n] += PRIOR_SD**2 * np.outer(pull, pull)
+    return np.sqrt(np.diag(inverse @ (dispersion * (hess - prior) + spread) @ inverse)), dispersion
+
+
 def _exposure(rounds: Rounds) -> tuple[dict[str, int], dict[str, set[str]]]:
     played: dict[str, int] = {}
     partners: dict[str, set[str]] = {}
@@ -257,9 +274,7 @@ def fit(rounds: Rounds, *, anchors: Mapping[str, float] = ANCHORS, include: Iter
     obj = _Objective(_design(rounds, {b: i for i, b in enumerate(free)}, anchors))
     start = np.concatenate([np.full(len(free), PRIOR_MEAN), np.array(BANKER_PRIOR)])
     theta, hess, iterations, converged = _newton(obj, start)
-    inverse = np.linalg.inv(hess)
-    dispersion = _dispersion(rounds, obj, theta, inverse=inverse)
-    se = np.sqrt(dispersion * np.diag(inverse))
+    se, dispersion = _errors(rounds, obj, theta, hess=hess)
     fitted = {b: (float(theta[i]), float(se[i])) for i, b in enumerate(free)}
     return Fit(_rows(rounds, bots, anchors=anchors, fitted=fitted), (float(theta[-2]), float(theta[-1])), iterations, converged,
                len(rounds), dispersion)

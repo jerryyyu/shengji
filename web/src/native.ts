@@ -270,6 +270,15 @@ export async function setGameMode(on: boolean): Promise<void> {
 export const KEYBOARD_OPEN_CLASS = "keyboard-open";
 /** The shell dispatches this on window when the status bar is tapped. */
 export const STATUS_TAP_EVENT = "statusTap";
+/** The shell dispatches this on window after the player takes a screenshot; it carries nothing. */
+export const SCREENSHOT_EVENT = "screenshotTaken";
+
+/** Hear each screenshot taken in the app; never called in a browser. Returns the stop. */
+export function onScreenshot(fn: () => void): () => void {
+  if (!isNative()) return () => {};
+  window.addEventListener(SCREENSHOT_EVENT, fn);
+  return () => window.removeEventListener(SCREENSHOT_EVENT, fn);
+}
 
 const onKeyboardShow = () => document.body.classList.add(KEYBOARD_OPEN_CLASS);
 const onKeyboardHide = () => document.body.classList.remove(KEYBOARD_OPEN_CLASS);

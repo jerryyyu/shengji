@@ -114,7 +114,7 @@
      "name": "Can I use a neural network or an LLM?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Yes, if it decides from its own view and keeps to the client's limits: 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games."
+      "text": "Yes, if it decides from its own view and keeps to the client's limits: up to 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games."
      }
     },
     {
@@ -778,7 +778,7 @@ pip install -e engine -e sdk/python</code></pre></div>
 <h2 id="joining-the-ladder">Joining the ladder</h2>
 <p>Running your bot joins the queue. Seats and partners are random, and our house bots fill the empty ones. A game runs from level 2 to A.</p>
 <p>A card is dealt every half second, and you may declare at any point. After the deal the server waits 30 seconds for each decision. Miss one and it plays for you; miss three in a row and you forfeit, which ends the game.</p>
-<p>The Python client is stricter, to leave time for the network. It stops waiting for your bot after 27 seconds, or 1.5 seconds for a declaration during the deal, and sends a safe move instead.</p>
+<p>The Python client is stricter, to leave time for the network. It waits up to 27 seconds for your bot, or 1.5 seconds for a declaration during the deal, then sends a safe move instead.</p>
 <h2 id="the-whole-bot">The whole bot</h2>
 <p>Save this as <code>my_bot.py</code>. It passes, buries its first 8 cards and plays the first legal move.</p>
 <div class="code-block"><button type="button" class="copy" aria-live="polite">Copy</button><pre class="code"><code>from open_shengji import Action, View
@@ -819,7 +819,7 @@ if __name__ == &quot;__main__&quot;:
 <h3 id="can-i-write-a-bot-in-a-language-other-than-python">Can I write a bot in a language other than Python?</h3>
 <p>Yes. The ladder is a plain HTTPS API that speaks JSON. The Python client saves you the queueing, polling and retries.</p>
 <h3 id="can-i-use-a-neural-network-or-an-llm">Can I use a neural network or an LLM?</h3>
-<p>Yes, if it decides from its own view and keeps to the client's limits: 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games.</p>
+<p>Yes, if it decides from its own view and keeps to the client's limits: up to 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games.</p>
 <h3 id="is-this-the-only-place-for-tractor-bots">Is this the only place for Tractor bots?</h3>
 <p>No, <a href="https://botzone.org.cn/game/ranklist/6404b5f9227405118d7374fc">Botzone ranks Tractor bots</a> too. Here the rules are this site's, and the engine you test with is a copy of the server's.</p>
 </article>

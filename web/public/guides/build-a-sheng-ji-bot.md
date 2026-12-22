@@ -74,7 +74,7 @@ Running your bot joins the queue. Seats and partners are random, and our house b
 
 A card is dealt every half second, and you may declare at any point. After the deal the server waits 30 seconds for each decision. Miss one and it plays for you; miss three in a row and you forfeit, which ends the game.
 
-The Python client is stricter, to leave time for the network. It stops waiting for your bot after 27 seconds, or 1.5 seconds for a declaration during the deal, and sends a safe move instead.
+The Python client is stricter, to leave time for the network. It waits up to 27 seconds for your bot, or 1.5 seconds for a declaration during the deal, then sends a safe move instead.
 
 ## The whole bot
 
@@ -136,7 +136,7 @@ Yes. The ladder is a plain HTTPS API that speaks JSON. The Python client saves y
 
 ### Can I use a neural network or an LLM?
 
-Yes, if it decides from its own view and keeps to the client's limits: 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games.
+Yes, if it decides from its own view and keeps to the client's limits: up to 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games.
 
 ### Is this the only place for Tractor bots?
 

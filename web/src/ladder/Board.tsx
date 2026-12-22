@@ -79,6 +79,13 @@ function Rating({ bot }: { bot: Standing }) {
     <span className="ci"> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(0)}</span>}</>;
 }
 
+/** A house bot's one line, under its name where the table has the room. */
+function HouseNote({ id }: { id: string }) {
+  const t = useT();
+  const note = houseNote(id);
+  return note ? <small className="wide-only">{t(note)}</small> : null;
+}
+
 function Standings({ bots }: { bots: Standing[] }) {
   const t = useT();
   if (!bots.length) return <p className="ladder-note">{t("watch.noRatings")}</p>;
@@ -94,7 +101,7 @@ function Standings({ bots }: { bots: Standing[] }) {
       <th scope="row">
         <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
         {bot.provisional && <span className="lb-new">{t("watch.newBot")}</span>}
-        {houseNote(bot.id) && <small className="wide-only">{t(houseNote(bot.id)!)}</small>}
+        <HouseNote id={bot.id} />
       </th>
       <td><Rating bot={bot} /></td>
       <td className="wide-only">{bot.partners}</td>
@@ -156,9 +163,30 @@ function Tiles({ standing, rounds }: { standing: Standing; rounds: number }) {
   </div>;
 }
 
-function BotPage({ profile }: { profile: Profile }) {
+/** Daily ratings, newest first, in the rail beside the replays on a desktop. */
+function History({ history }: { history: Profile["history"] }) {
   const t = useT();
   const locale = useLocale();
+  if (!history?.length) return null;
+  return <div className="rail">
+    <h2 className="grp-head">{t("watch.daily")}</h2>
+    <table className="ladder-table history">
+      <thead><tr>
+        <th scope="col">{t("watch.day")}</th>
+        <th scope="col">{t("watch.rating")}</th>
+        <th scope="col">{t("me.games.roundsHead")}</th>
+      </tr></thead>
+      <tbody>{history.slice().reverse().map(point => <tr key={point.at}>
+        <th scope="row">{new Date(point.at * 1000).toLocaleDateString(locale, { timeZone: "UTC" })}</th>
+        <td>{point.rating.toFixed(0)}{point.provisional && <span className="lb-new">{t("watch.newBot")}</span>}</td>
+        <td>{point.rounds}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+function BotPage({ profile }: { profile: Profile }) {
+  const t = useT();
   const { bot, standing, history } = profile;
   const note = houseNote(bot.id);
   const isNew = !standing || standing.provisional;
@@ -172,21 +200,7 @@ function BotPage({ profile }: { profile: Profile }) {
     <Placement profile={profile} />
     <div className={history?.length ? "ladder-cols" : undefined}>
     <div><Replays games={profile.games} /></div>
-    {history && history.length > 0 && <div className="rail">
-      <h2 className="grp-head">{t("watch.daily")}</h2>
-      <table className="ladder-table history">
-        <thead><tr>
-          <th scope="col">{t("watch.day")}</th>
-          <th scope="col">{t("watch.rating")}</th>
-          <th scope="col">{t("me.games.roundsHead")}</th>
-        </tr></thead>
-        <tbody>{history.slice().reverse().map(point => <tr key={point.at}>
-          <th scope="row">{new Date(point.at * 1000).toLocaleDateString(locale, { timeZone: "UTC" })}</th>
-          <td>{point.rating.toFixed(0)}{point.provisional && <span className="lb-new">{t("watch.newBot")}</span>}</td>
-          <td>{point.rounds}</td>
-        </tr>)}</tbody>
-      </table>
-    </div>}
+    <History history={history} />
     </div>
   </>;
 }

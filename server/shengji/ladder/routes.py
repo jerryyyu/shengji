@@ -415,8 +415,7 @@ async def rotate_key(bot_id: str, request: Request) -> dict[str, object]:
 def _placement(store: LadderStore, bot_id: str, house: Sequence[str] = ()) -> dict[str, Any]:
     # The published rank changes only on a fit. A builder can see a
     # finished game's progress immediately, even before the first fit.
-    board = ratings.leaderboard(store, house)
-    entry = next((row for row in board["bots"] if row["id"] == bot_id), None)
+    entry = ratings.standing(store, bot_id, house)
     rounds, partners = store.rated_exposure(bot_id)
     pinned = bot_id in ratings.ANCHORS
     needed = {"rounds": 0 if pinned else max(0, ratings.PROVISIONAL_ROUNDS - rounds),
@@ -639,6 +638,23 @@ async def ban(bot_id: str, request: Request) -> dict[str, object]:
     except KeyError as exc:
         raise ApiError(404, "not_found", "no remote bot with that id") from exc
     return {"banned": True, "voided": count}
+
+
+@router.post("/admin/bots/{bot_id}/hidden")
+async def hide(bot_id: str, request: Request) -> dict[str, object]:
+    """Take a remote bot off the board, or put it back. Not a ban: it plays
+    on, and its page, replays and every rating stay."""
+    ladder = _svc()
+    ladder.admin(request)
+    body = await _body(request)
+    hidden = body.get("hidden") if isinstance(body, dict) else None
+    if not isinstance(hidden, bool):
+        raise ApiError(400, "bad_request", "hidden must be true or false")
+    try:
+        await ladder.db(partial(ladder.store.set_hidden, bot_id, hidden=hidden))
+    except KeyError as exc:
+        raise ApiError(404, "not_found", "no remote bot with that id") from exc
+    return {"hidden": hidden}
 
 
 @router.post("/admin/pause")

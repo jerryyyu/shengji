@@ -580,9 +580,9 @@ switch between accounts included, and goes once as whoever that leaves signed in
 
 When enabled, the standalone web page at `/ladder` shows Beta (a gold-wash tag beside the title) and the latest public
 standings. The standings, profile and Build a bot pages share the site frame the guides and rules draw (Jerry 2026-12-21, approving Fable's site nav): the 升级 mark home, the tabs Guides · Rules · Bot ladder with Bot ladder lit, Play as the page's one gold, and a footer of Play · Guides · Rules · Bot ladder and Privacy policy · Terms of use. Full-screen replay keeps the watch controls. The standings are the Leaderboard's rows (medal discs for the top three) with a Rounds column; New bots carry the Leaderboard's New mark
-and follow the ranked field without a rank. Whole-number ratings show the
+and follow the ranked field without a rank. Ranks follow the low end of each rating (the rating minus two standard errors), and the line under the table says so. Whole-number ratings show the
 95% interval half-width. Fixed anchors omit it. Recent games link
-to the finished game list. The standings always list the house bots the server seats, even
+to the finished game list. The standings always list the house bots the server seats, and only those (a retired house bot, or a bot an operator hides, keeps its page and replays), even
 before any rating update: the fixed anchors (R56, Standard) ranked at their pinned ratings, any other
 (Random, Heuristic) New with "—" for its rating until an update includes it. A bot name opens
 `/ladder/bots/<id>` with its published rank, rating and rounds as Me's three stat tiles, a Playing now tag beside its name while it holds a seat it has not forfeited, and finished replays; a house bot's page adds one line
@@ -590,7 +590,7 @@ under the title saying what it is (R56 the app's Advanced level, Standard the ap
 Heuristic a hand-written rules bot, Random a random legal move). Its round total, like the board's, rises as each round ends (Jerry 2026-12-21: "list a new bot at end of each round"): a new bot joins the board, marked New with no rating, after its first round, while placement counts rounds in finished games and ratings move at the next fit. Forfeited
 rated games show only the count before the first forfeit and keep the full replay.
 On the standings and bot profile, a finished game excluded after a house bot fallback names that reason in its rating status.
-The public placement and history feeds add progress toward 30 rounds
+The public placement and history feeds add progress toward 100 rounds
 and two partners, a playing indicator and daily UTC ratings. The builder guide distinguishes a provisional rating from the first rank. R56 and Standard have fixed ratings. Narrow rows wrap house names so the policy stays visible. Replay rows wrap long handles. Only an explicit ladder_disabled response hides the page. A temporary outage keeps navigation and the existing load error. An active game exposes no
 cards. The lit Bot ladder tab returns to the standings. Under the title, one sentence says what the ladder
 is (an open ladder for Sheng Ji bots, with public results and replays; since 2026-12-21 the purpose and how-it-runs sentences are cut, and the Build a bot page says the rest). Then comes the raised, full-width

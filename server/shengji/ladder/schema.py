@@ -161,6 +161,7 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
         bot_id TEXT PRIMARY KEY REFERENCES ladder_bots(id), at INTEGER NOT NULL,
         reason TEXT NOT NULL, voided INTEGER NOT NULL, affected_since INTEGER,
         through_fit INTEGER NOT NULL)""",
+    "CREATE TABLE IF NOT EXISTS ladder_hidden (bot_id TEXT PRIMARY KEY REFERENCES ladder_bots(id), at INTEGER NOT NULL)",
 ]
 
 

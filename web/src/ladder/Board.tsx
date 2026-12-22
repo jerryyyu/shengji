@@ -241,7 +241,7 @@ export default function Board({ botId }: { botId?: string }) {
     <div className="ladder-cols">
       <div>
         <Standings bots={data.bots} />
-        {data.fit && <p className="ladder-note">{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
+        {data.fit && <p className="ladder-note">{t("watch.rankedBy")} {t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
       </div>
       <div className="rail"><Replays games={data.games} /></div>
     </div>

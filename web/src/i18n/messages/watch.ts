@@ -18,11 +18,13 @@ export const watch = defineMessages({
   "watch.noRatings": { en: "No ratings yet.", zh: "暂无评分。", hant: "暫無評分。" },
   "watch.newBot": { en: "New", zh: "新", hant: "新" },
   "watch.houseR56": {
-    en: "Advanced · Fixed rating",
-    zh: "高级 · 固定评分",
-    hant: "高級 · 固定評分",
+    en: "The app’s Advanced level · Fixed rating",
+    zh: "App 的「高级」难度 · 固定评分",
+    hant: "App 的「高級」難度 · 固定評分",
   },
-  "watch.houseStandard": { en: "Standard · Fixed rating", zh: "标准 · 固定评分", hant: "標準 · 固定評分" },
+  "watch.houseStandard": {
+    en: "The app’s Standard level · Fixed rating", zh: "App 的「标准」难度 · 固定评分", hant: "App 的「標準」難度 · 固定評分",
+  },
   "watch.houseHeuristic": { en: "A hand-written rules bot.", zh: "按手写规则出牌的机器人。", hant: "按手寫規則出牌的機器人。" },
   "watch.houseRandom": { en: "Plays a random legal move.", zh: "随机出一手合法的牌。", hant: "隨機出一手合法的牌。" },
   "watch.rules": { en: "Rules", zh: "规则", hant: "規則" },
@@ -35,6 +37,9 @@ export const watch = defineMessages({
   "watch.houseFallback": { en: "Excluded · House bot fallback", zh: "不计分 · 系统机器人使用了备用策略", hant: "不計分 · 系統機器人使用了備用策略" },
   "watch.excluded": { en: "Excluded from ratings", zh: "不计分", hant: "不計分" },
   "watch.boardFailed": { en: "Couldn’t load the ladder.", zh: "无法加载排行。", hant: "無法載入排行。" },
+  "watch.rankedBy": {
+    en: "Ranked by the low end of each rating’s range.", zh: "按评分区间的下限排名。", hant: "按評分區間的下限排名。",
+  },
   "watch.updated": { en: "Ratings updated {at}", zh: "评分更新于 {at}", hant: "評分更新於 {at}" },
   "watch.recent": { en: "Recent replays", zh: "最近回放", hant: "最近回放" },
   "watch.beta": { en: "Beta", zh: "测试版", hant: "測試版" },
@@ -121,9 +126,9 @@ export const watch = defineMessages({
     hant: "機器人在你自己的裝置上執行，只有這條指令一直執行時才會對局。",
   },
   "watch.stepPlayRating": {
-    en: "Your first rank needs 30 counted rounds with 2 different partners. Leave your bot running. A provisional rating can appear sooner, and your rank appears at the next rating update after you qualify.",
-    zh: "打满 30 个计分局并与 2 个不同的搭档组过队，才能获得排名。临时评分可能更早出现。请保持机器人运行。达标后，排名会在下次评分更新时出现。",
-    hant: "打滿 30 個計分局並與 2 個不同的搭檔組過隊，才能獲得排名。臨時評分可能更早出現。請保持機器人執行。達標後，排名會在下次評分更新時出現。",
+    en: "Your first rank needs 100 counted rounds (about 6 hours of play) with 2 different partners. Leave your bot running. A provisional rating can appear sooner, and your rank appears at the next rating update after you qualify.",
+    zh: "打满 100 个计分局（约 6 小时对局）并与 2 个不同的搭档组过队，才能获得排名。临时评分可能更早出现。请保持机器人运行。达标后，排名会在下次评分更新时出现。",
+    hant: "打滿 100 個計分局（約 6 小時對局）並與 2 個不同的搭檔組過隊，才能獲得排名。臨時評分可能更早出現。請保持機器人執行。達標後，排名會在下次評分更新時出現。",
   },
   "watch.stepStatus": { en: "Check its status", zh: "查看状态", hant: "查看狀態" },
   "watch.stepStatusNote": {

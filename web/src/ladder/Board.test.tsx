@@ -70,8 +70,8 @@ it("lists the house bots before any rating update: anchors ranked, the rest New 
   await act(async () => root.render(<Board />));
   const rows = [...host.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent));
   act(() => root.unmount());
-  expect(rows).toEqual([["1", "House R56Advanced · Fixed rating", "1059", "6", "200"],
-    ["2", "House StandardStandard · Fixed rating", "1000", "6", "0"],
+  expect(rows).toEqual([["1", "House R56The app’s Advanced level · Fixed rating", "1059", "6", "200"],
+    ["2", "House StandardThe app’s Standard level · Fixed rating", "1000", "6", "0"],
     ["—", "House HeuristicNewA hand-written rules bot.", "—", "0", "0"],
     ["—", "House RandomNewPlays a random legal move.", "—", "0", "0"]]);
   expect(host.textContent).not.toContain("Ratings updated");
@@ -79,7 +79,7 @@ it("lists the house bots before any rating update: anchors ranked, the rest New 
 
 it("says in one line what each house bot is, and nothing for a remote bot", async () => {
   const lines: Record<string, string> = {
-    h_r56: "Advanced · Fixed rating", h_standard: "Standard · Fixed rating",
+    h_r56: "The app’s Advanced level · Fixed rating", h_standard: "The app’s Standard level · Fixed rating",
     h_heuristic: "A hand-written rules bot.", h_random: "Plays a random legal move.",
   };
   for (const [id, line] of Object.entries(lines)) {

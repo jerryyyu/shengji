@@ -38,3 +38,13 @@ def ban(conn: sqlite3.Connection, bot_id: str, reason: str, *, now: int) -> int:
         SELECT ?, ?, ?, ?, ?, coalesce(max(id), 0) FROM ladder_fits
     """, (bot_id, now, reason, count, first))
     return count
+
+
+def set_hidden(conn: sqlite3.Connection, bot_id: str, *, hidden: bool, now: int) -> None:
+    """Keep a remote bot off the board, or list it again; nothing else changes."""
+    if conn.execute("SELECT 1 FROM ladder_bots WHERE id = ? AND kind = 'remote'", (bot_id,)).fetchone() is None:
+        raise KeyError("no remote bot")
+    if hidden:
+        conn.execute("INSERT OR IGNORE INTO ladder_hidden(bot_id, at) VALUES (?, ?)", (bot_id, now))
+    else:
+        conn.execute("DELETE FROM ladder_hidden WHERE bot_id = ?", (bot_id,))

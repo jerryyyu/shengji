@@ -514,9 +514,10 @@ class Matchmaker:
 
     def seated_policies(self) -> list[str]:
         """Every house policy a table may seat now: the configured ones, and
-        Random, which fills a table past the model cap. The board lists
-        these bots before any fit rates them."""
-        return list(dict.fromkeys([*self.house_policies(), "random"]))
+        Random when only model policies are configured, since it then fills
+        the tables past the model cap. The board lists these house bots."""
+        configured = self.house_policies()
+        return configured if any(p not in MODEL_POLICIES for p in configured) else [*configured, "random"]
 
     def _model_tables(self) -> int:
         """Running or recoverable model tables and planned ones whose row may

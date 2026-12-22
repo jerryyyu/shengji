@@ -7,6 +7,7 @@ import { APP_STORE_URL, SITE_ORIGIN } from "../siteOrigin";
 import { DiagramError, esc, renderBlock, type Lang } from "./cards";
 import { inline, plain, render } from "./markdown";
 import { RULES_PATHS } from "../site/pages";
+import { TOC_JS } from "../site/tocCurrent";
 import { CONTENT_DIRS, GUIDE_CSS, GUIDE_DIRS, HREFLANGS, LANGS, alternateLinks, buildSite, earlyToken, type Source } from "./site";
 import { CAMPAIGN_TOKEN_MAX } from "../appStore";
 import { CALCULATOR_SLUG } from "./calculator";
@@ -227,11 +228,13 @@ describe("each page's metadata", () => {
     }
   });
 
-  it("loads no script or stylesheet from anywhere; only designated interactive pages run one inline script", () => {
+  it("loads no script or stylesheet from anywhere; only designated interactive pages run an inline script beside the contents list's", () => {
     const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", "underrated-card-games", ...slugs.filter((s) => s.startsWith("tough-"))];
     for (const [p, html] of pages) {
       const scripts = html.match(/<script(?![^>]*application\/ld\+json)[^>]*>/g) ?? [];
-      expect(scripts, p).toEqual(scripted.some((s) => p.includes(`/${s}/`)) ? ["<script>"] : []);
+      const inline = Number(scripted.some((s) => p.includes(`/${s}/`))) + Number(html.includes('class="site-side"'));
+      expect(scripts, p).toEqual(Array(inline).fill("<script>"));
+      expect(html.split(TOC_JS), p).toHaveLength(html.includes('class="site-side"') ? 2 : 1);
       expect(html, p).not.toMatch(/<link[^>]+stylesheet/);
     }
   });

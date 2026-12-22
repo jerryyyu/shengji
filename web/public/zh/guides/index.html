@@ -656,7 +656,9 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
   .site-col.read .large-title { text-wrap: pretty; }
   .site-side b { display: block; margin-bottom: 6px; font-weight: 600; color: var(--text-strong); }
   .site-side ol { margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--grp-line); }
-  .site-side a { display: block; padding: 6px 0 6px 14px; color: var(--text-2); text-decoration: none; }
+  .site-side a { display: block; position: relative; padding: 6px 0 6px 14px; color: var(--text-2); text-decoration: none; }
+  .site-side a[aria-current] { color: var(--text-strong); }
+  .site-side a[aria-current]::before { content: ""; position: absolute; top: 6px; bottom: 6px; left: -1px; border-left: 2px solid var(--gold); }
 }
 @media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
   .site-side a:hover { color: var(--text-strong); }

@@ -20,6 +20,7 @@ import { esc, resetIds, type Lang } from "./cards.ts";
 import { PUZZLE_CSS, PUZZLE_HUB, favouredOptions, neutralTitle, puzzleBody, puzzleHubHtml, puzzleScript } from "./puzzle.ts";
 import { GuideError, SECTIONS, parseFrontMatter, plain, render, type FrontMatter, type Heading, type Section } from "./markdown.ts";
 import { RULES_PATHS, SITE_CSS, sideToc, siteFooter, siteHeader } from "../site/pages.ts";
+import { tocScript } from "../site/tocCurrent.ts";
 import { TOK } from "../tokens.ts";
 
 export interface Source {
@@ -419,7 +420,7 @@ ${row("/ladder", t.ladderText)}
 </ul>
 ${pageCta}${frameFoot(lang, meta.langs, meta.slug)}
 </main>
-</body>
+${tocScript(side)}</body>
 </html>
 `;
 }
@@ -507,6 +508,7 @@ function rulesPage(lang: Lang, src: Source): string {
     },
     faqLd(lang, url, src.path, headings),
   ];
+  const side = sideToc(lang, headings.filter((h) => h.level === 2).map((h) => [h.id, esc(plain(h.text))] as const));
   const withCard = beforeH2(html, RULES_QUICK_SECTIONS, appCard(lang, `rules-${lang}-top`));
   return `${head({
     lang, title: plain(meta.seotitle ?? meta.title), description, url, alternates: alternatesOf(LANGS, (l) => RULES_PATHS[l]),
@@ -515,7 +517,7 @@ function rulesPage(lang: Lang, src: Source): string {
 <body class="site">
 ${siteHeader(lang, "rules", true)}
 <main class="site-col wide read">
-${sideToc(lang, headings.filter((h) => h.level === 2).map((h) => [h.id, esc(plain(h.text))] as const))}
+${side}
 <article class="prose">
 <h1 class="large-title">${esc(title).replaceAll("Sheng Ji", "Sheng&nbsp;Ji")}</h1>
 ${beforeH2(withCard, 0, toc(lang, headings, true))}
@@ -523,7 +525,7 @@ ${beforeH2(withCard, 0, toc(lang, headings, true))}
 ${appCard(lang, `rules-${lang}`)}
 ${siteFooter(lang, "rules", LANGS.map((l) => [l, RULES_PATHS[l]] as const))}
 </main>
-</body>
+${tocScript(side)}</body>
 </html>
 `;
 }

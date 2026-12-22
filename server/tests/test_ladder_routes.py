@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from shengji.ladder import TABLES, ratings, routes
 from shengji.ladder.config import LadderSettings, load
 from shengji.ladder.store import LadderStore
-from tests.ladder_routes_helpers import ADMIN, Env, answer_until, code
+from tests.ladder_routes_helpers import ADMIN, ONE_TABLE, Env, answer_until, code
 from tests.ladder_table_helpers import settle
 
 # spec section 2: every error code the API may answer with
@@ -283,7 +283,7 @@ def test_every_error_code_of_the_spec(tmp_path):
         await env.stop()
         got(await env.call("GET", "/info"), 503, "ladder_disabled")
 
-    run(tmp_path, body)
+    run(tmp_path, body, ONE_TABLE)
     assert seen == SPEC_CODES
 
 

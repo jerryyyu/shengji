@@ -2,15 +2,12 @@
 end, and what lets it keep its place."""
 from __future__ import annotations
 
-from dataclasses import replace
-
 from shengji.ladder.matchmaker import KEEP_PLACE_S
-from tests.ladder_routes_helpers import SETTINGS, Env, answer_until
+from tests.ladder_routes_helpers import ONE_TABLE, Env, answer_until
 from tests.ladder_table_helpers import settle
 from tests.test_ladder_matchmaker import _mm, _queue
 from tests.test_ladder_routes import run
 
-ONE_TABLE = replace(SETTINGS, max_tables=1)
 IPS = {name: f"198.51.{i}.1" for i, name in enumerate(("Ann", "Bob", "Cat", "Dan", "Eve", "Fay"))}
 
 

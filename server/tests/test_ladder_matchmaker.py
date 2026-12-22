@@ -23,7 +23,7 @@ from shengji.ladder.config import R56_BOT, LadderSettings
 from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, QueuePaused, engine_digest
 from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, ActionRow, LadderStore
 from shengji.ladder.table import LadderTable, LoopClock, Runtime
-from tests.ladder_routes_helpers import ADMIN, SETTINGS, Env, answer_until
+from tests.ladder_routes_helpers import ADMIN, ONE_TABLE, SETTINGS, TWO_TABLES, Env, answer_until
 from tests.test_ladder_routes import _req
 from tests.ladder_table_helpers import VirtualClock, inline_db, settle
 
@@ -230,7 +230,7 @@ async def _held_tick(env: Env) -> tuple[asyncio.Future[list[LadderTable]], Gate]
 @pytest.mark.parametrize("change", ["pause", "leave", "network"])
 def test_a_table_planned_before_a_pause_a_leave_or_a_shared_network_never_starts(tmp_path, change):
     async def main() -> None:
-        env = await Env(tmp_path).start()
+        env = await Env(tmp_path, settings=TWO_TABLES).start()
         try:
             await env.queued("Ann", "198.51.100.1")
             [running] = await env.ladder.mm.tick()
@@ -268,7 +268,7 @@ def test_a_table_planned_before_a_pause_a_leave_or_a_shared_network_never_starts
 
 def test_request_tags_expire_after_the_window_in_the_store_and_the_queue(tmp_path):
     async def main() -> None:
-        env = await Env(tmp_path).start()
+        env = await Env(tmp_path, settings=ONE_TABLE).start()
         try:
             await env.register("Ann", "10.1.1.1")
             assert (await env.call("GET", "/bots/me", bot="Ann", ip="10.2.2.2")).status_code == 200
@@ -276,7 +276,7 @@ def test_request_tags_expire_after_the_window_in_the_store_and_the_queue(tmp_pat
             await env.queued("Bob", "10.2.2.9")
             mm = env.ladder.mm
             plans = mm.plan()
-            assert len(plans) == 2
+            assert [len(p.remote) for p in plans] == [1]
             mm._reserved.clear()
             mm._forming = 0
             stored = env.store.owner_tags(env.ids["Ann"])
@@ -604,7 +604,7 @@ def test_a_tag_that_becomes_effective_during_activation_waits_for_it(tmp_path, h
     Ann calls from S: the request waits for the admission, so at publication
     the plan still holds."""
     async def main() -> None:
-        env = await Env(tmp_path).start()
+        env = await Env(tmp_path, settings=ONE_TABLE).start()
         try:
             await env.queued("Ann", "198.51.100.1")
             await env.queued("Bob", "203.0.113.1")
@@ -652,7 +652,7 @@ def test_an_expired_shared_tag_renewed_before_admission_keeps_the_bots_apart(tmp
     while the table's row is being written, before its admission: the
     admission refuses to seat both."""
     async def main() -> None:
-        env = await Env(tmp_path).start()
+        env = await Env(tmp_path, settings=ONE_TABLE).start()
         try:
             await env.queued("Ann", "198.51.100.1")
             await env.queued("Bob", "203.0.113.1")

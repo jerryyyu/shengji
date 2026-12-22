@@ -11,7 +11,7 @@ from shengji.ladder.pair_audit import PairAudit
 from shengji.ladder.store import ActionRow
 from shengji.ladder.table import AUTO_HOUSE, AUTO_ILLEGAL, AUTO_TIMEOUT
 from shengji.ladder.timing_audit import PlayClock, TimingAudit
-from tests.ladder_routes_helpers import Env, answer_until
+from tests.ladder_routes_helpers import ONE_TABLE, Env, answer_until
 from tests.test_ladder_routes import run
 
 
@@ -110,7 +110,7 @@ def test_one_timeout_excludes_only_the_automatic_play(tmp_path: Path) -> None:
         assert changed["house"]["scoring"] + changed["house"]["plain"] == (
             50 * len(sample.winners) - len(house.played or house.cards))
 
-    run(tmp_path, body)
+    run(tmp_path, body, ONE_TABLE)
 
 
 def test_random_reference_is_independent_of_other_house_policies() -> None:
@@ -150,7 +150,7 @@ def test_pair_review_uses_only_complete_remote_matchups(tmp_path: Path) -> None:
             db.execute("UPDATE ladder_actions SET auto = 99 WHERE game_id = ?", (table.game_id,))
         assert point_audit.report(path, day)["pairs"] == PairAudit().report()
 
-    run(tmp_path, body)
+    run(tmp_path, body, ONE_TABLE)
 
 
 def test_concentrated_losses_are_directional_and_count_house_losses_once() -> None:

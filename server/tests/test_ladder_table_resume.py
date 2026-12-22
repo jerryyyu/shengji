@@ -334,6 +334,8 @@ def test_a_game_that_played_on_past_a_forfeit_ends_where_its_log_does(tmp_path, 
             patch.setattr(first, "_remote", play_on)
             await _play_out(first, start, lambda s, v: seeded_policy(s, v) if v["match"]["round_no"] < 2 else None,
                             until=lambda: first.game.round_no == 4)
+        # while it waits to resume, the rounds after the forfeit are not counted
+        assert first._rt.store.live_exposure()["b_r2"] == (1, 1)
         again, rest = _resume(first)
         await _play_out(again, rest)
         store = again._rt.store

@@ -56,7 +56,8 @@ def _validate_direct_clock(attempt: dict[str, object]) -> None:
 
 
 class RoundEvidence:
-    def __init__(self, *, smoke: bool = False) -> None:
+    def __init__(self, *, smoke: bool = False, play_models: dict[str, str] | None = None) -> None:
+        self.play_models = play_models
         self.smoke = smoke
         self.bury = None
         self.plays = []
@@ -72,6 +73,9 @@ class RoundEvidence:
             decision = fields.get("decision")
             if self.bury is None or self.outcome is not None or not isinstance(decision, dict):
                 raise ValueError("unexpected or unaccounted play in strength room")
+            # Both seats must use the same play stack even when declaration differs.
+            if self.play_models is not None and decision.get("model_ids") != self.play_models:
+                raise ValueError("direct room play model mismatch")
             play = dict(
                 seat=fields["seat"], cards=fields["cards"], worlds=decision.get("worlds"),
                 fallback=decision.get("schema") in room.dev.duel.FALLBACK_SCHEMAS
@@ -96,6 +100,14 @@ class RoundEvidence:
         return dict(outcome=self.outcome, bury=self.bury, plays=self.plays)
 
 
+def _play_models(sides: dict[str, Any], modes: tuple[str, ...]) -> dict[str, str] | None:
+    if modes != ("async",):
+        return None
+    env = sides["incumbent"].env
+    unified = env["SHENGJI_PV_UNIFIED_SHA256"][:8]
+    return {"value": unified, "prior": unified, "belief": env["SHENGJI_PV_BELIEF_SHA256"][:8]}
+
+
 async def collect(
     sides: dict[str, Any], seed0: int, count: int, scratch: Path, hold: Path, *, start: int = 0, smoke: bool = False,
 ) -> AsyncIterator[dict[str, Any]]:
@@ -115,7 +127,7 @@ async def collect(
                 for mirror in (0, 1):
                     if hold.exists() or hold.is_symlink():
                         raise ValueError("HOLD before next strength room")
-                    evidence = RoundEvidence(smoke=smoke)
+                    evidence = RoundEvidence(smoke=smoke, play_models=_play_models(sides, modes))
                     seed = seed0 + index
                     async_tasks = {"def": 0, "ex": 0}
                     defender_waits = []

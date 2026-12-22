@@ -325,7 +325,8 @@ def _inject_timeout(monkeypatch, case):
         def timed_out(self, kind, fields, bot):
             if kind == "play" and not self.plays:
                 decision = {"schema": "pv-search-fallback-v1", "work_complete": False,
-                            "reason": "budget", "elapsed_seconds": 3.01}
+                            "reason": "budget", "elapsed_seconds": 3.01,
+                            "model_ids": fields["decision"]["model_ids"]}
                 fields = dict(fields, decision=decision)
             event(self, kind, fields, bot)
 
@@ -483,3 +484,30 @@ def test_direct_observed_pace_allows_delays_but_requires_every_interval():
     row["card_gaps"].pop()
     with pytest.raises(ValueError, match="publication"):
         packet._check_cadence(plan, record)
+
+
+@pytest.mark.parametrize("seat", [0, 1])
+@pytest.mark.parametrize("wrong", ["value", "prior", "belief", "missing"])
+def test_direct_play_rejects_model_drift_before_recording(seat, wrong):
+    from types import SimpleNamespace
+
+    manifest = packet.releases.load(57)
+    expected = packet.releases.expected_model_ids(manifest)
+    env = {key: pkg["sha256"] for pkg in manifest["packages"].values() for key in pkg["env_sha256"]}
+    sides = {"incumbent": SimpleNamespace(env=env)}
+    models = strength._play_models(sides, ("async",))
+    assert models == expected["lead"] == expected["follow"]
+    assert strength._play_models(sides, ("sync", "async")) is None
+    evidence = strength.RoundEvidence(play_models=models)
+    evidence.bury = {}
+    decision = {"played": ["SA"], "worlds": 64, "belief_fallback": False, "model_ids": expected["lead"].copy()}
+    bot = SimpleNamespace(last_decision_record=decision)
+    room = SimpleNamespace(bot=bot, round=None, log_event=lambda kind, **fields: evidence.event(kind, fields, bot))
+    strength.room.srv._log_play(room, seat, ["SA"], True, None)
+    if wrong == "missing":
+        del decision["model_ids"]
+    else:
+        decision["model_ids"][wrong] = "00000000"
+    with pytest.raises(ValueError, match="direct room play model mismatch"):
+        strength.room.srv._log_play(room, seat, ["SA"], True, None)
+    assert len(evidence.plays) == 1

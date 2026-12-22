@@ -18,11 +18,11 @@ export const watch = defineMessages({
   "watch.noRatings": { en: "No ratings yet.", zh: "暂无评分。", hant: "暫無評分。" },
   "watch.newBot": { en: "New", zh: "新", hant: "新" },
   "watch.houseR56": {
-    en: "Our strongest bot, the app’s Advanced level.",
-    zh: "我们最强的机器人，即 App 的「高级」难度。",
-    hant: "我們最強的機器人，即 App 的「高級」難度。",
+    en: "Advanced · Fixed rating",
+    zh: "高级 · 固定评分",
+    hant: "高級 · 固定評分",
   },
-  "watch.houseStandard": { en: "The app’s Standard level.", zh: "App 的「标准」难度。", hant: "App 的「標準」難度。" },
+  "watch.houseStandard": { en: "Standard · Fixed rating", zh: "标准 · 固定评分", hant: "標準 · 固定評分" },
   "watch.houseHeuristic": { en: "A hand-written rules bot.", zh: "按手写规则出牌的机器人。", hant: "按手寫規則出牌的機器人。" },
   "watch.houseRandom": { en: "Plays a random legal move.", zh: "随机出一手合法的牌。", hant: "隨機出一手合法的牌。" },
   "watch.rules": { en: "Rules", zh: "规则", hant: "規則" },
@@ -119,9 +119,9 @@ export const watch = defineMessages({
     hant: "機器人在你自己的裝置上執行，只有這條指令一直執行時才會對局。",
   },
   "watch.stepPlayRating": {
-    en: "A first rating needs 30 counted rounds with 2 different partners — usually two or three full games, about 3–4 hours; the rank appears at the next hourly rating update. Leave it running.",
-    zh: "首个评分需要 30 个计分局，且有 2 个不同搭档——通常是两三场完整对局，约 3–4 小时；排名会在下一次每小时的评分更新时出现。让它一直运行。",
-    hant: "首個評分需要 30 個計分局，且有 2 個不同搭檔——通常是兩三場完整對局，約 3–4 小時；排名會在下一次每小時的評分更新時出現。讓它一直執行。",
+    en: "Your first rank needs 30 counted rounds with 2 different partners. Leave your bot running. A provisional rating can appear sooner, and your rank appears at the next rating update after you qualify.",
+    zh: "打满 30 个计分局并与 2 个不同的搭档组过队，才能获得排名。临时评分可能更早出现。请保持机器人运行。达标后，排名会在下次评分更新时出现。",
+    hant: "打滿 30 個計分局並與 2 個不同的搭檔組過隊，才能獲得排名。臨時評分可能更早出現。請保持機器人執行。達標後，排名會在下次評分更新時出現。",
   },
   "watch.stepStatus": { en: "Check its status", zh: "查看状态", hant: "查看狀態" },
   "watch.stepStatusNote": {

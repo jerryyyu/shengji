@@ -70,8 +70,8 @@ it("lists the house bots before any rating update: anchors ranked, the rest New 
   await act(async () => root.render(<Board />));
   const rows = [...host.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent));
   act(() => root.unmount());
-  expect(rows).toEqual([["1", "House R56Our strongest bot, the app’s Advanced level.", "1059", "6", "200"],
-    ["2", "House StandardThe app’s Standard level.", "1000", "6", "0"],
+  expect(rows).toEqual([["1", "House R56Advanced · Fixed rating", "1059", "6", "200"],
+    ["2", "House StandardStandard · Fixed rating", "1000", "6", "0"],
     ["—", "House HeuristicNewA hand-written rules bot.", "—", "0", "0"],
     ["—", "House RandomNewPlays a random legal move.", "—", "0", "0"]]);
   expect(host.textContent).not.toContain("Ratings updated");
@@ -79,7 +79,7 @@ it("lists the house bots before any rating update: anchors ranked, the rest New 
 
 it("says in one line what each house bot is, and nothing for a remote bot", async () => {
   const lines: Record<string, string> = {
-    h_r56: "Our strongest bot, the app’s Advanced level.", h_standard: "The app’s Standard level.",
+    h_r56: "Advanced · Fixed rating", h_standard: "Standard · Fixed rating",
     h_heuristic: "A hand-written rules bot.", h_random: "Plays a random legal move.",
   };
   for (const [id, line] of Object.entries(lines)) {
@@ -96,7 +96,7 @@ it("says in one line what each house bot is, and nothing for a remote bot", asyn
 
 it("distinguishes an empty fit from disabled and unavailable responses", async () => {
   expect((await draw(200, true)).textContent).toContain("No ratings yet");
-  expect((await draw(503)).textContent).toBe("");
+  expect((await draw(503)).textContent).toContain("Couldn’t load");
   expect((await draw(429)).textContent).toContain("Couldn’t load");
 });
 
@@ -162,6 +162,7 @@ it("links finished replays and presents daily snapshots newest first without inv
 });
 
 it("hides disabled profiles and refuses the wrong bot", async () => {
-  expect((await profile({}, 503)).textContent).toBe("");
+  expect((await profile({ error: { code: "ladder_disabled" } }, 503)).textContent).toBe("");
+  expect((await profile({}, 503)).textContent).toContain("Couldn’t load");
   expect((await profile({ bot: anchor, games: [] })).querySelector("h1")).toBeNull();
 });

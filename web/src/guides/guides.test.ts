@@ -568,11 +568,27 @@ describe("the site frame", () => {
     }
   });
 
-  it("titles each page in white with the guide's own H1 wording, and keeps gold for links inside the prose", () => {
+  it("titles each page with the guide's own H1 wording", () => {
     for (const [p, html] of guidePages) {
       const title = plain(/^title: "?(.*?)"?$/m.exec(sourceOf(p))![1]);
-      expect(html, p).toMatch(new RegExp(`<h1 class="large-title long"[^>]*>${esc(title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h1>`));
+      expect(html, p).toMatch(new RegExp(`<h1 class="large-title long"[^>]*>${esc(title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("Sheng Ji", "Sheng&nbsp;Ji")}</h1>`));
     }
+  });
+
+  it("lists every section beside an article on a desktop, and none beside a puzzle", () => {
+    let listed = 0;
+    for (const [p, html] of guidePages) {
+      const side = /<nav class="site-side"[\s\S]*?<\/nav>/.exec(html)?.[0];
+      expect(html.includes('class="site-col wide read"'), p).toBe(side !== undefined);
+      if (/^answer:/m.test(sourceOf(p).split("\n---")[0])) expect(side, p).toBeUndefined();
+      if (!side) continue;
+      listed += 1;
+      for (const [, id] of side.matchAll(/href="#([^"]+)"/g)) expect(html, p).toContain(`<h2 id="${id}"`);
+    }
+    expect(listed).toBeGreaterThan(0);
+  });
+
+  it("keeps gold for links inside the prose", () => {
     expect(GUIDE_CSS).toMatch(/\.prose h2 \{[^}]*color: var\(--text-strong\);/);
     expect(GUIDE_CSS).toMatch(/\.prose a \{[^}]*color: var\(--gold\);/);
     expect(GUIDE_CSS).not.toMatch(/(^|\n)\s*(h1|h2|a) \{[^}]*--gold\b/);

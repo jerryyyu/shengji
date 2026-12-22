@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import Board from "./Board";
 
-const anchor = { id: "h_r56", name: "House R56", rank: 1, rating: 1059, rounds: 200,
+const anchor = { id: "h_r56", name: "House R56", rank: 1, rating: 1059, rounds: 200, partners: 6,
   pinned: true, provisional: false, ci95: [1059, 1059] };
 const fresh = { ...anchor, id: "b_000000000001", name: "<Bot>", rating: 1099.8, rank: null,
   pinned: false, provisional: true, ci95: [1010, 1190], description: "hidden" };
@@ -43,7 +43,7 @@ it("keeps the published order and shows a half-width only on estimates", async (
     .toEqual(["/", "/guides", "/rules", "/ladder", "/privacy", "/terms"]);
   expect(board.querySelector("footer a[href='/privacy']")).not.toBeNull();
   expect(board.querySelector(".lead")?.textContent).toBe("An open ladder for Sheng Ji bots, with public results and replays.");
-  expect([...board.querySelectorAll(".ladder > a")].map(a => [a.className, a.getAttribute("href"), a.textContent]))
+  expect([...board.querySelectorAll(".ladder-head > a")].map(a => [a.className, a.getAttribute("href"), a.textContent]))
     .toEqual([["btn secondary wide", "/ladder/start", "Build a bot"]]);
   expect(board.querySelector("a[href='#recent']")).toBeNull();
   expect(board.querySelector("h1 .tag")?.textContent).toBe("Beta");
@@ -51,7 +51,7 @@ it("keeps the published order and shows a half-width only on estimates", async (
   expect(board.querySelector("h2#recent")).not.toBeNull();
   expect(rows[1].querySelector(".lb-new")?.textContent).toBe("New");
   expect(board.querySelector("bot")).toBeNull();
-  expect(fetch).toHaveBeenCalledWith("/api/ladder/games/recent?current_engine=true", expect.anything());
+  expect(fetch).toHaveBeenCalledWith("/api/ladder/games/recent", expect.anything());
   expect(rows[1].querySelector("a")?.getAttribute("href")).toBe("/ladder/bots/" + fresh.id);
   const replay = board.querySelector("ul a");
   expect(replay?.getAttribute("href")).toBe("/ladder/games/" + game.id);
@@ -60,7 +60,7 @@ it("keeps the published order and shows a half-width only on estimates", async (
 });
 
 it("lists the house bots before any rating update: anchors ranked, the rest New without a number", async () => {
-  const unrated = { rank: null, rating: null, ci95: null, rounds: 0, pinned: false, provisional: true };
+  const unrated = { rank: null, rating: null, ci95: null, rounds: 0, partners: 0, pinned: false, provisional: true };
   const bots = [anchor, { ...anchor, id: "h_standard", name: "House Standard", rank: 2, rating: 1000, rounds: 0 },
     { ...unrated, id: "h_heuristic", name: "House Heuristic" }, { ...unrated, id: "h_random", name: "House Random" }];
   const host = document.createElement("div");
@@ -70,8 +70,10 @@ it("lists the house bots before any rating update: anchors ranked, the rest New 
   await act(async () => root.render(<Board />));
   const rows = [...host.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent));
   act(() => root.unmount());
-  expect(rows).toEqual([["1", "House R56", "1059", "200"], ["2", "House Standard", "1000", "0"],
-    ["—", "House HeuristicNew", "—", "0"], ["—", "House RandomNew", "—", "0"]]);
+  expect(rows).toEqual([["1", "House R56Our strongest bot, the app’s Advanced level.", "1059", "6", "200"],
+    ["2", "House StandardThe app’s Standard level.", "1000", "6", "0"],
+    ["—", "House HeuristicNewA hand-written rules bot.", "—", "0", "0"],
+    ["—", "House RandomNewPlays a random legal move.", "—", "0", "0"]]);
   expect(host.textContent).not.toContain("Ratings updated");
 });
 
@@ -104,7 +106,7 @@ async function profile(body: object, status = 200) {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
   await act(async () => root.render(<Board botId={fresh.id} />));
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(fetch).toHaveBeenCalledWith(`/api/ladder/bots/${fresh.id}?current_engine=true`, expect.anything());
+  expect(fetch).toHaveBeenCalledWith(`/api/ladder/bots/${fresh.id}`, expect.anything());
   const result = host.cloneNode(true);
   act(() => root.unmount());
   if (!(result instanceof HTMLElement)) throw new Error("missing profile");
@@ -115,6 +117,7 @@ it("separates live placement progress from published estimates and never links a
   const data = { bot: fresh, standing: null, games: [], rounds: 31, partners: 1,
     playing_now: true, placement_target: { rounds: 30, partners: 2 }, placement_needed: { rounds: 0, partners: 1 } };
   const page = await profile(data);
+  expect(document.title).toBe("<Bot> · Bot ladder · Sheng Ji");
   expect(page.textContent).toContain("Playing now");
   expect(page.textContent).toContain("30 / 30");
   expect(page.textContent).toContain("New");
@@ -125,7 +128,7 @@ it("separates live placement progress from published estimates and never links a
   expect(page.querySelector("h1 .tag:not(.live)")).toBeNull();
   expect([...page.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[30, 30], [1, 2]]);
   expect(page.textContent).toContain("1 / 2");
-  const live = await profile({ ...data, standing: { ...fresh, rounds: 29 }, rounds: 41,
+  const live = await profile({ ...data, standing: { ...fresh, rounds: 41 },
     games: [{ ...game, rounds: 26, rated: true, rated_rounds: 1 }] });
   expect(live.querySelector(".summary .me-tile:last-child b")?.textContent).toBe("41");
   expect(live.textContent).toContain("30 / 30");

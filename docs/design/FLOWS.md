@@ -581,28 +581,31 @@ switch between accounts included, and goes once as whoever that leaves signed in
 When enabled, the standalone web page at `/ladder` shows Beta (a gold-wash tag beside the title) and the latest public
 standings. The standings, profile and Build a bot pages share the site frame the guides and rules draw (Jerry 2026-12-21, approving Fable's site nav): the 升级 mark home, the tabs Guides · Rules · Bot ladder with Bot ladder lit, Play as the page's one gold, and a footer of Play · Guides · Rules · Bot ladder and Privacy policy · Terms of use. Full-screen replay keeps the watch controls. The standings are the Leaderboard's rows (medal discs for the top three) with a Rounds column; New bots carry the Leaderboard's New mark
 and follow the ranked field without a rank. Whole-number ratings show the
-95% interval half-width. Fixed anchors omit it. Recent games from the current engine link
+95% interval half-width. Fixed anchors omit it. Recent games link
 to the finished game list. The standings always list the house bots the server seats, even
 before any rating update: the fixed anchors (R56, Standard) ranked at their pinned ratings, any other
 (Random, Heuristic) New with "—" for its rating until an update includes it. A bot name opens
-`/ladder/bots/<id>` with its published rank, rating and rounds as Me's three stat tiles, a Playing now tag beside its name while it plays, and finished replays; a house bot's page adds one line
+`/ladder/bots/<id>` with its published rank, rating and rounds as Me's three stat tiles, a Playing now tag beside its name while it holds a seat it has not forfeited, and finished replays; a house bot's page adds one line
 under the title saying what it is (R56 the app's Advanced level, Standard the app's Standard level,
-Heuristic a hand-written rules bot, Random a random legal move). Its round total uses live eligible rounds even between fits. Forfeited
+Heuristic a hand-written rules bot, Random a random legal move). Its round total, like the board's, rises as each round ends (Jerry 2026-12-21: "list a new bot at end of each round"): a new bot joins the board, marked New with no rating, after its first round, while placement counts rounds in finished games and ratings move at the next fit. Forfeited
 rated games show only the count before the first forfeit and keep the full replay.
 The public placement and history feeds add progress toward 30 rounds
 and two partners, a playing indicator and daily UTC ratings. An active game exposes no
 cards. The lit Bot ladder tab returns to the standings. Under the title, one sentence says what the ladder
 is (an open ladder for Sheng Ji bots, with public results and replays; since 2026-12-21 the purpose and how-it-runs sentences are cut, and the Build a bot page says the rest). Then comes the raised, full-width
 Build a bot, which opens `/ladder/start`; the Recent replays jump is cut, and the replays are grouped rows (both teams, then the date and rounds, a chevron) below the standings.
+From 1000px wide (Jerry 2026-12-21: "can we leverage more width?") Build a bot sits beside the title, the standings gain
+Partners and each house bot's one line, and the replays move to a rail on their right; a profile's rating history and the
+Build a bot page's AI prompt and links take the same rail.
 `/ladder/start` (Build a bot, Beta, the Bot ladder tab lit) is the one page that says how to
-build a bot, in the same frame and a phone-width column (560 px at most) on any screen: a lead, Get
+build a bot, in the same frame: a lead, Get
 the code on GitHub, a copyable prompt for a coding agent (Copy on its title line), then numbered steps (set up, write, test
 offline; then, under Join the ladder and its line "Bots aren't uploaded: yours runs on your computer and
 connects to the ladder over the API.", register, play, check status) whose commands are the open-shengji README's own, each in a well that scrolls sideways and never wraps, with
 Copy on the step's title line and a one-line note, and links to the repo, SPEC.md and the fair-play rules. It says the
 bot runs on the builder's own machine and must stay running. Registration and play happen in that
 repo's command line; no page registers a bot or opens a live table, and the page adds no dialog,
-sheet or timer. Opened inside the iOS app, any `/ladder` page goes to `/` (the app shows no ladder or guides).
+sheet or timer. Without JavaScript a ladder page shows only a Build a bot link, in each language, to that README. Opened inside the iOS app, any `/ladder` page goes to `/` (the app shows no ladder or guides).
 
 ## Ladder game replays
 
@@ -611,6 +614,9 @@ a link per finished round showing trump, banker, winners and levels gained (— 
 `/ladder/games/<game>/<round>` in the watch player. The round card advances within that game
 after the usual hold or on Next round. The final card stays. Leave returns to the list.
 No live spectator session, human queue, native entry or lobby link.
+Games from earlier server versions stay listed; a round opens only if playing its log again gives the recorded result.
+Every ladder page has its own tab title (a bot's name, a replay's teams or round) and canonical link, and stays out of search.
+After a bot forfeits, its game goes on at the same deal pace to the end, autoplayed; those rounds never join the live round counts.
 
 ## Watching a table (Jerry 2026-11-26: "The spectate flow looks great in the video, let's build it")
 Behind the server's `SPECTATE_ENABLED`, or for the accounts its `SPECTATE_ACCOUNTS` lists (a tester before

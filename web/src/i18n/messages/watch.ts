@@ -8,6 +8,7 @@ export const watch = defineMessages({
   "watch.partnership": { en: "{a} & {b}", zh: "{a} 和 {b}", hant: "{a} 和 {b}" },
   "watch.playingNow": { en: "Playing now", zh: "对局中", hant: "對局中" },
   "watch.awaitFit": { en: "Waiting for the next rating update.", zh: "等待下次评分更新。", hant: "等待下次評分更新。" },
+  "watch.countedRounds": { en: "Rounds in finished games", zh: "已完成对局的局数", hant: "已完成對局的局數" },
   "watch.partners": { en: "Partners", zh: "搭档数", hant: "搭檔數" },
   "watch.daily": { en: "Rating history", zh: "评分记录", hant: "評分紀錄" },
   "watch.day": { en: "Day (UTC)", zh: "日期（UTC）", hant: "日期（UTC）" },

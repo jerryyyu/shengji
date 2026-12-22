@@ -66,23 +66,33 @@ function Steps({ steps, join = false }: { steps: Step[]; join?: boolean }) {
 export default function Start() {
   const t = useT();
   const prompt = t("watch.buildPrompt");
-  return <SiteFrame>
-    <h1 className="large-title ladder-title">{t("watch.build")} <span className="tag">{t("watch.beta")}</span></h1>
-    <p className="lead">{t("watch.buildLead")}</p>
-    <a className="btn secondary wide" href={REPO}>{t("watch.buildCode")}</a>
+  return <SiteFrame wide>
+    <div className="ladder-head">
+      <div>
+        <h1 className="large-title ladder-title">{t("watch.build")} <span className="tag">{t("watch.beta")}</span></h1>
+        <p className="lead">{t("watch.buildLead")}</p>
+      </div>
+      <a className="btn secondary wide" href={REPO}>{t("watch.buildCode")}</a>
+    </div>
+    <div className="ladder-cols">
+    <div className="rail">
     <div className="step-h sect">
       <h2>{t("watch.buildAgent")}</h2>
       <CopyButton text={prompt} what={t("watch.buildAgent")} />
     </div>
     <p className="code prompt">{prompt}</p>
     <p className="ladder-note">{t("watch.buildPaste")}</p>
+    </div>
+    <div className="steps-col">
     <h2 className="sect">{t("watch.buildSteps")}</h2>
     <Steps steps={STEPS.slice(0, JOIN_AT)} />
     <h2 className="sect">{t("watch.join")}</h2>
     <p className="ladder-note">{t("watch.joinNote")}</p>
     <Steps steps={STEPS.slice(JOIN_AT)} join />
-    <ul className="grp">{LINKS.map(link => <li key={link.href}>
+    </div>
+    <ul className="grp links">{LINKS.map(link => <li key={link.href}>
       <a className="grp-row" href={link.href}><span className="grp-label">{t(link.name)}</span><span className="grp-value chev" /></a>
     </li>)}</ul>
+    </div>
   </SiteFrame>;
 }

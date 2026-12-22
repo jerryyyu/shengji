@@ -3,6 +3,7 @@ import { SUIT_SYMBOL } from "../components/Card";
 import { useT } from "../i18n";
 import SiteFrame from "../ladder/SiteFrame";
 import { usePhoneLayout } from "../phoneLayout";
+import { syncCanonical } from "../siteOrigin";
 import WatchScreen, { load, type Loaded } from "./WatchScreen";
 import type { WatchDoc } from "./api";
 import "../site/site.css";
@@ -27,6 +28,19 @@ async function read(game: string, round: number, signal: AbortSignal): Promise<P
   return replay ? { replay } : "failed";
 }
 
+/** The tab's title and canonical link: a round by its number, the list by its teams. */
+function usePageName(base: string, round: number, page: Page) {
+  const t = useT();
+  const players = typeof page !== "string" && "list" in page ? page.list.players : undefined;
+  useEffect(() => {
+    const pair = (a: number) => players ? t("watch.partnership", { a: players[a], b: players[a + 2] }) : "";
+    const teams = players && `${pair(0)} ${t("me.games.vs")} ${pair(1)}`;
+    const name = round ? t("me.games.round", { n: round }) : teams;
+    document.title = [name, t("watch.replay"), "Sheng Ji"].filter(Boolean).join(" · ");
+    syncCanonical(round ? `${base}/${round}` : base);
+  }, [base, round, players, t]);
+}
+
 export default function LadderGame({ game, initial }: { game: string; initial: number }) {
   const t = useT();
   const [round, setRound] = useState(initial);
@@ -40,6 +54,8 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
     });
     return () => controller.abort();
   }, [game, round]);
+
+  usePageName(base, round, page);
 
   const leave = () => location.replace(base);
   const advance = () => {

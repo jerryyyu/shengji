@@ -17,7 +17,7 @@ import { CALCULATOR_SLUG, calculatorHtml } from "./calculator.ts";
 import { esc, resetIds, type Lang } from "./cards.ts";
 import { PUZZLE_CSS, PUZZLE_HUB, favouredOptions, neutralTitle, puzzleBody, puzzleHubHtml, puzzleScript } from "./puzzle.ts";
 import { GuideError, SECTIONS, parseFrontMatter, plain, render, type FrontMatter, type Heading, type Section } from "./markdown.ts";
-import { RULES_PAGES, SITE_CSS, frameRulesPage, siteFooter, siteHeader } from "../site/pages.ts";
+import { RULES_PAGES, SITE_CSS, frameRulesPage, sideToc, siteFooter, siteHeader } from "../site/pages.ts";
 import { TOK } from "../tokens.ts";
 
 export interface Source {
@@ -378,6 +378,8 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   if (meta.toc) body = beforeH2(body, 0, toc(lang, guide.headings));
   if (meta.trust) body = `${body}\n${trustBlock(lang, meta.updated)}`;
   if (hasInteractive(body)) body = interactiveBody(body, meta);
+  // a puzzle's headings give its answer away, so it lists none
+  const side = puzzleAt >= 0 ? "" : sideToc(lang, guide.headings.filter((h) => h.level === 2).map((h) => [h.id, esc(plain(h.text))] as const));
   const related = meta.related.map((slug) => {
     const g = byKey.get(`${lang}/${slug}`);
     if (!g) throw new GuideError(`${lang}/${meta.slug}: related guide ${slug} does not exist`);
@@ -389,9 +391,10 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   })}
 <body class="site">
 ${frameTop(lang, false)}
-<main class="site-col">
+<main class="site-col${side ? " wide read" : ""}">
+${side}
 <article class="prose">
-<h1 class="large-title long"${titleAttrs}>${esc(title)}</h1>
+<h1 class="large-title long"${titleAttrs}>${esc(title).replaceAll("Sheng Ji", "Sheng&nbsp;Ji")}</h1>
 <p class="lead"${ledeAttrs}>${esc(description)}</p>
 <p class="byline">${t.by}${esc(meta.author)}${t.sep}${t.updated} ${meta.updated}</p>
 ${meta.slug === CALCULATOR_SLUG ? `${calculatorHtml(lang)}\n` : ""}${body}
@@ -442,7 +445,7 @@ ${gs.map((g) => row(guidePath(lang, g.meta.slug), shortTitle(g.meta), plain(g.me
   })}
 <body class="site">
 ${frameTop(lang, true)}
-<main class="site-col">
+<main class="site-col wide hub">
 <h1 class="large-title">${t.hubH1}</h1>
 <p class="lead">${esc(t.hubSub)}</p>
 ${groups.join("\n")}

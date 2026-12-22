@@ -50,7 +50,10 @@ const tabs = () => [...host.querySelectorAll<HTMLButtonElement>("[role=tab]")];
 describe("ladder replay", () => {
   const game = "g_0123456789abcdef";
   const path = `/ladder/games/${game}`;
-  afterEach(() => history.replaceState(null, "", "/"));
+  const canonical = document.createElement("link");
+  canonical.rel = "canonical";
+  beforeEach(() => document.head.appendChild(canonical));
+  afterEach(() => { canonical.remove(); history.replaceState(null, "", "/"); });
 
   it("links directly to rounds and displays the winning partnership", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
@@ -62,6 +65,8 @@ describe("ladder replay", () => {
     await act(async () => root.render(<LadderGame game={game} initial={0} />));
     const link = host.querySelector("ol a");
     expect(link?.getAttribute("href")).toBe(`${path}/1`);
+    expect(document.title).toBe("Mei & Alice vs Li & Lin · Replay · Sheng Ji");
+    expect(canonical.href).toBe(`https://playshengji.com${path}`);
     expect(link?.textContent).toContain("Li & Lin");
     expect(link?.textContent).toContain("+2");
     expect(link?.textContent).toContain("Trump ♥ 2 · Banker Mei");
@@ -107,6 +112,8 @@ describe("ladder replay", () => {
       expect(!!host.querySelector("dialog .primary")).toBe(n === 1);
       await act(async () => { await vi.advanceTimersByTimeAsync(CARD_HOLD_MS + FOLLOW_MS); });
       expect(location.pathname).toBe(`${path}/2`);
+      expect(document.title).toBe("Round 2 · Replay · Sheng Ji");
+      expect(canonical.href).toBe(`https://playshengji.com${path}/2`);
     }
     expect(urls).toEqual([1, 2].map(n => `/api${path}/rounds/${n}`));
     expect(joined).toEqual([]);

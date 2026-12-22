@@ -17,6 +17,7 @@ import pytest
 from shengji.ladder.house import house_bot
 from shengji.ladder.store import ActionRow
 from shengji.ladder.table import AUTO_TIMEOUT, LadderError, LadderTable, Runtime, TableConfig
+from shengji.ladder.view import DEAL_CARDS
 from tests.ladder_table_helpers import (VirtualClock, _final_turn, _log, _new, _play_out, _state, drive, inline_db, settle, _resume)
 
 # ----------------------------------------------------------------- resume
@@ -275,7 +276,7 @@ def test_resume_refuses_a_log_that_does_not_fit(tmp_path):
     assert row is not None and row.status == "void" and not row.rated
 
 
-def test_resumed_forfeit_keeps_autoplay_without_live_deal_waits(tmp_path):
+def test_a_resumed_forfeit_keeps_autoplay_and_the_deal_pace(tmp_path):
     async def main() -> None:
         whole, clock = _new(tmp_path / "whole", remote=(1, 2), config=TableConfig(start_level="Q"))
         await _play_out(whole, clock, lambda _s, _v: None)
@@ -286,6 +287,8 @@ def test_resumed_forfeit_keeps_autoplay_without_live_deal_waits(tmp_path):
         await _play_out(again, rest)
         assert _state(again) == _state(whole)
         assert _log(again) == _log(whole)
-        assert rest.t == 0
+        # replaying round 1 waits for nothing; the pause after it and every later round are paid
+        later = again.game.round_no - 1
+        assert rest.t == later * (again.config.round_pause_s + DEAL_CARDS * again.config.deal_card_s)
 
     asyncio.run(main())

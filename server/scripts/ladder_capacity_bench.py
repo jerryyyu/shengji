@@ -323,16 +323,17 @@ class LadderClient:
 
 
 # ------------------------------------------------------------ the evidence
-def _terminal_declare(rec: Frame, pending: dict[int, float]) -> bool:
+def _terminal_declare(rec: Frame, pending: dict[int, list[float]]) -> bool:
     if rec.get("e") != "model_search" or rec.get("phase") != "declare":
         return False
     seat = rec.get("seat", -1)
     if rec.get("event") == "queued":
-        pending[seat] = rec["t"]
+        pending.setdefault(seat, []).append(rec["t"])
         return False
     if rec.get("event") in ("running", "heartbeat"):
         return False
-    pending.pop(seat, None)
+    if pending.get(seat):
+        pending[seat].pop()
     return True
 
 
@@ -350,7 +351,7 @@ def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) 
     timings: list[float] = []
     phases: list[str | None] = []
     declares: list[Frame] = []
-    pending: dict[int, float] = {}
+    pending: dict[int, list[float]] = {}
     cut = 0
     path = logs / f"{room}.jsonl"
     if not room or not path.exists():
@@ -374,8 +375,8 @@ def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) 
             continue
         declares.append({"event": rec.get("event"), "room": rec.get("room"), "start_s": start,
                          "final": rec.get("final"), "elapsed_s": seconds, "queue_s": rec.get("queue_seconds")})
-    # A still-pending search at log collection has no measurable upper bound.
-    if any(since <= queued < since + elapsed for queued in pending.values()):
+    # Searches serialize per seat. A later call cannot complete an earlier missing terminal.
+    if any(since <= queued < since + elapsed for starts in pending.values() for queued in starts):
         declares.append({"event": "unfinished"})
     return {"timings": timings, "timing_phases": phases, "declarations": declares, "cut_at_shutdown": cut}
 

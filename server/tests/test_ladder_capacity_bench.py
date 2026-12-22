@@ -673,3 +673,25 @@ def test_invalid_turn_clock_cannot_hide_a_sample(tmp_path, duration):
     (tmp_path / "ABCD.jsonl").write_text(json.dumps(row) + "\n")
     with pytest.raises(ValueError, match="invalid acted turn duration"):
         bench.room_timings(tmp_path, "ABCD", 100, elapsed=600)
+
+
+@pytest.mark.parametrize(("first", "seat", "expected"), [
+    (12, 1, "REFUSED"),
+    (12, 2, "PASS"),
+    (-1, 1, "PASS"),
+])
+def test_requeue_cannot_hide_unfinished_declaration(tmp_path, first, seat, expected):
+    off, on, boxes = _capped_runs()
+    room = on[0]["per_room"][0]
+    base = {"e": "model_search", "phase": "declare", "room": room["room"], "final": False, "queue_seconds": 0}
+    rows = [
+        dict(base, event="queued", seat=1, t=first),
+        dict(base, event="queued", seat=seat, t=13),
+        dict(base, event="completed", seat=seat, t=13.1, elapsed_seconds=0.1),
+    ]
+    if seat != 1:
+        rows.append(dict(base, event="completed", seat=1, t=13.2, elapsed_seconds=1.2))
+    (tmp_path / f"{room['room']}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    data = bench.room_timings(tmp_path, room["room"], 0, elapsed=600)
+    room["declarations"] = data["declarations"]
+    assert bench.compare(off, on, boxes)["verdict"] == expected

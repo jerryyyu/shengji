@@ -36,6 +36,7 @@ function widgetProblems(w: Widget): string[] {
     [`${ids.length} parts`, ids.length > MAX_PARTS],
     ["a part named slot", ids.includes("slot")],
     [`starts in ${w.start}, no such state`, !(w.start in w.states)],
+    [`opens a festival in ${w.festive}, no such state`, w.festive !== undefined && !(w.festive in w.states)],
     ["a state a tap does nothing in", Object.values(w.states).some((s) => !s.on.tap)],
     ["a step to an act or a state it does not have", steps.some((s) => !(s.act in w.acts) || !(s.to in w.states))],
     ["a pose or act of a part it does not have", named.some((id) => !ids.includes(id))],

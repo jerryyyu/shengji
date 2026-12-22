@@ -138,6 +138,7 @@ const lanterns: Widget = {
       parts: [{ id: "lit", ...drawn([-18, -26, 88, 88], `${LIT_RED}<circle cx="26" cy="18" r="44" fill="url(#glow)"/><ellipse cx="26" cy="18" rx="21" ry="14" fill="url(#silk)"/>${BIG_RIBS}<ellipse cx="26" cy="19" rx="11" ry="7" fill="#ffe6cc" fill-opacity=".7"/>${CAPS}`) }] },
   ],
   start: "dark",
+  festive: "lit",
   states: {
     dark: { pose: DARK, on: { tap: { act: "light", to: "lit" }, won: { act: "light", to: "lit" }, sparked: { act: "light", to: "lit" } } },
     lit: { pose: {}, on: { tap: { act: "douse", to: "dark" }, deal: { act: "douse", to: "dark" } } },

@@ -2,6 +2,7 @@
 // transforms and opacities on its parts, then the next state's still pose.
 // At rest it holds inline styles only, so a table at rest asks for no frame.
 import { prefersReducedMotion } from "../motion";
+import { springFestival } from "./festival";
 import type { Act, Cue, Place, Pose, Row, SlotId, Step, Widget } from "./types";
 
 /** An act's rows for one part as keyframes: held before the first and after the last. */
@@ -29,6 +30,7 @@ export class WidgetRunner {
   private readonly widget: Widget;
   private readonly deps: RunnerDeps;
   private readonly ids: readonly string[];
+  private readonly festive: boolean;
   private state: string;
   private running: Animation[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -44,8 +46,9 @@ export class WidgetRunner {
     this.widget = widget;
     this.ids = ids;
     this.deps = deps;
-    this.state = widget.start;
-    this.pose(widget.states[widget.start].pose);
+    this.festive = widget.festive !== undefined && springFestival();
+    this.state = this.festive && widget.festive ? widget.festive : widget.start;
+    this.pose(widget.states[this.state].pose);
   }
 
   /** Whether a tap would be answered now: not during an act or its cooldown. */
@@ -60,6 +63,7 @@ export class WidgetRunner {
 
   /** Something in the game: played now, or once the act playing ends. */
   cue(name: Cue): void {
+    if (this.festive && name === "deal") return;
     if (this.playing) this.waiting = name;
     else this.answer(name);
   }

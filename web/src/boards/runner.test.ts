@@ -138,6 +138,22 @@ describe("a widget's acts", () => {
     expect(animate).toHaveBeenCalledTimes(2);
   });
 
+  it("in Spring Festival a festive widget opens lit, and stays lit through a new deal until it is tapped", () => {
+    const festive: Widget = { ...LAMP, festive: "lit" };
+    vi.setSystemTime(new Date("2027-02-04T12:00:00"));
+    runner(festive, ["glow", "lit"]);
+    expect(opacity("lit")).toBe("0");
+    vi.setSystemTime(new Date("2027-02-06T12:00:00"));
+    const r = runner(festive, ["glow", "lit"]);
+    r.cue("deal");
+    expect([opacity("lit"), animate.mock.calls.length]).toEqual(["", 0]);
+    r.tap();
+    vi.advanceTimersByTime(600);
+    expect(opacity("lit")).toBe("0");
+    runner(LAMP, ["glow", "lit"]);
+    expect(opacity("lit")).toBe("0");
+  });
+
   it("rows that cross the felt are worked out from the table as drawn", () => {
     const rows = vi.fn((at: Place) => [[0, `translate(${at.centre[0]}px, 0px)`], [100, "none"]] as const);
     const far: Widget = { ...BELL, acts: { ring: { ms: 100, rows: { bell: rows } } } };

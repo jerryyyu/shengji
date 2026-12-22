@@ -147,6 +147,8 @@ export interface Widget {
   parts: readonly Part[];
   /** The state at a new table. */
   start: string;
+  /** Its state at a new table in Spring Festival, which a new deal then leaves alone. */
+  festive?: string;
   states: Readonly<Record<string, WidgetState>>;
   acts: Readonly<Record<string, Act>>;
   /** Ms after an act ends before the next tap is answered. */

@@ -353,18 +353,11 @@ At the default nothing changes (the payload already names 32 and the token is
 ``-wla``); another width replaces it in the payload and the token becomes
 ``-wla<k>``.
 
-Four latency switches, OFF BY DEFAULT, that enter no name, payload or digest
-(like ``SHENGJI_PV_BELIEF_LOG`` they are read from the serving environment
-where the bot is built; ``0`` or ``1`` only).  On the decisions the search
-completes, none changes the cards played, the sampler stream or (beyond
-the skipped pass's own fields) the record:
-``SHENGJI_PV_ENCODE_PREFIX_CACHE=1`` encodes the value pass's leaves, the
-prior's root rows and, with ``lgf``, the greedy finish's reply valuations and
-reply policy rows (`pv_encode_prefix.fused_many`, `reply_rows`: the prefix
-laid down once per batch) on the decision root's shared history prefix with
-one batched
-validation (`pv_encode_prefix`; every tensor is the reference encoder's, byte
-for byte, and anything it does not cover takes the reference path), and
+One latency switch, OFF BY DEFAULT, that enters no name, payload or digest
+(like ``SHENGJI_PV_BELIEF_LOG`` it is read from the serving environment where
+the bot is built; ``0`` or ``1`` only).  On the decisions the search completes
+it changes neither the cards played, the sampler stream nor (beyond the
+skipped pass's own fields) the record:
 ``SHENGJI_PV_SINGLE_CANDIDATE_FAST=1`` skips the value pass when the admission
 returns one candidate and no exact lead stage would start on it (no consumer
 reads that value: the selection of one is index 0).  The worlds are still
@@ -378,51 +371,20 @@ back to the anchor without the switch and plays the selected candidate with
 it.  A consumer of every candidate's value (the trajectory harvest, the M9
 panel, the counterfactual value diagnostic) refuses the switch before it
 starts (`require_value_means`, `refuse_single_candidate_fast_env`).
-``SHENGJI_PV_LEAF_GREEDY_STREAM=1`` bounds ``lgf``'s memory: the greedy
-finish's reply listings (up to ``cap`` follows per distinct hand and lead, each
-with a dense float64 scoring matrix) are held as int8 card indices for one ply
-at a time, and each scoring matrix is rebuilt by the same operations at its
-product and dropped (`pv_tree_search.legal_replies_compact`).  The plies, their
-batches, every score and every record field are the switch-off ones; without
-``lgf`` nothing reads it.
-``SHENGJI_PV_ENCODE_BATCH_FAST=1`` builds the prefix-cached batches (the value
-pass's leaves and ``lgf``'s reply valuations and reply policy rows) with
-`pv_encode_prefix.fused_many_batched`: the same tensors byte for byte and the
-same rows kept or refused, with the world planes indexed from the distinct
-hands and the v2/v7 columns assembled as arrays.  Without
-``SHENGJI_PV_ENCODE_PREFIX_CACHE=1`` nothing reads it.
-``SHENGJI_PV_LEAF_CACHE_RELEASE=1`` empties ``lgf``'s finished-leaf cache
-when a decision ends.  `_search` starts every decision with a fresh cache, so
-no decision reads an earlier one's leaves; without the switch the up to
-W x K finished rounds stay on the bot, and the server deep-copies the bot
-(and them) before every bury and play turn.
-``SHENGJI_PV_LEAF_CLONE_FAST=1`` builds ``lgf``'s clones and reply children
-(`pv_tree_search.afterstate_fast`, `child_position_fast`) with a shallow copy
-that is ``copy.copy``'s own result for an exact `Round` under the default copy
-protocol (``copy.copy`` otherwise): the same objects, attribute for attribute.
-Where ``train/_reply_fast`` is built, each clone's reply children are built
-and heuristic-finished in one compiled call
-(`pv_tree_search.reply_children_fast`): the same children.
-``SHENGJI_PV_LEAF_TRICK_CACHE=1`` gives ``lgf``'s clones of a FOLLOW root the
-trusted trick caches (incumbent, running points; `pv_tree_search.seed_trick_caches`)
-a lead root's clones get from their own lead, folded over the trick's plays by
-the same rule `Round.play` folds them, so their finishing plays take the
-trusted rollout paths a lead root's already take.  The winners, points and
-heuristic replies are the recomputed ones.
-``SHENGJI_PV_WORLD_FAST=1`` speeds up the belief-proposed world draw: the
-proposal's copy loop compiled on the same generator and each world completed
-against the decision's played cards counted once (`pv_native`): the same
-worlds, the same generator and sampler states.
-``SHENGJI_PV_ENCODE_NATIVE=1`` builds those batches with the compiled
-`pv_encode_prefix.fused_many_native`: `fused_many_batched`'s tensors byte for
-byte, every batch the kernel declines (a row the batched builder would skip
-or refuse) built by `fused_many_batched` itself.  Without
-``SHENGJI_PV_ENCODE_BATCH_FAST=1`` (or the compiled module) nothing reads it.
-``SHENGJI_PV_LEGAL_NATIVE=1`` builds ``lgf``'s follow listings with the
-compiled `pv_native.follow_listing`: the same actions in the same order as
-the Python enumeration, stored as `pv_tree_search.CompactReplies`; without the
-compiled module the Python listing runs.  Without
-``SHENGJI_PV_LEAF_GREEDY_STREAM=1`` nothing reads it.
+
+The search's fast paths each reproduce a reference byte for byte and fall
+back to it wherever they do not apply (no compiled module, a replaced
+reference function, a state they do not cover):
+the value leaves, the prior's root rows and ``lgf``'s reply rows are encoded
+on the decision root's shared history prefix (`pv_encode_prefix`);
+``lgf``'s reply listings are held as int8 card indices for one ply at a time,
+because the dense lists and scoring matrices of capped listings dominate its
+memory (`pv_tree_search.legal_replies_compact`); its clones and reply children
+are shallow copies of an exact `Round` (`pv_tree_search.afterstate_fast`,
+`child_position_fast`, `reply_children_fast`), and a FOLLOW root's clones carry
+the trick caches a lead root's build for themselves (`seed_trick_caches`); and
+the belief-proposed world draw runs its copy loop compiled and counts the
+decision's played cards once (`pv_native`).
 
 Optional declaration rule, OFF BY DEFAULT: ``SHENGJI_PV_VALUE_DECLARE=1`` --
 the trump declaration is chosen with the value head instead of the inherited
@@ -1005,16 +967,7 @@ def belief_log_enabled(environ=None) -> bool:
 
 
 #: the latency switches (module docstring): ``0`` or ``1``, unset (or empty) is off
-LATENCY_SWITCH_ENV = {"encode_prefix_cache": "SHENGJI_PV_ENCODE_PREFIX_CACHE",
-                      "single_candidate_fast": "SHENGJI_PV_SINGLE_CANDIDATE_FAST",
-                      "leaf_greedy_stream": "SHENGJI_PV_LEAF_GREEDY_STREAM",
-                      "encode_batch_fast": "SHENGJI_PV_ENCODE_BATCH_FAST",
-                      "legal_native": "SHENGJI_PV_LEGAL_NATIVE",
-                      "encode_native": "SHENGJI_PV_ENCODE_NATIVE",
-                      "leaf_cache_release": "SHENGJI_PV_LEAF_CACHE_RELEASE",
-                      "leaf_clone_fast": "SHENGJI_PV_LEAF_CLONE_FAST",
-                      "leaf_trick_cache": "SHENGJI_PV_LEAF_TRICK_CACHE",
-                      "world_fast": "SHENGJI_PV_WORLD_FAST"}
+LATENCY_SWITCH_ENV = {"single_candidate_fast": "SHENGJI_PV_SINGLE_CANDIDATE_FAST"}
 
 
 def latency_switches(environ=None) -> dict[str, bool]:
@@ -1767,18 +1720,9 @@ class PVSearchBot(PolicyValueBot):
     belief_log = BELIEF_LOG_DEFAULT
     belief_declarations = SAMPLER_DEFAULTS["belief_declarations"]
     belief_faithful = SAMPLER_DEFAULTS["belief_faithful"]
-    #: the latency switches (module docstring), OFF by default; like the
-    #: belief log they enter no name or digest, and none changes a decision
-    #: (``leaf_greedy_stream`` is declared on `PolicyValueBot`).
+    #: the latency switch (module docstring), OFF by default; like the
+    #: belief log it enters no name or digest and changes no decision.
     #: Instance state of an ON bot only.
-    encode_prefix_cache = False
-    encode_batch_fast = False
-    legal_native = False
-    encode_native = False
-    leaf_cache_release = False
-    leaf_clone_fast = False
-    leaf_trick_cache = False
-    world_fast = False
     single_candidate_fast = False
     #: the bury arm a subclass binds BEFORE `__init__` (`PVSearchBuryBot`), so the
     #: leaf rule's effect check knows whether a bury leaf exists; None = no bury arm
@@ -2315,16 +2259,10 @@ class PVSearchBot(PolicyValueBot):
         """As the harness, with the package's encoder version threaded through."""
         # lazy: policy_prior -> harvest.rebuild -> registry -> (env registration) -> this module
         # is a cycle when the rows extractor is imported first with SHENGJI_PV_* set
-        from .prior_rows import CARD_INDEX, N_CARDS, flat_input, root_tensors
-        if self.encode_prefix_cache:
-            # the same rows, the public block encoded once (`pv_encode_prefix`)
-            from .pv_encode_prefix import prior_rows
-            x = prior_rows(rnd, seat, worlds, self.version)
-        else:
-            x = np.stack([flat_input(root_tensors(root_clone(rnd, hands, buried), seat,
-                                                  self.version), self.version)
-                          for hands, buried in worlds]).astype(np.float32)
-        logits = np.asarray(self.predict(x), dtype=np.float64)
+        from .prior_rows import CARD_INDEX, N_CARDS
+        from .pv_encode_prefix import prior_rows
+        logits = np.asarray(self.predict(prior_rows(rnd, seat, worlds, self.version)),
+                            dtype=np.float64)
         if logits.shape != (len(worlds), N_CARDS) or not np.isfinite(logits).all():
             raise ValueError("policy requires finite W x 54 log-odds")
         multiplicity = np.zeros((len(actions), N_CARDS), dtype=np.float64)
@@ -2386,6 +2324,7 @@ class PVSearchBot(PolicyValueBot):
         budget falls back to the history-legal production draw for this decision,
         recorded with its error type."""
         from ..ai.belief_numpy import BeliefNumpyError, log_fields
+        from .pv_native import world_completion
         t0 = time.perf_counter()
         seed = None
         propose = None
@@ -2399,23 +2338,18 @@ class PVSearchBot(PolicyValueBot):
             # proposal bypasses them there, so it honours them itself
             constraints = draw_constraints(rnd, seat)
             seed = self.sampler.rng.getrandbits(63)
-            fast = self.world_fast
             propose = self._make_belief_proposal(
                 self.belief_model, rnd, seat, refusals, seed=seed,
                 batch=self.worlds, forbidden=constraints, check_budget=check_budget,
-                capacity=getattr(self, "belief_capacity", False),
+                capacity=getattr(self, "belief_capacity", False), native=True,
                 **({"faithful": True} if self.belief_faithful else {}),
                 **({"condition_single_refusals": True}
                    if self.belief_faithful and getattr(self, "history_valid_fill", False) else {}),
                 **({"condition_accepted_throws": True}
                    if self.belief_faithful and getattr(self, "history_valid_fill", False)
                    and getattr(self, "world_history_throws", False) else {}),
-                **({"native": True} if fast else {}),
                 **({"declarations": True} if declarations else {}))
-            complete = None
-            if fast:
-                from .pv_native import world_completion
-                complete = world_completion(self.sampler, rnd, seat)
+            complete = world_completion(self.sampler, rnd, seat)
             if declarations:
                 pin_prior_declarations(mem, rnd, seat)
             worlds, attempts, stats = sample_worlds_history_legal(
@@ -2496,12 +2430,10 @@ class PVSearchBot(PolicyValueBot):
         cells = [] if capture is not None else None
         batches = 0
         prefix = None
-        if self.encode_prefix_cache and not getattr(
-                getattr(self, "unified_frame", None), "fast", False):
+        if not getattr(getattr(self, "unified_frame", None), "fast", False):
             # the same tensors, the root's history traversed once (`pv_encode_prefix`)
             from .pv_encode_prefix import HistoryPrefix, score_leaves
-            prefix = HistoryPrefix.of(rnd, batched=self.encode_batch_fast,
-                                      native=self.encode_native)
+            prefix = HistoryPrefix.of(rnd, batched=True, native=True)
 
         def flush():
             nonlocal batches
@@ -3251,7 +3183,7 @@ class PVSearchBot(PolicyValueBot):
             if self._vp2 is not None:
                 # the capture belongs to this decision's served pass only
                 self._vp2["capture"] = False
-            if self.leaf_cache_release and self._leaf_greedy is not None:
+            if self._leaf_greedy is not None:
                 # the finished leaves serve one decision only (`_search` resets
                 # them); dropped here, the server's per-turn copy of this bot
                 # does not copy them
@@ -3778,8 +3710,8 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
         # environment: an instance attribute only when it differs from the default
         if belief_log_enabled() != BELIEF_LOG_DEFAULT:
             bot.belief_log = not BELIEF_LOG_DEFAULT
-    # the latency switches, read from the serving environment where the bot is
-    # built: instance attributes only when on
+    # the latency switch, read from the serving environment where the bot is
+    # built: an instance attribute only when on
     for attr, on in latency_switches().items():
         if on:
             setattr(bot, attr, True)
@@ -4117,7 +4049,7 @@ def pv_env_recipe(environ=None) -> dict:
     # the belief log flag is no part of the recipe (no name or digest reads it);
     # a malformed value still refuses here, before any bot is built
     belief_log_enabled(env)
-    # nor are the latency switches; the same early refusal
+    # nor is the latency switch; the same early refusal
     latency_switches(env)
     for key in ("worlds", "candidates", "cap", "batch_size", "seed"):
         raw = env.get(ENV_PREFIX + key.upper())

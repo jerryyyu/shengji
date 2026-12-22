@@ -39,6 +39,7 @@ from shengji.engine.game import Game
 from shengji.train import bury_wide_value as bwv
 from shengji.train import cwv_bury_policy as bury_policy
 from shengji.train import declare_served_bury as dsb
+from shengji.train import pv_native
 from shengji.train import pv_search_policy as pv
 from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, SWAPS1_TAPE_SHA256,
                                       CountingPredict, TrickEvaluator, SMALL, bury_state,
@@ -260,7 +261,6 @@ def test_a_failed_draw_falls_back_to_the_flag_off_worlds_and_is_counted(index, b
                 return hands, list(buried[1:]) + ["SJ"]
         monkeypatch.setattr(bn, "BeliefProposal", InvalidWorld)
     bot = bbw(model=None) if break_it == "model" else bbw()
-    bot.world_fast = break_it == "deck"
     before = bot.sampler.rng.getstate()
     chosen, record = decide(bot, index)
     assert record.pop("model_ids") == bot.model_ids("bury")
@@ -476,6 +476,10 @@ def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, m
 
 @pytest.mark.parametrize("fast", [False, True])
 def test_nested_chooser_reuses_the_banker_view_and_served_selection(monkeypatch, fast):
+    if not fast:
+        monkeypatch.setattr(pv_native, "_pv_fast", None)
+        monkeypatch.setattr(pv_native, "world_completion", lambda *args: None)
+
     def refuse_split(*args, **kwargs):
         pytest.fail("a successful belief draw must not invoke the split sampler")
     monkeypatch.setattr(bwv, "_worlds", refuse_split)
@@ -491,7 +495,6 @@ def test_nested_chooser_reuses_the_banker_view_and_served_selection(monkeypatch,
     assert hidden_variant.hands != rnd.hands
 
     bot = bbw(value_declare=True, value_declare_served_bury=True)
-    bot.world_fast = fast
     bot.bury_wide_k = dsb.K_DEFAULT
     bot.bury_config = replace(bot.bury_config, model_worlds=dsb.MODEL_WORLDS_DEFAULT)
     served_worlds = spy_worlds(monkeypatch)
@@ -565,12 +568,9 @@ def test_failed_nested_belief_draw_is_counted_before_using_the_split_sampler(mon
     assert served["bury_belief_fallbacks"] == served["bury_completed"] == dsb.WORLDS_DEFAULT * dsb.OUTCOMES
 
 
-def test_world_fast_validates_each_bury_draw_on_the_original_deck(monkeypatch):
-    from shengji.train import pv_native
-
+def test_the_fast_completion_validates_each_bury_draw_on_the_original_deck(monkeypatch):
     seen = spy_worlds(monkeypatch)
     bot = bbw()
-    bot.world_fast = True
     prepare = pv_native.world_completion
     completed = []
 

@@ -372,8 +372,8 @@ Web-only deploys: `server/scripts/deploy_web_only.sh`.
 **After the deploy**
 
 7. **`/healthz`.** `bot` is the new served name, `fast: true`, `pv_search.sha256` `f4f4127e…`, `prior`
-   as the release binds it (`null` from release 57; a bound card-play prior shows in the name), `budget_seconds "3"`, `bury_arm hybrid`, `bury_budget_seconds "2"`, and `latency_switches` as
-   the release's `fly.toml` sets them. `/healthz` does not report the belief package; the bot registering at all
+   as the release binds it (`null` from release 57; a bound card-play prior shows in the name), `budget_seconds "3"`, `bury_arm hybrid`, `bury_budget_seconds "2"`, and `latency_switches`
+   `{"single_candidate_fast": false}`. `/healthz` does not report the belief package; the bot registering at all
    shows its sha matched.
 8. **In-machine compiled/belief check** (read-only, same image and interpreter as the server):
    ```

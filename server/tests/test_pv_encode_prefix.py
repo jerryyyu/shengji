@@ -1,6 +1,5 @@
-"""The prefix-cached encoding latency switch (``SHENGJI_PV_ENCODE_PREFIX_CACHE``,
-`train.pv_encode_prefix`): the served value pass's leaves and the prior's root
-rows are encoded on the decision root's shared history prefix, with one batched
+"""The prefix-cached encoding (`train.pv_encode_prefix`): the served value
+pass's leaves and the prior's root rows are encoded on the decision root's shared history prefix, with one batched
 validation, and every tensor is the reference encoder's byte for byte.
 
 Torch-free and package-free (a NumPy evaluator on a seeded random head stands in
@@ -10,8 +9,8 @@ tricks, a second finished trick, the banker's own kitty and a defender's, the
 opening lead, in forward and reversed batch order; (b) the fast path is taken on
 those leaves and refused (reference rows, the same bytes) on a leaf that does not
 extend the prefix; (c) refusals are the reference's; (d) the prior's root rows;
-(e) a served bot with the switch on decides, records and counts exactly as off
-over seeded rounds, and the switch enters no name or payload.
+(e) a served bot decides, records and counts exactly as on its reference paths
+over seeded rounds.
 """
 import copy
 import random
@@ -29,15 +28,12 @@ from shengji.rl.value_afterstate import OUTCOME_CLASSES, category_signed_level
 from shengji.rl.value_afterstate_v2 import public_dim
 from shengji.train import pv_encode_prefix as prefix_module
 from shengji.train import pv_search_policy as pv
-from shengji.train.cwv_prior_admission import root_clone
-from shengji.train.policy_prior import flat_input, input_dim, root_tensors
+from shengji.train.policy_prior import input_dim
 from shengji.train.pv_encode_prefix import HistoryPrefix, encode_leaves, prior_rows, score_leaves
-from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
 from test_pv_leaf_greedy_finish import R46_RULES
 from pv_lead_fixtures import _fresh_round
-from native_switches import NATIVE_OFF
+from reference_paths import reference_paths, reference_prior
 
-FLAG = "SHENGJI_PV_ENCODE_PREFIX_CACHE"
 SEEDS = tuple(range(707300, 707340))
 
 
@@ -250,12 +246,18 @@ def test_scores_and_counters_are_the_reference(scenario):
 
 # ------------------------------------------------- (b) where the prefix does not apply
 
-def _bury_evaluator(version, *, native):
+def _bury_evaluator(version):
     from shengji.train.unified_slots import readout_evaluator
 
-    bot = SimpleNamespace(unified_frame=None, unified_value_served=0, encode_prefix_cache=True,
-                          encode_batch_fast=True, encode_native=native)
+    bot = SimpleNamespace(unified_frame=None, unified_value_served=0)
     evaluator = readout_evaluator(stub_evaluator(version), bot, None)
+    evaluator.max_batch = 4
+    return evaluator
+
+
+def _bury_reference(version):
+    """The served evaluator itself, which encodes bury leaves one by one."""
+    evaluator = stub_evaluator(version)
     evaluator.max_batch = 4
     return evaluator
 
@@ -279,8 +281,8 @@ def _score_bury(evaluator):
 def test_bury_native_encoder_scores_world_specific_first_tricks(monkeypatch, version):
     from shengji.train import pv_native
 
-    reference = _bury_evaluator(version, native=False)
-    candidate = _bury_evaluator(version, native=True)
+    reference = _bury_reference(version)
+    candidate = _bury_evaluator(version)
     original = prefix_module.native_arrays
     packed = []
 
@@ -297,7 +299,7 @@ def test_bury_native_encoder_scores_world_specific_first_tricks(monkeypatch, ver
     monkeypatch.setattr(prefix_module, "native_arrays", record)
     np.testing.assert_array_equal(_score_bury(candidate), _score_bury(reference))
     assert counters(candidate) == counters(reference) == (3, 10, 10, 0, 3)
-    assert candidate.unified_bot.unified_value_served == reference.unified_bot.unified_value_served == 10
+    assert candidate.unified_bot.unified_value_served == 10
     if pv_native.HAVE_NATIVE:
         assert len(packed) == 10 and len(set(packed)) > 2
     else:
@@ -312,7 +314,7 @@ def test_bury_native_encoder_keeps_overridden_callbacks(monkeypatch, override):
     from shengji.ai.cwv_policy import CompleteWorldEvaluator
     from shengji.train.unified_slots import readout_evaluator
 
-    evaluator = _bury_evaluator(2, native=True)
+    evaluator = _bury_evaluator(2)
     calls = []
     if override.endswith("_probabilities"):
         probabilities = NumpyCompleteWorldEvaluator.probabilities
@@ -366,8 +368,8 @@ def test_bury_native_encoder_keeps_overridden_callbacks(monkeypatch, override):
 def test_bury_native_encoder_decline_uses_reference(monkeypatch, failure):
     from shengji.train import pv_native
 
-    reference = _bury_evaluator(2, native=False)
-    candidate = _bury_evaluator(2, native=True)
+    reference = _bury_reference(2)
+    candidate = _bury_evaluator(2)
     expected = _score_bury(reference)
     original = prefix_module.native_arrays
     attempts = []
@@ -397,8 +399,8 @@ def test_bury_native_encoder_unresolved_snapshot_keeps_reference(monkeypatch):
         pytest.fail("unresolved snapshot must keep the reference path")
 
     monkeypatch.setattr(prefix_module, "native_arrays", unexpected)
-    candidate = _bury_evaluator(2, native=True)
-    reference = _bury_evaluator(2, native=False)
+    candidate = _bury_evaluator(2)
+    reference = _bury_reference(2)
     np.testing.assert_array_equal(_score_bury(candidate), _score_bury(reference))
     assert counters(candidate) == counters(reference)
 
@@ -421,12 +423,12 @@ def test_bury_native_encoder_refuses_replacement_at_snapshot_creation(monkeypatc
         pytest.fail("a replacement present during snapshot creation must remain a custom callback")
 
     monkeypatch.setattr(prefix_module, "native_arrays", unexpected)
-    _score_bury(_bury_evaluator(2, native=True))
+    _score_bury(_bury_evaluator(2))
     assert calls == ([4, 4, 2] if method == "probabilities" else [])
 
 
 def test_bury_native_forward_error_is_not_retried(monkeypatch):
-    evaluator = _bury_evaluator(2, native=True)
+    evaluator = _bury_evaluator(2)
     calls = []
 
     def fail(public, world, perspective):
@@ -521,11 +523,6 @@ def test_a_refused_state_raises_the_reference_refusal():
 
 # ------------------------------------------------- (d) the prior's root rows
 
-def reference_prior(rnd, seat, worlds, version):
-    return np.stack([flat_input(root_tensors(root_clone(rnd, hands, buried), seat, version), version)
-                     for hands, buried in worlds]).astype(np.float32)
-
-
 @pytest.mark.parametrize("version", [7, 2, 1])
 @pytest.mark.parametrize("scenario", sorted(SCENARIOS))
 def test_prior_rows_are_the_reference_bytes(scenario, version):
@@ -554,7 +551,7 @@ def test_prior_rows_with_another_acting_hand_take_the_reference():
     assert expected[2].tobytes() != expected[1].tobytes()
 
 
-# ------------------------------------------------- (e) a served bot, switch on and off
+# ------------------------------------------------- (e) a served bot against its reference paths
 
 def stub_predict_for(version):
     weight = np.random.default_rng(7).standard_normal((input_dim(version), 54))
@@ -564,14 +561,11 @@ def stub_predict_for(version):
     return predict
 
 
-def bot(version, on, worlds=6, seed=17):
+def bot(version, worlds=6, seed=17):
     config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, worlds=worlds, candidates=8,
                                cap=4000, batch_size=16, **R46_RULES)
-    b = pv.PVSearchBot(stub_predict_for(version), evaluator=stub_evaluator(version),
-                       version=version, config=config, checkpoint="/dev/null", seed=seed)
-    if on:
-        b.encode_prefix_cache = True
-    return b
+    return pv.PVSearchBot(stub_predict_for(version), evaluator=stub_evaluator(version),
+                          version=version, config=config, checkpoint="/dev/null", seed=seed)
 
 
 def _comparable(record):
@@ -579,14 +573,15 @@ def _comparable(record):
 
 
 @pytest.mark.parametrize("version", [7, 2])
-def test_a_served_bot_decides_and_counts_exactly_as_off_over_seeded_rounds(version):
-    off, on = bot(version, False), bot(version, True)
+def test_a_served_bot_decides_and_counts_exactly_as_its_reference_over_seeded_rounds(version, monkeypatch):
+    off, on = bot(version), bot(version)
     decisions = 0
     for seed in (17, 23):
         rnd = _fresh_round(seed)
         while rnd.phase == "play":
             seat = rnd.turn
-            a = off.decide_play(copy.deepcopy(rnd), seat)
+            with reference_paths(monkeypatch):
+                a = off.decide_play(copy.deepcopy(rnd), seat)
             b = on.decide_play(copy.deepcopy(rnd), seat)
             assert a == b
             assert _comparable(off.last_decision_record) == _comparable(on.last_decision_record)
@@ -596,19 +591,3 @@ def test_a_served_bot_decides_and_counts_exactly_as_off_over_seeded_rounds(versi
             decisions += 1
     assert decisions > 100
     assert on.evaluator.model_rows > 0
-
-
-def test_the_switch_is_off_by_default_and_enters_no_name(monkeypatch):
-    assert pv.PVSearchBot.encode_prefix_cache is False
-    assert pv.latency_switches({}) == {"encode_prefix_cache": False, "single_candidate_fast": False,
-                                       "leaf_greedy_stream": False, "encode_batch_fast": False, **NATIVE_OFF}
-    assert pv.latency_switches({FLAG: "1"})["encode_prefix_cache"] is True
-    assert pv.latency_switches({FLAG: "0"})["encode_prefix_cache"] is False
-    with pytest.raises(pv.PVSearchPolicyError, match=FLAG):
-        pv.latency_switches({FLAG: "yes"})
-    env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
-    assert pv.pv_env_recipe({**env, FLAG: "1"}) == pv.pv_env_recipe(env)
-    with pytest.raises(pv.PVSearchPolicyError, match=FLAG):
-        pv.pv_env_recipe({**env, FLAG: "2"})
-    off = bot(7, False)
-    assert "encode_prefix_cache" not in vars(off)

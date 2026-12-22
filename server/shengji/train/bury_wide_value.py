@@ -295,33 +295,29 @@ def belief_bury_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent: list
     propagate: the caller falls back."""
     from ..ai.belief_numpy import BeliefNumpyError, BeliefProposal
     from ..ai.history_legality import draw_constraints
+    from .pv_native import world_completion
     if check_budget is not None:
         check_budget()
     if bot.belief_model is None:
         raise BeliefNumpyError("no belief package bound")
     twin = copy.deepcopy(rnd)
     twin.bury(seat, list(incumbent))
-    native = {"native": True} if getattr(bot, "world_fast", False) else {}
     propose = BeliefProposal(bot.belief_model, twin, seat, (), seed=belief_seed(bot),
                              batch=count, forbidden=draw_constraints(twin, seat),
                              check_budget=check_budget,
-                             capacity=bool(getattr(bot, "belief_capacity", False)),
-                             **({"faithful": True} if getattr(bot, "belief_faithful", False) else {}),
-                             **native)
+                             capacity=bool(getattr(bot, "belief_capacity", False)), native=True,
+                             **({"faithful": True} if getattr(bot, "belief_faithful", False) else {}))
     # The draw uses the trick-one twin, but the scorer needs the banker's
     # original hand with the kitty still in it. Only the other hands vary.
-    complete = None
-    if native:
-        from .pv_native import world_completion
-        complete = world_completion(model_bot, rnd, seat)
+    # None: ``model_bot`` overrides the completion, which then runs itself.
+    complete = world_completion(model_bot, rnd, seat) or model_bot._complete_determinized_hands
     kitty = Counter(incumbent)
     worlds = []
     for _ in range(count):
         hands, buried = propose(twin, seat, None)
         if Counter(buried) != kitty:
             raise BuryPolicyError("belief world moved the twin's kitty")
-        validate = complete if complete is not None else model_bot._complete_determinized_hands
-        worlds.append((validate(rnd, seat, hands, buried=[]), []))
+        worlds.append((complete(rnd, seat, hands, buried=[]), []))
     if check_budget is not None:
         check_budget()
     return worlds

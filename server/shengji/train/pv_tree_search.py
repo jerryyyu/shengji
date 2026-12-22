@@ -602,8 +602,7 @@ def greedy_reply_ply(bot, active, gate, cache, stats, keep, version, legal_fn, v
 
 
 def greedy_finish_current_trick(bot, clones, target, gate, keep, version, stats=None,
-                                compact=False, prefix=None, guard=None, native=False,
-                                fast_clone=False) -> dict:
+                                prefix=None, guard=None) -> dict:
     """Finish the CURRENT trick of every clone in ``clones`` (all at the same
     ply) by greedy reply plies, never further; returns the `greedy_stats`
     (accumulated into ``stats`` when given).  ``bot`` supplies the policy
@@ -611,18 +610,18 @@ def greedy_finish_current_trick(bot, clones, target, gate, keep, version, stats=
     ``batch_size`` and ``cap``; ``gate`` is the deadline callback (None:
     unbudgeted).
 
-    ``compact`` holds the reply listings as `legal_replies_compact` does and
-    keeps them for one ply only (a key is the acting seat's hand, so no later
-    ply of the trick can hit it); the plies, their batches and every value are
-    the same.  ``native`` (with ``compact``) builds the follow listings with
-    `pv_native.follow_listing`: the same listings.  ``fast_clone`` builds the
-    reply children with `child_position_fast`, each clone's in one compiled
-    call where `reply_children_intact`: the same children.  ``prefix`` encodes the reply valuations (`team_values`) and the
-    reply policy rows (`pv_encode_prefix.reply_rows`) on the decision root's
-    history.  ``guard`` (the served finish's deadline) is called before each
-    ply, each value batch and every clone of a ply; it raises to stop."""
+    The reply listings are `legal_replies_compact`'s, kept for one ply only (a
+    key is the acting seat's hand, so no later ply of the trick can hit it),
+    follow listings by the compiled `pv_native.follow_listing` while it is
+    built and its references are intact.  The reply children are
+    `child_position_fast`'s, each clone's in one compiled call where
+    `reply_children_intact`; `child_position` builds them once a reference the
+    fast copy stands for is replaced.  ``prefix`` encodes the reply valuations
+    (`team_values`) and the reply policy rows (`pv_encode_prefix.reply_rows`)
+    on the decision root's history.  ``guard`` (the served finish's deadline)
+    is called before each ply, each value batch and every clone of a ply; it
+    raises to stop."""
     stats = greedy_stats() if stats is None else stats
-    cache = {}
     rows_fn = None
     if prefix is not None:
         from .pv_encode_prefix import reply_rows
@@ -631,14 +630,10 @@ def greedy_finish_current_trick(bot, clones, target, gate, keep, version, stats=
             return reply_rows(clones_, seat, version, prefix)
     # the native listing stands for this module's Python listing: decided
     # once per finish, from the references as they are now
-    native = bool(native and compact and _LISTING_REFERENCES.intact(legal_replies)
-                  and pv_native.listing_intact())
-    if compact:
-        def legal_fn(clone, seat, cache_):
-            return legal_replies_compact(bot, clone, seat, cache_, slot, native)
-    else:
-        def legal_fn(clone, seat, cache_):
-            return legal_replies(bot, clone, seat, cache_)
+    native = _LISTING_REFERENCES.intact(legal_replies) and pv_native.listing_intact()
+
+    def legal_fn(clone, seat, cache_):
+        return legal_replies_compact(bot, clone, seat, cache_, slot, native)
     ply_gate = gate
     if guard is not None:
         # the deadline is checked wherever the budget is, and before the budget
@@ -646,7 +641,7 @@ def greedy_finish_current_trick(bot, clones, target, gate, keep, version, stats=
             guard()
             if gate is not None:
                 gate()
-    child_fn = (child_position_fast if fast_clone and clone_references_intact(child_position)
+    child_fn = (child_position_fast if clone_references_intact(child_position)
                 else child_position)
     # with the fast clones, each clone's children are built in one compiled call
     # while the references it stands for are intact
@@ -656,8 +651,7 @@ def greedy_finish_current_trick(bot, clones, target, gate, keep, version, stats=
     while active:
         if ply_gate is not None:
             ply_gate()
-        if compact:
-            cache, slot = {}, _DenseSlot()
+        cache, slot = {}, _DenseSlot()
         greedy_reply_ply(bot, active, ply_gate, cache, stats, keep, version, legal_fn,
                          partial(team_values, bot, prefix=prefix),
                          rows_fn, guard, child_fn,

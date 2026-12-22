@@ -394,12 +394,10 @@ def test_leaf_copy_is_distinct_and_equal(release50_packages, monkeypatch):
 
 def test_prefix_rows_play_the_reference_rows_tricks(release50_packages, monkeypatch):
     bot = on_bot(release50_packages, monkeypatch)
-    assert bot.encode_prefix_cache
     rnd, seat, actions, worlds = setup_pass(bot, MIDGAME_LEAD)
     leaves = [bot._scored_leaf(rnd, seat, hands, buried, action, wi)
               for wi, (hands, buried) in enumerate(worlds) for action in actions]
-    prefix = pv_encode_prefix.HistoryPrefix.of(rnd, batched=bot.encode_batch_fast,
-                                               native=bot.encode_native)
+    prefix = pv_encode_prefix.HistoryPrefix.of(rnd, batched=True, native=True)
     target = len(rnd.history) + 2
     fast = [tt2.leaf_copy(leaf) for leaf in leaves]
     reference = [tt2.leaf_copy(leaf) for leaf in leaves]

@@ -11,8 +11,8 @@ reference runs and gives the same children.  (c) The compiled builder is
 declined when a reference it stands for is replaced, when `Round` takes a
 ``__setattr__`` or a data descriptor, and per clone when the clone copies off
 the default protocol or holds its own ``play``.  (d) `greedy_finish_current_trick`
-passes the builder only with ``fast_clone`` and intact references.  (e) Paired
-``lgf`` bots with every native switch on decide identically with the module
+passes the builder only while the module is built and the clone references are
+intact.  (e) Paired ``lgf`` bots decide identically with the module
 present and absent (cards, record, sampler state, the finish's counters, the
 evaluator's counters), the builder taking every reply ply.
 """
@@ -25,7 +25,6 @@ from shengji.ai.heuristic import HeuristicBot
 from shengji.engine.round import Round
 from shengji.harvest.legal import enumerate_legal
 from shengji.train import pv_tree_search as pts
-from native_switches import NATIVE_OFF
 from test_pv_encode_batch_fast import _comparable, lgf_bot
 from test_pv_encode_prefix import counters
 from test_pv_lgf_reply_prefix import CAPPED_SEED
@@ -202,8 +201,10 @@ def test_a_clone_off_the_default_protocol_or_with_its_own_play_takes_the_referen
 # ------------------------------------------------- (d) selection
 
 @needs_module
-@pytest.mark.parametrize("fast_clone", [False, True])
-def test_the_finish_passes_the_builder_only_with_fast_clones(monkeypatch, fast_clone):
+@pytest.mark.parametrize("intact", [False, True])
+def test_the_finish_passes_the_builder_only_with_intact_clones(monkeypatch, intact):
+    if not intact:
+        monkeypatch.setattr(pts, "clone_references_intact", lambda *functions: False)
     seen = []
     real = pts.greedy_reply_ply
 
@@ -211,16 +212,14 @@ def test_the_finish_passes_the_builder_only_with_fast_clones(monkeypatch, fast_c
         seen.append(kw.get("children_fn"))
         return real(*args, **kw)
     monkeypatch.setattr(pts, "greedy_reply_ply", ply)
-    bot = lgf_bot(7, True, 5)
+    bot = lgf_bot(7, 5)
     clone, _, _ = _one_clone()
-    pts.greedy_finish_current_trick(bot, [clone], len(clone.history) + 1, None, 2, 7,
-                                    compact=True, fast_clone=fast_clone)
-    assert seen and all(fn is (pts.reply_children_fast if fast_clone else None) for fn in seen)
+    pts.greedy_finish_current_trick(bot, [clone], len(clone.history) + 1, None, 2, 7)
+    assert seen and all(fn is (pts.reply_children_fast if intact else None) for fn in seen)
     seen.clear()
     monkeypatch.setattr(pts, "_reply_fast", None)
     clone, _, _ = _one_clone()
-    pts.greedy_finish_current_trick(bot, [clone], len(clone.history) + 1, None, 2, 7,
-                                    compact=True, fast_clone=fast_clone)
+    pts.greedy_finish_current_trick(bot, [clone], len(clone.history) + 1, None, 2, 7)
     assert seen and all(fn is None for fn in seen)
 
 
@@ -240,11 +239,8 @@ def test_lgf_bots_decide_alike_with_and_without_the_compiled_children(monkeypatc
     decisions = applied = 0
     for seed in (CAPPED_SEED, 707_004):
         rnd = _fresh_round(seed)
-        plain = [lgf_bot(version, True, 300 + s) for s in range(4)]
-        fast = [lgf_bot(version, True, 300 + s) for s in range(4)]
-        for bot in plain + fast:
-            for attr in NATIVE_OFF:
-                setattr(bot, attr, True)
+        plain = [lgf_bot(version, 300 + s) for s in range(4)]
+        fast = [lgf_bot(version, 300 + s) for s in range(4)]
         while rnd.phase == "play":
             seat = rnd.turn
             monkeypatch.setattr(pts, "_reply_fast", None)

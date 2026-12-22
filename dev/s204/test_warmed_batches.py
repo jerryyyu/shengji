@@ -20,15 +20,14 @@ def test_warmed_probe_keeps_the_real_fast_finish_and_separates_trace_time(tmp_pa
 
     def finish():
         copies = [copy.deepcopy(clone, {id(clone.ordering): clone.ordering}) for _ in range(2)]
-        bot = lgf_bot(7, True, 5)
+        bot = lgf_bot(7, 5)
         bot.unified_fast = True
         bot.batch_size = 3
         us.install_value_readout(bot, model)
         us.install_reply_readout(bot, model)
         bot.unified_frame = frame = us.LeafFrame(bot, clone, clone.trick.leader)
         frame.pos = 0
-        stats = search.greedy_finish_current_trick(
-            bot, copies, frame.tricks + 1, None, 3, 7, fast_clone=True)
+        stats = search.greedy_finish_current_trick(bot, copies, frame.tricks + 1, None, 3, 7)
         return [state.history[-1] for state in copies], stats
 
     actual, batches = trace_batches(finish)

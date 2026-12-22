@@ -37,16 +37,6 @@ from test_pv_search_serving import _play_state
 FLY_TOML = Path(__file__).parents[2] / "fly.toml"
 #: a directory holding packages by basename
 PACKAGE_DIR = os.environ.get("SHENGJI_RELEASE_PACKAGE_DIR")
-#: the play-side latency switches ``/healthz`` reports, by their env lines
-LATENCY_KEYS = {"encode_prefix_cache": "SHENGJI_PV_ENCODE_PREFIX_CACHE",
-                "leaf_greedy_stream": "SHENGJI_PV_LEAF_GREEDY_STREAM",
-                "encode_batch_fast": "SHENGJI_PV_ENCODE_BATCH_FAST",
-                "encode_native": "SHENGJI_PV_ENCODE_NATIVE",
-                "legal_native": "SHENGJI_PV_LEGAL_NATIVE",
-                "leaf_cache_release": "SHENGJI_PV_LEAF_CACHE_RELEASE",
-                "leaf_clone_fast": "SHENGJI_PV_LEAF_CLONE_FAST",
-                "leaf_trick_cache": "SHENGJI_PV_LEAF_TRICK_CACHE",
-                "world_fast": "SHENGJI_PV_WORLD_FAST"}
 
 
 def r49():
@@ -443,17 +433,14 @@ def test_the_volume_paths_derive_the_served_name(monkeypatch, release):
 
 
 def test_healthz_reports_the_value_package_and_the_latency_switches(release50_packages, monkeypatch):
-    from native_switches import NATIVE_OFF
     from shengji.api import server as srv
 
-    env = release_env(57)
     monkeypatch.setenv("SHENGJI_PV_CKPT", str(release50_packages["value"]))
-    apply_to_process(monkeypatch, {key: env[key] for key in LATENCY_KEYS.values()})
+    apply_to_process(monkeypatch, {key: value for key, value in release_env(57).items()
+                                   if value in ("0", "1")})
     health = srv._pv_search_health()
     assert health["sha256"] == VALUE_SHA
-    assert health["latency_switches"] == {
-        "encode_prefix_cache": True, "single_candidate_fast": False,
-        "leaf_greedy_stream": True, "encode_batch_fast": True, **dict.fromkeys(NATIVE_OFF, True)}
+    assert health["latency_switches"] == {"single_candidate_fast": False}
 
 
 def test_served_bot_is_release57(release50_packages, release56_pair, monkeypatch, served_functions):

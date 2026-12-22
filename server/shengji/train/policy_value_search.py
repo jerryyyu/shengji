@@ -147,9 +147,8 @@ while off every leaf the value head scores is `_leaf` exactly as before):
   replies batched across the clones, as the tree batches them) into a
   per-decision cache keyed by (candidate, world index); a consumer asking
   for a leaf outside the pass (another world set) gets one finished on its
-  own, counted in the record.  ``leaf_greedy_stream`` (a serving latency
-  switch, `pv_search_policy`) holds the finish's reply listings compactly, one
-  ply at a time; the plies and values are the same.  Not combined with the
+  own, counted in the record.  The finish holds its reply listings compactly,
+  one ply at a time.  Not combined with the
   tree or the adaptive worlds rule (refused by the recipe).  Record, only with
   the rule on:
   ``leaf_greedy_finish_applied`` (a reply ply ran: the root seat was not
@@ -351,10 +350,6 @@ class PolicyValueBot(PolicyWorldBot):
     #: `leaf_greedy_finish`'s per-decision state (the finished-leaf cache and
     #: the work counters); instance state of an ON bot only
     _leaf_greedy = None
-    #: hold the finish's reply listings compactly, one ply at a time
-    #: (`pv_tree_search.legal_replies_compact`); the same plays and values.
-    #: Instance state of an ON bot only
-    leaf_greedy_stream = False
     leaf_greedy_branch_reuse = False
     #: `leaf_greedy_deadline_ms`'s absolute deadline for the current decision
     #: (``time.perf_counter`` seconds), set by the served bot; None = no deadline
@@ -458,31 +453,24 @@ class PolicyValueBot(PolicyWorldBot):
         pass at once, the replies batched across all the clones, under
         ``check_budget`` (the ply gate), into this decision's cache."""
         state = self._leaf_greedy = _greedy_state()
-        fast_clones = False
-        if getattr(self, 'leaf_clone_fast', False):
-            from . import pv_tree_search
-            # only while this module still binds the reference ``afterstate``
-            fast_clones = pv_tree_search.clone_references_intact(afterstate)
+        from . import pv_tree_search
+        # only while this module still binds the reference ``afterstate``
+        fast_clones = pv_tree_search.clone_references_intact(afterstate)
         if fast_clones:
             # the same clones without ``copy.copy``'s reduce machinery
-            from .pv_tree_search import afterstate_fast
-            clones = [afterstate_fast(rnd, seat, hands, buried, action)
+            clones = [pv_tree_search.afterstate_fast(rnd, seat, hands, buried, action)
                       for hands, buried in worlds for action in actions]
         else:
             clones = [afterstate(rnd, seat, hands, buried, action, finish_trick=False)
                       for hands, buried in worlds for action in actions]
-        if getattr(self, 'leaf_trick_cache', False):
+        for clone in clones:
             # a follow root's clones carry the trusted trick caches a lead's do
-            from .pv_tree_search import seed_trick_caches
-            for clone in clones:
-                seed_trick_caches(clone)
+            pv_tree_search.seed_trick_caches(clone)
         prefix = None
-        if getattr(self, 'encode_prefix_cache', False) and not getattr(
-                getattr(self, 'unified_frame', None), 'fast', False):
+        if not getattr(getattr(self, 'unified_frame', None), 'fast', False):
             # the reply leaves are clones of this root: its history encoded once
             from .pv_encode_prefix import HistoryPrefix
-            prefix = HistoryPrefix.of(rnd, batched=getattr(self, 'encode_batch_fast', False),
-                                      native=getattr(self, 'encode_native', False))
+            prefix = HistoryPrefix.of(rnd, batched=True, native=True)
         guard = None
         deadline = self._leaf_greedy_deadline_at
         if deadline is not None:
@@ -522,16 +510,9 @@ class PolicyValueBot(PolicyWorldBot):
         # bot (no ``version``) encodes at `policy_prior.ENC_VERSION`, as `scores`
         from .prior_rows import ENC_VERSION
         from .pv_tree_search import greedy_finish_current_trick
-        # the optional switches are passed only when on: the call is otherwise
-        # the switch-off one (tests replace this function with that signature)
-        options = {**({'compact': True} if self.leaf_greedy_stream else {}),
-                   **({'native': True} if self.leaf_greedy_stream
-                      and getattr(self, 'legal_native', False) else {}),
-                   **({'fast_clone': True} if getattr(self, 'leaf_clone_fast', False) else {}),
-                   **({'prefix': prefix} if prefix is not None else {}),
-                   **({'guard': guard} if guard is not None else {})}
         greedy_finish_current_trick(self, clones, target, gate, LEAF_GREEDY_REPLIES,
-                                    getattr(self, 'version', ENC_VERSION), stats, **options)
+                                    getattr(self, 'version', ENC_VERSION), stats,
+                                    prefix=prefix, guard=guard)
 
     def _leaf_greedy_deadline_record(self):
         if not getattr(self, 'leaf_greedy_deadline_ms', 0):

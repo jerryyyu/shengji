@@ -3,6 +3,8 @@ title: Toughest decisions 1: bury your short suits, even with points in them
 description: Banker, 33 cards, no trump suit: bury 20 points to empty your short suits, or no points? On 256 simulated deals the short-suit bury won by 0.6 levels a hand.
 slug: tough-bury-short-suits
 order: 11
+section: tough
+short: "1. The banker's bury"
 related: [toughest-decisions, burying-the-kitty, counting-cards, scoring-and-levels]
 updated: 2026-11-25
 published: 2026-11-25

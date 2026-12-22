@@ -224,7 +224,7 @@ if (typeof document !== "undefined") {
 `;
 
 const CSS = `
-  .calc { margin: 20px 0 8px; padding: 16px; border: 1px solid ${TOK.edgeRaised}; border-radius: 14px; background: ${TOK.page}; }
+  .calc { margin: 20px 0 8px; padding: 16px; border-radius: 14px; background: ${TOK.raised}; }
   .calc h2 { margin-top: 0; }
   .calc fieldset { margin: 0 0 12px; padding: 0; border: 0; display: grid; grid-template-columns: 1fr; gap: 10px; }
   .calc legend { padding: 0; margin-bottom: 6px; font-weight: 700; color: ${TOK.text}; }

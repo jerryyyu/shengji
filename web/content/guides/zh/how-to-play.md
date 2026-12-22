@@ -4,6 +4,8 @@ seotitle: 升级（拖拉机、八十分）怎么打？规则详解和一局完�
 description: 升级（拖拉机、80分）规则：先用一分钟看懂玩法，再用一局真实的牌，从发牌、亮主、埋底，一直讲到最后一轮抠底和算分升级。
 slug: how-to-play
 order: 1
+section: learn
+short: "怎么打"
 related: [cheat-sheet, pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
 updated: 2026-12-03
 published: 2026-11-23

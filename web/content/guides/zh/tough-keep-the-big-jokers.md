@@ -3,6 +3,8 @@ title: 难题精选 4：大王留着守最后一轮
 description: 你是庄家，最后出，一对大王稳拿这一轮 10 分。拿，还是让？模拟 256 局，留着大王平均每局多升大约三分之二级。
 slug: tough-keep-the-big-jokers
 order: 14
+section: tough
+short: "4. 手握两张大王"
 related: [toughest-decisions, scoring-and-levels, burying-the-kitty, counting-cards]
 updated: 2026-11-29
 published: 2026-11-25

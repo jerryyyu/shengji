@@ -3,6 +3,8 @@ title: 升級（拖拉機）速查表：牌的大小、分牌和計分規則
 description: 一頁看完升級（拖拉機）規則：主牌從大到小的順序、對子拖拉機和甩牌、跟牌規矩、分牌、升級計分表、亮主和埋底，外加十條新手要點。
 slug: cheat-sheet
 order: 2
+section: learn
+short: "速查表"
 related: [how-to-play, pairs-tractors-throws, scoring-and-levels, counting-cards, toughest-decisions]
 updated: 2026-12-05
 published: 2026-12-05

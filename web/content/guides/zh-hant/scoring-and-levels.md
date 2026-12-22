@@ -3,6 +3,8 @@ title: 升級怎麼算分：分牌、扣底摳底翻倍和升幾級
 description: 分怎麼數，扣底的分怎麼算、摳底怎麼翻倍，閒家多少分對應升降幾級，用實際的數一步步算給你看。
 slug: scoring-and-levels
 order: 6
+section: learn
+short: "算分和升級"
 related: [score-calculator, burying-the-kitty, how-to-play, names-and-variants, toughest-decisions]
 updated: 2026-12-05
 published: 2026-12-05

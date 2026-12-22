@@ -3,6 +3,8 @@ title: 升级的数字：对子、拖拉机、大小王和底牌的概率
 description: 升级（拖拉机）一手牌有多大机会拿到对子、拖拉机或一对大王，底牌平均几分，一盘要打多少局。每个数都写明样本和算法。
 slug: sheng-ji-by-the-numbers
 order: 8
+section: learn
+short: "升级的数字"
 related: [score-calculator, pairs-tractors-throws, declaring-trump]
 updated: 2026-11-24
 published: 2026-11-24

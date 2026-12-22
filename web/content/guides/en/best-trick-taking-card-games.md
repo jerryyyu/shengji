@@ -3,6 +3,8 @@ title: "The best trick-taking card games, from easiest to hardest"
 description: "Ten trick-taking games, easiest to hardest: Oh Hell, Hearts, Spades, Euchre, Sueca, Belote, Pinochle, Skat, Sheng Ji and Bridge, and what makes each different."
 slug: best-trick-taking-card-games
 order: 20
+section: games
+short: "Best trick-taking games"
 related: [card-game-tier-list, underrated-card-games, card-games-around-the-world, how-to-play, pairs-tractors-throws]
 updated: 2026-11-29
 published: 2026-11-29

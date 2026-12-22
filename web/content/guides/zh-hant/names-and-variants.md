@@ -4,6 +4,8 @@ seotitle: 升級、拖拉機、雙升、80分是一回事嗎？叫法和各地�
 description: 升級、拖拉機、雙升、八十分（80分）是同一種四人兩副牌的遊戲，找朋友是五人以上的變體。一張表對照各地規矩：摳底翻倍、甩牌罰分、打A，附英文叫法和摜蛋的區別。
 slug: names-and-variants
 order: 2
+section: learn
+short: "叫法和規矩"
 related: [how-to-play, scoring-and-levels, declaring-trump]
 updated: 2026-12-05
 published: 2026-12-05

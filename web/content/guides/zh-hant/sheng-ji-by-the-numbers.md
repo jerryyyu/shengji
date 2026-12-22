@@ -3,6 +3,8 @@ title: 升級的數字：對子、拖拉機、大小王和底牌的機率
 description: 升級（拖拉機）一手牌有多大機會拿到對子、拖拉機或一對大王，底牌平均幾分，一盤要打多少局。每個數都寫明樣本和算法。
 slug: sheng-ji-by-the-numbers
 order: 8
+section: learn
+short: "升級的數字"
 related: [score-calculator, pairs-tractors-throws, declaring-trump]
 updated: 2026-12-05
 published: 2026-12-05

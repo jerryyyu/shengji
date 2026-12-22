@@ -3,6 +3,8 @@ title: "Declaring trump in Sheng Ji (Tractor): what beats what"
 description: Show a level card to name trump. A pair beats a single and joker pairs beat both. When to call, when to wait, when to overcall, from real deals.
 slug: declaring-trump
 order: 3
+section: better
+short: "Declaring trump"
 related: [how-to-play, burying-the-kitty, pairs-tractors-throws, sheng-ji-by-the-numbers]
 updated: 2026-11-29
 published: 2026-11-23

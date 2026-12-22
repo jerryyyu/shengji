@@ -3,6 +3,8 @@ title: 記牌與算分：數主、算分、記絕門、看底牌
 description: 升級（拖拉機）裡該記什麼、怎麼記：主還剩幾張、外面還有多少分、誰哪門絕了、底裡埋了什麼。附一份簡短的口訣，和一手真實的牌：數清一門就定了這一輪。
 slug: counting-cards
 order: 9
+section: better
+short: "記牌與算分"
 related: [toughest-decisions, pairs-tractors-throws, scoring-and-levels, burying-the-kitty]
 updated: 2026-12-05
 published: 2026-12-05

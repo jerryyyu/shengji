@@ -3,7 +3,8 @@
 // (Simplified Chinese) or web/public/zh-hant/guides/ (Traditional Chinese),
 // plus a hub per language and the guides' sitemap entries. A guide is written
 // in all three unless its front matter says `langs: en`; an English-only page
-// names no Chinese alternate and its language links go to the Chinese hubs. The header, footer and look are the /rules pages'.
+// names no Chinese alternate and its language links go to the Chinese hubs. The header, footer and look
+// are every site page's (site/pages.ts); the hub groups the guides by section.
 // scripts/build_guides.ts writes the files; --check and guides.test.ts compare
 // them with the sources.
 
@@ -15,7 +16,8 @@ import { SITE_ORIGIN } from "../siteOrigin.ts";
 import { CALCULATOR_SLUG, calculatorHtml } from "./calculator.ts";
 import { esc, resetIds, type Lang } from "./cards.ts";
 import { PUZZLE_CSS, PUZZLE_HUB, favouredOptions, neutralTitle, puzzleBody, puzzleHubHtml, puzzleScript } from "./puzzle.ts";
-import { GuideError, parseFrontMatter, plain, render, type FrontMatter, type Heading } from "./markdown.ts";
+import { GuideError, SECTIONS, parseFrontMatter, plain, render, type FrontMatter, type Heading, type Section } from "./markdown.ts";
+import { RULES_PAGES, SITE_CSS, frameRulesPage, siteFooter, siteHeader } from "../site/pages.ts";
 import { TOK } from "../tokens.ts";
 
 export interface Source {
@@ -61,60 +63,51 @@ export function outputFile(path: string): string {
 
 const T = {
   en: {
-    htmlLang: "en", ogLocale: "en_US", switchLabel: "English",
-    crumbsLabel: "Breadcrumb",
-    play: "Play now",
+    htmlLang: "en", ogLocale: "en_US",
     home: "Home", hub: "Guides",
-    rules: "/rules", rulesText: "The full rules",
+    rules: "/rules", rulesText: "The full rules", ladderText: "Bot ladder",
     related: "Related guides",
     toc: "On this page",
     hubTitle: "Sheng Ji (Tractor) Guides: Rules, Scoring and Strategy",
     hubH1: "Sheng Ji guides",
     hubSub: "How to play Sheng Ji (升级, Tractor), and how to play it well. Each guide covers one part of the game, with real hands.",
     hubDescription: "Learn Tractor (升级) from one real hand, then the details: declaring trump, burying the kitty, pairs and throws, a score calculator and five hard decisions.",
-    hubRules: "For the rules on one page, see [the rules](/rules).",
-    note: "Automated play is not allowed: AI agents and other automated clients must not join, queue for or play games on this site. Reading these pages is fine. See [llms.txt](/llms.txt) and the [privacy page](/privacy).",
+    sections: { learn: "Learn the game", better: "Play better", tough: "Toughest decisions", games: "Other card games" },
     updated: "Updated",
     by: "By ",
     sep: " · ",
   },
   zh: {
-    htmlLang: "zh-Hans", ogLocale: "zh_CN", switchLabel: "简体中文",
-    crumbsLabel: "导航",
-    play: "开始游戏",
+    htmlLang: "zh-Hans", ogLocale: "zh_CN",
     home: "首页", hub: "攻略",
-    rules: "/rules/zh", rulesText: "完整规则",
+    rules: "/rules/zh", rulesText: "完整规则", ladderText: "机器人排行",
     related: "相关攻略",
     toc: "目录",
     hubTitle: "升级（拖拉机）攻略：规则、计分和技巧 | Sheng Ji",
     hubH1: "升级攻略",
     hubSub: "升级（拖拉机）怎么打、怎么打好。每篇讲一个环节，用真实的牌例说明。",
     hubDescription: "升级（拖拉机、八十分）从入门到进阶：一局完整牌例讲规则，亮主、埋底、拖拉机和甩牌、计分升级怎么算，还有 5 道难题。可在浏览器或 iPhone 免费玩。",
-    hubRules: "想看一页纸的完整规则，请看[规则页](/rules/zh)。",
-    note: "本站禁止自动化对局：AI 代理和其他自动化程序不得加入、排队或进行游戏。阅读这些页面不受限制。详见 [llms.txt](/llms.txt) 和[隐私页面](/privacy)。",
+    sections: { learn: "学会规则", better: "打得更好", tough: "难题精选", games: "其他纸牌游戏" },
     updated: "更新于",
     by: "作者：",
     sep: " · ",
   },
   hant: {
-    htmlLang: "zh-Hant", ogLocale: "zh_TW", switchLabel: "繁體中文",
-    crumbsLabel: "導覽",
-    play: "開始遊戲",
+    htmlLang: "zh-Hant", ogLocale: "zh_TW",
     home: "首頁", hub: "攻略",
-    rules: "/rules/zh", rulesText: "完整規則",
+    rules: "/rules/zh", rulesText: "完整規則", ladderText: "機器人排行",
     related: "相關攻略",
     toc: "目錄",
     hubTitle: "升級（拖拉機）攻略：規則、計分和技巧 | Sheng Ji",
     hubH1: "升級攻略",
     hubSub: "升級（拖拉機）怎麼打、怎麼打好。每篇講一個環節，用真實的牌例說明。",
     hubDescription: "升級（拖拉機、八十分）從入門到進階：一局完整牌例講規則，亮主、埋底、拖拉機和甩牌、計分升級怎麼算，還有 5 道難題。可在瀏覽器或 iPhone 免費玩。",
-    hubRules: "想看一頁紙的完整規則，請看[規則頁](/rules/zh)。",
-    note: "本站禁止自動化對局：AI 代理和其他自動化程式不得加入、排隊或進行遊戲。閱讀這些頁面不受限制。詳見 [llms.txt](/llms.txt) 和[隱私頁面](/privacy)。",
+    sections: { learn: "學會規則", better: "打得更好", tough: "難題精選", games: "其他紙牌遊戲" },
     updated: "更新於",
     by: "作者：",
     sep: " · ",
   },
-} as const;
+} as const satisfies Record<Lang, { sections: Record<Section, string> } & Record<string, unknown>>;
 
 /** JSON for a <script> block: no "</" can close the element early. */
 export function jsonLd(data: unknown): string {
@@ -124,36 +117,20 @@ export function jsonLd(data: unknown): string {
 
 export const GUIDE_CSS = `
   :root { color-scheme: dark; }
-  html, body { margin: 0; background: ${TOK.ground}; color: ${TOK.text}; }
-  body { font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
-  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-  h1 { margin: 8px 0 4px; font-size: 30px; line-height: 1.2; color: ${TOK.gold}; }
-  h2 { margin: 32px 0 8px; font-size: 20px; color: ${TOK.gold}; }
-  h3 { margin: 18px 0 4px; font-size: 16px; }
-  p, li { color: ${TOK.guideLabel}; }
-  .sub { margin: 0; color: ${TOK.textDim}; }
-  a { color: ${TOK.gold}; }
-  .play { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 20px;
-          border: 1.5px solid ${TOK.gold}; border-radius: 14px; background: linear-gradient(180deg, ${TOK.goldFaceHi}, ${TOK.goldFaceLo});
-          color: ${TOK.goldInk}; font-size: 17px; font-weight: 700; text-decoration: none; }
-  .langs { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-  .lang { font-size: 14px; }
-  .note { margin-top: 40px; padding-top: 16px; border-top: 1px solid ${TOK.edgeRaised}; font-size: 14px; color: ${TOK.textDim}; }
-  .crumbs { margin: 16px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; color: ${TOK.textDim}; }
-  .crumbs li { color: ${TOK.textDim}; }
-  .crumbs li + li::before { content: "/"; margin-right: 6px; }
+${SITE_CSS}
+  .prose > .lead { margin-top: 10px; }
+  .prose > .byline { margin-top: 6px; }
   .red { color: ${TOK.guideRedInk}; }
-  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; color: ${TOK.text}; }
-  .aside { margin: 16px 0; padding: 10px 14px; border-left: 3px solid ${TOK.gold}; background: ${TOK.page}; border-radius: 0 8px 8px 0; }
-  .table { overflow-x: auto; margin: 12px 0; }
-  table { border-collapse: collapse; min-width: 100%; font-size: 15px; }
-  th, td { padding: 7px 10px; border-bottom: 1px solid ${TOK.edgeRaised}; text-align: left; vertical-align: top; color: ${TOK.guideLabel}; }
-  th { color: ${TOK.text}; font-weight: 700; }
+  .aside { margin: 16px 0; padding: 12px 16px; border-radius: var(--r-m); background: var(--raised); }
+  .table { overflow-x: auto; margin: 12px 0; border-radius: var(--r-m); background: var(--raised); }
+  table { border-collapse: collapse; min-width: 100%; font-size: var(--fs-15); line-height: 1.45; }
+  th, td { padding: 9px 12px; border-bottom: 0.5px solid var(--grp-line); text-align: left; vertical-align: top; color: var(--guide-label); }
+  tbody tr:last-child > td { border-bottom: 0; }
+  th { color: var(--text-dim); font-size: var(--fs-13); font-weight: 600; }
   .gv { margin: 18px 0; padding: 0; }
-  .gv-svg { display: block; width: 100%; max-width: var(--gv-w); height: auto; border-radius: 12px;
+  .gv-svg { display: block; width: 100%; max-width: var(--gv-w); height: auto; border-radius: var(--r-l);
             background: radial-gradient(ellipse at 50% 35%, ${TOK.guideFeltHi} 0%, ${TOK.felt2} 60%, ${TOK.guideFeltLo} 100%); }
-  .gv figcaption { margin-top: 6px; font-size: 14px; color: ${TOK.textDim}; }
+  .gv figcaption { margin-top: 6px; font-size: var(--fs-14); color: var(--text-dim); }
   .gv-anim .gv-p, .gv-anim .gv-win, .gv-anim .gv-back, .gv-anim .gv-stay, .gv-anim .gv-tl,
   .gv-anim .gv-lv, .gv-anim .gv-chg { animation-duration: 9s; animation-iteration-count: infinite;
                                       animation-timing-function: ease-out; animation-fill-mode: both; }
@@ -174,16 +151,10 @@ export const GUIDE_CSS = `
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid ${TOK.edgeRaised}; border-radius: 12px; background: ${TOK.page}; font-size: 15px; }
-  .toc-h { min-height: 32px; font-size: 15px; font-weight: 700; color: ${TOK.textDim}; cursor: pointer; }
-  .toc ol { margin-top: 4px; }
-  .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
+  .toc { margin: 18px 0; padding: 0 16px; border-radius: var(--r-m); background: var(--raised); font-size: var(--fs-15); }
+  .toc-h { display: flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--text); cursor: pointer; }
+  .toc ol { margin: 0 0 12px; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
   .toc li { margin: 2px 0; break-inside: avoid; }
-  .related { padding-left: 20px; }
-  .hub { list-style: none; padding: 0; }
-  .hub li { margin: 0 0 18px; }
-  .hub a { font-size: 18px; font-weight: 700; }
-  .hub p { margin: 2px 0 0; }
 ${APP_CARD_CSS}`;
 
 function head(opts: {
@@ -197,7 +168,7 @@ function head(opts: {
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="theme-color" content="${TOK.ground}" />
+<meta name="theme-color" content="${TOK.page}" />
 <meta name="color-scheme" content="dark" />
 <meta name="apple-itunes-app" content="${APP_STORE_SMART_BANNER}" />
 <title>${esc(opts.title)}</title>
@@ -238,34 +209,26 @@ export function alternateLinks(langs: readonly Lang[], slug?: string): [string, 
   out.push(["x-default", SITE_ORIGIN + guidePath("en", slug)]);
   return out;
 }
-
-/** The header: a link to each other language's version of the page (its hub
- *  when the page is not written in that language), then Play. */
-function chrome(lang: Lang, langs: readonly Lang[], slug?: string): string {
-  const links = LANGS.filter((l) => l !== lang).map((l) => {
-    const href = slug !== undefined && langs.includes(l) ? guidePath(l, slug) : guidePath(l);
-    return `<a class="lang" href="${href}" hreflang="${T[l].htmlLang}" lang="${T[l].htmlLang}">${T[l].switchLabel}</a>`;
-  });
-  return `<header>
-  <span class="langs">${links.join("\n  ")}</span>
-  <a class="play" href="/">${T[lang].play}</a>
-</header>`;
+/** The page's header and footer (site/pages.ts): the Guides tab lit, and in
+ *  the footer each language's version of the page (its hub when the guide is
+ *  not written in that language). */
+function frameTop(lang: Lang, atHub: boolean): string {
+  return siteHeader(lang, "guides", atHub);
 }
 
-function crumbs(lang: Lang, here?: string, hereAttrs = ""): string {
-  const t = T[lang];
-  const items = [`<li><a href="/">${t.home}</a></li>`,
-    here ? `<li><a href="${guidePath(lang)}">${t.hub}</a></li>` : `<li>${t.hub}</li>`];
-  if (here) items.push(`<li${hereAttrs}>${esc(here)}</li>`);
-  return `<nav aria-label="${t.crumbsLabel}"><ol class="crumbs">${items.join("")}</ol></nav>`;
+function frameFoot(lang: Lang, langs: readonly Lang[], slug?: string): string {
+  const links = LANGS.map((l) => [l, slug !== undefined && langs.includes(l) ? guidePath(l, slug) : guidePath(l)] as const);
+  return siteFooter(lang, "guides", links);
 }
 
-function footer(lang: Lang): string {
-  return `<p class="note">${inlineNote(T[lang].note)}</p>`;
+/** One row of a grouped list: the guide's short title, an optional dim line, a chevron. */
+function row(href: string, label: string, dim?: string): string {
+  const sub = dim === undefined ? "" : `<small>${esc(dim)}</small>`;
+  return `<li><a class="grp-row${dim === undefined ? "" : " two"}" href="${href}"><span class="grp-label">${esc(label)}${sub}</span><span class="grp-value chev"></span></a></li>`;
 }
 
-function inlineNote(text: string): string {
-  return esc(text).replace(/\[([^\]]+)\]\((\/[^)]+)\)/g, '<a href="$2">$1</a>');
+function shortTitle(meta: FrontMatter): string {
+  return plain(meta.short ?? meta.title);
 }
 
 function breadcrumbLd(lang: Lang, url: string, title?: string): unknown {
@@ -418,29 +381,28 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   const related = meta.related.map((slug) => {
     const g = byKey.get(`${lang}/${slug}`);
     if (!g) throw new GuideError(`${lang}/${meta.slug}: related guide ${slug} does not exist`);
-    return `<li><a href="${guidePath(lang, slug)}">${esc(plain(g.meta.title))}</a></li>`;
+    return row(guidePath(lang, slug), shortTitle(g.meta));
   });
   return `${head({
     lang, title: seoTitle ?? title, description, url, slug: meta.slug, langs: meta.langs,
     ogTitle: seoTitle ?? title, ogType: "article", ld: { "@context": "https://schema.org", "@graph": graph },
   })}
-<body>
-<main>
-${chrome(lang, meta.langs, meta.slug)}
-${crumbs(lang, title, titleAttrs)}
-<article>
-<h1${titleAttrs}>${esc(title)}</h1>
-<p class="sub"${ledeAttrs}>${esc(description)}</p>
-<p class="sub byline">${t.by}${esc(meta.author)}</p>
+<body class="site">
+${frameTop(lang, false)}
+<main class="site-col">
+<article class="prose">
+<h1 class="large-title long"${titleAttrs}>${esc(title)}</h1>
+<p class="lead"${ledeAttrs}>${esc(description)}</p>
+<p class="byline">${t.by}${esc(meta.author)}${t.sep}${t.updated} ${meta.updated}</p>
 ${meta.slug === CALCULATOR_SLUG ? `${calculatorHtml(lang)}\n` : ""}${body}
 </article>
-${pageCta}<h2>${t.related}</h2>
-<ul class="related">
+<h2 class="grp-head">${t.related}</h2>
+<ul class="grp">
 ${related.join("\n")}
-<li><a href="${t.rules}">${t.rulesText}</a></li>
+${row(t.rules, t.rulesText)}
+${row("/ladder", t.ladderText)}
 </ul>
-<p class="sub">${t.updated} ${meta.updated}</p>
-${footer(lang)}
+${pageCta}${frameFoot(lang, meta.langs, meta.slug)}
 </main>
 </body>
 </html>
@@ -468,25 +430,24 @@ export function hubPage(lang: Lang, guides: Guide[]): string {
     },
     breadcrumbLd(lang, url),
   ];
-  const items = guides.map((g) => `<li><a href="${guidePath(lang, g.meta.slug)}">${esc(plain(g.meta.title))}</a>
-<p>${esc(plain(g.meta.description))}</p></li>`);
+  const groups = SECTIONS.map((s) => [s, guides.filter((g) => g.meta.section === s)] as const).filter(([, gs]) => gs.length)
+    .map(([s, gs]) => `<h2 class="grp-head">${t.sections[s]}</h2>
+<ul class="grp">
+${gs.map((g) => row(guidePath(lang, g.meta.slug), shortTitle(g.meta), plain(g.meta.description))).join("\n")}
+</ul>`);
   return `${head({
     lang, title: t.hubTitle, description: t.hubDescription, url,
     langs: LANGS,
     ogTitle: t.hubH1, ogType: "website", ld: { "@context": "https://schema.org", "@graph": graph },
   })}
-<body>
-<main>
-${chrome(lang, LANGS)}
-${crumbs(lang)}
-<h1>${t.hubH1}</h1>
-<p class="sub">${esc(t.hubSub)}</p>
-<ul class="hub">
-${items.join("\n")}
-</ul>
-<p>${inlineNote(t.hubRules)}</p>
+<body class="site">
+${frameTop(lang, true)}
+<main class="site-col">
+<h1 class="large-title">${t.hubH1}</h1>
+<p class="lead">${esc(t.hubSub)}</p>
+${groups.join("\n")}
 ${appCard(lang, `guides-${lang}-hub`)}
-${footer(lang)}
+${frameFoot(lang, LANGS)}
 </main>
 </body>
 </html>
@@ -573,8 +534,9 @@ export function withGuidesInLlms(llms: string, guides: Guide[]): string {
   return llms.slice(0, start) + lines.join("\n") + llms.slice(end + LLMS_END.length);
 }
 
-/** Every generated file under web/public/, keyed by its path there. */
-export function buildSite(sources: Source[], sitemap: string, llms: string): Map<string, string> {
+/** Every generated file under web/public/, keyed by its path there; given
+ *  the rules pages' current text (`rules`, keyed the same way), their framed text too. */
+export function buildSite(sources: Source[], sitemap: string, llms: string, rules?: ReadonlyMap<string, string>): Map<string, string> {
   const guides = parseGuides(sources);
   const byKey = new Map(guides.map((g) => [`${g.meta.lang}/${g.meta.slug}`, g]));
   const out = new Map<string, string>();
@@ -585,5 +547,6 @@ export function buildSite(sources: Source[], sitemap: string, llms: string): Map
   }
   out.set("sitemap.xml", withGuidesInSitemap(sitemap, guides));
   out.set("llms.txt", withGuidesInLlms(llms, guides));
+  if (rules) for (const [path, lang] of RULES_PAGES) out.set(path, frameRulesPage(rules.get(path) ?? "", path, lang));
   return out;
 }

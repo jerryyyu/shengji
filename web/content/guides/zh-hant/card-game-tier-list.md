@@ -4,6 +4,8 @@ seotitle: 紙牌遊戲排行榜：全世界100種撲克牌玩法，S 級到 D �
 description: 把全世界 100 種紙牌遊戲按 S、A、B、C、D 排了一遍：升級、橋牌、鬥地主、摜蛋在 S 級，傷心小棧、鋤大地（大老二）在 A 級，德州撲克只排到 C 級。每種寫清哪國的、幾個人玩、為什麼排在這。
 slug: card-game-tier-list
 order: 21
+section: games
+short: "紙牌遊戲排行榜"
 related: [card-games-for-4-players, how-to-play, names-and-variants]
 updated: 2026-12-05
 published: 2026-12-05

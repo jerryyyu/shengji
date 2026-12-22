@@ -36,11 +36,19 @@ export interface FrontMatter {
   toc?: boolean;
   /** A puzzle's favoured option letters, e.g. "A" or "B C D" (puzzle.ts). */
   answer?: string;
+  /** The hub section the guide is listed under (SECTIONS). */
+  section: Section;
+  /** The guide's row title on the hub and in related lists; without it, the title. */
+  short?: string;
 }
+
+/** The hub's sections, in their order on the page. */
+export const SECTIONS = ["learn", "better", "tough", "games"] as const;
+export type Section = (typeof SECTIONS)[number];
 
 export class GuideError extends Error {}
 
-const REQUIRED = ["title", "description", "slug", "order", "related", "updated", "published", "author", "lang"] as const;
+const REQUIRED = ["title", "description", "slug", "order", "related", "updated", "published", "author", "lang", "section"] as const;
 
 export function parseFrontMatter(src: string, where: string): { meta: FrontMatter; body: string } {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(src);
@@ -66,12 +74,14 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
   if (raw.toc !== undefined && raw.toc !== "yes") throw new GuideError(`${where}: toc may only be yes`);
   if (raw.langs !== undefined && raw.langs !== "en") throw new GuideError(`${where}: langs may only be en`);
   if (raw.langs === "en" && raw.lang !== "en") throw new GuideError(`${where}: an English-only guide has lang en`);
+  const section = SECTIONS.find((s) => s === raw.section);
+  if (!section) throw new GuideError(`${where}: section must be one of ${SECTIONS.join(", ")}`);
   const langs: Lang[] = raw.langs === "en" ? ["en"] : ["en", "zh", "hant"];
   return {
     meta: {
       title: raw.title, seotitle: raw.seotitle, description: raw.description, slug: raw.slug, order, related,
       updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang as Lang, schema: raw.schema, answer: raw.answer,
-      langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes",
+      langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes", section, short: raw.short,
     },
     body: src.slice(m[0].length),
   };

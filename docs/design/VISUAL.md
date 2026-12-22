@@ -126,6 +126,13 @@ there. **Guide pages** render static HTML; they read the values from `src/tokens
   `--lift`. Read those before adding a fixed size to anything on the table.
 - **A page is one layer** on its ground; real surfaces (the table panel, sheets, dialogs, grouped rows,
   stat tiles) keep theirs (`FLOWS.md` "Section 5").
+- **Site pages** (the guides, the rules and the bot ladder) share one frame (`site/site.css`, drawn by
+  `site/pages.ts` for the static pages): the 升级 mark goes home, the tabs are Guides · Rules · Bot ladder
+  in the top bar's glass pill (two rows on a phone, the top bar's shape from 700px), and Play is the page's
+  one gold. The page ground is `--page`, the column 560 with `max(16px, safe-area)` gutters. Titles are
+  `.large-title` in white; lists are `.grp` rows (a title, at most one dim line, a chevron); gold appears
+  only on links inside prose. The lit tab is the way up, so there are no visible breadcrumbs. The footer
+  holds the site's pages, the policies, the language links and the bot note.
 
 ## 6. Depth and elevation
 

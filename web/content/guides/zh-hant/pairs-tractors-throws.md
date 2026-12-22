@@ -3,6 +3,8 @@ title: 對子、拖拉機和甩牌：怎麼出、怎麼跟、甩失敗怎麼辦
 description: 什麼算對子、什麼算拖拉機、什麼算甩牌，跟牌時必須怎麼跟，甩牌失敗會怎樣。
 slug: pairs-tractors-throws
 order: 5
+section: learn
+short: "對子、拖拉機和甩牌"
 related: [how-to-play, declaring-trump, scoring-and-levels, sheng-ji-by-the-numbers, tough-last-trick-throw]
 updated: 2026-12-05
 published: 2026-12-05

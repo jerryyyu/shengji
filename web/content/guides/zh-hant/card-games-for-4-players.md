@@ -3,6 +3,8 @@ title: 4人局除了麻將還能玩什麼？8種四人紙牌
 description: 四個人湊一桌，除了麻將還能打什麼牌？升級、摜蛋、橋牌、傷心小棧、鋤大地，再加三個國外的四人牌局，每個寫清幾副牌、怎麼組隊、多久能學會。鬥地主為什麼不算也說清楚。
 slug: card-games-for-4-players
 order: 24
+section: games
+short: "四人紙牌遊戲"
 related: [how-to-play, names-and-variants, cheat-sheet, how-to-win]
 updated: 2026-12-05
 published: 2026-12-05

@@ -5,6 +5,7 @@ import math
 import os
 import re
 import signal
+import subprocess
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
@@ -199,12 +200,29 @@ class Session:
         self.verify()
         self.record("guest.json", {"id": self.machine, "shape": GUEST, "image": self.plan.image})
 
+    def _cleanup_inventory(self) -> set[str]:
+        return _names(self.transport("apps", "list", "--org", "personal", "--json", timeout=30))
+
     def teardown(self) -> None:
         # A HOLD blocks further measurement but must never suppress cleanup.
-        output = self.transport("apps", "destroy", self.app, "--yes", timeout=60)
-        self.record("destroy.json", {"app": self.app, "output": output})
-        listing = self.transport("apps", "list", "--org", "personal", "--json", timeout=30)
-        names = _names(listing)
+        try:
+            output = self.transport("apps", "destroy", self.app, "--yes", timeout=60)
+            self.record("destroy.json", {"app": self.app, "output": output})
+        except Exception as error:
+            # A lost reply leaves ownership unresolved. Observe once for the
+            # operator without repeating destruction or certifying the run.
+            try:
+                state = "present" if self.app in self._cleanup_inventory() else "absent"
+            except (OSError, subprocess.SubprocessError, ValueError, AttributeError, RuntimeError) as inventory_error:
+                error.add_note(f"Inventory unavailable ({type(inventory_error).__name__})")
+                state = "unknown"
+            error.add_note(f"Cleanup inventory for {self.app}: {state}")
+            try:
+                self.record("cleanup-observation.json", {"app": self.app, "state": state})
+            except OSError as exc:
+                error.add_note(f"Cannot save cleanup inventory: {exc}")
+            raise
+        names = self._cleanup_inventory()
         if self.app in names:
             raise RuntimeError("app still present")
         seconds = 0 if self.started is None else math.ceil(time.monotonic() - self.started)

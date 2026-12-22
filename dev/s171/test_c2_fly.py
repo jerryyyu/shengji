@@ -382,3 +382,35 @@ def test_machine_observations_required_before_any_arm_read(tmp_path, monkeypatch
     with pytest.raises(ValueError, match="machine evidence"):
         fly.read_timing(root, PLAN, pin, policies=policies)
     assert not (root / "readout").exists()
+
+
+@pytest.mark.parametrize("state", ["absent", "present", "unknown"])
+def test_destroy_timeout_checks_inventory_once_without_certifying_cleanup(tmp_path, state):
+    import subprocess
+
+    failure = subprocess.TimeoutExpired("destroy", 60)
+
+    class LostReply(Fake):
+        def __call__(self, *args, timeout):
+            result = super().__call__(*args, timeout=timeout)
+            if args[:2] == ("apps", "destroy"):
+                raise failure
+            if args[:2] == ("apps", "list") and ("apps", "destroy") in self.calls:
+                assert timeout == 30
+                if state == "unknown":
+                    raise TimeoutError
+                if state == "present":
+                    return json.dumps([{"Name": self.machine["name"]}])
+            return result
+
+    fake = LostReply()
+    root = tmp_path / "run"
+    with pytest.raises(subprocess.TimeoutExpired) as caught:
+        fly.Session(PLAN, root, fake).run(fake.collect)
+    assert caught.value is failure
+    assert fake.calls[fake.calls.index(("apps", "destroy")):] == [("apps", "destroy"), ("apps", "list")]
+    assert json.loads((root / "cleanup-observation.json").read_text()) == {
+        "app": fake.machine["name"], "state": state,
+    }
+    assert not (root / "teardown.json").exists()
+    assert not (root / "terminal.json").exists()

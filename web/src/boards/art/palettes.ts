@@ -29,3 +29,17 @@ export const MARKET: BoardTokens = {
   cardBack: ["#2f6f78", "#1f4f58", "#5fa3ac"],
   rail: ["#7d8790", "#aab3bb", "#141a24"],
 };
+
+export const KOI: BoardTokens = {
+  mat: ["#1a7096", "#0f5274", "#062d48"],
+  ink: "3, 20, 30",
+  pillAlpha: 0.78,
+  textDim: "#cfe3ee",
+  surface: "radial-gradient(ellipse 62% 48% at 16% 0%, rgba(190, 235, 255, 0.13), transparent 70%), linear-gradient(118deg, transparent 15%, rgba(170, 225, 250, 0.075) 22%, rgba(170, 225, 250, 0.075) 29%, transparent 37%), linear-gradient(118deg, transparent 44%, rgba(170, 225, 250, 0.06) 49%, rgba(170, 225, 250, 0.06) 55%, transparent 61%), linear-gradient(118deg, transparent 70%, rgba(170, 225, 250, 0.05) 77%, rgba(170, 225, 250, 0.05) 84%, transparent 91%), radial-gradient(ellipse 120% 100% at 50% 46%, transparent 52%, rgba(2, 18, 34, 0.42))",
+  vignette: "rgba(0, 12, 26, 0.62)",
+  tag: "rgba(3, 20, 30, 0.82)",
+  emblem: "transparent",
+  cardBack: ["#175a78", "#0c3a54", "#8fc8e0"],
+  companionLight: COMPANION_LIGHT,
+  rail: ["#7f97a3", "#aec2cb", "#3d5560"],
+};

@@ -16,6 +16,7 @@ const PRODUCT = "com.jerryyu.shengji.board.newyear";
 const BOARDS = {
   newyear: { ground: "rgb(71, 10, 17)", ms: 1700, changes: true },
   market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
+  koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: false },
 };
 
 const account = (board, boards = true) => ({

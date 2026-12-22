@@ -38,6 +38,13 @@ def test_guest_work_joins_queue_inclusive_three_room_timings(tmp_path, pooled):
         report["per_room"].append(dict(room=name, **room))
     c2_busy.check_work(tmp_path, report, pooled=pooled, since=99)
     assert report["declare_counts"]["budget"] == 0
+    # A lost terminal must not disappear behind the next search from this seat.
+    lost = [dict(rows[0], t=99.5), *rows]
+    path.write_text("".join(json.dumps(row) + "\n" for row in lost))
+    incomplete = json.loads(json.dumps(report))
+    incomplete["per_room"][-1].update(bench.room_timings(tmp_path, name, 99, elapsed=10))
+    with pytest.raises(ValueError, match="declaration evidence differs"):
+        c2_busy.check_work(tmp_path, incomplete, pooled=pooled, since=99)
     budget = json.loads(json.dumps(rows))
     budget[2]["declare_work"]["reason"] = "hard_budget"
     path.write_text("".join(json.dumps(row) + "\n" for row in budget))

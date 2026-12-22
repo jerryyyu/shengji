@@ -48,10 +48,14 @@ export class WidgetRunner {
     this.pose(widget.states[widget.start].pose);
   }
 
-  /** A tap: true when it played something. One during an act or its cooldown is not answered. */
+  /** Whether a tap would be answered now: not during an act or its cooldown. */
+  get ready(): boolean {
+    return !this.playing && Date.now() >= this.readyAt;
+  }
+
+  /** A tap: true when it played something. */
   tap(): boolean {
-    if (this.playing || Date.now() < this.readyAt) return false;
-    return this.answer("tap");
+    return this.ready && this.answer("tap");
   }
 
   /** Something in the game: played now, or once the act playing ends. */

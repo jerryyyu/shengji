@@ -5,6 +5,7 @@ import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, Ref } from "react";
 import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import { WidgetRunner, settleAll } from "./runner";
+import { TapMark } from "./TapMark";
 import type { VarStyle } from "./tokens";
 import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Spot, Still, Widget } from "./types";
 import "./boards.css";
@@ -53,14 +54,17 @@ function spotStyle(spot: Spot, u: number): CSSProperties {
 }
 const scaled = (u: number) => (u === 1 ? undefined : `scale(${u})`);
 
-function Slot({ widget, u, hidden, keep }: { widget: Widget; u: number; hidden: boolean; keep: Keep }) {
+function Slot({ widget, u, hidden, spark, keep }: { widget: Widget; u: number; hidden: boolean; spark: boolean; keep: Keep }) {
   const { slot, still, parts } = widget;
   const spot = spotOf(widget);
   return (
     <div className="board-slot" data-slot={slot} data-solid={spot.solid && !hidden ? "" : undefined}
          style={{ ...spotStyle(spot, u), visibility: hidden ? "hidden" : undefined }} ref={(el) => keep("slot", el)}>
-      {still ? <Picture src={still} style={at([0, 0, ...spot.draw])} /> : null}
-      <Parts parts={parts.filter((p) => p.at !== "centre")} keep={keep} />
+      <div className="board-press" data-hangs={slot === "E" ? "" : undefined} ref={(el) => keep("press", el)}>
+        {still ? <Picture src={still} style={at([0, 0, ...spot.draw])} /> : null}
+        <Parts parts={parts.filter((p) => p.at !== "centre")} keep={keep} />
+      </div>
+      {spark ? <TapMark at={spot.spark} /> : null}
     </div>
   );
 }
@@ -68,13 +72,16 @@ function Slot({ widget, u, hidden, keep }: { widget: Widget; u: number; hidden: 
 export interface BoardHandle {
   /** The widget in `slot` was tapped: whether it answered. */
   tap(slot: SlotId): boolean;
+  /** A finger is down on the widget in `slot`, or on none: it lifts while a tap would be answered. */
+  press(slot: SlotId | null): boolean;
   cue(name: Cue): void;
 }
 
-/** The art of a board at `u` px to a unit; `hidden` slots are not drawn.
+/** The art of a board at `u` px to a unit; `hidden` slots are not drawn, and
+ *  those in `sparks` show their spark, faint while `resting` (they take no tap now).
  *  `boxOf` measures an element in the felt's own px, for the acts that cross the felt. */
-export function BoardArt({ art, u, boxOf, hidden = "", handle }: {
-  art: Art; u: number; boxOf: (el: Element | null) => Box; hidden?: string; handle: Ref<BoardHandle>;
+export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = false, handle }: {
+  art: Art; u: number; boxOf: (el: Element | null) => Box; hidden?: string; sparks?: string; resting?: boolean; handle: Ref<BoardHandle>;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const centre = useRef<HTMLDivElement>(null);
@@ -114,13 +121,18 @@ export function BoardArt({ art, u, boxOf, hidden = "", handle }: {
 
   useImperativeHandle(handle, () => ({
     tap: (slot) => runners.current.get(slot)?.tap() ?? false,
+    press: (slot) => {
+      const lifts = slot !== null && runners.current.get(slot)?.ready === true;
+      for (const { slot: s } of art.widgets) els.get(`${s}/press`)?.toggleAttribute("data-pressed", lifts && s === slot);
+      return lifts;
+    },
     cue: (name) => { if (document.visibilityState !== "hidden") for (const r of runners.current.values()) r.cue(name); },
-  }), []);
+  }), [art, els]);
 
   const transform = scaled(u);
   const zone: VarStyle = { marginTop: -ZONE.up * u, height: (ZONE.up + ZONE.down) * u, "--board-zone": `${ZONE.w * u}px` };
   return (
-    <div className="board" ref={root} aria-hidden="true">
+    <div className="board" ref={root} data-resting={resting ? "" : undefined} aria-hidden="true">
       <div className="board-zone" style={zone}>
         {art.still.filter((s) => s.at === "zone").map((s) => <Picture key={s.src} className="board-field" src={s.src} />)}
         {CORNERS.map((c) => <div key={c} className={`board-corner ${c}`} style={{ transform }}><Stills art={art} place={c} /></div>)}
@@ -133,7 +145,7 @@ export function BoardArt({ art, u, boxOf, hidden = "", handle }: {
       <div className="board-centre" style={{ transform }} ref={centre}>
         {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === "centre")} keep={keep(w.slot)} />)}
       </div>
-      {art.widgets.map((w) => <Slot key={w.slot} widget={w} u={u} hidden={hidden.includes(w.slot)} keep={keep(w.slot)} />)}
+      {art.widgets.map((w) => <Slot key={w.slot} widget={w} u={u} hidden={hidden.includes(w.slot)} spark={sparks.includes(w.slot)} keep={keep(w.slot)} />)}
     </div>
   );
 }

@@ -202,7 +202,7 @@ const off = { act: "go", to: "hung", sparks: { slot: "R", at: HIT + 150 } } as c
 const firecrackers: Widget = {
   slot: "E", names: { en: "Firecrackers", zh: "鞭炮", hant: "鞭炮" },
   // beside the centre art, wholly below the rail: the widest free column on that side
-  spot: { side: "centre", x: 177, y: 45, draw: [44, 76], hit: [56, 90], solid: true },
+  spot: { side: "centre", x: 177, y: 45, draw: [44, 76], hit: [56, 90], spark: [49, 39], solid: true },
   parts: [
     on("flare", LIT_ROUNDEL + LIT_SPRING, round(30)),
     ...PAPER.map((p, n) => on(`paper${n}`, paper(p, n), round(9))),

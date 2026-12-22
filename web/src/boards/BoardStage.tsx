@@ -3,6 +3,7 @@
 // right corner, where every widget answers a tap, on any board shown.
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
+import { haptic } from "../native";
 import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 import { nameOf } from "./names";
@@ -24,8 +25,8 @@ const WINDOW: Record<BoardView, readonly [number, number, number, number]> = {
 };
 
 /** The whole frame at `k` px to its own, its point (x, y) at the box's top left. */
-function Frame({ board, k, x = 0, y = 0, handle, children }: {
-  board: TableBoard; k: number; x?: number; y?: number; handle?: Ref<BoardHandle>; children?: ReactNode;
+function Frame({ board, k, x = 0, y = 0, sparks = "", handle, children }: {
+  board: TableBoard; k: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; children?: ReactNode;
 }) {
   const art = useArt(board);
   const felt = useRef<HTMLDivElement>(null);
@@ -40,7 +41,7 @@ function Frame({ board, k, x = 0, y = 0, handle, children }: {
     <div className="board-frame" {...props} style={framed}>
       <div className="felt" ref={felt}>
         {board.drawn.kind === "undrawn" ? null : <div className="table-emblem" aria-hidden="true">升级</div>}
-        {art ? <BoardArt art={art} u={1} handle={handle ?? null} boxOf={boxOf} /> : null}
+        {art ? <BoardArt art={art} u={1} sparks={sparks} handle={handle ?? null} boxOf={boxOf} /> : null}
         {children}
       </div>
     </div>
@@ -53,7 +54,7 @@ export function BoardStrip({ board }: { board: TableBoard }) {
 }
 
 /** A widget's button on the stage, `k` px to a unit: its touch area, and never under a finger's. */
-function WidgetTap({ widget, k, onTap }: { widget: Widget; k: number; onTap: () => void }) {
+function WidgetTap({ widget, k, onTap, onPress }: { widget: Widget; k: number; onTap: () => void; onPress: (down: boolean) => void }) {
   const spot = spotOf(widget);
   const [hw, hh] = spot.hit;
   const width = Math.max(hw, TOUCH / k);
@@ -61,6 +62,7 @@ function WidgetTap({ widget, k, onTap }: { widget: Widget; k: number; onTap: () 
   const { edge, at } = edgeOf(spot, width, 1);
   return (
     <button type="button" className="board-tap" aria-label={nameOf(widget.names)} onClick={onTap}
+            onPointerDown={() => onPress(true)} onPointerUp={() => onPress(false)} onPointerLeave={() => onPress(false)} onPointerCancel={() => onPress(false)}
             style={{ [edge]: at, top: Math.max(0, spot.y - height / 2), width, height }} />
   );
 }
@@ -87,8 +89,9 @@ export function BoardStage({ board, view }: { board: TableBoard; view: BoardView
   const taps = view === "closeUp" ? art?.widgets ?? [] : [];
   return (
     <div ref={box} className="coll-felt board-stage" style={shape}>
-      <Frame board={board} k={k} x={x} y={y} handle={widgets}>
-        {taps.map((widget) => <WidgetTap key={widget.slot} widget={widget} k={k} onTap={() => widgets.current?.tap(widget.slot)} />)}
+      <Frame board={board} k={k} x={x} y={y} sparks={taps.map((w) => w.slot).join("")} handle={widgets}>
+        {taps.map((widget) => <WidgetTap key={widget.slot} widget={widget} k={k} onTap={() => { if (widgets.current?.tap(widget.slot)) haptic("board"); }}
+                                        onPress={(down) => widgets.current?.press(down ? widget.slot : null)} />)}
       </Frame>
     </div>
   );

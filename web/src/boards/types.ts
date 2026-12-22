@@ -73,6 +73,8 @@ export interface Spot {
   /** The drawing's width and height, and the area a tap may land in, about the same middle. */
   draw: readonly [number, number];
   hit: readonly [number, number];
+  /** The middle of the spark that says it can be tapped, in the drawing. */
+  spark: readonly [number, number];
   /** Companions walk round it; the others are low or on the wall, and one may stand before them. */
   solid: boolean;
 }

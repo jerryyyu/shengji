@@ -92,3 +92,27 @@ it("left alone, the bell lights the lamp once, partway", () => {
   vi.advanceTimersByTime(60_000);
   expect([started, live.size, vi.getTimerCount()]).toEqual([3, 0, 0]);
 });
+
+it("a widget lifts under the finger only while a tap would be answered", () => {
+  const handle = createRef<BoardHandle>();
+  act(() => root.render(<BoardArt art={art} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} />));
+  vi.useFakeTimers();
+  const lifted = () => [...host.querySelectorAll(".board-press[data-pressed]")].map((e) => e.parentElement!.dataset.slot);
+  expect(handle.current!.press("R")).toBe(true);
+  expect(lifted()).toEqual(["R"]);
+  handle.current!.press("E");
+  expect(lifted()).toEqual(["E"]);
+  handle.current!.press(null);
+  expect(lifted()).toEqual([]);
+  handle.current!.tap("E");
+  expect([handle.current!.press("E"), lifted()]).toEqual([false, []]);
+});
+
+it("shows the sparks it is given, one beside each widget", () => {
+  const draw = (sparks: string) => act(() => root.render(<BoardArt art={art} u={1} sparks={sparks} handle={null} boxOf={() => [0, 0, 0, 0]} />));
+  const shown = () => [...host.querySelectorAll(".board-spark")].map((e) => e.parentElement!.dataset.slot);
+  draw("RE");
+  expect(shown()).toEqual(["R", "E"]);
+  draw("E");
+  expect(shown()).toEqual(["E"]);
+});

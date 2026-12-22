@@ -102,9 +102,36 @@ describe("a tap on the felt", () => {
     await vi.waitFor(() => expect(unlit()).toBe(0), { timeout: 4000 });
   });
 
+  it("lifts the widget while the finger is down, and three taps are enough to lose its spark", async () => {
+    localStorage.clear();
+    await draw(game());
+    const press = () => host.querySelector('[data-slot="R"] .board-press')!.hasAttribute("data-pressed");
+    const down = (x: number, y: number) => host.querySelector(".felt")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: x, clientY: y }));
+    const up = () => document.dispatchEvent(new Event("pointerup"));
+    const sparks = () => [...host.querySelectorAll<HTMLElement>(".board-spark")].map((e) => e.parentElement!.dataset.slot);
+    down(600, 200);
+    expect(press()).toBe(false);
+    down(741, 86);
+    expect(press()).toBe(true);
+    up();
+    expect(press()).toBe(false);
+    expect(sparks()).toEqual(["R", "E"]);
+    const clock = vi.spyOn(Date, "now");
+    for (let n = 1; n <= 3; n++) {
+      act(() => { taken(".felt", 741, 86); });
+      expect(sparks()).toEqual(n < 3 ? ["R", "E"] : ["E"]);
+      // the act ends at once on a hidden page, and its cooldown with the clock
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      clock.mockReturnValue(9e12 + n * 10_000);
+    }
+  });
+
   it("is the felt's on your turn", async () => {
     await draw(game({ turn: 0 }));
     expect(taken(".felt", 741, 86)).toBe(false);
+    expect(host.querySelector(".board")!.hasAttribute("data-resting")).toBe(true);
   });
 
   it("the board is decoration: no name, no tab stop, and Classic adds nothing to the table", async () => {

@@ -4,10 +4,10 @@
 import type { Box, SlotId, Spot, Widget, WindowId } from "./types";
 
 export const SLOTS: Record<SlotId, Spot> = {
-  E: { side: "right", x: 147, y: 22, draw: [40, 44], hit: [56, 44], solid: true },
-  R: { side: "right", x: 56, y: 86, draw: [52, 52], hit: [60, 60], solid: true },
-  F: { side: "right", x: 77, y: 244, draw: [44, 36], hit: [56, 44], solid: false },
-  L: { side: "left", x: 71, y: 102, draw: [44, 40], hit: [56, 56], solid: false },
+  E: { side: "right", x: 147, y: 22, draw: [40, 44], hit: [56, 44], spark: [37, 39], solid: true },
+  R: { side: "right", x: 56, y: 86, draw: [52, 52], hit: [60, 60], spark: [50, 2], solid: true },
+  F: { side: "right", x: 77, y: 244, draw: [44, 36], hit: [56, 44], spark: [42, 2], solid: false },
+  L: { side: "left", x: 71, y: 102, draw: [44, 40], hit: [56, 56], spark: [42, 2], solid: false },
 };
 
 /** The table a board's units are px of. */

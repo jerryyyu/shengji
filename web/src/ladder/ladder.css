@@ -33,6 +33,15 @@
 .ladder-table tbody tr { position: relative; }
 .ladder-table.standings tbody td:nth-child(3) { font-weight: 600; color: var(--text-strong); }
 .ladder-table .ci { font-size: var(--fs-13); font-weight: 400; color: var(--text-dim); }
+/* A long name shortens; its New mark never does. */
+.ladder-table .bot-name { display: flex; align-items: center; min-width: 0; }
+.ladder-table .bot-name a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ladder-table .bot-name .lb-new { flex: none; }
+/* A phone sets the half-width under its rating, so the name keeps the room. */
+@media (max-width: 599px) {
+  .ladder-table.standings tbody :is(th, td) { height: 52px; }
+  .ladder-table.standings .ci { display: block; line-height: 1.2; }
+}
 .ladder-table.history tbody th { text-align: left; color: var(--text); }
 .ladder-table.history tbody td:nth-child(2) { font-weight: 600; color: var(--text-strong); }
 .ladder .lb-rank.top { color: var(--ground); }

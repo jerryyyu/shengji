@@ -616,6 +616,12 @@ Classic Felt; the board each account chose, and what it bought, stay stored. An 
 read (opening the Collection, or a reload). Setting it restarts the machine, so it is a deploy decision (Jerry's).
 While it is set, `STORE_COMP_ACCOUNTS` gifts the sold boards too.
 
+**After the first board sale, do not roll back to an image from before #2755.** An older server opens the newer database
+safely, and every board choice and purchase is kept. But it does not know the board products: it acknowledges Apple's
+refund notice for one and drops it, Apple does not send it again, and the refunded board stays owned. To take boards
+away in a hurry, unset `BOARDS_ACCESS` instead. If such a rollback was unavoidable, check App Store Connect for board
+refunds from that time before going forward again.
+
 ### Option B: any VPS with Docker
 
 ```bash

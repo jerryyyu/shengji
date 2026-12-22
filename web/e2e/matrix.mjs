@@ -58,6 +58,8 @@ function states() {
   out.push(["bot_holds_partner", (() => { const s = base({ trick: { leader: 1, plays: plays(1, 2, 2) }, turn: 3 }, { banker: 2 }); s.players[2].controller = "bot"; s.players[2].reserved_for = "Alice"; s.players[2].reserved_secs = 90; return s; })()]);
   out.push(["joining", base({ trick: { leader: 1, plays: plays(1, 2, 1) }, turn: 3, joining: [{ seat: 3, name: "Maximilian Featherst", when: "trick" }] }, { banker: 0 })]);
   out.push(["joining_wide", base({ trick: { leader: 1, plays: plays(1, 2, 1) }, turn: 3, joining: [{ seat: 3, name: LONG_NAMES[1], when: "trick" }] }, { banker: 0 })]);
+  // a seat taken mid-round, from the widest name; the phone table leaves the name out
+  out.push(["took_seat", base({ trick: { leader: 1, plays: plays(1, 3, 1) }, turn: 0, took_seat: { name: LONG_NAMES[1], is_bot: false } }, { banker: 0 })]);
   out.push(["failed_throw", base({ trick: { leader: 0, plays: plays(0, 1, 1) }, turn: 1, notice: { id: 1, kind: "failed_throw", seat: 0, attempted: ["SA", "SK", "S9"], forced: ["S9"] } }, { banker: 0 })]);
   out.push(["ranked_clock", (() => { const s = base({ matched: true, ranked: true, trick: { leader: 1, plays: plays(1, 3, 2) }, turn: 0 }, { banker: 0 }); s.players[0].turn_deadline = 8; return s; })()]);
   out.push(["few_cards", base({ hand: hand(["S3", "HK"]), trick: { leader: 3, plays: plays(3, 1, 2) }, turn: 0 }, { banker: 0 })]);
@@ -204,7 +206,7 @@ function trickCardsReadable(page) {
     return r.width >= 51.5 ? [] : [`trick card ${r.width.toFixed(1)}x${r.height.toFixed(1)}px, under the wide table's 52px`];
   }, /^phone-/.test(page.qa.device));
 }
-function f_has_toast(frames) { const f = frames[frames.length - 1]; return !!f.notice || (f.joining ?? []).length > 0; }
+function f_has_toast(frames) { const f = frames[frames.length - 1]; return !!f.notice || !!f.took_seat || (f.joining ?? []).length > 0; }
 function id_round_details(list) { return list.some(([id]) => id === "round_end"); }
 await browser.close();
 process.exit(rep.done());

@@ -16,7 +16,7 @@ from typing import Any
 
 from c2_cleanup import arm_cleanup
 from c2_cli import FlyCLI, elapsed, retry_read
-from c2_image import check_guest_inputs, verify_guest
+from c2_image import R57, check_guest_inputs, verify_guest
 from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
 from c2_watch import check_launch_hold, guarded
 from shengji.luna.benchmark_readout_receipt import run_once
@@ -107,6 +107,75 @@ class Session:
         self.interrupted = 0
         self.binding: dict[str, Any] | None = None
         self.deadline = elapsed() + WORK_SECONDS
+        self.reservation_pin: str | None = None
+
+    def proposal(self, policies: tuple[str, str]) -> bytes:
+        """Offline bytes for independent review. The supervisor freezes these outside the run root."""
+        check_readout(self.root)
+        if os.path.lexists(self.root) or not self.root.parent.is_dir():
+            raise ValueError("expected fresh timing root")
+        if not self.guest or not self.transport.pin:
+            raise ValueError("expected pinned guest and CLI")
+        binding = {**_binding(self.root, policies), "scoring": _scoring_sources()}
+        return self._packet(binding)
+
+    def _packet(self, binding: dict[str, Any]) -> bytes:
+        if not self.guest:
+            raise ValueError("missing timing guest")
+        archive, revision = self.guest
+        repo = Path(__file__).resolve().parents[2]
+        controller = {}
+        for name in (
+            "c2_cli",
+            "c2_cleanup",
+            "c2_watch",
+            "c2_remote",
+            "c2_image",
+            "shengji.luna.benchmark_readout_receipt",
+        ):
+            path = import_module(name).__file__
+            if not path:
+                raise ValueError(f"missing controller source: {name}")
+            source = Path(path).resolve(strict=True)
+            controller[str(source.relative_to(repo))] = sha256(source.read_bytes()).hexdigest()
+        for source in [binding["reader"], *binding["scoring"].values()]:
+            Path(source["path"]).relative_to(repo)
+        packet = {
+            "schema": "c2-timing-v1",
+            "binding": binding,
+            "controller": controller,
+            "app": self.app,
+            "image": self.plan.image,
+            "archive": str(archive.resolve(strict=True)),
+            "revision": revision,
+            "r57_manifest": R57,
+            "cli": [str(self.transport.binary), self.transport.pin],
+            "compute": compute_cost(GUEST_SECONDS),
+            "work_seconds": WORK_SECONDS,
+            "cap_nano_usd": CAP_NANO_USD,
+            "workload": {
+                "order": ["baseline", "pooled"],
+                "rooms": 3,
+                "seconds": 600,
+                "warmup": 20,
+                "think": 1,
+                "ping_every": 0.5,
+                "seed": 0,
+                "ladder": False,
+                "top_up": False,
+            },
+            "bar": {
+                "percentile": "linear p99",
+                "candidate_mid_min": 1000,
+                "mid_and_all_max_s": 0.150,
+                "play_and_bury_max_s": "max(1.1 * baseline, baseline + 0.005)",
+                "either_budget": "FAIL",
+                "either_search_error_belief_or_short": "NOT CLEARED",
+                "below_floor": "INCONCLUSIVE",
+                "pace": "diagnostic",
+            },
+        }
+        return (json.dumps(packet, sort_keys=True, indent=2) + "\n").encode()
 
     def record(self, name: str, data: object) -> None:
         with (self.root / name).open("x") as stream:
@@ -269,6 +338,7 @@ class Session:
         policies: tuple[str, str],
         *,
         prepare: Callable[[], None] | None = None,
+        reservation: tuple[Path, str] | None = None,
     ) -> str:
         if len(policies) != 2 or len(set(policies)) != 2 or not all(policies):
             raise ValueError("expected two policies")
@@ -283,8 +353,21 @@ class Session:
                 return guarded(guest, self.root, policy, deadline=min(end, self.deadline), poll=self.remaining)
 
         check_readout(self.root)
-        self.binding = {**_binding(self.root, policies), "scoring": _scoring_sources()}
-        return self.run(collect, prepare=prepare)
+        if isinstance(self.transport, FlyCLI):
+            if reservation is None:
+                raise ValueError("missing reviewed reservation")
+            path, pin = reservation
+            raw = _payload(path)
+            if sha256(raw).hexdigest() != pin or raw != self.proposal(policies):
+                raise ValueError("timing reservation differs")
+            self.binding = json.loads(raw)["binding"]
+            self.reservation_pin = pin
+        else:
+            self.binding = {**_binding(self.root, policies), "scoring": _scoring_sources()}
+        try:
+            return self.run(collect, prepare=prepare)
+        finally:
+            self.reservation_pin = None
 
     def run(self, collect: Callable[[str, str, float], str], *, prepare: Callable[[], None] | None = None) -> str:
         # Defer cancellation until ownership is known. Repeated signals during
@@ -308,6 +391,9 @@ class Session:
             check_guest_inputs(Path(__file__).resolve().parents[2], revision)
         if GUEST_SECONDS * NANO_USD_SECOND > CAP_NANO_USD:
             raise ValueError("guest lifetime exceeds compute cap")
+        if isinstance(self.transport, FlyCLI) and not self.reservation_pin:
+            raise ValueError("missing reviewed reservation")
+        check_readout(self.root)
         self.check_region()
         self.root.mkdir(mode=0o700)
         if self.app in _names(self.read_inventory("apps", "list", "--org", "personal", "--json")):
@@ -317,6 +403,7 @@ class Session:
             {
                 "app": self.app,
                 "image": self.plan.image,
+                "reservation_sha256": self.reservation_pin,
                 "pairs": PAIRS,
                 "guest_revision": self.guest[1] if self.guest else None,
                 "guest_sleep_budget": compute_cost(GUEST_SECONDS),
@@ -356,6 +443,7 @@ class Session:
                 "observations": observations,
                 "binding": self.binding,
                 "image": self.plan.image,
+                "reservation_sha256": self.reservation_pin,
                 "teardown": sha256((self.root / "teardown.json").read_bytes()).hexdigest(),
             },
         )

@@ -170,8 +170,8 @@ def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
         run(export())
     assert not root.exists() and not calls
     new_module.rename(source.with_name("c2_remote.py"))
-    with pytest.raises(RuntimeError, match="inventory reached"):
+    with pytest.raises(ValueError, match="missing reviewed reservation"):
         run(export())
-    with pytest.raises(RuntimeError, match="inventory reached"):
+    with pytest.raises(ValueError, match="missing reviewed reservation"):
         fly.Session(export(fault="nested"), tmp_path / "nested", cli, guest=(archive, revision)).run(None)
-    assert calls == [("platform", "regions", "--json")] * 2
+    assert not calls

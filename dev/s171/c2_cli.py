@@ -45,6 +45,8 @@ class FlyCLI:
     app: str
     identity: tuple[int, int, int, int]
 
+    pin: str = ""
+
     @classmethod
     def bind(cls, binary: Path, directory: Path, app: str, *, pin: str) -> "FlyCLI":
         if not re.fullmatch("shengji-c2-load-[a-z0-9]{8,16}", app):
@@ -55,7 +57,7 @@ class FlyCLI:
             if file_digest(stream, "sha256").hexdigest() != pin or _identity(binary) != identity:
                 raise ValueError("wrong CLI identity")
         directory.mkdir(mode=0o700)
-        return cls(binary, directory.resolve(), app, identity)
+        return cls(binary, directory.resolve(), app, identity, pin)
 
     def _command(self, args: tuple[str, ...]) -> list[str]:
         if _identity(self.binary) != self.identity or self.directory.resolve() != self.directory:

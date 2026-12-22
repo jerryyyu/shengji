@@ -68,8 +68,8 @@ class PrivateLink:
         self.uploaded = False
         self.end = 0.0
 
-    def measure(self) -> str:
-        return self.session.measure(self.connect, self.policies, prepare=self.upload)
+    def measure(self, *, reservation: tuple[Path, str] | None = None) -> str:
+        return self.session.measure(self.connect, self.policies, prepare=self.upload, reservation=reservation)
 
     def run(self, *args: str, limit: float = 60) -> str:
         timeout = min(limit, self.session.arm_remaining(self.end))

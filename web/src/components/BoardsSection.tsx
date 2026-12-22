@@ -56,7 +56,7 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
   const t = useT();
   const name = nameOf(board.names);
   const product = shelf.forSale.includes(board) ? productOf(board) : null;
-  const line = useBuyLine(product, false);
+  const line = useBuyLine(product);
   const use = () => {
     onUsed();
     putBoard(board.id).then((ok) => { if (ok) telemetry.tap("board_use"); }, (err: unknown) => {

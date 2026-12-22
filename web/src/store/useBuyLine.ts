@@ -19,7 +19,7 @@ function deliveryLine(delivery: ReturnType<typeof useDelivery>): MessageKey | nu
  *  reaches another stage. A purchase received while the server was out of
  *  reach is said from its delivery, which outlasts a tile change; one that
  *  needs a sign-in opens it. */
-export function useBuyLine(product: string | null | undefined, owned: boolean): {
+export function useBuyLine(product: string | null | undefined): {
   text: string; hidden: boolean; say: (text: string, hide?: boolean) => void; clear: () => void;
 } {
   const t = useT();
@@ -31,9 +31,8 @@ export function useBuyLine(product: string | null | undefined, owned: boolean): 
       guestName.open("shop");
     }
   }, [delivery, product]);
-  const selling = !!product && !owned;
-  const said = selling ? deliveryLine(delivery) : null;
-  const mine = selling && bought?.product === product ? bought : null;
+  const said = deliveryLine(delivery);
+  const mine = bought?.product === product ? bought : null;
   return {
     text: said ? t(said) : mine?.text ?? "",
     hidden: !!mine?.hide || (said !== null && NO_RETRY.has(said)),

@@ -132,7 +132,7 @@ export default function CollectionPage() {
   const selected = picked !== null && available(picked) ? picked : worn.kind;
   const selectedPreview = previewed(selected);
   const kindShown = selectedPreview ? null : selected;
-  const buyLine = useBuyLine(selectedPreview ? undefined : COMPANION_PRODUCTS[selected], owns(selected));
+  const buyLine = useBuyLine(selectedPreview || owns(selected) ? undefined : COMPANION_PRODUCTS[selected]);
 
   // The colour shown on the stage. Selecting a character shows its first new
   // colour, else the one in use or its first. Until the player taps a colour

@@ -45,7 +45,7 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
   position: absolute;
   top: var(--board-mid);
   left: 50%;
-  width: var(--board-zone);
+  width: min(var(--board-zone), 100% - 24px);
   translate: -50% 0;
 }
 .phone-landscape .board-zone { width: calc(var(--side-out) * 2); }
@@ -91,7 +91,7 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
   transform-origin: 0 0;
   --board-mid: 150px;
 }
-.board-frame .table-emblem { top: 50%; font-size: 48px; }
+.board-frame .table-emblem { top: var(--board-mid); font-size: 48px; }
 .board-strip { position: relative; display: block; width: 0; height: 92px; }
 .board-strip > .board-frame { top: 46px; }
 .board-stage {
@@ -102,6 +102,8 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
   aspect-ratio: var(--board-window);
 }
 @media (max-width: 511px) { .board-stage { margin-inline: 16px; } }
+/* the foot of the stage: a board's widgets are at its top */
+.board-view { top: auto; bottom: 12px; }
 .board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .board-tap:focus-visible { outline: 2px solid var(--gold); border-radius: var(--r-s); }
 .coll-tabs { margin: 8px 16px 12px; }

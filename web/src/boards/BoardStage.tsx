@@ -34,7 +34,7 @@ function Frame({ board, k, x = 0, y = 0, handle, children }: {
     <div className="board-frame" {...props}
          style={{ ...style, "--safe-l": `${SAFE}px`, "--safe-r": `${SAFE}px`, transform: `scale(${k}) translate(${-x}px, ${-y}px)` } as CSSProperties}>
       <div className="felt" ref={felt}>
-        <div className="table-emblem" aria-hidden="true">升级</div>
+        {board.drawn.kind === "undrawn" ? null : <div className="table-emblem" aria-hidden="true">升级</div>}
         {art ? (
           <BoardArt art={art} u={1} handle={handle ?? null} boxOf={(el) => {
             const f = felt.current!.getBoundingClientRect();

@@ -801,6 +801,20 @@ keeps the table on screen.
   takes Buy's place. Waiting for approval (Ask to Buy) and a refused purchase use the stage's one status line, a
   failed restore the grid's. A transaction the server has not settled stays with the App Store and is delivered
   again when the Collection opens or the account signs in.
+- **Table boards** (Jerry 2026-12-22: "im good to build them after your changes"; behind the `BOARDS_ACCESS` secret, off,
+  so nobody sees any of this): a board is your own view of the table. It is stored on your account, sent to no one
+  else, and draws the mat, its rail, art in the middle of the trick cross and up to four small widgets under the
+  cards. Entry points touched: the Collection tab only. Surfaces added: 0. Strings under controls: 0.
+  - **Collection**: with boards on, one segmented control under the title, Companions · Boards (伙伴 · 桌布). Boards takes
+    the companions page's shape: the stage (Table · Close-up, 牌桌 · 近景, at the stage's foot since widgets hang at its
+    top; in Close-up each widget answers a tap, on a board not owned too), one status line, one button (Use, In use, Buy with
+    StoreKit's price, Sign in to buy), then Yours (the one in use first), More boards and Coming soon. A board StoreKit has not
+    priced, or that cannot be sold here, is Coming soon with no price and no button. A guest has Classic Felt.
+  - **At the table**: a tap on bare felt over a widget plays it, for you alone, and your companion hops where it stands;
+    it does not walk. Widgets take no tap while the table waits on you, during the deal, or under anything open. A card,
+    seat, pill or control always wins its own tap, and a widget with no room is not drawn. Companions walk round the
+    two at the top right. Reduce Motion changes a widget's state with no motion.
+  - Classic Felt is today's table, with nothing added.
 - **The store's characters**, each in its own art with four colours and its own signature reaction: on sale, the
   Spring Lamb 小羊 (the horn butt: it crouches and backs off, charges and butts head-down in one big star, its spring petals fanning out ahead of its horns, and bounces back, 1.5 s) and the Baby Panda 熊猫宝宝 / 熊貓寶寶
   (the bamboo bite), the Lucky Cat 招财猫 / 招財貓 (beckons

@@ -1,0 +1,105 @@
+// A board at a live table: when its widgets take taps, which moments of the
+// game they answer, and that a tap is taken only from bare felt.
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GameState } from "../protocol";
+import TableBoard, { cueOf, widgetsOn } from "./TableBoard";
+import { parseBoard } from "./registry";
+import { boardProps } from "./tokens";
+
+const PLAYERS = [0, 1, 2, 3].map((seat) => ({ seat, name: `P${seat}`, is_bot: seat % 2 === 1, team: seat % 2 }));
+const game = (over: object = {}) => ({ room: "AB", you: 0, phase: "play", turn: 1, banker: 1, passed: [], players: PLAYERS,
+  last_trick: null, tricks_done: 3, round_result: null, ...over }) as unknown as GameState;
+
+describe("when widgets take taps", () => {
+  it.each([
+    ["another seat's turn", {}, true], ["your turn", { turn: 0 }, false],
+    ["the deal", { phase: "deal", turn: null }, false], ["the round's result", { phase: "round_end", turn: null }, false],
+    ["a declaration waiting on you", { phase: "declare", turn: null }, false],
+    ["the declaration once you passed", { phase: "declare", turn: null, passed: [0] }, true],
+    ["your bury", { phase: "bury", turn: null, banker: 0 }, false], ["another's bury", { phase: "bury", turn: 1 }, true],
+  ])("%s", (_, over, on) => expect(widgetsOn(game(over), false)).toBe(on));
+
+  it("a watcher has no turn", () => {
+    expect(widgetsOn(game({ turn: 0 }), true)).toBe(true);
+    expect(widgetsOn(game({ phase: "round_end" }), true)).toBe(false);
+  });
+});
+
+describe("the moments a widget answers", () => {
+  const trick = (winner: number, points: number) => game({ tricks_done: 4, last_trick: { winner, points, leader: 0, plays: [] } });
+  it("a trick of 20 your team took, and no other", () => {
+    expect(cueOf(trick(2, 20), game())).toBe("trick20");
+    expect(cueOf(trick(1, 20), game())).toBeNull();
+    expect(cueOf(trick(2, 15), game())).toBeNull();
+    expect(cueOf(trick(2, 20), trick(2, 20))).toBeNull();
+  });
+
+  it("a round won as its result closes, in place of the new deal; another deal is a deal", () => {
+    const end = (winner_team: number) => game({ phase: "round_end", round_result: { winner_team } });
+    const deal = game({ phase: "deal" });
+    expect(cueOf(end(0), game())).toBeNull();
+    expect(cueOf(deal, end(0))).toBe("won");
+    expect(cueOf(deal, end(1))).toBe("deal");
+    expect(cueOf(deal, game({ phase: "lobby" }))).toBe("deal");
+    expect(cueOf(deal, null)).toBeNull();
+    expect(cueOf(deal, game({ room: "CD", phase: "round_end" }))).toBeNull();
+  });
+});
+
+describe("a tap on the felt", () => {
+  let host: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  const rect = (x: number, y: number, w: number, h: number) => ({ left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, x, y }) as DOMRect;
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.matches('[data-slot="R"]') ? rect(715, 60, 52, 52) : this.matches('[data-slot="E"]') ? rect(630, 0, 40, 44)
+        : this.matches(".felt") ? rect(0, 0, 844, 390) : rect(0, 0, 0, 0);
+    });
+    for (const [name, v] of [["offsetWidth", 844], ["offsetHeight", 390]] as const) {
+      vi.spyOn(HTMLElement.prototype, name, "get").mockReturnValue(v);
+    }
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  });
+  const board = parseBoard("newyear");
+  const draw = async (state: GameState) => {
+    await act(async () => {
+      root.render(<div className="table-screen" {...boardProps(board)}><div className="felt"><TableBoard board={board} state={state} />
+        <button type="button" className="over" /></div></div>);
+    });
+    await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
+  };
+  /** Whether a tap at (x, y) on `sel` was the widget's. */
+  const taken = (sel: string, x: number, y: number) => {
+    const e = new MouseEvent("click", { bubbles: true, cancelable: true, clientX: x, clientY: y });
+    host.querySelector(sel)!.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+
+  it("is the widget's inside its touch area, and the felt's or a control's anywhere else", async () => {
+    await draw(game());
+    expect(taken(".felt", 741, 86)).toBe(true);
+    expect(taken(".felt", 713, 86)).toBe(true);          // the area reaches past the drawing
+    expect(taken(".felt", 700, 86)).toBe(false);
+    expect(taken(".over", 741, 86)).toBe(false);         // a control over it wins
+  });
+
+  it("is the felt's on your turn", async () => {
+    await draw(game({ turn: 0 }));
+    expect(taken(".felt", 741, 86)).toBe(false);
+  });
+
+  it("the board is decoration: no name, no tab stop, and Classic adds nothing to the table", async () => {
+    await draw(game());
+    expect(host.querySelector(".board")!.getAttribute("aria-hidden")).toBe("true");
+    expect(host.querySelectorAll(".board button, .board [tabindex]")).toHaveLength(0);
+    expect(boardProps(parseBoard("classic"))).toEqual({});
+  });
+});

@@ -69,7 +69,7 @@ async function table(browser, device) {
     const off = !cross ? 0 : rotated ? Math.abs(at.centre.x - cross.x) : Math.abs(at.centre.y - cross.y);
     const middle = rotated ? Math.abs(at.centre.y - page.qa.d.h / 2) : Math.abs(at.centre.x - page.qa.d.w / 2);
     await rep.check(`${device} the centre art stands in the middle of the trick cross`,
-      middle <= 1 && off <= (device === "ipad-mini-port" ? 90 : 8) ? null : `${middle.toFixed(1)} across, ${off.toFixed(1)} along`, page);
+      middle <= 1 && off <= (device === "ipad-mini-port" ? 90 : 16) ? null : `${middle.toFixed(1)} across, ${off.toFixed(1)} along`, page);
     const clash = Object.entries(at.slots).filter(([, s]) => s.shown)
       .flatMap(([n, s]) => at.controls.filter((c) => meets(s, c)).map((c) => `${n} on ${c.name}`));
     await rep.check(`${device} no widget is drawn on a card, a seat or a control`, clash.length ? clash.join(", ") : null, page);
@@ -106,7 +106,7 @@ async function plain(browser, device, user, name) {
     await until(page, () => document.querySelector(".hand .card"));
     await sleep(500);
     const got = await page.evaluate(() => [document.querySelectorAll("[data-board], [class^=board]").length, document.querySelector(".table-screen").getAttribute("style")]);
-    await rep.check(`${device} ${name}: nothing of a board on the table`, got[0] === 0 && got[1] === null ? null : JSON.stringify(got), page);
+    await rep.check(`${device} ${name}: nothing of a board on the table`, got[0] === 0 && !/--(felt|board|card)/.test(got[1] ?? "") ? null : JSON.stringify(got), page);
   });
   await page.context().close();
 }

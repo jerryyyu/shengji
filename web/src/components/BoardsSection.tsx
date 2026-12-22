@@ -85,18 +85,16 @@ export default function BoardsSection({ user, shop, onPick }: {
   return (
     <>
       <div className="coll-stage-host">
-        <div className="char-view">
+        <div className="char-view board-view">
           <Segmented label={`${t("home.viewTable")} · ${t("home.viewCloseUp")}`} value={view} onChange={setView}
                      options={[{ value: "table", label: t("home.viewTable") }, { value: "closeUp", label: t("home.viewCloseUp") }]} />
         </div>
-        <div className="char-page">
-          <BoardStage key={board.id} board={board} view={view} />
-          <p className="coll-status" role="status">
-            {buyLine.text || (owned || onSale ? nameOf(board.names) : t("home.statusLine", { name: nameOf(board.names), how: t("home.comingSoon") }))}
-          </p>
-          {button}
-        </div>
+        <BoardStage key={board.id} board={board} view={view} />
       </div>
+      <p className="coll-status" role="status">
+        {buyLine.text || (owned || onSale ? nameOf(board.names) : t("home.statusLine", { name: nameOf(board.names), how: t("home.comingSoon") }))}
+      </p>
+      {button}
       <h2 className="coll-section">{t("home.yours")}</h2>
       <div className="coll-grid coll-yours">{yours.map(tile)}</div>
       {forSale.length > 0 ? (

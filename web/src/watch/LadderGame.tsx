@@ -28,6 +28,18 @@ async function read(game: string, round: number, signal: AbortSignal): Promise<P
   return replay ? { replay } : "failed";
 }
 
+/** The tab's title and canonical link: a round by its number, the list by its teams. */
+function usePageName(base: string, round: number, players?: string[]) {
+  const t = useT();
+  useEffect(() => {
+    const pair = (a: number) => players ? t("watch.partnership", { a: players[a], b: players[a + 2] }) : "";
+    const teams = players && `${pair(0)} ${t("me.games.vs")} ${pair(1)}`;
+    const name = round ? t("me.games.round", { n: round }) : teams;
+    document.title = [name, t("watch.replay"), "Sheng Ji"].filter(Boolean).join(" · ");
+    syncCanonical(round ? `${base}/${round}` : base);
+  }, [base, round, players, t]);
+}
+
 export default function LadderGame({ game, initial }: { game: string; initial: number }) {
   const t = useT();
   const [round, setRound] = useState(initial);
@@ -42,13 +54,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
     return () => controller.abort();
   }, [game, round]);
 
-  const teams = typeof page !== "string" && "list" in page ? page.list.players : undefined;
-  useEffect(() => {
-    const named = teams && `${t("watch.partnership", { a: teams[0], b: teams[2] })} ${t("me.games.vs")} ${t("watch.partnership", { a: teams[1], b: teams[3] })}`;
-    const part = round ? t("me.games.round", { n: round }) : named;
-    document.title = [part, t("watch.replay"), "Sheng Ji"].filter(Boolean).join(" · ");
-    syncCanonical(round ? `${base}/${round}` : base);
-  }, [base, round, teams, t]);
+  usePageName(base, round, typeof page !== "string" && "list" in page ? page.list.players : undefined);
 
   const leave = () => location.replace(base);
   const advance = () => {

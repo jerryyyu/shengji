@@ -41,8 +41,8 @@ export function edgeOf({ side, x }: Spot, w: number, u: number): { edge: "left" 
 /** Where `w` stands. */
 export const spotOf = (w: Widget): Spot => w.spot ?? SLOTS[w.slot];
 
-/** The area of the felt a tap may land in for a widget at `spot` drawn at `drawn`, `u` px to a unit. */
-export function hitArea({ hit: [hw, hh] }: Spot, [x, y, w, h]: Box, u: number): Box {
+/** The area of the felt a tap may land in, `hit` units wide and high about the middle of what is drawn there, `u` px to a unit. */
+export function hitArea([hw, hh]: Spot["hit"], [x, y, w, h]: Box, u: number): Box {
   return [x + w / 2 - (hw * u) / 2, y + h / 2 - (hh * u) / 2, hw * u, hh * u];
 }
 

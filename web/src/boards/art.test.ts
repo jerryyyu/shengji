@@ -1,9 +1,13 @@
 // Every board with art keeps to the contract a table draws it by. A new
 // art module is held to all of this as soon as the registry names it.
 import { describe, expect, it } from "vitest";
+import standIn from "./art/standIn";
+import { propParts, propsOf } from "./props";
 import { BOARDS } from "./registry";
+import { movesOf } from "./runner";
+import type { Moves } from "./runner";
 import { WINDOW_BOX, ZONE, spotOf } from "./slots";
-import type { BoardArt, Part, Row, Step, Widget } from "./types";
+import type { BoardArt, Part, Row, Step } from "./types";
 
 const PLACE = { felt: [-715, -60, 844, 390], centre: [-293, 90] } as const;
 /** The most parts one widget may move, and the most bytes all of a board's inline drawings may take. */
@@ -11,6 +15,9 @@ const MAX_PARTS = 40;
 const MAX_BYTES = 150_000;
 /** The longest act: a lap of the table. */
 const MAX_MS = 7200;
+/** A poke is a small local move: the longest, and the widest its touch area may be. */
+const MAX_POKE_MS = 1500;
+const MAX_POKE_HIT = WINDOW_BOX + 8;
 const TRANSFORM = /^(none|((translate[XY]?|scale[XY]?|skew[XY]|rotate)\([^()]*\)\s*)+)$/;
 
 const flat = (parts: readonly Part[]): Part[] => parts.flatMap((p) => [p, ...flat(p.parts ?? [])]);
@@ -24,8 +31,8 @@ function rowProblems(rows: readonly Row[], ms: number): string[] {
   return [...(rows.length ? [] : ["no rows"]), ...(late ? ["times out of order"] : []), ...odd.map((t) => `transform ${t}`)];
 }
 
-function widgetProblems(w: Widget): string[] {
-  const ids = flat(w.parts).map((p) => p.id);
+function movesProblems(w: Moves, parts: readonly Part[]): string[] {
+  const ids = flat(parts).map((p) => p.id);
   const acts = Object.entries(w.acts);
   const hidden = Object.entries(w.states[w.start]?.pose ?? {}).filter(([, p]) => p.opacity === 0).map(([id]) => id);
   const steps = Object.values(w.states).flatMap((s) => Object.values(s.on));
@@ -49,7 +56,10 @@ function widgetProblems(w: Widget): string[] {
       rowProblems(typeof rows === "function" ? rows(PLACE) : rows, a.ms).map((p) => `${name}/${id}: ${p}`)))];
 }
 
-describe.each(BOARDS.filter((b) => b.drawn.kind === "art"))("$id's art", ({ drawn }) => {
+/** Every drawn board, and the one the tests draw, which has a part of every kind. */
+const DRAWN = [...BOARDS, { id: "the stand-in", drawn: { kind: "art", load: async () => ({ default: standIn }) } } as const].filter((b) => b.drawn.kind === "art");
+
+describe.each(DRAWN)("$id's art", ({ drawn }) => {
   const load = async (): Promise<BoardArt> => {
     if (drawn.kind !== "art") throw new Error("no art");
     return (await drawn.load()).default;
@@ -61,7 +71,17 @@ describe.each(BOARDS.filter((b) => b.drawn.kind === "art"))("$id's art", ({ draw
     for (const w of widgets) {
       const { draw, hit } = spotOf(w);
       expect(hit[0] >= draw[0] && hit[1] >= draw[1] && hit[0] >= 44 && hit[1] >= 44).toBe(true);
-      expect([w.names.en, widgetProblems(w)]).toEqual([w.names.en, []]);
+      expect([w.names.en, movesProblems(w, w.parts)]).toEqual([w.names.en, []]);
+    }
+  });
+
+  it("each prop to poke has one short move of its own parts, and a touch area that stays in its window", async () => {
+    const art = await load();
+    expect(propsOf(art)).toHaveLength(art.still.filter((s) => s.poke).length);
+    for (const prop of propsOf(art)) {
+      const { names, hit, act } = prop.poke;
+      expect(hit.every((side) => side >= 44 && side <= MAX_POKE_HIT) && act.ms <= MAX_POKE_MS).toBe(true);
+      expect([names.en, movesProblems(movesOf(prop.poke), propParts(prop))]).toEqual([names.en, []]);
     }
   });
 

@@ -4,6 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameState } from "../protocol";
+import { NEWYEAR } from "./art/palettes";
+import standIn from "./art/standIn";
 import TableBoard from "./TableBoard";
 import { cueOf, widgetsOn } from "./moments";
 import { parseBoard } from "./registry";
@@ -126,6 +128,34 @@ describe("a tap on the felt", () => {
       vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
       clock.mockReturnValue(9e12 + n * 10_000);
     }
+  });
+
+  it("a prop is poked where no widget or companion takes the tap, and only while widgets do", async () => {
+    const tree = { ...parseBoard("koi"), drawn: { kind: "art", tokens: NEWYEAR, load: async () => ({ default: standIn }) } } as const;
+    const show = (state: GameState, companion: boolean) => act(async () => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={tree} state={state} />
+        {companion ? <div className="tc-walk" /> : null}</div></div>);
+    });
+    const at: Record<string, [number, number, number, number]> = { '[data-window="window-br"]': [526, 216, 48, 48], ".tc-walk": [530, 220, 44, 44], '[data-slot="F"]': [0, 0, 1, 1] };
+    for (const [sel, box] of Object.entries(at)) RECTS.push([sel, box]);
+    await show(game(), false);
+    await vi.waitFor(() => expect(host.querySelector('[data-window="window-br"]')).not.toBeNull());
+    const sway = vi.fn(() => ({ cancel: () => {} }));
+    for (const el of host.querySelectorAll<HTMLElement>(".board-part")) el.animate = sway as unknown as typeof el.animate;
+    await show(game({ turn: 0 }), false);
+    expect(taken(".felt", 550, 240)).toBe(false);
+    await show(game(), true);
+    expect([taken(".felt", 550, 240), sway.mock.calls.length]).toEqual([false, 0]);
+    await show(game(), false);
+    expect([taken(".felt", 400, 240), taken(".felt", 550, 240), sway.mock.calls.length]).toEqual([false, true, 2]);
+    // a widget over the same spot is answered in its place
+    RECTS.unshift(['[data-slot="R"]', [530, 220, 52, 52]]);
+    sway.mockClear();
+    expect(taken(".felt", 550, 240)).toBe(true);
+    expect(sway.mock.contexts.every((el) => (el as unknown as HTMLElement).closest('[data-window]') === null)).toBe(true);
+    expect(sway).toHaveBeenCalled();
+    RECTS.splice(0, 1);
+    RECTS.splice(-3);
   });
 
   it("is the felt's on your turn", async () => {

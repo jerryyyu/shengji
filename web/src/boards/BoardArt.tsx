@@ -4,13 +4,17 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, Ref } from "react";
 import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
-import { WidgetRunner, settleAll } from "./runner";
+import { propParts, propsOf } from "./props";
+import type { Prop } from "./props";
+import { WidgetRunner, movesOf, settleAll } from "./runner";
 import { TapMark } from "./TapMark";
 import type { VarStyle } from "./tokens";
-import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Spot, Still, Widget } from "./types";
+import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Spot, Still, TapId, Widget } from "./types";
 import "./boards.css";
 
 type Point = readonly [number, number];
+/** A prop's move is all where it stands, so it asks for no place on the table. */
+const NOWHERE: Place = { felt: [0, 0, 0, 0], centre: [0, 0] };
 const ORIGIN: Point = [0, 0];
 const CORNERS = ["tl", "tr", "bl", "br"] as const;
 
@@ -22,7 +26,7 @@ function Picture({ src, style, className }: { src: string; style?: CSSProperties
 
 /** The still art anchored at `place`, moved by `by`. */
 function Stills({ art, place, by = ORIGIN }: { art: Art; place: Still["at"]; by?: Point }) {
-  return art.still.filter((s) => s.at === place).map((s) => (
+  return art.still.filter((s) => s.at === place && !s.poke).map((s) => (
     <Picture key={s.src} src={s.src} style={{ ...at(s.box, [-by[0], -by[1]]), ...(s.opacity === undefined ? {} : { opacity: s.opacity }) }} />));
 }
 
@@ -43,6 +47,16 @@ function Parts({ parts, from = ORIGIN, keep }: { parts: readonly Part[]; from?: 
 }
 
 const idsOf = (parts: readonly Part[]): string[] => parts.flatMap((p) => [p.id, ...idsOf(p.parts ?? [])]);
+
+function PropArt({ prop, keep }: { prop: Prop; keep: Keep }) {
+  const [wx, wy] = WINDOWS[prop.at];
+  const [x, y] = prop.box;
+  return (
+    <div className="board-press" data-window={prop.at} style={at(prop.box, [-wx, -wy])} ref={(el) => keep("press", el)}>
+      <Parts parts={propParts(prop)} from={[x, y]} keep={keep} />
+    </div>
+  );
+}
 
 /** Where a widget's box stands, `u` px to a board unit. */
 function spotStyle(spot: Spot, u: number): CSSProperties {
@@ -70,10 +84,10 @@ function Slot({ widget, u, hidden, spark, keep }: { widget: Widget; u: number; h
 }
 
 export interface BoardHandle {
-  /** The widget in `slot` was tapped: whether it answered. */
-  tap(slot: SlotId): boolean;
-  /** A finger is down on the widget in `slot`, or on none: it lifts while a tap would be answered. */
-  press(slot: SlotId | null): boolean;
+  /** The widget or prop at `spot` was tapped: whether it answered. */
+  tap(spot: TapId): boolean;
+  /** A finger is down on the one at `spot`, or on none: it lifts while a tap would be answered. */
+  press(spot: TapId | null): boolean;
   cue(name: Cue): void;
 }
 
@@ -86,10 +100,10 @@ export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = fa
   const root = useRef<HTMLDivElement>(null);
   const centre = useRef<HTMLDivElement>(null);
   const [els] = useState(() => new Map<string, HTMLElement>());
-  const runners = useRef(new Map<SlotId, WidgetRunner>());
+  const runners = useRef(new Map<TapId, WidgetRunner>());
   const measure = useRef({ boxOf, u });
   measure.current = { boxOf, u };
-  const keep = (slot: SlotId): Keep => (id, el) => {
+  const keep = (slot: TapId): Keep => (id, el) => {
     if (el) els.set(`${slot}/${id}`, el);
     else els.delete(`${slot}/${id}`);
   };
@@ -109,6 +123,10 @@ export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = fa
       const spark = (slot: SlotId) => own.get(slot)?.cue("sparked");
       own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, spark }));
     }
+    for (const prop of propsOf(art)) {
+      own.set(prop.at, new WidgetRunner(movesOf(prop.poke), idsOf(propParts(prop)), {
+        part: (id) => els.get(`${prop.at}/${id}`) ?? null, place: () => NOWHERE, spark: () => {} }));
+    }
     // a page no longer shown holds nothing mid-act
     const seen = () => { if (document.visibilityState === "hidden") settleAll(own); };
     document.addEventListener("visibilitychange", seen);
@@ -120,14 +138,14 @@ export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = fa
   }, [art, els]);
 
   useImperativeHandle(handle, () => ({
-    tap: (slot) => runners.current.get(slot)?.tap() ?? false,
-    press: (slot) => {
-      const lifts = slot !== null && runners.current.get(slot)?.ready === true;
-      for (const { slot: s } of art.widgets) els.get(`${s}/press`)?.toggleAttribute("data-pressed", lifts && s === slot);
+    tap: (spot) => runners.current.get(spot)?.tap() ?? false,
+    press: (spot) => {
+      const lifts = spot !== null && runners.current.get(spot)?.ready === true;
+      for (const id of runners.current.keys()) els.get(`${id}/press`)?.toggleAttribute("data-pressed", lifts && id === spot);
       return lifts;
     },
     cue: (name) => { if (document.visibilityState !== "hidden") for (const r of runners.current.values()) r.cue(name); },
-  }), [art, els]);
+  }), [els]);
 
   const transform = scaled(u);
   const zone: VarStyle = { marginTop: -ZONE.up * u, height: (ZONE.up + ZONE.down) * u, "--board-zone": `${ZONE.w * u}px` };
@@ -140,6 +158,7 @@ export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = fa
       <div className="board-centre" style={{ transform }}>
         <Stills art={art} place="centre" />
         {WINDOW_IDS.map((w) => <Stills key={w} art={art} place={w} by={WINDOWS[w]} />)}
+        {propsOf(art).map((prop) => <PropArt key={prop.at} prop={prop} keep={keep(prop.at)} />)}
       </div>
       <div className="board-rail" />
       <div className="board-centre" style={{ transform }} ref={centre}>

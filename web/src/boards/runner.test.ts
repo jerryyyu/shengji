@@ -3,7 +3,7 @@ import art from "./art/standIn";
 import { WidgetRunner, keyframes } from "./runner";
 import type { Place, SlotId, Widget } from "./types";
 
-const [LAMP, BELL] = art.widgets;
+const [LAMP, BELL, GLOBE] = art.widgets;
 const PLACE: Place = { felt: [0, 0, 844, 390], centre: [-293, 90] };
 let els: Map<string, HTMLElement>;
 let animate: ReturnType<typeof vi.fn>;
@@ -152,6 +152,41 @@ describe("a widget's acts", () => {
     expect(opacity("lit")).toBe("0");
     runner(LAMP, ["glow", "lit"]);
     expect(opacity("lit")).toBe("0");
+  });
+
+  describe("a widget that fills in steps", () => {
+    const IDS = ["globe", "level1", "level2", "level3", "level4"];
+    /** How many of the centre's levels show. */
+    const full = () => IDS.slice(1).filter((id) => opacity(id) !== "0").length;
+
+    it("fills over four shakes, stays full, and the next shake empties it, round and round", () => {
+      const r = runner(GLOBE, IDS);
+      const after = Array.from({ length: 11 }, () => { expect(r.tap()).toBe(true); vi.advanceTimersByTime(500); return full(); });
+      expect(after).toEqual([1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1]);
+      vi.advanceTimersByTime(60_000);
+      expect([full(), vi.getTimerCount()]).toEqual([1, 0]);
+    });
+
+    it("moves only the level it is on, and keeps its step when cut short", () => {
+      const r = runner(GLOBE, IDS);
+      r.tap();
+      r.settle();
+      animate.mockClear();
+      r.tap();
+      expect([full(), animate.mock.calls.length]).toEqual([2, 2]);
+      expect(r.tap()).toBe(false);
+      r.settle();
+      expect(full()).toBe(2);
+    });
+
+    it("a new deal empties it from any step, and under Reduce Motion each step is there at once", () => {
+      reduce(true);
+      const r = runner(GLOBE, IDS);
+      r.tap(); r.tap(); r.tap();
+      expect(full()).toBe(3);
+      r.cue("deal");
+      expect([full(), animate.mock.calls.length]).toEqual([0, 0]);
+    });
   });
 
   it("rows that cross the felt are worked out from the table as drawn", () => {

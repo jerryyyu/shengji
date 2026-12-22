@@ -55,7 +55,29 @@ export interface Still {
   box: Box;
   src: string;
   opacity?: number;
+  /** Only for one in a window: what a tap on it does. */
+  poke?: Poke;
 }
+
+/** One short move of a window's prop, where it stands, when it is tapped. A
+ *  widget or a companion under the same finger is answered first. */
+export interface Poke {
+  /** Spoken in the Collection; never drawn. */
+  names: Names;
+  /** The area a tap may land in, about the window's middle. */
+  hit: readonly [number, number];
+  /** The point the picture turns and scales about, in its box's own frame; its middle by default. */
+  origin?: readonly [number, number];
+  /** Drawn over the picture and moving with it. */
+  parts?: readonly Part[];
+  /** How the parts rest. */
+  pose?: Pose;
+  /** Its rows name `prop`, the whole picture, or one of `parts`. */
+  act: Omit<Act, "rows"> & { rows: Readonly<Record<string, readonly Row[]>> };
+}
+
+/** A spot on a board that takes a tap: a widget's slot, or a window with a prop to poke. */
+export type TapId = SlotId | WindowId;
 
 /** Where a widget sits: the top edge, the upper right corner, the floor at
  *  the right, the left wall (`slots.ts` holds their places). */

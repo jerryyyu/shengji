@@ -3,7 +3,7 @@
 // At rest it holds inline styles only, so a table at rest asks for no frame.
 import { prefersReducedMotion } from "../motion";
 import { springFestival } from "./festival";
-import type { Act, Cue, Place, Pose, Row, SlotId, Step, Widget } from "./types";
+import type { Act, Cue, Place, Poke, Pose, Row, SlotId, Step, Widget } from "./types";
 
 /** An act's rows for one part as keyframes: held before the first and after the last. */
 export function keyframes(rows: readonly Row[], ms: number, ease = "ease-in-out"): Keyframe[] {
@@ -26,8 +26,16 @@ export interface RunnerDeps {
   spark: (slot: SlotId) => void;
 }
 
+/** What a runner plays: a widget's states and acts, or a prop's one move. */
+export type Moves = Pick<Widget, "start" | "festive" | "states" | "acts" | "cooldown">;
+
+/** A prop's poke as the one state and act it is. */
+export const movesOf = ({ act, pose = {} }: Poke): Moves => ({
+  start: "still", states: { still: { pose, on: { tap: { act: "poke", to: "still" } } } }, acts: { poke: act }, cooldown: 0,
+});
+
 export class WidgetRunner {
-  private readonly widget: Widget;
+  private readonly widget: Moves;
   private readonly deps: RunnerDeps;
   private readonly ids: readonly string[];
   private readonly festive: boolean;
@@ -42,7 +50,7 @@ export class WidgetRunner {
   /** The latest cue that came mid-act; it plays when the act ends. */
   private waiting: Cue | null = null;
 
-  constructor(widget: Widget, ids: readonly string[], deps: RunnerDeps) {
+  constructor(widget: Moves, ids: readonly string[], deps: RunnerDeps) {
     this.widget = widget;
     this.ids = ids;
     this.deps = deps;
@@ -166,7 +174,7 @@ export class WidgetRunner {
 /** Settles every widget of a board: all of them stop first, then each one a
  *  stopped act had still to set off takes its end state, so nothing is started
  *  whatever order they stand in. */
-export function settleAll(runners: ReadonlyMap<SlotId, WidgetRunner>): void {
+export function settleAll(runners: ReadonlyMap<string, WidgetRunner>): void {
   const owed = [...runners.values()].map((r) => r.settle());
   for (const slot of owed) if (slot) runners.get(slot)?.sparkStill();
 }

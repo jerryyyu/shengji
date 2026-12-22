@@ -1,9 +1,11 @@
 // A small board only the tests draw, with one of every part a board has: still art at
 // the centre, in a corner and across the zone; a lamp that toggles and
-// lights a part in the centre; and a bell that swings once and sets the lamp off.
+// lights a part in the centre; a bell that swings once and sets the lamp off;
+// a globe whose centre fills over four shakes and empties on the next; and a
+// tree in a window that sways when it is poked.
 import { svg } from "../drawing";
 import { WINDOW_R } from "../slots";
-import type { BoardArt, Box, Part } from "../types";
+import type { BoardArt, Box, Part, Row } from "../types";
 
 const LAMP: Box = [0, 0, 52, 52];
 const BELL: Box = [0, 0, 40, 44];
@@ -13,6 +15,9 @@ const PROP: Box = [-24, -24, 48, 48];
 const prop = svg(PROP, `<circle r="${WINDOW_R}" fill="#8a1a22"/>`);
 const ZONE: Box = [0, 0, 518, 218];
 
+/** How full the globe's centre gets, a level a shake. */
+const LEVELS = [1, 2, 3, 4];
+const SHAKE: Row[] = [[0, "rotate(0deg)"], [150, "rotate(-12deg)"], [350, "rotate(10deg)"], [500, "rotate(0deg)"]];
 const lit: Part = { id: "lit", box: LAMP, src: svg(LAMP, `<circle cx="26" cy="24" r="14" fill="#ffd9a0"/>`) };
 const glow: Part = { id: "glow", at: "centre", box: DISC, src: svg(DISC, `<circle r="90" fill="#b42a12"/>`) };
 
@@ -22,7 +27,14 @@ const art: BoardArt = {
     { at: "centre", box: DISC, src: svg(DISC, `<circle r="97" fill="#590d15"/>`) },
     { at: "tl", box: MARK, src: svg(MARK, `<path d="M6 44V6H44" fill="none" stroke="#ba5a39"/>`) },
     { at: "window-tl", box: PROP, src: prop }, { at: "window-tr", box: PROP, src: prop },
-    { at: "window-bl", box: PROP, src: prop }, { at: "window-br", box: PROP, src: prop },
+    { at: "window-bl", box: PROP, src: prop },
+    { at: "window-br", box: PROP, src: prop, poke: {
+      names: { en: "Tree", zh: "树", hant: "樹" }, hit: [48, 48], origin: [0, 22],
+      parts: [{ id: "snow", box: [-6, -20, 12, 8], src: svg([-6, -20, 12, 8], `<circle cy="-16" r="3" fill="#fff"/>`) }], pose: { snow: { opacity: 0 } },
+      act: { ms: 700, still: { ms: 600, pose: { prop: { transform: "rotate(6deg)" }, snow: { opacity: 0 } } }, rows: {
+        prop: [[0, "rotate(0deg)"], [200, "rotate(6deg)"], [450, "rotate(-4deg)"], [700, "rotate(0deg)"]],
+        snow: [[0, "translateY(0px)", 1], [700, "translateY(24px)", 0]] } },
+    } },
   ],
   widgets: [{
     slot: "R", names: { en: "Lamp", zh: "灯", hant: "燈" },
@@ -50,6 +62,22 @@ const art: BoardArt = {
       },
     },
     cooldown: 800,
+  }, {
+    slot: "F", names: { en: "Globe", zh: "水晶球", hant: "水晶球" },
+    parts: [
+      ...LEVELS.map((n): Part => ({ id: `level${n}`, at: "centre", box: DISC, src: svg(DISC, `<circle cy="${40 - 20 * n}" r="12" fill="#fff"/>`) })),
+      { id: "globe", box: [0, 0, 44, 36], src: svg([0, 0, 44, 36], `<circle cx="22" cy="18" r="16" fill="#9ec4e8"/>`) },
+    ],
+    start: "fill0",
+    states: Object.fromEntries([0, ...LEVELS].map((n) => [`fill${n}`, {
+      pose: Object.fromEntries(LEVELS.filter((l) => l > n).map((l) => [`level${l}`, { opacity: 0 }])),
+      on: { tap: n < LEVELS.length ? { act: `shake${n + 1}`, to: `fill${n + 1}` } : { act: "empty", to: "fill0" }, ...(n > 0 ? { deal: { act: "empty", to: "fill0" } } : {}) },
+    }])),
+    acts: {
+      ...Object.fromEntries(LEVELS.map((n) => [`shake${n}`, { ms: 500, rows: { globe: SHAKE, [`level${n}`]: [[200, null, 0], [500, null, 1]] } }])),
+      empty: { ms: 500, rows: { globe: SHAKE, ...Object.fromEntries(LEVELS.map((n) => [`level${n}`, [[0, null, 1], [500, null, 0]]])) } },
+    },
+    cooldown: 0,
   }],
 };
 export default art;

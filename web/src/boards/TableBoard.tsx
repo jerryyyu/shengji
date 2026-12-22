@@ -9,9 +9,10 @@ import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 import { satAt, sparked, tapped } from "./cues";
 import { cueOf, widgetsOn } from "./moments";
+import { propsOf } from "./props";
 import type { TableBoard as Board } from "./registry";
 import { boardScale, hitArea, isPhoneFelt, meets, spotOf } from "./slots";
-import type { BoardArt as Art, Box, SlotId } from "./types";
+import type { BoardArt as Art, Box, SlotId, TapId } from "./types";
 import { useArt } from "./useArt";
 import { boardUsage } from "./usage";
 
@@ -29,8 +30,17 @@ function boxIn(felt: Element, el: Element): Box {
 const areasIn = (felt: Element, art: Art, u: number): { slot: SlotId; area: Box }[] =>
   art.widgets.flatMap((w) => {
     const el = felt.querySelector(`.board-slot[data-slot="${w.slot}"]`);
-    return el ? [{ slot: w.slot, area: hitArea(spotOf(w), boxIn(felt, el), u) }] : [];
+    return el ? [{ slot: w.slot, area: hitArea(spotOf(w).hit, boxIn(felt, el), u) }] : [];
   });
+
+/** The prop a tap at `at` pokes: none where a companion stands. */
+function propAt(felt: Element, art: Art, u: number, at: Box): TapId | null {
+  if ([...felt.querySelectorAll(".tc-walk")].some((c) => meets(at, boxIn(felt, c)))) return null;
+  return propsOf(art).find(({ at: id, poke }) => {
+    const el = felt.querySelector(`[data-window="${id}"]`);
+    return el !== null && meets(at, hitArea(poke.hit, boxIn(felt, el), u));
+  })?.at ?? null;
+}
 
 /** The slots with no room here: another control stands where the widget's tap would land. */
 function crowded(felt: Element, art: Art, u: number): string {
@@ -154,17 +164,21 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
     setSparks(sparksOf(board, art));
   }, [board, art, room]);
   /** The widget a tap at `at` is for. */
-  const under = (at: Box): SlotId | null =>
+  const slotAt = (at: Box): SlotId | null =>
     felt && on ? areasIn(felt, art, u).find(({ slot, area }) => !off.includes(slot) && meets(at, area))?.slot ?? null : null;
+  /** The widget it is for, or else the prop. */
+  const under = (at: Box): TapId | null => slotAt(at) ?? (felt && on ? propAt(felt, art, u, at) : null);
   useFeltTap(felt, (at) => {
-    const slot = under(at);
-    if (slot && widgets.current?.tap(slot)) {
-      haptic("board");
+    const slot = slotAt(at);
+    const spot = under(at);
+    if (!spot || !widgets.current?.tap(spot)) return spot !== null;
+    haptic("board");
+    if (slot) {
       boardUsage.count(slot);
       tapped(board.id, slot);
       setSparks(sparksOf(board, art));
     }
-    return slot !== null;
+    return true;
   }, (at) => { widgets.current?.press(at && under(at)); });
   const boxOf = useCallback((el: Element | null): Box => (felt && el ? boxIn(felt, el) : [0, 0, 0, 0]), [felt]);
 

@@ -193,6 +193,28 @@ describe("spectator playback", () => {
     expect(positions.size).toBeGreaterThanOrEqual(3);
   });
 
+  it("a turn slides each nameplate by translate, leaving the transform that centres it", async () => {
+    await open();
+    await click('[aria-label="Pause"]');
+    const slides: Keyframe[][] = [];
+    const proto = Element.prototype as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = function (this: Element, frames: Keyframe[]) {
+      if (this.classList.contains("opponent")) slides.push(frames);
+      return { cancel: () => {}, finished: Promise.resolve() };
+    };
+    try {
+      await act(async () => { host.querySelector<HTMLButtonElement>(".watch-tab:not(.on)")!.click(); });
+    } finally {
+      proto.animate = had;
+    }
+    expect(slides.length).toBeGreaterThan(0);
+    for (const [from, to] of slides) {
+      expect(from.translate).toMatch(/^-?[\d.]+px -?[\d.]+px$/);
+      expect([to.translate, from.transform, to.transform]).toEqual(["none", undefined, undefined]);
+    }
+  });
+
   it("starts fresh level and reaction history on Next table", async () => {
     await open();
     const old = own()!;

@@ -286,7 +286,7 @@ def _samples(report: dict[str, Any]) -> dict[str, list[float]]:
         or len({room["room"] for room in report["per_room"]}) != 3
     ):
         raise ValueError("invalid timing workload")
-    samples: dict[str, list[float]] = {"play": [], "bury": [], "mid": [], "all": []}
+    samples: dict[str, list[float]] = {"play": [], "bury": [], "mid": [], "all": [], "mid_compute": [], "all_compute": []}
     for room in report["per_room"]:
         phases = room.get("timing_phases")
         if not isinstance(phases, list) or room["cut_at_shutdown"] or not room["declarations"]:
@@ -298,8 +298,11 @@ def _samples(report: dict[str, Any]) -> dict[str, list[float]]:
         for call in room["declarations"]:
             if not bench._declaration_ok(call, room["room"], report["elapsed_s"]):
                 raise ValueError("invalid queue-inclusive timing")
+            compute = call["elapsed_s"] - call["queue_s"]
+            samples["all_compute"].append(compute)
             samples["all"].append(call["elapsed_s"])
             if not call["final"]:
+                samples["mid_compute"].append(compute)
                 samples["mid"].append(call["elapsed_s"])
     if not all(samples.values()):
         raise ValueError("incomplete phase coverage")
@@ -323,10 +326,11 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
         raise ValueError("expected distinct policies and balanced arms")
     if len({r["run_id"] for r in reports}) != len(reports):
         raise ValueError("repeated run")
-    counts = {arm: {"budget": 0, "short": 0, "search-error": 0, "complete": 0} for arm in ("baseline", "candidate")}
-    work = {phase: {arm: _turn_counts() for arm in counts} for phase in ("play", "bury")}
-    by_arm: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
-    blocks: dict[str, list[dict[str, list[float]]]] = {arm: [] for arm in counts}
+    return score_blocks(reduce_reports(reports, baseline=baseline, candidate=candidate))
+
+
+def reduce_reports(reports: list[dict[str, Any]], *, baseline: str, candidate: str) -> list[dict[str, Any]]:
+    reduced = []
     for index, report in enumerate(reports):
         pooled = index % 4 in (1, 2)
         expected = candidate if pooled else baseline
@@ -335,8 +339,25 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
         workload = ("arm", "rooms", "seconds", "think_s", "ping_every_s", "warmup_s", "seed", "at_caps")
         if tuple(report[k] for k in workload) != ("off", 3, 600, 1, 0.5, 20, 0, False):
             raise ValueError("unmatched workload")
-        arm = "candidate" if pooled else "baseline"
-        samples = _samples(report)
+        pace = ("publication_gaps", "missing_deals", "last_card_to_trump_s")
+        reduced.append({
+            **{key: report[key] for key in ("pooled", "run_id", "declare_counts")},
+            **{key: report.get(key, {}) for key in ("play_counts", "bury_counts")},
+            "clock_gap_ns": report.get("clock_gap_ns"),
+            "samples": _samples(report),
+            "per_room": [{k: room[k] for k in pace if k in room} for room in report["per_room"]],
+        })
+    return reduced
+
+
+def score_blocks(reports: list[dict[str, Any]]) -> dict[str, Any]:
+    counts = {arm: {"budget": 0, "short": 0, "search-error": 0, "complete": 0} for arm in ("baseline", "candidate")}
+    work = {phase: {arm: _turn_counts() for arm in counts} for phase in ("play", "bury")}
+    by_arm: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
+    blocks: dict[str, list[dict[str, list[float]]]] = {arm: [] for arm in counts}
+    for report in reports:
+        arm = "candidate" if report["pooled"] else "baseline"
+        samples = report["samples"]
         blocks[arm].append(samples)
         _accumulate(counts[arm], report["declare_counts"], len(samples["all"]))
         for phase, totals in work.items():

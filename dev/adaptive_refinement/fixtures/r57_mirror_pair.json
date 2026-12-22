@@ -1,12 +1,12 @@
 {
   "arm": "contender_w256",
   "candidate": {
-    "applied": 29,
-    "cached_proposal_draws": 36,
-    "decisions": 60,
+    "applied": 34,
+    "cached_proposal_draws": 30,
+    "decisions": 64,
     "errors": 0,
-    "extra_evals": 8064,
-    "extra_worlds": 2304,
+    "extra_evals": 5568,
+    "extra_worlds": 1920,
     "fallback_world_draws": 0,
     "fallbacks": 0,
     "lead_confirm_applied": 0,
@@ -14,23 +14,23 @@
     "lead_confirm_completed": 0,
     "lead_confirm_independent_worlds": 0,
     "soft_stops": 0,
-    "triggered": 12,
+    "triggered": 10,
     "winner_changed": 2
   },
   "mirrors": [
     {
-      "attacker_points": 40,
-      "banker": 3,
+      "attacker_points": 65,
+      "banker": 2,
       "bury": {
         "buried": [
-          "C4",
-          "C5",
-          "C6",
-          "C7",
-          "CK",
-          "H10",
+          "C2",
+          "C3",
+          "D6",
+          "H3",
           "H6",
-          "H7"
+          "H7",
+          "H8",
+          "HQ"
         ],
         "fallback_reason": null,
         "receipt": {
@@ -53,19 +53,24 @@
             "sampled_model_worlds": 32
           }
         },
-        "seat": 3,
-        "seconds": 0.1956,
-        "side": "def"
+        "seat": 2,
+        "seconds": 0.1192,
+        "side": "ex"
       },
       "committed_tricks": [
         [
-          4,
+          3,
+          2,
+          10
+        ],
+        [
+          1,
           3,
           20
         ],
         [
           1,
-          3,
+          2,
           0
         ],
         [
@@ -74,34 +79,44 @@
           30
         ],
         [
+          1,
           2,
-          0,
+          20
+        ],
+        [
+          1,
+          2,
           0
         ],
         [
+          4,
           2,
+          15
+        ],
+        [
+          1,
           0,
           10
         ],
         [
+          2,
+          0,
+          20
+        ],
+        [
           1,
-          3,
+          2,
           5
         ],
         [
-          3,
-          3,
-          25
-        ],
-        [
-          3,
-          3,
-          10
-        ],
-        [
           1,
-          3,
+          2,
           0
+        ],
+        [
+          2,
+          2,
+          10
         ],
         [
           1,
@@ -109,39 +124,29 @@
           15
         ],
         [
-          1,
-          1,
-          20
+          2,
+          3,
+          30
         ],
         [
           1,
-          1,
+          0,
           5
         ],
         [
           1,
-          3,
-          0
-        ],
-        [
-          1,
-          1,
+          0,
           10
-        ],
-        [
-          1,
-          3,
-          25
         ]
       ],
-      "deal_key": "deck:bd041a6a586472138c7765b65acd9e2730ba176823fc79c79f14ba7a00473d8a",
+      "deal_key": "deck:bb33c8c6f4e6bb6a1f9422aaa5836a262a8b15e55a9cc15c233bc25bd5caa238",
       "declaration": {
         "cards": [
-          "S2",
-          "S2"
+          "LJ",
+          "LJ"
         ],
-        "seat": 3,
-        "strength": 2
+        "seat": 2,
+        "strength": 3
       },
       "declare_calls": [
         [
@@ -166,7 +171,7 @@
           3,
           3,
           false,
-          true
+          false
         ],
         [
           4,
@@ -760,7 +765,7 @@
           102,
           2,
           true,
-          false
+          true
         ],
         [
           103,
@@ -775,138 +780,194 @@
       },
       "declares": [
         {
-          "call": 3,
-          "completed": 64,
-          "evaluated": true,
-          "fallback_reason": null,
-          "final": false,
-          "receipt": {
-            "expected_rows": 128,
-            "fallback": null,
-            "model": "f4f4127e",
-            "stage": "declare",
-            "value": null
-          },
-          "seat": 3,
-          "seconds": 0.0347,
-          "side": "def",
-          "worlds": 64
-        },
-        {
           "call": 71,
           "completed": 64,
           "evaluated": true,
           "fallback_reason": null,
           "final": false,
           "receipt": {
-            "expected_rows": 128,
+            "expected_rows": 256,
             "fallback": null,
             "model": "f4f4127e",
             "stage": "declare",
             "value": null
           },
           "seat": 3,
-          "seconds": 0.0315,
+          "seconds": 0.0328,
           "side": "def",
+          "worlds": 64
+        },
+        {
+          "call": 102,
+          "completed": 64,
+          "evaluated": true,
+          "fallback_reason": null,
+          "final": true,
+          "receipt": {
+            "expected_rows": 128,
+            "fallback": null,
+            "model": "f4f4127e",
+            "stage": "declare",
+            "value": null
+          },
+          "seat": 2,
+          "seconds": 0.0159,
+          "side": "ex",
           "worlds": 64
         }
       ],
-      "ex_attacker_points_signed": 40,
-      "ex_levels": -1,
-      "ex_role": "attacker",
+      "ex_attacker_points_signed": -65,
+      "ex_levels": 1,
+      "ex_role": "banker",
       "ex_team": 0,
       "kitty_bonus": 0,
-      "kitty_points": 25,
-      "last_trick_winner": 3,
+      "kitty_points": 0,
+      "last_trick_winner": 0,
       "level_change": 1,
       "mirror": 0,
       "names": {
-        "def": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-c66a3d463079-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv",
-        "ex": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-c66a3d463079-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv"
+        "def": "pv-search-f4f4127e-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-a6b2b21dc5d2-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv",
+        "ex": "pv-search-f4f4127e-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-a6b2b21dc5d2-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv"
       },
-      "planned_banker": null,
+      "planned_banker": 2,
       "play_cap": 300,
-      "play_wall": 3.491,
+      "play_wall": 2.434,
       "plays": [
         [
-          "def",
-          "search",
-          64,
-          0,
-          0.1398
-        ],
-        [
           "ex",
           "search",
           64,
           0,
-          0.0711
+          0.0828
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0147
+          0.0351
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0219
+          0.0182
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.1057
+          0.0114
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0341
+          0.1851
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0166
+          0.0094
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0169
+          0.0079
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.1031
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0179
+          0.0065
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0299
+          0.0858
         ],
         [
           "ex",
+          "search",
+          64,
+          0,
+          0.0201
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0082
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0061
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0872
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0444
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0197
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0055
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.175
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0234
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.011
+        ],
+        [
+          "def",
           "search",
           64,
           0,
@@ -917,1228 +978,105 @@
           "search",
           64,
           0,
-          0.0895
+          0.225
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0511
+          0.0125
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0165
+          0.0099
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0144
+          0.0102
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.1899
+          0.3072
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0566
+          0.0782
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0145
+          0.0661
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0245
+          0.0124
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.2161
+          0.0576
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0582
+          0.0201
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0183
+          0.0724
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0134
+          0.0061
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0516
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0853
+          0.0108
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0904
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0381
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0401
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.119
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0948
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.059
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.06
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.7251
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.1512
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.045
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0682
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.1167
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0273
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0564
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0302
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.039
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0186
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0207
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.031
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0299
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0189
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0101
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.018
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0269
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0153
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0152
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0146
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0158
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0121
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0091
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0106
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0089
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0077
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0083
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.008
-        ]
-      ],
-      "round_kind": "first",
-      "trump_rank": "2",
-      "winner_team": 1
-    },
-    {
-      "attacker_points": 40,
-      "banker": 3,
-      "bury": {
-        "buried": [
-          "C4",
-          "C5",
-          "C6",
-          "C7",
-          "CK",
-          "H10",
-          "H6",
-          "H7"
-        ],
-        "fallback_reason": null,
-        "receipt": {
-          "expected_rows": 2048,
-          "fallback": null,
-          "model": "d87eed7e",
-          "stage": "bury",
-          "value": {
-            "error": null,
-            "package": "d87eed7e",
-            "rows": 2048,
-            "trunk_forwards": 64
-          },
-          "work": {
-            "belief_fallbacks": 0,
-            "candidate_cap": 64,
-            "candidate_count": 64,
-            "leaf_fallbacks": 0,
-            "model_worlds": 32,
-            "sampled_model_worlds": 32
-          }
-        },
-        "seat": 3,
-        "seconds": 0.2043,
-        "side": "ex"
-      },
-      "committed_tricks": [
-        [
-          4,
-          3,
-          20
-        ],
-        [
-          1,
-          3,
-          0
-        ],
-        [
-          2,
-          2,
-          30
-        ],
-        [
-          2,
-          0,
-          0
-        ],
-        [
-          2,
-          0,
-          10
-        ],
-        [
-          1,
-          3,
-          5
-        ],
-        [
-          3,
-          3,
-          25
-        ],
-        [
-          3,
-          3,
-          10
-        ],
-        [
-          1,
-          3,
-          0
-        ],
-        [
-          1,
-          3,
-          15
-        ],
-        [
-          1,
-          1,
-          20
-        ],
-        [
-          1,
-          1,
-          5
-        ],
-        [
-          1,
-          3,
-          0
-        ],
-        [
-          1,
-          1,
-          10
-        ],
-        [
-          1,
-          3,
-          25
-        ]
-      ],
-      "deal_key": "deck:bd041a6a586472138c7765b65acd9e2730ba176823fc79c79f14ba7a00473d8a",
-      "declaration": {
-        "cards": [
-          "S2",
-          "S2"
-        ],
-        "seat": 3,
-        "strength": 2
-      },
-      "declare_calls": [
-        [
-          0,
-          0,
-          false,
-          false
-        ],
-        [
-          1,
-          1,
-          false,
-          false
-        ],
-        [
-          2,
-          2,
-          false,
-          false
-        ],
-        [
-          3,
-          3,
-          false,
-          true
-        ],
-        [
-          4,
-          0,
-          false,
-          false
-        ],
-        [
-          5,
-          1,
-          false,
-          false
-        ],
-        [
-          6,
-          2,
-          false,
-          false
-        ],
-        [
-          7,
-          3,
-          false,
-          false
-        ],
-        [
-          8,
-          0,
-          false,
-          false
-        ],
-        [
-          9,
-          1,
-          false,
-          false
-        ],
-        [
-          10,
-          2,
-          false,
-          false
-        ],
-        [
-          11,
-          3,
-          false,
-          false
-        ],
-        [
-          12,
-          0,
-          false,
-          false
-        ],
-        [
-          13,
-          1,
-          false,
-          false
-        ],
-        [
-          14,
-          2,
-          false,
-          false
-        ],
-        [
-          15,
-          3,
-          false,
-          false
-        ],
-        [
-          16,
-          0,
-          false,
-          false
-        ],
-        [
-          17,
-          1,
-          false,
-          false
-        ],
-        [
-          18,
-          2,
-          false,
-          false
-        ],
-        [
-          19,
-          3,
-          false,
-          false
-        ],
-        [
-          20,
-          0,
-          false,
-          false
-        ],
-        [
-          21,
-          1,
-          false,
-          false
-        ],
-        [
-          22,
-          2,
-          false,
-          false
-        ],
-        [
-          23,
-          3,
-          false,
-          false
-        ],
-        [
-          24,
-          0,
-          false,
-          false
-        ],
-        [
-          25,
-          1,
-          false,
-          false
-        ],
-        [
-          26,
-          2,
-          false,
-          false
-        ],
-        [
-          27,
-          3,
-          false,
-          false
-        ],
-        [
-          28,
-          0,
-          false,
-          false
-        ],
-        [
-          29,
-          1,
-          false,
-          false
-        ],
-        [
-          30,
-          2,
-          false,
-          false
-        ],
-        [
-          31,
-          3,
-          false,
-          false
-        ],
-        [
-          32,
-          0,
-          false,
-          false
-        ],
-        [
-          33,
-          1,
-          false,
-          false
-        ],
-        [
-          34,
-          2,
-          false,
-          false
-        ],
-        [
-          35,
-          3,
-          false,
-          false
-        ],
-        [
-          36,
-          0,
-          false,
-          false
-        ],
-        [
-          37,
-          1,
-          false,
-          false
-        ],
-        [
-          38,
-          2,
-          false,
-          false
-        ],
-        [
-          39,
-          3,
-          false,
-          false
-        ],
-        [
-          40,
-          0,
-          false,
-          false
-        ],
-        [
-          41,
-          1,
-          false,
-          false
-        ],
-        [
-          42,
-          2,
-          false,
-          false
-        ],
-        [
-          43,
-          3,
-          false,
-          false
-        ],
-        [
-          44,
-          0,
-          false,
-          false
-        ],
-        [
-          45,
-          1,
-          false,
-          false
-        ],
-        [
-          46,
-          2,
-          false,
-          false
-        ],
-        [
-          47,
-          3,
-          false,
-          false
-        ],
-        [
-          48,
-          0,
-          false,
-          false
-        ],
-        [
-          49,
-          1,
-          false,
-          false
-        ],
-        [
-          50,
-          2,
-          false,
-          false
-        ],
-        [
-          51,
-          3,
-          false,
-          false
-        ],
-        [
-          52,
-          0,
-          false,
-          false
-        ],
-        [
-          53,
-          1,
-          false,
-          false
-        ],
-        [
-          54,
-          2,
-          false,
-          false
-        ],
-        [
-          55,
-          3,
-          false,
-          false
-        ],
-        [
-          56,
-          0,
-          false,
-          false
-        ],
-        [
-          57,
-          1,
-          false,
-          false
-        ],
-        [
-          58,
-          2,
-          false,
-          false
-        ],
-        [
-          59,
-          3,
-          false,
-          false
-        ],
-        [
-          60,
-          0,
-          false,
-          false
-        ],
-        [
-          61,
-          1,
-          false,
-          false
-        ],
-        [
-          62,
-          2,
-          false,
-          false
-        ],
-        [
-          63,
-          3,
-          false,
-          false
-        ],
-        [
-          64,
-          0,
-          false,
-          false
-        ],
-        [
-          65,
-          1,
-          false,
-          false
-        ],
-        [
-          66,
-          2,
-          false,
-          false
-        ],
-        [
-          67,
-          3,
-          false,
-          false
-        ],
-        [
-          68,
-          0,
-          false,
-          false
-        ],
-        [
-          69,
-          1,
-          false,
-          false
-        ],
-        [
-          70,
-          2,
-          false,
-          false
-        ],
-        [
-          71,
-          3,
-          false,
-          true
-        ],
-        [
-          72,
-          0,
-          false,
-          false
-        ],
-        [
-          73,
-          1,
-          false,
-          false
-        ],
-        [
-          74,
-          2,
-          false,
-          false
-        ],
-        [
-          75,
-          3,
-          false,
-          false
-        ],
-        [
-          76,
-          0,
-          false,
-          false
-        ],
-        [
-          77,
-          1,
-          false,
-          false
-        ],
-        [
-          78,
-          2,
-          false,
-          false
-        ],
-        [
-          79,
-          3,
-          false,
-          false
-        ],
-        [
-          80,
-          0,
-          false,
-          false
-        ],
-        [
-          81,
-          1,
-          false,
-          false
-        ],
-        [
-          82,
-          2,
-          false,
-          false
-        ],
-        [
-          83,
-          3,
-          false,
-          false
-        ],
-        [
-          84,
-          0,
-          false,
-          false
-        ],
-        [
-          85,
-          1,
-          false,
-          false
-        ],
-        [
-          86,
-          2,
-          false,
-          false
-        ],
-        [
-          87,
-          3,
-          false,
-          false
-        ],
-        [
-          88,
-          0,
-          false,
-          false
-        ],
-        [
-          89,
-          1,
-          false,
-          false
-        ],
-        [
-          90,
-          2,
-          false,
-          false
-        ],
-        [
-          91,
-          3,
-          false,
-          false
-        ],
-        [
-          92,
-          0,
-          false,
-          false
-        ],
-        [
-          93,
-          1,
-          false,
-          false
-        ],
-        [
-          94,
-          2,
-          false,
-          false
-        ],
-        [
-          95,
-          3,
-          false,
-          false
-        ],
-        [
-          96,
-          0,
-          false,
-          false
-        ],
-        [
-          97,
-          1,
-          false,
-          false
-        ],
-        [
-          98,
-          2,
-          false,
-          false
-        ],
-        [
-          99,
-          3,
-          false,
-          false
-        ],
-        [
-          100,
-          0,
-          true,
-          false
-        ],
-        [
-          101,
-          1,
-          true,
-          false
-        ],
-        [
-          102,
-          2,
-          true,
-          false
-        ],
-        [
-          103,
-          3,
-          true,
-          false
-        ]
-      ],
-      "declare_worlds": {
-        "def": 64,
-        "ex": 64
-      },
-      "declares": [
-        {
-          "call": 3,
-          "completed": 64,
-          "evaluated": true,
-          "fallback_reason": null,
-          "final": false,
-          "receipt": {
-            "expected_rows": 128,
-            "fallback": null,
-            "model": "f4f4127e",
-            "stage": "declare",
-            "value": null
-          },
-          "seat": 3,
-          "seconds": 0.0301,
-          "side": "ex",
-          "worlds": 64
-        },
-        {
-          "call": 71,
-          "completed": 64,
-          "evaluated": true,
-          "fallback_reason": null,
-          "final": false,
-          "receipt": {
-            "expected_rows": 128,
-            "fallback": null,
-            "model": "f4f4127e",
-            "stage": "declare",
-            "value": null
-          },
-          "seat": 3,
-          "seconds": 0.0303,
-          "side": "ex",
-          "worlds": 64
-        }
-      ],
-      "ex_attacker_points_signed": -40,
-      "ex_levels": 1,
-      "ex_role": "banker",
-      "ex_team": 1,
-      "kitty_bonus": 0,
-      "kitty_points": 25,
-      "last_trick_winner": 3,
-      "level_change": 1,
-      "mirror": 1,
-      "names": {
-        "def": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-c66a3d463079-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv",
-        "ex": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-c66a3d463079-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv"
-      },
-      "planned_banker": null,
-      "play_cap": 300,
-      "play_wall": 3.996,
-      "plays": [
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.2988
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.1054
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0135
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.016
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.1753
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.038
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0186
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0143
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.2278
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0255
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0461
+          0.0079
         ],
         [
           "def",
@@ -2146,188 +1084,6 @@
           64,
           0,
           0.01
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0903
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0493
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0116
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0151
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0902
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0454
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0113
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0173
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.1027
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0757
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0182
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0138
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.2492
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0992
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0888
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0156
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.2153
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.1179
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0713
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0164
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.748
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.1458
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.0494
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0643
-        ],
-        [
-          "ex",
-          "search",
-          64,
-          0,
-          0.1176
-        ],
-        [
-          "def",
-          "search",
-          64,
-          0,
-          0.0291
         ],
         [
           "ex",
@@ -2341,77 +1097,91 @@
           "search",
           64,
           0,
-          0.0293
+          0.0306
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0442
+          0.0236
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0192
+          0.0079
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0194
+          0.0962
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0225
+          0.013
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0297
+          0.0111
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0231
+          0.0069
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0113
+          0.1029
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.017
+          0.0098
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0227
+          0.0463
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0141
+          0.0218
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0244
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0203
         ],
         [
           "ex",
@@ -2425,72 +1195,1368 @@
           "search",
           64,
           0,
-          0.0146
+          0.0127
         ],
         [
-          "ex",
+          "def",
           "search",
           64,
           0,
           0.0161
         ],
         [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0119
+        ],
+        [
           "def",
           "search",
           64,
           0,
-          0.018
+          0.0136
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0108
+          0.0135
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0166
+          0.0098
         ],
         [
           "ex",
           "search",
           64,
           0,
-          0.0117
+          0.0099
         ],
         [
           "def",
+          "search",
+          64,
+          0,
+          0.01
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0089
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0078
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0074
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0074
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.007
+        ]
+      ],
+      "round_kind": "fixed_banker",
+      "trump_rank": "4",
+      "winner_team": 0
+    },
+    {
+      "attacker_points": 85,
+      "banker": 2,
+      "bury": {
+        "buried": [
+          "C2",
+          "C3",
+          "D6",
+          "H3",
+          "H6",
+          "H7",
+          "H8",
+          "HQ"
+        ],
+        "fallback_reason": null,
+        "receipt": {
+          "expected_rows": 2048,
+          "fallback": null,
+          "model": "d87eed7e",
+          "stage": "bury",
+          "value": {
+            "error": null,
+            "package": "d87eed7e",
+            "rows": 2048,
+            "trunk_forwards": 64
+          },
+          "work": {
+            "belief_fallbacks": 0,
+            "candidate_cap": 64,
+            "candidate_count": 64,
+            "leaf_fallbacks": 0,
+            "model_worlds": 32,
+            "sampled_model_worlds": 32
+          }
+        },
+        "seat": 2,
+        "seconds": 0.1372,
+        "side": "def"
+      },
+      "committed_tricks": [
+        [
+          3,
+          2,
+          10
+        ],
+        [
+          2,
+          1,
+          30
+        ],
+        [
+          2,
+          2,
+          10
+        ],
+        [
+          4,
+          2,
+          30
+        ],
+        [
+          1,
+          2,
+          20
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          30
+        ],
+        [
+          1,
+          0,
+          10
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          2,
+          5
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          3,
+          15
+        ],
+        [
+          1,
+          3,
+          0
+        ],
+        [
+          2,
+          3,
+          30
+        ],
+        [
+          1,
+          3,
+          0
+        ],
+        [
+          1,
+          3,
+          10
+        ]
+      ],
+      "deal_key": "deck:bb33c8c6f4e6bb6a1f9422aaa5836a262a8b15e55a9cc15c233bc25bd5caa238",
+      "declaration": {
+        "cards": [
+          "LJ",
+          "LJ"
+        ],
+        "seat": 2,
+        "strength": 3
+      },
+      "declare_calls": [
+        [
+          0,
+          0,
+          false,
+          false
+        ],
+        [
+          1,
+          1,
+          false,
+          false
+        ],
+        [
+          2,
+          2,
+          false,
+          false
+        ],
+        [
+          3,
+          3,
+          false,
+          false
+        ],
+        [
+          4,
+          0,
+          false,
+          false
+        ],
+        [
+          5,
+          1,
+          false,
+          false
+        ],
+        [
+          6,
+          2,
+          false,
+          false
+        ],
+        [
+          7,
+          3,
+          false,
+          false
+        ],
+        [
+          8,
+          0,
+          false,
+          false
+        ],
+        [
+          9,
+          1,
+          false,
+          false
+        ],
+        [
+          10,
+          2,
+          false,
+          false
+        ],
+        [
+          11,
+          3,
+          false,
+          false
+        ],
+        [
+          12,
+          0,
+          false,
+          false
+        ],
+        [
+          13,
+          1,
+          false,
+          false
+        ],
+        [
+          14,
+          2,
+          false,
+          false
+        ],
+        [
+          15,
+          3,
+          false,
+          false
+        ],
+        [
+          16,
+          0,
+          false,
+          false
+        ],
+        [
+          17,
+          1,
+          false,
+          false
+        ],
+        [
+          18,
+          2,
+          false,
+          false
+        ],
+        [
+          19,
+          3,
+          false,
+          false
+        ],
+        [
+          20,
+          0,
+          false,
+          false
+        ],
+        [
+          21,
+          1,
+          false,
+          false
+        ],
+        [
+          22,
+          2,
+          false,
+          false
+        ],
+        [
+          23,
+          3,
+          false,
+          false
+        ],
+        [
+          24,
+          0,
+          false,
+          false
+        ],
+        [
+          25,
+          1,
+          false,
+          false
+        ],
+        [
+          26,
+          2,
+          false,
+          false
+        ],
+        [
+          27,
+          3,
+          false,
+          false
+        ],
+        [
+          28,
+          0,
+          false,
+          false
+        ],
+        [
+          29,
+          1,
+          false,
+          false
+        ],
+        [
+          30,
+          2,
+          false,
+          false
+        ],
+        [
+          31,
+          3,
+          false,
+          false
+        ],
+        [
+          32,
+          0,
+          false,
+          false
+        ],
+        [
+          33,
+          1,
+          false,
+          false
+        ],
+        [
+          34,
+          2,
+          false,
+          false
+        ],
+        [
+          35,
+          3,
+          false,
+          false
+        ],
+        [
+          36,
+          0,
+          false,
+          false
+        ],
+        [
+          37,
+          1,
+          false,
+          false
+        ],
+        [
+          38,
+          2,
+          false,
+          false
+        ],
+        [
+          39,
+          3,
+          false,
+          false
+        ],
+        [
+          40,
+          0,
+          false,
+          false
+        ],
+        [
+          41,
+          1,
+          false,
+          false
+        ],
+        [
+          42,
+          2,
+          false,
+          false
+        ],
+        [
+          43,
+          3,
+          false,
+          false
+        ],
+        [
+          44,
+          0,
+          false,
+          false
+        ],
+        [
+          45,
+          1,
+          false,
+          false
+        ],
+        [
+          46,
+          2,
+          false,
+          false
+        ],
+        [
+          47,
+          3,
+          false,
+          false
+        ],
+        [
+          48,
+          0,
+          false,
+          false
+        ],
+        [
+          49,
+          1,
+          false,
+          false
+        ],
+        [
+          50,
+          2,
+          false,
+          false
+        ],
+        [
+          51,
+          3,
+          false,
+          false
+        ],
+        [
+          52,
+          0,
+          false,
+          false
+        ],
+        [
+          53,
+          1,
+          false,
+          false
+        ],
+        [
+          54,
+          2,
+          false,
+          false
+        ],
+        [
+          55,
+          3,
+          false,
+          false
+        ],
+        [
+          56,
+          0,
+          false,
+          false
+        ],
+        [
+          57,
+          1,
+          false,
+          false
+        ],
+        [
+          58,
+          2,
+          false,
+          false
+        ],
+        [
+          59,
+          3,
+          false,
+          false
+        ],
+        [
+          60,
+          0,
+          false,
+          false
+        ],
+        [
+          61,
+          1,
+          false,
+          false
+        ],
+        [
+          62,
+          2,
+          false,
+          false
+        ],
+        [
+          63,
+          3,
+          false,
+          false
+        ],
+        [
+          64,
+          0,
+          false,
+          false
+        ],
+        [
+          65,
+          1,
+          false,
+          false
+        ],
+        [
+          66,
+          2,
+          false,
+          false
+        ],
+        [
+          67,
+          3,
+          false,
+          false
+        ],
+        [
+          68,
+          0,
+          false,
+          false
+        ],
+        [
+          69,
+          1,
+          false,
+          false
+        ],
+        [
+          70,
+          2,
+          false,
+          false
+        ],
+        [
+          71,
+          3,
+          false,
+          true
+        ],
+        [
+          72,
+          0,
+          false,
+          false
+        ],
+        [
+          73,
+          1,
+          false,
+          false
+        ],
+        [
+          74,
+          2,
+          false,
+          false
+        ],
+        [
+          75,
+          3,
+          false,
+          false
+        ],
+        [
+          76,
+          0,
+          false,
+          false
+        ],
+        [
+          77,
+          1,
+          false,
+          false
+        ],
+        [
+          78,
+          2,
+          false,
+          false
+        ],
+        [
+          79,
+          3,
+          false,
+          false
+        ],
+        [
+          80,
+          0,
+          false,
+          false
+        ],
+        [
+          81,
+          1,
+          false,
+          false
+        ],
+        [
+          82,
+          2,
+          false,
+          false
+        ],
+        [
+          83,
+          3,
+          false,
+          false
+        ],
+        [
+          84,
+          0,
+          false,
+          false
+        ],
+        [
+          85,
+          1,
+          false,
+          false
+        ],
+        [
+          86,
+          2,
+          false,
+          false
+        ],
+        [
+          87,
+          3,
+          false,
+          false
+        ],
+        [
+          88,
+          0,
+          false,
+          false
+        ],
+        [
+          89,
+          1,
+          false,
+          false
+        ],
+        [
+          90,
+          2,
+          false,
+          false
+        ],
+        [
+          91,
+          3,
+          false,
+          false
+        ],
+        [
+          92,
+          0,
+          false,
+          false
+        ],
+        [
+          93,
+          1,
+          false,
+          false
+        ],
+        [
+          94,
+          2,
+          false,
+          false
+        ],
+        [
+          95,
+          3,
+          false,
+          false
+        ],
+        [
+          96,
+          0,
+          false,
+          false
+        ],
+        [
+          97,
+          1,
+          false,
+          false
+        ],
+        [
+          98,
+          2,
+          false,
+          false
+        ],
+        [
+          99,
+          3,
+          false,
+          false
+        ],
+        [
+          100,
+          0,
+          true,
+          false
+        ],
+        [
+          101,
+          1,
+          true,
+          false
+        ],
+        [
+          102,
+          2,
+          true,
+          true
+        ],
+        [
+          103,
+          3,
+          true,
+          false
+        ]
+      ],
+      "declare_worlds": {
+        "def": 64,
+        "ex": 64
+      },
+      "declares": [
+        {
+          "call": 71,
+          "completed": 64,
+          "evaluated": true,
+          "fallback_reason": null,
+          "final": false,
+          "receipt": {
+            "expected_rows": 256,
+            "fallback": null,
+            "model": "f4f4127e",
+            "stage": "declare",
+            "value": null
+          },
+          "seat": 3,
+          "seconds": 0.0317,
+          "side": "ex",
+          "worlds": 64
+        },
+        {
+          "call": 102,
+          "completed": 64,
+          "evaluated": true,
+          "fallback_reason": null,
+          "final": true,
+          "receipt": {
+            "expected_rows": 128,
+            "fallback": null,
+            "model": "f4f4127e",
+            "stage": "declare",
+            "value": null
+          },
+          "seat": 2,
+          "seconds": 0.0168,
+          "side": "def",
+          "worlds": 64
+        }
+      ],
+      "ex_attacker_points_signed": 85,
+      "ex_levels": 0,
+      "ex_role": "attacker",
+      "ex_team": 1,
+      "kitty_bonus": 0,
+      "kitty_points": 0,
+      "last_trick_winner": 3,
+      "level_change": 0,
+      "mirror": 1,
+      "names": {
+        "def": "pv-search-f4f4127e-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-a6b2b21dc5d2-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv",
+        "ex": "pv-search-f4f4127e-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-a6b2b21dc5d2-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv"
+      },
+      "planned_banker": 2,
+      "play_cap": 300,
+      "play_wall": 2.63,
+      "plays": [
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0808
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0359
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0184
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0114
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0705
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0923
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0205
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0055
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.1197
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0098
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0186
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.008
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.1415
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.2622
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.04
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0126
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.056
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0107
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0259
+        ],
+        [
+          "ex",
           "search",
           64,
           0,
           0.0088
         ],
         [
+          "def",
+          "search",
+          64,
+          0,
+          0.0545
+        ],
+        [
           "ex",
           "search",
           64,
           0,
-          0.0087
+          0.0436
         ],
         [
           "def",
           "search",
           64,
           0,
-          0.0086
+          0.0242
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0076
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0588
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0096
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0082
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0064
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0531
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0106
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0084
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0103
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0872
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0104
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0104
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0091
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.049
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0329
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0238
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0095
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.3768
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0827
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0608
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.1882
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0535
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0508
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0355
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0214
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0265
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0091
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0131
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0127
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0219
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0134
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0141
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0122
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0089
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.009
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0079
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0078
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0067
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.0062
+        ],
+        [
+          "ex",
+          "search",
+          64,
+          0,
+          0.0061
+        ],
+        [
+          "def",
+          "search",
+          64,
+          0,
+          0.006
         ]
       ],
-      "round_kind": "first",
-      "trump_rank": "2",
+      "round_kind": "fixed_banker",
+      "trump_rank": "4",
       "winner_team": 1
     }
   ],
-  "release_sha256": "1bb91212605d1e54aada1c54913690d3a5cb3e1e54f26d9efc6f5f0921957051",
+  "release_sha256": "6319518fa6e7d27ae45462a21952cafd066d593bac55c175ed0d12dd14bb6c51",
   "schema": "adaptive-refinement-paired-duel-v1",
-  "seed": 700000,
-  "seed0": 700000
+  "seed": 77002,
+  "seed0": 77000
 }

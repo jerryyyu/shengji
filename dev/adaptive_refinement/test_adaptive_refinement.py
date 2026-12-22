@@ -265,7 +265,7 @@ def test_cached_belief_proposal_uses_zero_extra_trunk_forwards_and_flips_close_d
     assert totals["errors"] == 0
 
 
-def test_resolved_decision_draws_zero_extra_worlds_and_matches_base_r56():
+def test_resolved_decision_draws_zero_extra_worlds_and_matches_base_release():
     rnd = _midgame_lead_state()
     seat = rnd.turn
     belief_base = _CountingBeliefModel(_tiny_belief_model())
@@ -339,7 +339,7 @@ def test_exact_stage_is_skipped_and_untouched():
     bot = _make_served_bot(
         lambda wi, act, w: 0.0, worlds=4, candidates=4, belief_model=belief, exact_lead_endgame=True
     )
-    # Mark exact skip directly as served R56 does for exact-eligible endgames.
+    # Mark exact skip directly as the served bot does for exact-eligible endgames.
     bot._leaf_greedy_exact_skipped = True
     wrapped = wrap_with_adaptive_refinement(bot, AdaptiveRefinementConfig(extra_rounds=3))
     action = wrapped.decide_play(copy.deepcopy(rnd), seat)
@@ -647,7 +647,7 @@ def _synthetic_reader_row(
 def test_reader_refuses_faults_exercise_gaps_arm_leak_and_bad_mirrors(monkeypatch):
     from dev.adaptive_refinement import refinement_duel
 
-    assert refinement_duel.BASELINE_RELEASE == 56
+    assert refinement_duel.BASELINE_RELEASE == 57
     with pytest.raises(TypeError, match="PVSearchBot"):
         wrap_with_adaptive_refinement(HeuristicBot())
 
@@ -693,7 +693,7 @@ def test_reader_cli_sha_mismatch_and_dev_pass_gating(monkeypatch, tmp_path, caps
     from dev.adaptive_refinement import refinement_duel
 
     monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy: ms)
-    policy = refinement_duel.matched.load_policy(56)
+    policy = refinement_duel.matched.load_policy(refinement_duel.BASELINE_RELEASE)
     seed0 = 700_000
     rows = [_synthetic_reader_row(seed0 + i, seed0, policy=policy, ex_levels=1.0) for i in range(2)]
 

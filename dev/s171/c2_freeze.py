@@ -39,7 +39,15 @@ def reservation(head: str, receipt: str, smoke_pin: str) -> tuple[dict[str, Any]
         raise ValueError("expected local R57 weights")
     sources = [
         Path(m.__file__).resolve()
-        for m in (packet, packet.strength, packet.strength.room, packet.strength.room.srv, screen, smoke)
+        for m in (
+            packet,
+            packet.strength,
+            packet.strength.room,
+            packet.strength.room.srv,
+            screen,
+            smoke,
+            smoke.c2_witness,
+        )
     ]
     native = [Path(import_module(name).__file__).resolve() for name in NATIVE_MODULES]
     if any(not p.is_relative_to(TREE) for p in sources + native):

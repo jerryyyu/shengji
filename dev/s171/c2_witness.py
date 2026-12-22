@@ -29,6 +29,7 @@ HOST = "Jerrys-Mac-Studio.local"
 FLEET = Path("/Users/jeryyu/fleet")
 PATTERNS = {
     "catan": r"catan|openhex|onpolicy_rows\.py",
+    "ladder": r"\bladder-load-\d+\b|\bladder_capacity_bench\.py\b",
     "census": r"post_leg|y_datagen|\blaunch\.py\b",
     "producer": r"c2_(smoke|duel)\.(sh|py)|rt5_udv_strength_packet\.py",
     "spawn": r"multiprocessing\.spawn",
@@ -57,7 +58,7 @@ def census(snapshot: str, observer: int) -> dict[str, list[int]]:
     return found
 
 
-def before() -> dict[str, Any]:
+def processes() -> dict[str, list[int]]:
     sample = subprocess.check_output(
         ["/bin/ps", "-axww", "-o", "pid=,%cpu=,command="],
         text=True,
@@ -65,7 +66,16 @@ def before() -> dict[str, Any]:
         env={"LC_ALL": "C"},
         timeout=10,
     )
-    matches = census(sample, os.getpid())
+    return census(sample, os.getpid())
+
+
+def competing_work() -> bool:
+    # The launcher's own producer and lock are expected during capture.
+    return not {"catan", "ladder", "census"}.isdisjoint(processes())
+
+
+def before() -> dict[str, Any]:
+    matches = processes()
     review = {k: matches.pop(k) for k in ("spawn", "busy") if k in matches}
     load = os.getloadavg()[:2]
     locked = any(os.path.lexists(base / ".claude-host.lock") for base in (FLEET, FLEET.parent))

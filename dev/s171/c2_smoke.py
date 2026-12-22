@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from importlib import import_module
 
+import c2_witness
 from shengji.native_check import NATIVE_MODULES, require_all_native
 
 ROOT = Path("/Users/jeryyu/fleet/codex-s217-smoke-v2")
@@ -38,8 +39,8 @@ def guard(root: Path) -> None:
 
 
 def idle_load() -> bool:
-    """Check the short load averages before starting the timed workers."""
-    return all(0 <= value <= 8 for value in os.getloadavg()[:2])
+    """Check short load averages and competing jobs even while their workers are waiting."""
+    return all(0 <= value <= 8 for value in os.getloadavg()[:2]) and not c2_witness.competing_work()
 
 
 def queue(path: Path, token: str) -> None:
@@ -125,7 +126,8 @@ def stage(head: str) -> None:
         Path(sys.executable).resolve(),
     ]
     sources = [
-        Path(m.__file__).resolve() for m in (packet, packet.strength, packet.strength.room, packet.strength.room.srv)
+        Path(m.__file__).resolve()
+        for m in (packet, packet.strength, packet.strength.room, packet.strength.room.srv, c2_witness)
     ]
     native = [Path(import_module(name).__file__).resolve() for name in NATIVE_MODULES]
     if any(not path.is_relative_to(TREE) for path in sources + native):
@@ -185,6 +187,8 @@ def main() -> None:
     guard(ROOT)
     require_all_native("Ultra smoke")
     head = subprocess.check_output(["git", "-C", TREE, "rev-parse", "HEAD"], text=True).strip()
+    if not idle_load():
+        raise ValueError("Ultra load ceiling or competing workload")
     if action == "stage":
         stage(head)
         return
@@ -194,8 +198,6 @@ def main() -> None:
     plan = json.loads(packet._sealed(ROOT / "reservation.json", packet.META_BYTES, pin))
     if plan["head"] != head or plan.get("smoke") is not True:
         raise ValueError("reservation drift")
-    if not idle_load():
-        raise ValueError("Ultra load ceiling")
     queue(ROOT / "queue.json", token)
     if action == "guard":
         return

@@ -89,7 +89,7 @@ packet required it.
 
 ## The ladder: every production change and what it measured
 
-Newest first; rows 7–24 (releases 29–55) are the README's "Served results by release" plot plus the correctness
+Newest first; rows 7–24 (releases 29–55) are the "Served results by release" plot in `docs/BOT.md` plus the correctness
 fixes; row 25 is not yet on the plot. Row numbers are stable; other documents cite them.
 
 | row | rel. | change (token) | vs | result [95% CI] | status | reading | External benchmarks | pointer |

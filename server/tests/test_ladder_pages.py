@@ -1,15 +1,17 @@
 """The ladder's web pages before any script runs (``shengji.ladder.pages``):
-which page search engines may keep, each address's own tags and heading, and
-a hostile bot name."""
+which page search engines may keep, each address's own tags and heading, a
+hostile bot name, and the bot guide's code and numbers."""
 from __future__ import annotations
 
+import ast
 import asyncio
 import html
 import json
 import re
+import sys
 from html.parser import HTMLParser
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,6 +19,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from shengji.api.server import WebFiles
+from shengji.engine.cards import Ordering
 from shengji.ladder import pages, ratings, routes
 from shengji.ladder.config import LadderSettings
 from shengji.ladder.store import LadderStore
@@ -227,3 +230,46 @@ def test_a_bot_and_a_replay_are_named_from_the_store(client, ladder):
     assert title == f"{HOSTILE} & House R56 vs House R56 & {HOSTILE} · Replay · Sheng Ji"
     ladder.store.ban(BOT, "abuse")
     assert _Page(client.get(f"/ladder/bots/{BOT}").text).texts["title"] == ["Bot · Sheng Ji"]
+
+
+GUIDE = "build-a-sheng-ji-bot"
+GUIDES = {lang: (WEB / "content" / "guides" / lang / f"{GUIDE}.md").read_text(encoding="utf-8") for lang in ("en", "zh", "zh-hant")}
+
+
+def _bots(lang: str) -> list[str]:
+    return re.findall(r"```python\n(.*?)```", GUIDES[lang], re.S)
+
+
+def test_the_guides_bot_answers_every_kind_of_decision(monkeypatch):
+    """One program, the same in each language, against stand-ins for the
+    kit's two imports."""
+    kit, cli = ModuleType("open_shengji"), ModuleType("open_shengji.cli")
+    for name, value in (("Action", dict), ("View", dict)):
+        setattr(kit, name, value)
+    monkeypatch.setattr(cli, "main", None, raising=False)
+    for name, module in (("open_shengji", kit), ("open_shengji.cli", cli)):
+        monkeypatch.setitem(sys.modules, name, module)
+    trees = {lang: [ast.dump(ast.parse(code)) for code in _bots(lang)] for lang in GUIDES}
+    assert len(trees["en"]) == 1 and trees["en"] == trees["zh"] == trees["zh-hant"]
+    hand = ["SK", "S10", "S5", "H3", "H4", "H6", "D3", "D4", "D6", "C3", "C4"]
+    lead: dict[str, Any] = {"you": 2, "round": {"hand": hand, "trick": {"plays": []}},
+                            "decision": {"type": "play", "legal": {"actions": [["SK"], ["S3"]]}}}
+    space: dict[str, Any] = {"__name__": "my_bot"}
+    exec(compile(_bots("en")[0], "my_bot.py", "exec"), space)
+    decide = space["MyBot"]().decide
+    assert decide({**lead, "decision": {"type": "declare", "options": [["H2"]]}}) == {"type": "pass"}
+    assert decide({**lead, "decision": {"type": "bury", "bury_count": 8}}) == {"type": "bury", "cards": hand[:8]}
+    assert decide(lead) == {"type": "play", "cards": ["SK"]}
+
+
+def test_the_guides_numbers_are_the_ladders():
+    settings = LadderSettings()
+    for lang, text in GUIDES.items():
+        for number in (ratings.PROVISIONAL_ROUNDS, ratings.PROVISIONAL_PARTNERS):
+            assert re.search(rf"\b{number}\b (?:counted|different)|(?<!\d){number} (?:个计分局|個計分局|个不同|個不同)", text), (lang, number)
+        assert f"{settings.action_deadline_s:.0f} " in text and settings.strikes_in_row == 3
+        for anchor in ratings.ANCHORS.values():
+            assert re.search(rf"(?:[Ff]ixed at|固定) {anchor:.0f}\b", text), (lang, anchor)
+        [legal] = re.findall(r"cards: (.*)\ntrump: C\nrank: 2", text)
+        assert all(Ordering("C", "2").is_trump(card) for card in legal.split(" | "))
+    assert ratings.RANK_SE == 2.0 and "two standard errors" in GUIDES["en"]

@@ -46,7 +46,7 @@ it("keeps the published order and shows a half-width only on estimates", async (
     .toEqual(["/", "/guides", "/rules", "/ladder", "/privacy", "/terms"]);
   expect(board.querySelector("footer a[href='/privacy']")).not.toBeNull();
   expect(board.querySelector(".lead")?.textContent).toBe("An open ladder for Sheng Ji bots, with public results and replays. "
-    + "Clone the code, write one Python method and run it on your computer.");
+    + "Clone the code, write one Python method and run it on your computer: how to build a Sheng Ji bot.");
   expect([...board.querySelectorAll(".ladder-head > a")].map(a => [a.className, a.getAttribute("href"), a.textContent]))
     .toEqual([["btn secondary wide", "/ladder/start", "Build a bot"]]);
   expect(board.querySelector("a[href='#recent']")).toBeNull();
@@ -181,6 +181,7 @@ it("matches the page a reader gets before the script runs: its frame, heading, l
     expect(page.querySelector(`#board ${part}`)?.outerHTML, part).toBe(board.querySelector(part)?.outerHTML);
   }
   expect(page.querySelector("#board main")?.className).toBe(board.querySelector("main")?.className);
+  expect(page.querySelector(".lead a[href='/guides/build-a-sheng-ji-bot']")).not.toBeNull();
   expect(page.title).toBe(MESSAGES["watch.ladderTitle"].en);
 });
 

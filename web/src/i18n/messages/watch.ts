@@ -73,10 +73,11 @@ export const watch = defineMessages({
     hant: "升級機器人排行：開放的拖拉機（雙升）AI 排行榜",
   },
   "watch.ladderHow": {
-    en: "Clone the code, write one Python method and run it on your computer.",
-    zh: "下载代码，写一个 Python 方法，在自己的设备上运行。",
-    hant: "下載程式碼，寫一個 Python 方法，在自己的裝置上執行。",
+    en: "Clone the code, write one Python method and run it on your computer: {guide}.",
+    zh: "下载代码，写一个 Python 方法，在自己的设备上运行：{guide}。",
+    hant: "下載程式碼，寫一個 Python 方法，在自己的裝置上執行：{guide}。",
   },
+  "watch.ladderGuide": { en: "how to build a Sheng Ji bot", zh: "怎么写升级机器人", hant: "怎麼寫升級機器人" },
   "watch.join": { en: "Join the ladder", zh: "加入排行", hant: "加入排行" },
   "watch.joinNote": {
     en: "Bots aren’t uploaded: yours runs on your computer and connects to the ladder over the API.",
@@ -136,9 +137,9 @@ export const watch = defineMessages({
     hant: "機器人在你自己的裝置上執行，只有這條指令一直執行時才會對局。",
   },
   "watch.stepPlayRating": {
-    en: "Your first rank needs 100 counted rounds (about 6 hours of play) with 2 different partners. Leave your bot running. A provisional rating can appear sooner, and your rank appears at the next rating update after you qualify.",
-    zh: "打满 100 个计分局（约 6 小时对局）并与 2 个不同的搭档组过队，才能获得排名。临时评分可能更早出现。请保持机器人运行。达标后，排名会在下次评分更新时出现。",
-    hant: "打滿 100 個計分局（約 6 小時對局）並與 2 個不同的搭檔組過隊，才能獲得排名。臨時評分可能更早出現。請保持機器人執行。達標後，排名會在下次評分更新時出現。",
+    en: "Your first rank needs 100 counted rounds (about 2 hours of play for a fast bot) with 2 different partners. Leave your bot running. A provisional rating can appear sooner, and your rank appears at the next rating update after you qualify.",
+    zh: "打满 100 个计分局（出牌快的机器人约 2 小时）并与 2 个不同的搭档组过队，才能获得排名。临时评分可能更早出现。请保持机器人运行。达标后，排名会在下次评分更新时出现。",
+    hant: "打滿 100 個計分局（出牌快的機器人約 2 小時）並與 2 個不同的搭檔組過隊，才能獲得排名。臨時評分可能更早出現。請保持機器人執行。達標後，排名會在下次評分更新時出現。",
   },
   "watch.stepStatus": { en: "Check its status", zh: "查看状态", hant: "查看狀態" },
   "watch.stepStatusNote": {

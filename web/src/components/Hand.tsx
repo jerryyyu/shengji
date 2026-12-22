@@ -76,6 +76,14 @@ function recordCard(reg: HandRects, slot: HTMLElement, card: Element, codes: Map
   if (code) reg.set(id, { code, card: toBox(card.getBoundingClientRect()), departed: false });
 }
 
+// A later snapshot may leave the hand untouched after a flight lands.
+// Keep the final origin even when there is no intervening render.
+function recordLanding(el: HTMLElement, reg: HandRects | undefined, slot: HTMLElement, codes: Map<number, string>) {
+  if (!reg || slot.parentElement !== el) return;
+  const card = slot.querySelector(".card");
+  if (card) recordCard(reg, slot, card, codes);
+}
+
 /** Record where each card is drawn; selection lifts and reflow are included. */
 function recordCards(el: HTMLElement | null, reg: HandRects | undefined, codes: Map<number, string>) {
   if (!el || !reg) return;
@@ -219,17 +227,22 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
   });
 
   // Preserve order and appearance across freshly decoded copies of the hand.
-  const layoutKey = hand.map(c => `${c.id}:${c.code}${selected.has(c.id) ? "+" : ""}${lit?.has(c.id) ? "*" : ""}`).join(",");
+  const layoutKey = hand.map(c => `${c.id}:${c.code}${lit?.has(c.id) ? "*" : ""}`).join(",");
+  const choiceKey = hand.map(c => selected.has(c.id) ? "+" : "-").join("");
+  const previousLayout = useRef<string | null>(null);
   useLayoutEffect(() => {
     const el = handRef.current;
     const reg = rects?.current;
-    // A later snapshot may leave the hand untouched after a flight lands.
-    // Keep the final origin even when there is no intervening render.
-    const landed = (slot: HTMLElement) => {
-      if (!reg || !el || slot.parentElement !== el) return;
-      const card = slot.querySelector(".card");
-      if (card) recordCard(reg, slot, card, codes.current);
-    };
+    const key = `${selectable}:${hinted}:${layoutKey}`;
+    const sameLayout = previousLayout.current === key;
+    previousLayout.current = key;
+    // Press and selection transforms move cards inside their slots. Keep all
+    // flight origins fresh even when several lifts overlap during a slide.
+    if (el && sameLayout && anims.current.size === 0 && !el.querySelector(`.${ARRIVING}`)
+        && drawnCardWidth(el) === cardW.current) {
+      recordCards(el, reg, codes.current);
+      return;
+    }
     const prev = layoutX.current;
     // Snapshot all transforms before starting any reflows, so writes to one
     // slot cannot force another layout read for the next slot.
@@ -273,7 +286,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
         a.onfinish = () => {
           if (anims.current.get(id) !== a) return;
           anims.current.delete(id);
-          landed(slot);
+          recordLanding(el, reg, slot, codes.current);
         };
       }
     }
@@ -303,7 +316,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
           // it: the class raises the already positioned slot, so landing
           // lays nothing out again
           slot.classList.add(ARRIVING);
-          const land = () => { landed(slot); slot.classList.remove(ARRIVING); };
+          const land = () => { recordLanding(el, reg, slot, codes.current); slot.classList.remove(ARRIVING); };
           flight.onfinish = land;
           flight.oncancel = land;
         }
@@ -313,7 +326,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
       if (!next.has(id)) anims.current.delete(id);
     }
     recordCards(el, reg, codes.current);
-  }, [layoutKey, hand.length, pressed, selectable, hinted, rects]);
+  }, [layoutKey, choiceKey, hand.length, pressed, selectable, hinted, rects]);
 
   // Viewport moves (scroll, resize) and finished selection lifts change where
   // cards are drawn without a commit; refresh both maps without animating.

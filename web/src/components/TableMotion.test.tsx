@@ -168,6 +168,9 @@ it("reads only the lifted card at transition end and flies from its new position
   try {
     act(() => card.click());
     expect(card.classList.contains("selected")).toBe(true);
+    // A settled selection updates flight origins without measuring slot positions.
+    expect(handReads.filter(e => e.matches(".hand-slot"))).toHaveLength(0);
+    expect(handReads).toContain(card);
     lift = 18;
     handReads.length = 0;
 

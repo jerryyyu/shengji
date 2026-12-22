@@ -133,6 +133,9 @@ export type Pose = Readonly<Record<string, { transform?: string; opacity?: numbe
 
 /** One animation of a widget. */
 export interface Act {
+  /** When it is over and the next tap or cue is answered. A part whose rows
+   *  run on past it plays them out behind whatever comes next, and an act that
+   *  moves that part takes it from as bright as it is. */
   ms: number;
   /** Between one row and the next; `ease-in-out` by default. */
   ease?: string;

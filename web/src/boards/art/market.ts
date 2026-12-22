@@ -1,10 +1,12 @@
 // Night Market: a bowl of noodles on an octagonal plate, under a cup of
 // bubble tea to shake and a string of bulbs that switches the sign on: the
-// neon runs round, sixteen lamps light, the plate warms, the steam rises.
+// neon runs round, sixteen lamps light, the plate warms, the steam rises, then
+// the four dishes glow.
 // The centre is drawn about the middle of the trick cross, (0, 0).
 import { downward, drawn, radial, radialAt, round } from "../drawing";
 import { down, fade, fadeOut, heldAt } from "../moves";
 import { WINDOW_BOX } from "../slots";
+import { LIT_IDS, goDark, inWindow, lightUp, litProps } from "./lit";
 import type { Act, BoardArt, Box, Part, Pose, Row, Still, Widget, WidgetState, WindowId } from "../types";
 
 const LINE = "#8fd0da";
@@ -33,7 +35,7 @@ const centre = `<path d="${octagon(1)}" fill="#0a1f28" fill-opacity=".55"/><path
 const corner = (at: "tl" | "tr" | "bl" | "br", x: 1 | -1, y: 1 | -1, opacity: number): Still => ({
   at, opacity, ...drawn([x > 0 ? 0 : -40, y > 0 ? 0 : -40, 40, 40], `<path transform="scale(${x} ${y})" d="M6 32V6H32M15 11l4 4l-4 4l-4 -4Z" ${ink(1.3, 0.26)}/>`) });
 const prop = (at: WindowId, body: string): Still => ({
-  at, ...drawn([-WINDOW_BOX / 2, -WINDOW_BOX / 2, WINDOW_BOX, WINDOW_BOX], `<g transform="scale(.8)">${body}</g>`) });
+  at, ...drawn([-WINDOW_BOX / 2, -WINDOW_BOX / 2, WINDOW_BOX, WINDOW_BOX], inWindow(body)) });
 const SHADE = "#0e2630";
 const bun = (x: number, y: number) => `<g transform="translate(${x} ${y})"><circle cx="1.2" cy="1.6" r="8" fill="#594a2a"/><circle r="8" fill="#6e7673"/><path d="M-6.6 1a7 7 0 0 1 8 -7.6a8 8 0 0 0 -5 8.6Z" fill="#6f7572"/><path d="M6.8 -2a8 8 0 0 1 -9 9.6a8.4 8.4 0 0 0 7 -6Z" fill="#5d6665"/><path d="M-2 -1q2 -2 4 0M0 -3v3" fill="none" stroke="#5d6665" stroke-width=".9" stroke-linecap="round"/></g>`;
 const buns = `<ellipse cx="3" cy="4" rx="24" ry="23" fill="${SHADE}"/><circle r="23" fill="#594a2a"/><circle r="23" fill="none" stroke="#7c683c" stroke-width="4"/><path d="M-21 -4A21.5 21.5 0 0 1 4 -21" fill="none" stroke="#857344" stroke-width="2" stroke-linecap="round"/>${bun(4.8, -8.2)}${bun(4.8, 8.2)}${bun(-9.5, 0)}`;
@@ -42,6 +44,19 @@ const skewered = (x: number, y: number) => `<rect x="${x}" y="${y}" width="8.6" 
 const skewer = (y: number) => `<path d="M-26 ${y}H30" stroke="#857344" stroke-width="1.4" stroke-linecap="round"/>${[-18, -7, 4, 15].map((x) => skewered(x, y - 3.6)).join("")}`;
 const skewers = `<g transform="rotate(-10)"><rect x="-23" y="-10" width="50" height="26" rx="6" fill="${SHADE}"/><rect x="-25" y="-13" width="50" height="26" rx="6" fill="#44717e"/><rect x="-22" y="-10" width="44" height="20" rx="4" fill="#2d5561"/><path d="M-23 -2v-5q0 -4 4 -4h22" fill="none" stroke="#577a84" stroke-width="1.6" stroke-linecap="round"/>${skewer(-4.4)}${skewer(4.6)}</g>`;
 const tea = `<ellipse cx="3" cy="4" rx="20" ry="19" fill="#0e2630"/><circle cx="0" cy="0" r="19" fill="#2d5561"/><circle cx="0" cy="0" r="19" fill="none" stroke="#44717e" stroke-width="2.4"/><circle cx="1.4" cy="2" r="12.4" fill="#17343f"/><circle cx="0" cy="0" r="12" fill="#577a84"/><circle cx="0" cy="0" r="9.4" fill="#666d2e"/><path d="M-7 -1a8 8 0 0 1 8 -7a10 10 0 0 0 -5 8Z" fill="#727934"/><path d="M-17.4 -4A18 18 0 0 1 3 -17.6" fill="none" stroke="#577a84" stroke-width="1.6" stroke-linecap="round"/>`;
+
+const WISPS = `<path d="M-5 -9q-3 -4 0 -8q2.4 -3 0 -6q4 3 1.6 7q-2.4 4 -1.6 7ZM4 -10q-2.4 -3 0 -6q2.4 -2.4 0 -5q3 2.4 1.6 5.6q-1.6 3 -1.6 5.4Z" fill="#fff3dc" fill-opacity=".42"/>`;
+/** The four lit from within: the buns steaming hot, the sauce, the tea, the meat like embers. */
+const lit = litProps({
+  "window-tl": { body: buns, over: WISPS, light: radial("bun", [[0, "#fffdf0"], [0.5, "#ffe9bc"], [1, "#f0c080"]]),
+    colours: { "#6e7673": "url(#bun)", "#6f7572": "#fff8e4", "#5d6665": "#e9b874", "#594a2a": "#8a6a34", "#7c683c": "#b89050", "#857344": "#c8a058" } },
+  "window-tr": { body: chilli, light: radial("sauce", [[0, "#ffc878"], [0.45, "#f4602c"], [1, "#b8341c"]]),
+    colours: { "#7e2a1e": "url(#sauce)", "#a84020": "#ff9450", "#8a7039": "#fff0b0" } },
+  "window-br": { body: tea, over: WISPS, light: radial("brew", [[0, "#fff8b8"], [0.45, "#e6d24c"], [1, "#9ea02c"]]),
+    colours: { "#666d2e": "url(#brew)", "#727934": "#f6ea80" } },
+  "window-bl": { body: skewers, light: radial("ember", [[0, "#ffe08a"], [0.5, "#ff7c2c"], [1, "#c2361c"]]),
+    colours: { "#782e2a": "url(#ember)", "#a2423a": "#ffb060", "#521f1e": "#a8281a", "#857344": "#d8b060" } },
+});
 
 // the bubble tea
 
@@ -145,15 +160,16 @@ const BULBS = [[10, 22, 10.4], [20, 31, 13.5], [30, 18, 10.4]] as const;
 const CORE = radial("core", [[0, "#fffaf0"], [1, "#ffe9c9"]]);
 const wire = `<path d="M0 1Q20 26 40 1" stroke="#3a3038" stroke-width="1.2" fill="none"/>${BULBS.map(([x, y, hung]) =>
   `<path d="M${x} ${hung}V${y - 5}" stroke="#3a3038"/><rect x="${x - 2}" y="${y - 6.5}" width="4" height="3" rx="1" fill="#2a2228"/><circle cx="${x}" cy="${y}" r="4" fill="#7a6a5a"/><path d="M${x - 2} ${y - 1}q.6-2 2.4-2.2" stroke="#fff" stroke-opacity=".3" fill="none"/>`).join("")}`;
-const bulb = ([x, y]: readonly number[], n: number): Part => ({ id: `bulb${n}`, ...drawn([x - 12, y - 12, 24, 24],
-  `${radial("glow", [[0, "#ffe9c9", 0.5], [1, "#ffe9c9", 0]])}${CORE}<circle cx="${x}" cy="${y}" r="12" fill="url(#glow)"/><circle cx="${x}" cy="${y}" r="4" fill="url(#core)"/>`) });
+const bulb = ([x, y]: readonly number[], n: number): Part => ({ id: `bulb${n}`, ...drawn([x - 5, y - 5, 10, 10],
+  `${radial("glass", [[0, "#fffdf2"], [0.3, "#ffe9a8"], [0.75, "#ffc45c"], [1, "#e89a34"]])}<circle cx="${x}" cy="${y}" r="4" fill="url(#glass)"/>`
+  + `<path d="M${x - 1.7} ${y + 0.8}q.85 -2.6 1.7 0q.85 2.6 1.7 0" fill="none" stroke="#fff" stroke-width=".9" stroke-linecap="round"/><path d="M${x - 2.4} ${y - 1.6}q.7 -1.6 2.2 -1.9" stroke="#fff" stroke-opacity=".7" stroke-width=".7" fill="none"/>`) });
 const neon = PLATE.map(([x, y], n) => {
   const [tx, ty] = PLATE[(n + 1) % 8];
   const side = `<path d="M${x} ${y}L${tx} ${ty}" stroke="#e8409c" stroke-linecap="round"`;
   return { id: `neon${n}`, ...drawn(round(100), `${side} stroke-opacity=".28" stroke-width="7"/>${side} stroke-width="2.4"/>`) };
 });
 const GLOW = 76;
-const IDS = ["bulb0", "bulb1", "bulb2", "warm", "steam0", "steam1", "steam2", ...neon.map((p) => p.id), ...LAMPS.map((_, n) => `lamp${n}`)];
+const IDS = ["bulb0", "bulb1", "bulb2", "warm", "steam0", "steam1", "steam2", ...neon.map((p) => p.id), ...LAMPS.map((_, n) => `lamp${n}`), ...LIT_IDS];
 const DARK: Pose = Object.fromEntries(IDS.map((id) => [id, { opacity: 0 }]));
 const each = (all: readonly unknown[], id: string, rows: (n: number) => Row[]) => Object.fromEntries(all.map((_, n) => [`${id}${n}`, rows(n)]));
 const sway: Row[] = [[0, down(0)], [100, down(3)], [200, down(0)]];
@@ -164,12 +180,15 @@ const light: Act = { ms: 2400, rows: {
   sign: [[1120, null, 1], [1200, null, 0.35], [1300, null, 1]],
   ...each(LAMPS, "lamp", (n) => fade(1250 + 40 * n, 130)),
   warm: fade(1500, 500),
-  ...each(STEAM, "steam", (n) => [[1900 + 110 * n, down(5), 0], [2180 + 110 * n, down(0), 1]]) } };
+  ...each(STEAM, "steam", (n) => [[1900 + 110 * n, down(5), 0], [2180 + 110 * n, down(0), 1]]),
+  // the last dishes light behind whatever comes next
+  ...lightUp(2050, 230, 260) } };
 const douse: Act = { ms: 1500, rows: {
   wire: sway, warm: fadeOut(0, 300), ...each(STEAM, "steam", () => fadeOut(0, 200)),
   ...each(LAMPS, "lamp", (n) => fadeOut(150 + 40 * n, 130)),
   ...each(PLATE, "neon", (n) => fadeOut(800 + 50 * n, 110)),
-  ...each(BULBS, "bulb", (n) => fadeOut(1350 - 100 * n, 130)) } };
+  ...each(BULBS, "bulb", (n) => fadeOut(1350 - 100 * n, 130)),
+  ...goDark(60, 150) } };
 const lights: Widget = {
   slot: "E", names: { en: "Lights", zh: "灯串", hant: "燈串" },
   parts: [
@@ -178,7 +197,7 @@ const lights: Widget = {
     ...STEAM.map((x, n) => on(`steam${n}`, `<path d="${steam(x)}" fill="#707572"/>`, [x - 10, -54, 20, 38])),
     { id: "sign", at: "centre", box: round(100), parts: neon },
     { id: "wire", ...drawn([-2, 0, 44, 40], wire) },
-    ...BULBS.map(bulb),
+    ...BULBS.map(bulb), ...lit,
     ...LAMPS.map(([x, y], n) => on(`lamp${n}`, `${CORE}<circle cx="${x}" cy="${y}" r="4" fill="url(#core)"/>`, [x - 5, y - 5, 10, 10])),
   ],
   start: "dark",

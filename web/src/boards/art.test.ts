@@ -15,6 +15,8 @@ const MAX_PARTS = 40;
 const MAX_BYTES = 150_000;
 /** The longest act: a lap of the table. */
 const MAX_MS = 7200;
+/** The longest a part may play on once its act is over. */
+const MAX_TRAIL = 1200;
 /** A poke is a small local move: the longest, and the widest its touch area may be. */
 const MAX_POKE_MS = 1500;
 const MAX_POKE_HIT = WINDOW_BOX + 8;
@@ -27,9 +29,10 @@ const sources = (a: BoardArt) => [...a.still.map((s) => s.src),
 
 /** What is wrong with one part's rows in an act `ms` long. */
 function rowProblems(rows: readonly Row[], ms: number): string[] {
-  const late = rows.some(([at], i) => at < 0 || at > ms || (i > 0 && at < rows[i - 1][0]));
+  const late = rows.some(([at], i) => at < 0 || at > ms + MAX_TRAIL || (i > 0 && at < rows[i - 1][0]));
   const odd = rows.map(([, t]) => t).filter((t) => t !== null && !TRANSFORM.test(t));
-  return [...(rows.length ? [] : ["no rows"]), ...(late ? ["times out of order"] : []), ...odd.map((t) => `transform ${t}`)];
+  const moving = rows[rows.length - 1]?.[0] > ms && rows.some(([, t]) => t !== null);
+  return [...(moving ? ["moves on past its act: only a fade may"] : []), ...(rows.length ? [] : ["no rows"]), ...(late ? ["times out of order"] : []), ...odd.map((t) => `transform ${t}`)];
 }
 
 /** What is wrong with how something moves, which every state must answer `asked`. */

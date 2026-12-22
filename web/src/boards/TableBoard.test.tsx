@@ -130,7 +130,7 @@ describe("a tap on the felt", () => {
       expect([turns, unlit()]).toEqual([[6212], 0]);
     });
 
-    it("on a round won, pop, wait for the lanterns to light, then turn it once, lit", async () => {
+    it("on a round won, pop, wait for the lanterns to light the middle and not the props, then turn it once, lit", async () => {
       await draw(game({ phase: "round_end", round_result: { winner_team: 0 } }));
       const turns = follow();
       show(game({ phase: "deal" }));

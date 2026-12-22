@@ -278,13 +278,42 @@ def test_the_board_lists_a_new_bot_after_its_first_round_and_counts_rounds_as_th
     store.record_round(RoundRow("g_2", 1, 0, True, "S", 40, 0, 0, 1))
     assert row("b_x") == (None, rated[1], 4, 1, True, False)
     store.finish_game("g_2", status="finished", rated=True, result={"winner_team": 0})
-    with closing(store._open()) as conn, conn:
-        conn.execute("UPDATE ladder_games SET ended_at = ended_at + 5 WHERE id = 'g_2'")
     assert row("b_x") == (None, rated[1], 4, 1, True, False)
     # a game that is thrown out takes its rounds back
     with closing(store._open()) as conn, conn:
         conn.execute("UPDATE ladder_games SET rated = 0 WHERE id = 'g_2'")
     assert row("b_x") == (None, rated[1], 3, 1, True, False)
+
+
+def test_the_board_counts_a_game_that_ends_in_the_second_of_a_fit_and_unites_partners_across_it(tmp_path):
+    clock = [100.1]
+    store = LadderStore(tmp_path / "ladder.db", clock=lambda: clock[0])
+    _all_house(store)
+    store.create_bot(bot_id="b_x", name="X", description="", reg_tag=f"{1:016x}", key_hash=f"{1:064x}")
+
+    def play(game_id: str, partner: str) -> None:
+        store.create_game(game_id=game_id, seed_secret=b"s" * 32, config={},
+                          seats=["b_x", "h_standard", partner, "h_standard"], engine_digest="e")
+        store.record_round(RoundRow(game_id, 1, 0, True, "S", 40, 0, 0, 1))
+        seen.append(board())
+        store.finish_game(game_id, status="finished", rated=True, result={"winner_team": 0})
+        seen.append(board())
+
+    def board() -> tuple[int, int]:
+        entry = next(b for b in ratings.leaderboard(store, HOUSE)["bots"] if b["id"] == "b_x")
+        return entry["rounds"], entry["partners"]
+
+    seen: list[tuple[int, int]] = []
+    play("g_1", "h_random")
+    assert ratings.refit(store) is not None
+    clock[0] = 100.6      # the same whole second as the fit
+    play("g_2", "h_heuristic")
+    clock[0] = 102.6
+    play("g_3", "h_random")
+    assert seen == [(1, 1), (1, 1), (2, 2), (2, 2), (3, 2), (3, 2)]
+    assert store.rated_exposure("b_x") == (3, 2)
+    for bot_id, exposure in store.live_exposure().items():
+        assert exposure == store.rated_exposure(bot_id)
 
 
 def test_a_banned_or_unseated_bot_stays_off_the_board_while_its_game_runs(tmp_path):
@@ -416,7 +445,8 @@ def test_placement_updates_between_fits_without_publishing_a_rank_early(tmp_path
                     mine = (await env.call("GET", "/bots/me", bot="Builder")).json()
                     assert mine["placement_needed"] == {"rounds": 0, "partners": 1}
             profile = (await env.call("GET", f"/bots/{bot}")).json()
-            assert profile["standing"]["rounds"] == 30 and profile["rounds"] == 40
+            assert profile["standing"]["rounds"] == profile["rounds"] == 40
+            assert profile["standing"]["provisional"]
             assert profile["placement_needed"] == {"rounds": 0, "partners": 0}
             assert profile["rank"] is None
             assert profile["history"] == [{"at": int(env.now()), "rating": profile["standing"]["rating"],

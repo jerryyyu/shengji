@@ -274,16 +274,14 @@ type Listed = tuple[RatingRow | None, Bot, tuple[int, int]]
 def _listed(store: LadderStore, latest: FitRow | None, house: frozenset[str]) -> list[Listed]:
     """Every bot the board shows: its newest rating if a fit has one, its row,
     and its rounds and partners so far."""
-    since = store.exposure_since(latest.at if latest is not None else -1)
-    rows: list[Listed] = []
-    for row, bot in store.fit_ratings(latest.id) if latest is not None else []:
-        rounds, partners = since.pop(bot.id, (0, 0))
-        rows.append((row, bot, (row.rounds + rounds, max(row.partners, partners))))
-    for bot_id in {*house, *since} - {bot.id for _, bot, _ in rows}:
+    played = store.live_exposure()
+    rows: list[Listed] = [(row, bot, played.get(bot.id, (0, 0)))
+                          for row, bot in (store.fit_ratings(latest.id) if latest is not None else [])]
+    for bot_id in {*house, *played} - {bot.id for _, bot, _ in rows}:
         new = store.bot(bot_id)
         # an unseated house bot stays off, and a remote bot joins with its first round
-        if new is not None and bot_id in (house if new.kind == "house" else since):
-            rows.append((_anchor(bot_id), new, since.get(bot_id, (0, 0))))
+        if new is not None and bot_id in (house if new.kind == "house" else played):
+            rows.append((_anchor(bot_id), new, played.get(bot_id, (0, 0))))
     return [entry for entry in rows if entry[1].status == "active"]
 
 

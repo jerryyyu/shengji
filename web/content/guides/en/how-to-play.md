@@ -2,7 +2,7 @@
 title: "How to play Tractor (Sheng Ji): rules and one full hand"
 seotitle: "How to Play Tractor (Sheng Ji): Rules and One Full Hand"
 description: "Tractor (Sheng Ji) rules in eight steps, on a table that plays each one out: tricks, trump, pairs, points, the kitty and scoring. Then one full real hand."
-lead: "Learn Tractor (Sheng Ji, 升级) in eight short steps, on tables from one real hand. Tap › under a table to see what happens next."
+lead: "Learn Tractor (Sheng Ji, 升级) in eight short steps. Most of the tables come from one real hand. Tap › under a table to see what happens next."
 slug: how-to-play
 order: 1
 section: learn
@@ -48,14 +48,14 @@ note: **Four cards, one from each player, make a trick.** The highest card of th
 kind: step
 scene: trump
 alt: Left leads the 9 of hearts and Partner plays the 10 of hearts. Right, with no hearts, plays the 4 of clubs, a trump, and wins the trick. You play the 6 of hearts.
-say: One suit is trump for the whole round. This round it is clubs. | Left leads the ♥9 and Partner plays the ♥10. | Right has no hearts, so Right may play any card and chooses a small club. A trump beats every card of the other suits, so Right wins the trick. | If more than one trump is played, the highest trump wins. If nobody trumps, the highest card of the suit led wins.
+say: This round clubs are trump, and they stay trump until it ends. | Left leads the ♥9 and Partner plays the ♥10. | Right has no hearts, so Right may play any card and chooses a small club. A trump beats every card of the other suits, so Right wins the trick. | If more than one trump is played, the highest trump wins. If nobody trumps, the highest card of the suit led wins.
 ```
 
 ```cards
 kind: step
 scene: order
 alt: Trump from the top: the big jokers, the little jokers, the 2 of clubs, the other 2s, then the clubs from the ace down.
-say: The four jokers are trumps too. They are the highest cards in the game. | This round every 2 is also a trump. A ♠2 is now a trump and no longer counts as a spade. | The ♣2 ranks just below the jokers, and the other 2s come next and are equal. The rest of the clubs follow, from the ace down. | All trumps count as one suit. When a trump is led, you follow with any trump. | The 2s are trumps because each team has a level, and both teams start at level 2. | During the deal, anyone may show a 2 to make its suit trump. A pair of 2s beats a single one, and a pair of jokers beats both and means no trump suit.
+say: The four jokers are trumps too. They are the highest cards in the game. | This round every 2 is also a trump. A ♠2 is now a trump and no longer counts as a spade. | The ♣2 ranks just below the jokers, and the other 2s come next and are equal. The rest of the clubs follow, from the ace down. | All trumps count as one suit. When a single trump is led, any trump you hold will do. | The 2s are trumps because each team has a level, and both teams start at level 2. | During the deal, anyone may show a 2 to make its suit trump. A pair of 2s beats a single one. A pair of jokers beats both and means no suit is trump, only the jokers and the 2s.
 ask: Clubs are trump. Tap the higher card.
 best: That is right. Every 2 ranks above the rest of the clubs, the ace included.
 no: That is not right. The ♣A is the highest of the other clubs, but every 2 ranks above it.
@@ -109,7 +109,7 @@ kind: step
 scene: banker
 aka: the-last-trick-and-the-kitty
 alt: The banker takes the eight leftover cards and buries eight. On the last trick Left leads the 5 of clubs and your 2 of hearts, a higher trump, wins. The 15 buried points count twice: 30.
-say: Each round one player is the banker, and this round it is Left. | The banker's team defends, and the other team attacks. On the first round, the banker is the player who showed the card that set trump. | Eight cards are left over after the deal, and they are called the kitty. Before leading the first trick, the banker takes them and buries any eight face down. | Left buried 15 points. They count only if your team wins the very last trick. | This is the last trick. Left leads the ♣5 and your ♥2 is a higher trump, so you win it. | Multiply the buried points by twice the number of cards in the lead. One card means ×2 and two mean ×4, so here it is 15 × 2 = 30.
+say: Each round one player is the banker, and this round it is Left. | The banker's team defends, and the other team attacks. On the first round, if someone calls trump, the player whose card set it is the banker. | Eight cards are left over after the deal, and they are called the kitty. Before leading the first trick, the banker takes them and buries any eight face down. | Left buried 15 points. They count only if your team wins the very last trick. | This is the last trick. Left leads the ♣5 and your ♥2 is a higher trump, so you win it. | Multiply the buried points by twice the number of cards in the lead. One card means ×2 and two mean ×4, so here it is 15 × 2 = 30.
 ```
 
 ## The score, and who is banker next {#count-the-score-and-move-the-levels}
@@ -140,7 +140,7 @@ kind: step
 scene: tractor
 alt: 7 7 8 8 of spades is a tractor. 7 7 9 9 is not, because the 8 is missing. At level 8, 7 7 9 9 is a tractor.
 say: Two or more pairs next to each other in rank, in one suit, are a tractor. | A gap breaks a tractor. | The level rank is not a gap, because those cards have left the suit. At level 8, 7-7-9-9 is a tractor.
-note: A tractor led asks for a tractor of that suit first, then pairs, then any cards of the suit.
+note: When a tractor is led, play a tractor of the same length in that suit if you have one. If not, play as many pairs of the suit as you can, up to the number led. Then fill up with other cards of the suit, and with any cards once it runs out.
 ```
 
 Two 2s of different suits are not a pair, and neither are a big joker and a little one. A run of single cards is nothing in this game. Two little jokers and two big jokers are a tractor, the highest there is.
@@ -159,7 +159,7 @@ no: This lead fails. Left's ♠9 beats your ♠7, so you play only the ♠7 and 
 note: A pair in a throw asks each follower for a pair. On this site a failed throw costs no points.
 ```
 
-- **When a throw fails,** you play only the part that could be beaten, the lowest one if there are several. Your partner's cards count against it too. A player who could only trump it does not.
+- **When a throw fails,** you play only the part that could be beaten, the lowest one if there are several, and a single before a pair. Your partner's cards count against it too. A player who could only trump it does not.
 - **A single, a pair or a tractor led alone** is never a throw. It always stands, and whoever beats it wins the trick.
 - **Following a throw,** you owe a pair for each pair in it, as far as your pairs go. A tractor in it counts as its pairs.
 - **Trumps can be thrown too.** Everyone follows with trumps, pairs included.
@@ -168,7 +168,7 @@ note: A pair in a throw asks each follower for a pair. On this site a failed thr
 kind: step
 scene: owed
 alt: Partner leads two aces and a king of spades together. Right gives a pair of queens and a 4, you give a pair of 10s and a 3, and Left gives the jack, 8 and 5 of spades.
-lede: Partner holds both aces, so nothing beats the ♠K and the throw stands. You must give both 10s, because they are your only pair of spades. Left has no pair and gives any three spades.
+lede: On another round, Partner holds both aces, so nothing beats the ♠K and the throw stands. You must give both 10s, because they are your only pair of spades. Left has no pair and gives any three spades.
 ```
 
 [Pairs, tractors and throws](/guides/pairs-tractors-throws) has every case, and the [last-trick throw](/guides/tough-last-trick-throw) shows what one does to the kitty.
@@ -182,9 +182,11 @@ In the round above, Left buried the ♦5 and ♠K, which are 15 points. You won 
 
 [Burying the kitty](/guides/burying-the-kitty) works through this hand.
 
-### Trump at level ace {#trump-at-level-ace}
+### More about trump {#more-about-trump}
 
-The level cards leave their suits, so at level ace the trump suit's own ace is one of them and its king becomes the top plain trump. With hearts trump, the ♥A comes right after the jokers, then the other three aces, which are equal, then the ♥K, ♥Q and so on.
+**If nobody calls trump,** the kitty is turned up, and its first card that is not a joker sets the trump suit. If that happens on the first round, the banker is the player who was dealt the first card.
+
+**At level ace** the order shifts. The level cards leave their suits, so the trump suit's own ace is one of them and its king becomes the top plain trump. With hearts trump, the ♥A comes right after the jokers, then the other three aces, which are equal, then the ♥K, ♥Q and so on.
 
 [Declaring trump](/guides/declaring-trump) covers who can call it, and who can beat a call.
 
@@ -192,7 +194,7 @@ The level cards leave their suits, so at level ace the trump suit's own ace is o
 
 1. Partners sit opposite. Two decks with the jokers, 108 cards. Each player gets 25 and 8 go face down as the kitty.
 2. One team defends, led by the banker. The other team attacks and needs 80 of the 200 points. Each 5 is worth 5, each 10 and King 10.
-3. Trump is the jokers, every card of the level rank (2s in the first hand) and one suit called during the deal.
+3. Trump is the jokers, every card of the level rank (2s in the first hand) and one suit called during the deal. In a no-trump round, only the jokers and the level cards are trump.
 4. The leader plays a single, a pair or a tractor (pairs in a row). Everyone else plays the same number of cards and must follow the suit. Out of that suit, you can trump.
 5. The highest play wins the trick and leads the next. If the attackers win the last trick, the points in the kitty count for them at least double.
 6. Under 80, the defenders go up at least one level. At 80 or more the attackers take over as defenders. The first team to win a hand at Ace as defenders wins the game.
@@ -215,7 +217,7 @@ All of these are compared in [names and variants](/guides/names-and-variants).
 
 ### One full hand, trick by trick {#what-this-hand-teaches}
 
-This is the round the steps came from, dealt and played by this site's engine. Some leads were pairs or throws, so the 25 cards ran out in 21 tricks. Your team took 45 points in tricks and 30 from the kitty.
+Most of the steps use this round, which this site's engine dealt and played. The positions marked "another round" are extra practice. Some leads were pairs or throws, so the 25 cards ran out in 21 tricks. Your team took 45 points in tricks and 30 from the kitty.
 
 ```cards
 kind: fullhand

@@ -46,9 +46,11 @@ describe("a step of How to play", () => {
   it("scores as the score calculator does, for every total", () => {
     for (let p = 0; p <= 200; p += 5) {
       const r = score({ trickPoints: p, attackersWonLast: false, kittyPoints: 0, leadCards: 1, leadLargest: 1, variant: "site", banker: 0, levels: ["2", "2"] });
-      const said = outcome(p, "en");
-      expect(said.startsWith(r.winner === "attackers" ? "The attackers win" : "The defenders win"), String(p)).toBe(true);
-      expect(Number(/up (\d)/.exec(said)?.[1] ?? 0), String(p)).toBe(r.levelsGained);
+      for (const [lang, attackers, defenders] of [["en", "The attackers win", "The defenders win"], ["zh", "闲家上台", "庄家方赢"], ["hant", "閒家上台", "莊家方贏"]] as const) {
+        const said = outcome(p, lang);
+        expect(said.startsWith(r.winner === "attackers" ? attackers : defenders), `${lang} ${p}`).toBe(true);
+        expect(Number(/(?:up|升) (\d)/.exec(said)?.[1] ?? 0), `${lang} ${p}`).toBe(r.levelsGained);
+      }
     }
     expect(scoreRows("en").map(([range]) => range)).toEqual(["0", "5 to 35", "40 to 75", "80 to 115", "120 to 155", "160 to 195", "200"]);
   });

@@ -99,8 +99,10 @@ function Standings({ bots }: { bots: Standing[] }) {
     <tbody>{bots.map(bot => <tr key={bot.id}>
       <td><Rank bot={bot} /></td>
       <th scope="row">
-        <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
-        {bot.provisional && <span className="lb-new">{t("watch.newBot")}</span>}
+        <span className="bot-name">
+          <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
+          {bot.provisional && <span className="lb-new">{t("watch.newBot")}</span>}
+        </span>
         <HouseNote id={bot.id} />
       </th>
       <td><Rating bot={bot} /></td>

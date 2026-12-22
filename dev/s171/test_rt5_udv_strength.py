@@ -500,7 +500,8 @@ def test_direct_play_rejects_model_drift_before_recording(seat, wrong):
     assert strength._play_models(sides, ("sync", "async")) is None
     evidence = strength.RoundEvidence(play_models=models)
     evidence.bury = {}
-    decision = {"played": ["SA"], "worlds": 64, "belief_fallback": False, "model_ids": expected["lead"].copy()}
+    decision = {"played": ["SA"], "worlds": 64, "belief_fallback": False, "model_ids": expected["lead"].copy(),
+                "schema": "pv-search-decision-v1", "work_complete": True}
     bot = SimpleNamespace(last_decision_record=decision)
     room = SimpleNamespace(bot=bot, round=None, log_event=lambda kind, **fields: evidence.event(kind, fields, bot))
     strength.room.srv._log_play(room, seat, ["SA"], True, None)
@@ -511,3 +512,25 @@ def test_direct_play_rejects_model_drift_before_recording(seat, wrong):
     with pytest.raises(ValueError, match="direct room play model mismatch"):
         strength.room.srv._log_play(room, seat, ["SA"], True, None)
     assert len(evidence.plays) == 1
+
+
+@pytest.mark.parametrize("change", [
+    {"work_complete": None}, {"work_complete": 1}, {"work_complete": False},
+    {"schema": "unknown"}, {"schema": "pv-search-fallback-v1"}, {"worlds": 64.0},
+])
+def test_direct_play_requires_explicit_search_completion(change):
+    from types import SimpleNamespace
+
+    models = packet.releases.expected_model_ids(packet.releases.load(57))["lead"]
+    evidence = strength.RoundEvidence(play_models=models)
+    evidence.bury = {}
+    decision = {"played": ["SA"], "worlds": 64, "belief_fallback": False, "model_ids": models,
+                "schema": "pv-search-decision-v1", "work_complete": True}
+    decision.update(change)
+    if decision["work_complete"] is None:
+        del decision["work_complete"]
+    bot = SimpleNamespace(last_decision_record=decision)
+    room = SimpleNamespace(bot=bot, round=None, log_event=lambda kind, **fields: evidence.event(kind, fields, bot))
+    with pytest.raises(ValueError, match="direct room play receipt"):
+        strength.room.srv._log_play(room, 0, ["SA"], True, None)
+    assert not evidence.plays

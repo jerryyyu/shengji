@@ -13,6 +13,7 @@ import numpy as np
 import fly_declare_timing as room
 import rt5_udv_room as timing
 import rt5_udv_student_room as student
+from shengji.train.pv_search_policy import FALLBACK_SCHEMA, RECORD_SCHEMA
 from shengji.train.seed_clearance import key_for_seed
 
 def build_sides(directories, pair, *, include_full_w64=False):
@@ -55,6 +56,18 @@ def _validate_direct_clock(attempt: dict[str, object]) -> None:
         raise ValueError("uncommitted final declaration")
 
 
+def _check_direct_play(decision: dict[str, Any], models: dict[str, str]) -> None:
+    if decision.get("model_ids") != models:
+        raise ValueError("direct room play model mismatch")
+    # The tape drops the schema and completion flag, so validate both before projecting the decision.
+    schema, complete = decision.get("schema"), decision.get("work_complete")
+    if schema == FALLBACK_SCHEMA and complete is False:
+        return
+    worlds = decision.get("worlds")
+    if schema != RECORD_SCHEMA or complete is not True or type(worlds) is not int or worlds != 64:
+        raise ValueError("invalid direct room play receipt")
+
+
 class RoundEvidence:
     def __init__(self, *, smoke: bool = False, play_models: dict[str, str] | None = None) -> None:
         self.play_models = play_models
@@ -74,8 +87,8 @@ class RoundEvidence:
             if self.bury is None or self.outcome is not None or not isinstance(decision, dict):
                 raise ValueError("unexpected or unaccounted play in strength room")
             # Both seats must use the same play stack even when declaration differs.
-            if self.play_models is not None and decision.get("model_ids") != self.play_models:
-                raise ValueError("direct room play model mismatch")
+            if self.play_models is not None:
+                _check_direct_play(decision, self.play_models)
             play = dict(
                 seat=fields["seat"], cards=fields["cards"], worlds=decision.get("worlds"),
                 fallback=decision.get("schema") in room.dev.duel.FALLBACK_SCHEMAS

@@ -400,8 +400,8 @@ def test_direct_verdict_uses_strict_one_sided_bound():
 
 def test_smoke_plan_requires_the_full_distinct_workload():
     plan = {
-        "direct_release": 57, "seed0": 3217010000, "deals": 16, "workers": 16,
-        "window": "s217-c2-3217010000", "shards": [1] * 16, "deal_delay_seconds": 0.2,
+        "direct_release": 57, "seed0": 3217020000, "deals": 16, "workers": 16,
+        "window": "s217-c2-3217020000", "shards": [1] * 16, "deal_delay_seconds": 0.2,
     }
     packet._validate_smoke_plan(plan)
     for change in (
@@ -421,7 +421,7 @@ def test_direct_screen_matches_registered_window_and_smoke_load():
     assert packet._validate_mode(plan) is False
     for change in (
         {"workers": 4}, {"workers": 17}, {"workers": 16.0}, {"shards": [3920]}, {"shards": None},
-        {"seed0": 3217010000}, {"window": "s217-c2-3217010000"}, {"deal_delay_seconds": 0.05},
+        {"seed0": 3217020000}, {"window": "s217-c2-3217020000"}, {"deal_delay_seconds": 0.05},
     ):
         with pytest.raises(ValueError, match="registered screen"):
             packet._validate_mode({**plan, **change})

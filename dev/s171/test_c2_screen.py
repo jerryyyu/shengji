@@ -10,7 +10,7 @@ import pytest
 
 @pytest.fixture
 def smoke(tmp_path, monkeypatch):
-    root = tmp_path / "codex-s217-smoke-v2"
+    root = tmp_path / "codex-s217-smoke-v3"
     root.mkdir()
     monkeypatch.setattr(lane.smoke, "ROOT", root)
     return root
@@ -58,7 +58,7 @@ def publish(root, *, side="def", change=None, reader="codex", drift=None):
     sides = lane.packet.strength.room.dev.readout.SIDES
     result = lane.packet.strength._smoke_report(
         {team: Counter(played_turns=32, bury_belief_observed=16) for team in sides},
-        {team: [1.5] * 32 for team in sides},
+        {team: [1.75] * 32 for team in sides},
         [50] * 32,
     )
     result["work"][side].update(change or {})
@@ -79,7 +79,7 @@ def publish(root, *, side="def", change=None, reader="codex", drift=None):
         {"bury_belief_observed": 17},
         {"bury_belief_observed": True},
         {"belief_observed": 31},
-        {"play_elapsed_s": {"max": 1.500001, "p999": 1}},
+        {"play_elapsed_s": {"max": 1.750001, "p999": 1}},
     ],
 )
 def test_stop_before_any_capture(smoke, side, change, monkeypatch):
@@ -311,3 +311,16 @@ def test_smoke_reservation_must_match_both_review_and_disk(smoke):
     (smoke / "reservation.json").write_text("{}")
     with pytest.raises(ValueError):
         lane.require_smoke(receipt, pin)
+
+
+def test_completed_smoke_cannot_qualify_fresh_window(smoke):
+    old = smoke.with_name("codex-s217-smoke-v2")
+    old.mkdir()
+    (old / "attempt").mkdir()
+    lane.smoke.guard(smoke)
+    receipt = publish(smoke, drift={"root": str(old), "window": "s217-c2-3217010000", "seed0": 3217010000})
+    with pytest.raises(ValueError, match="workload or source"):
+        lane.require_smoke(receipt, plan_pin(smoke))
+    (old / "READOUT.HOLD").touch()
+    with pytest.raises(RuntimeError, match="held"):
+        lane.smoke.guard(smoke)

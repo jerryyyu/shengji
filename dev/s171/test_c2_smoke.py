@@ -64,18 +64,19 @@ def test_queue_tied_to_exact_first_entry(tmp_path):
 
 
 @pytest.mark.parametrize("host, alias", [("ultra", False), ("mini", False), ("ultra", True)])
-def test_smoke_requires_prior_retirement(tmp_path, host, alias):
+@pytest.mark.parametrize("name", ["codex-s217-smoke-v1", "codex-s217-smoke-v2"])
+def test_smoke_requires_prior_retirement(tmp_path, host, alias, name):
     path = tmp_path / "queue.json"
     launch = lane.TREE / "dev/s171/c2_smoke.sh"
     current = {"id": lane.ROOT.name, "state": "released", "sha": "exact", "launcher": str(launch)}
     prior = {
-        "id": "other" if alias else "codex-s217-smoke-v1",
+        "id": "other" if alias else name,
         "state": "prepared",
         "blocked_on": "pending retirement",
         "filler": alias,
     }
     if alias:
-        prior["launcher"] = str(lane.ROOT.parent / "codex-s217-smoke-v1/source/dev/s171/c2_smoke.sh")
+        prior["launcher"] = str(lane.ROOT.parent / name / "source/dev/s171/c2_smoke.sh")
     hosts = {"ultra": [current], "mini": []}
     hosts[host].append(prior)
     path.write_text(json.dumps({"hosts": hosts}))

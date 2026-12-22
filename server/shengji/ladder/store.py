@@ -247,6 +247,7 @@ class LadderStore:
         self._path = Path(path) if path is not None else None
         self._clock = clock
         self._ready = False
+        self._exposure = exposure.Live()
         self._lock = threading.Lock()
 
     def _now(self) -> int:
@@ -723,16 +724,14 @@ class LadderStore:
     # --------------------------------------------------------- ratings
     def rated_exposure(self, bot_id: str) -> tuple[int, int]:
         """Count eligible rounds without loading round payloads."""
-        played = 0
-        partners: set[str] = set()
         with closing(self._open()) as conn:
-            for gid, seats, stop in _rated_games(conn, bot_id):
-                n = exposure.count(conn, gid, stop)
-                played += n
-                if n:
-                    partners.update(seats[(i + 2) % 4] for i, seat in enumerate(seats) if seat == bot_id)
-        partners.discard(bot_id)
-        return played, len(partners)
+            rounds, partners = exposure.tally(conn, _rated_games(conn, bot_id)).get(bot_id, exposure.NONE)
+        return rounds, len(partners)
+
+    def live_exposure(self) -> dict[str, tuple[int, int]]:
+        """``rated_exposure`` of every bot, plus the rounds of running games."""
+        with closing(self._open()) as conn:
+            return self._exposure.read(conn, _rated_games)
 
     def rated_rounds(self) -> list[tuple[list[str], RoundRow]]:
         """All four seats count until the first forfeit round."""

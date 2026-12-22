@@ -644,6 +644,29 @@ def _declares_only_when_asked(seat, view):
     return seeded_policy(seat, view)
 
 
+@pytest.mark.parametrize("bot", [_Absent, _OffMenu])
+def test_house_fallback_excludes_live_rounds_before_game_end(tmp_path, monkeypatch, bot):
+    from tests.ladder_table_helpers import _new, _play_out
+    table, clock = _new(tmp_path, remote=(1,), house={s: bot() for s in (0, 2, 3)},
+                        config=TableConfig(start_level="K"))
+    store = table._rt.store
+    record = store.record_round
+    seen = []
+
+    def observe(row):
+        record(row)
+        if table.house_fallbacks:
+            profile = routes._profile(store, "b_r1", None, house=("h_random",))
+            seen.append((profile["standing"], profile["rounds"], profile["partners"]))
+
+    monkeypatch.setattr(store, "record_round", observe)
+    asyncio.run(_play_out(table, clock))
+    assert seen and all(snapshot == (None, 0, 0) for snapshot in seen)
+    assert store.live_exposure() == {}
+    game = store.game(table.game_id)
+    assert game is not None and game.rated is False
+
+
 def test_a_refused_house_answer_is_a_fallback_through_replay_and_unrates_the_game(tmp_path):
     from tests.ladder_table_helpers import _new, _play_out, _resume
     table, clock = _new(tmp_path, remote=(1,), house={0: _Absent(), 2: RandomBot(), 3: RandomBot()},

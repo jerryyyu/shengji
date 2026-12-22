@@ -48,6 +48,7 @@ import { atRest } from "./atRest";
 import { useCue, useFlairLayer } from "./flairHooks";
 import type { FlairLayer, Tag } from "./flairLayer";
 import type { Beat, Facing, TableMove } from "./beats";
+import { NOT_FELT, PANELS, framed, framedPoint } from "./feltTap";
 import { HAND_LIFT, LIFT, clear, figureBox, nearest, nearestClear, nextSpot, pathClear, TAPPED_HIGH, TAPPED_WIDE, zoneAround, zonesFor } from "./seatZones";
 import type { Layout, Rect, SeatPos, Spot, Zone } from "./seatZones";
 import { useT } from "../i18n";
@@ -250,24 +251,8 @@ const OBSTACLES = ".trick-play, .trick-tag, .you-row .btn, .action-bar .btn, .ac
 /** Of those, what stays put while a hand is dealt: your name pill and your row's controls (Declare and its options among them). */
 const FIXED = ".you-tagline, .you-row .btn, .action-bar .btn, .action-bar > *, .timer-ring";
 const OVERLAYS = ".hud-group, .hud .chip, .hud button, .hud-menu, .chat-launch, .chat-panel, .chat-bubble, .away-pill";
-/** An open panel: while one is up a tap on the felt is not for your companion. */
-export const PANELS = ".hud-menu, .last-trick-panel, .chat-panel";
 /** The room kept from the screen's safe-area edges (a notch, the Dynamic Island), in px. */
 const SAFE_MARGIN = 4;
-
-/** A box as the screen has it, in the table's own frame: a portrait phone
- *  draws the table turned a quarter turn clockwise (`.app.rotated`), so a
- *  screen box there is turned back. */
-export function framed(el: Element, b: { left: number; top: number; width: number; height: number }): Rect {
-  if (!el.closest(".app.rotated")) return { x: b.left, y: b.top, w: b.width, h: b.height };
-  const W = window.innerWidth;
-  return { x: b.top, y: W - (b.left + b.width), w: b.height, h: b.width };
-}
-
-/** A tap's point in the table's own frame. */
-export function framedPoint(el: Element, x: number, y: number): Spot {
-  return el.closest(".app.rotated") ? { x: y, y: window.innerWidth - x } : { x, y };
-}
 
 /** Where each side seat's played cards and their label have landed at this
  *  felt size, kept as one box per seat: no figure stands there, so the left
@@ -1220,11 +1205,7 @@ export function useLevelUps(state: GameState, size: { base: number; max: number 
   return { levels, ups, done };
 }
 
-/** What a tap on the felt is not: a card, a played trick, a seat, a
- *  control, a panel, or a companion. */
 const noUp = () => {};
-export const NOT_FELT = "button, a, input, textarea, select, label, [role='button'], [role='switch'], .card, .hand, .hand-line, "
-  + ".trick-play, .opponent, .hud, .you-row, .action-bar, .deal-deck, .chat-panel, .modal, .panel, .last-trick-panel, .tc-walk";
 
 /** `watch`: the watch screen's table, where the bottom seat is the player
  *  whose tab is selected, not you: no seat is tagged "You" and a seat whose

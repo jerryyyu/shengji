@@ -6,13 +6,14 @@ import type { Act, Cue, Place, Pose, Row, Widget } from "./types";
 
 /** An act's rows for one part as keyframes: held before the first and after the last. */
 export function keyframes(rows: readonly Row[], ms: number, ease = "ease-in-out"): Keyframe[] {
-  const first = rows[0];
-  const last = rows[rows.length - 1];
-  const all = [...(first[0] > 0 ? [[0, first[1], first[2]] as Row] : []), ...rows,
-    ...(last[0] < ms ? [[ms, last[1], last[2]] as Row] : [])];
+  const [, fromTransform, fromOpacity] = rows[0];
+  const [until, toTransform, toOpacity] = rows[rows.length - 1];
+  const all: Row[] = [...rows];
+  if (rows[0][0] > 0) all.unshift([0, fromTransform, fromOpacity]);
+  if (until < ms) all.push([ms, toTransform, toOpacity]);
   return all.map(([at, transform, opacity]) => ({
     offset: Math.min(1, at / ms), easing: ease,
-    ...(transform === null ? {} : { transform }), ...(opacity === null || opacity === undefined ? {} : { opacity }),
+    ...(transform === null ? {} : { transform }), ...(typeof opacity === "number" ? { opacity } : {}),
   }));
 }
 
@@ -67,19 +68,24 @@ export class WidgetRunner {
   }
 
   private play(act: Act): void {
-    const still = prefersReducedMotion();
     this.playing = true;
     const rest = this.widget.states[this.state].pose;
-    this.pose(still && act.still ? act.still.pose : rest);
-    const ms = still ? act.still?.ms ?? 0 : act.ms;
-    if (!still) {
-      const place = this.place();
-      for (const [id, rows] of Object.entries(act.rows)) {
-        const el = this.part(id);
-        if (!el || typeof el.animate !== "function") continue;
-        this.running.push(el.animate(keyframes(typeof rows === "function" ? rows(place) : rows, act.ms, act.ease), act.ms));
-      }
+    if (prefersReducedMotion()) {
+      this.pose(act.still?.pose ?? rest);
+      this.endAfter(act.still?.ms ?? 0);
+      return;
     }
+    this.pose(rest);
+    const place = this.place();
+    for (const [id, rows] of Object.entries(act.rows)) {
+      const list = typeof rows === "function" ? rows(place) : rows;
+      const move = this.part(id)?.animate?.(keyframes(list, act.ms, act.ease), act.ms);
+      if (move) this.running.push(move);
+    }
+    this.endAfter(act.ms);
+  }
+
+  private endAfter(ms: number): void {
     if (ms === 0) this.end();
     else this.timer = setTimeout(() => this.end(), ms);
   }

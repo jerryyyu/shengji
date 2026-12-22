@@ -4,7 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameState } from "../protocol";
-import TableBoard, { cueOf, widgetsOn } from "./TableBoard";
+import TableBoard from "./TableBoard";
+import { cueOf, widgetsOn } from "./moments";
 import { parseBoard } from "./registry";
 import { boardProps } from "./tokens";
 
@@ -52,10 +53,12 @@ describe("a tap on the felt", () => {
   let host: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
   const rect = (x: number, y: number, w: number, h: number) => ({ left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, x, y }) as DOMRect;
+  const RECTS: [string, [number, number, number, number]][] = [
+    ['[data-slot="R"]', [715, 60, 52, 52]], ['[data-slot="E"]', [630, 0, 40, 44]], [".felt", [0, 0, 844, 390]]];
   beforeEach(() => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      return this.matches('[data-slot="R"]') ? rect(715, 60, 52, 52) : this.matches('[data-slot="E"]') ? rect(630, 0, 40, 44)
-        : this.matches(".felt") ? rect(0, 0, 844, 390) : rect(0, 0, 0, 0);
+      const found = RECTS.find(([sel]) => this.matches(sel));
+      return found ? rect(...found[1]) : rect(0, 0, 0, 0);
     });
     for (const [name, v] of [["offsetWidth", 844], ["offsetHeight", 390]] as const) {
       vi.spyOn(HTMLElement.prototype, name, "get").mockReturnValue(v);

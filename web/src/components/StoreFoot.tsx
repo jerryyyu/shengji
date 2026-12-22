@@ -3,6 +3,7 @@ import { useAuth } from "../auth";
 import { refreshAccount } from "../companion/writes";
 import { guestName } from "../guestName";
 import { useT } from "../i18n";
+import type { MessageKey } from "../i18n";
 import { buy, clearDelivery, isPayerToken, refusalMessage, restorePurchases, useDelivery, useSignInFirst } from "../store/shop";
 import type { ShopState } from "../store/shop";
 
@@ -39,6 +40,12 @@ export function RestoreRow({ onStatus }: { onStatus: (s: string) => void }) {
   );
 }
 
+/** What a received purchase's outcome says, if anything. */
+function deliveryLine(delivery: ReturnType<typeof useDelivery>): MessageKey | null {
+  if (!delivery) return null;
+  return delivery.state === "received" ? "home.shopReceived" : refusalMessage(delivery.err, "buy");
+}
+
 /** What the stage's one status line says of buying `product` (undefined
  *  while nothing on sale is on the stage), and whether Buy is taken away.
  *  Buy's answer belongs to the product it was for, so a late one never
@@ -57,10 +64,9 @@ export function useBuyLine(product: string | null | undefined, owned: boolean): 
       guestName.open("shop");
     }
   }, [delivery, product]);
-  const said = product && !owned && delivery
-    ? (delivery.state === "received" ? "home.shopReceived" : refusalMessage(delivery.err, "buy"))
-    : null;
-  const mine = product && !owned && bought?.product === product ? bought : null;
+  const selling = !!product && !owned;
+  const said = selling ? deliveryLine(delivery) : null;
+  const mine = selling && bought?.product === product ? bought : null;
   return {
     text: said ? t(said) : mine?.text ?? "",
     hidden: !!mine?.hide || said === "home.shopReceived" || said === "home.shopHeldByOther",

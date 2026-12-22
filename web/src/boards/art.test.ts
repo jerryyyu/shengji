@@ -17,31 +17,32 @@ const flat = (parts: readonly Part[]): Part[] => parts.flatMap((p) => [p, ...fla
 const sources = (a: BoardArt) => [...a.still.map((s) => s.src),
   ...a.widgets.flatMap((w) => [w.still, ...flat(w.parts).map((p) => p.src)])].filter((s) => s !== undefined);
 
+/** What is wrong with one part's rows in an act `ms` long. */
+function rowProblems(rows: readonly Row[], ms: number): string[] {
+  const late = rows.some(([at], i) => at < 0 || at > ms || (i > 0 && at < rows[i - 1][0]));
+  const odd = rows.map(([, t]) => t).filter((t) => t !== null && !TRANSFORM.test(t));
+  return [...(rows.length ? [] : ["no rows"]), ...(late ? ["times out of order"] : []), ...odd.map((t) => `transform ${t}`)];
+}
+
 function widgetProblems(w: Widget): string[] {
-  const out: string[] = [];
-  const parts = flat(w.parts);
-  const ids = parts.map((p) => p.id);
-  const known = (where: string, list: string[]) => list.filter((id) => !ids.includes(id)).forEach((id) => out.push(`${where}: no part ${id}`));
-  if (new Set(ids).size !== ids.length) out.push("two parts share an id");
-  if (ids.length > MAX_PARTS) out.push(`${ids.length} parts`);
-  if (ids.includes("slot")) out.push("a part named slot");
-  if (!w.states[w.start]) out.push(`starts in ${w.start}, no such state`);
-  if (!Object.values(w.states).every((s) => s.on.tap)) out.push("a state a tap does nothing in");
-  for (const [name, s] of Object.entries(w.states)) {
-    known(`state ${name}`, Object.keys(s.pose));
-    for (const step of Object.values(s.on)) if (!w.acts[step.act] || !w.states[step.to]) out.push(`${name}: ${step.act} to ${step.to}`);
-  }
-  for (const [name, a] of Object.entries(w.acts)) {
-    if (!(a.ms > 0 && a.ms <= MAX_MS)) out.push(`${name} runs ${a.ms} ms`);
-    known(`act ${name}`, [...Object.keys(a.rows), ...Object.keys(a.still?.pose ?? {})]);
-    for (const [id, rows] of Object.entries(a.rows)) {
-      const list: readonly Row[] = typeof rows === "function" ? rows(PLACE) : rows;
-      if (!list.length) out.push(`${name}/${id}: no rows`);
-      if (list.some(([ms], i) => ms < 0 || ms > a.ms || (i > 0 && ms < list[i - 1][0]))) out.push(`${name}/${id}: times out of order`);
-      for (const [, t] of list) if (t !== null && !TRANSFORM.test(t)) out.push(`${name}/${id}: ${t}`);
-    }
-  }
-  return out;
+  const ids = flat(w.parts).map((p) => p.id);
+  const acts = Object.entries(w.acts);
+  const steps = Object.values(w.states).flatMap((s) => Object.values(s.on));
+  const named = [...Object.values(w.states).flatMap((s) => Object.keys(s.pose)),
+    ...acts.flatMap(([, a]) => [...Object.keys(a.rows), ...Object.keys(a.still?.pose ?? {})])];
+  const rules: [string, boolean][] = [
+    ["two parts share an id", new Set(ids).size !== ids.length],
+    [`${ids.length} parts`, ids.length > MAX_PARTS],
+    ["a part named slot", ids.includes("slot")],
+    [`starts in ${w.start}, no such state`, !(w.start in w.states)],
+    ["a state a tap does nothing in", Object.values(w.states).some((s) => !s.on.tap)],
+    ["a step to an act or a state it does not have", steps.some((s) => !(s.act in w.acts) || !(s.to in w.states))],
+    ["a pose or act of a part it does not have", named.some((id) => !ids.includes(id))],
+    ["an act too long", acts.some(([, a]) => !(a.ms > 0 && a.ms <= MAX_MS))],
+  ];
+  return [...rules.filter(([, bad]) => bad).map(([why]) => why),
+    ...acts.flatMap(([name, a]) => Object.entries(a.rows).flatMap(([id, rows]) =>
+      rowProblems(typeof rows === "function" ? rows(PLACE) : rows, a.ms).map((p) => `${name}/${id}: ${p}`)))];
 }
 
 describe.each(BOARDS.filter((b) => b.drawn.kind === "art"))("$id's art", ({ drawn }) => {

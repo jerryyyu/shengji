@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { AuthUser } from "../auth";
-import { BoardStage, BoardStrip, nameOf } from "../boards/BoardStage";
+import { BoardStage, BoardStrip } from "../boards/BoardStage";
 import type { BoardView } from "../boards/BoardStage";
+import { nameOf } from "../boards/names";
 import { BOARDS, productOf } from "../boards/registry";
 import type { TableBoard } from "../boards/registry";
 import { useBoard } from "../boards/use";
@@ -31,6 +32,49 @@ function BoardTile({ board, price, dim, worn, selected, arrive, onOpen, onArrive
   );
 }
 
+/** Every board as this viewer may have it: `yours` (the one in use first),
+ *  `forSale`, with StoreKit's price, and `soon`, everything else. */
+function shelves(inUse: TableBoard, products: readonly string[], shop: ShopState) {
+  const owns = (b: TableBoard) => b.sale === "free" || products.some((p) => p === productOf(b));
+  const priceOf = (b: TableBoard) => (shop.shown && !owns(b) ? shop.prices[productOf(b) ?? ""] : undefined);
+  return {
+    priceOf,
+    yours: BOARDS.filter(owns).sort((a, b) => Number(b === inUse) - Number(a === inUse)),
+    forSale: BOARDS.filter(priceOf),
+    soon: BOARDS.filter((b) => !owns(b) && !priceOf(b)),
+  };
+}
+
+/** The status line and the one button of the board on the stage: Use, In
+ *  use or Sign in to use for one owned, Buy for one on sale, and for one
+ *  coming its name and Coming soon alone. */
+function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
+  board: TableBoard; shelf: ReturnType<typeof shelves>; user: AuthUser | null; shop: ShopState; inUse: boolean;
+  onOwned: () => void; onUsed: () => void;
+}) {
+  const t = useT();
+  const name = nameOf(board.names);
+  const product = shelf.forSale.includes(board) ? productOf(board) : null;
+  const line = useBuyLine(product, false);
+  const use = () => {
+    onUsed();
+    putBoard(board.id).then((ok) => { if (ok) telemetry.tap("board_use"); }, (err: unknown) => {
+      showToast(err instanceof Error ? err.message : String(err));
+    });
+  };
+  const soon = shelf.soon.includes(board);
+  const mine = inUse ? "equipped" : "owned";
+  return (
+    <>
+      <p className="coll-status" role="status">
+        {soon ? t("home.statusLine", { name, how: t("home.comingSoon") }) : line.text || name}
+      </p>
+      {shelf.yours.includes(board) ? <UseButton ownership={user ? mine : "guest"} onUse={use} /> : null}
+      {product && !line.hidden ? <BuyFoot product={product} shop={shop} onStatus={line.say} onOwned={onOwned} /> : null}
+    </>
+  );
+}
+
 /** The Collection's boards, laid out as its companions are: the selected
  *  board on the stage, its one status line and one button, then Yours, the
  *  ones on sale and the ones coming. A board that StoreKit did not price, or
@@ -46,42 +90,25 @@ export default function BoardsSection({ user, shop, onPick }: {
   const [picked, setPicked] = useState<TableBoard | null>(null);
   const [view, setView] = useState<BoardView>("table");
   const [arrived, setArrived] = useState<string | null>(null);
-  const owns = (b: TableBoard) => b.sale === "free" || (user?.products ?? []).some((p) => p === productOf(b));
-  const priceOf = (b: TableBoard): string | undefined => {
-    const product = productOf(b);
-    return product && shop.shown && !owns(b) ? shop.prices[product] : undefined;
-  };
   const board = picked ?? inUse;
-  const product = productOf(board);
-  const owned = owns(board);
-  const onSale = !!priceOf(board);
-  const buyLine = useBuyLine(onSale ? product : undefined, owned);
+  const shelf = shelves(inUse, user?.products ?? [], shop);
 
   const select = (b: TableBoard) => {
     telemetry.tap("board_tile");
-    buyLine.clear();
     setPicked(b);
     onPick();
   };
-  const use = () => {
-    setPicked(null);
-    putBoard(board.id).then((ok) => { if (ok) telemetry.tap("board_use"); }, (err: unknown) => {
-      showToast(err instanceof Error ? err.message : String(err));
-    });
-  };
-  const button = owned ? (
-    <UseButton ownership={!user ? "guest" : board === inUse ? "equipped" : "owned"} onUse={use} />
-  ) : onSale && product && !buyLine.hidden ? (
-    <BuyFoot product={product} shop={shop} onStatus={buyLine.say} onOwned={() => setArrived(board.id)} />
-  ) : null;
-
-  const yours = BOARDS.filter(owns).sort((a, b) => Number(b === inUse) - Number(a === inUse));
-  const forSale = BOARDS.filter(priceOf);
-  const soon = BOARDS.filter((b) => !owns(b) && !priceOf(b));
-  const tile = (b: TableBoard) => (
-    <BoardTile key={b.id} board={b} price={priceOf(b)} dim={!owns(b) && !priceOf(b)} worn={b === inUse} selected={b === board}
-               arrive={arrived === b.id} onArrived={() => setArrived(null)} onOpen={() => select(b)} />
-  );
+  const row = (title: string, className: string, boards: readonly TableBoard[]) => (boards.length === 0 ? null : (
+    <>
+      <h2 className="coll-section">{title}</h2>
+      <div className={`coll-grid ${className}`}>
+        {boards.map((b) => (
+          <BoardTile key={b.id} board={b} price={shelf.priceOf(b)} dim={boards === shelf.soon} worn={b === inUse} selected={b === board}
+                     arrive={arrived === b.id} onArrived={() => setArrived(null)} onOpen={() => select(b)} />
+        ))}
+      </div>
+    </>
+  ));
   return (
     <>
       <div className="coll-stage-host">
@@ -91,24 +118,11 @@ export default function BoardsSection({ user, shop, onPick }: {
         </div>
         <BoardStage key={board.id} board={board} view={view} />
       </div>
-      <p className="coll-status" role="status">
-        {buyLine.text || (owned || onSale ? nameOf(board.names) : t("home.statusLine", { name: nameOf(board.names), how: t("home.comingSoon") }))}
-      </p>
-      {button}
-      <h2 className="coll-section">{t("home.yours")}</h2>
-      <div className="coll-grid coll-yours">{yours.map(tile)}</div>
-      {forSale.length > 0 ? (
-        <>
-          <h2 className="coll-section">{t("home.moreBoards")}</h2>
-          <div className="coll-grid coll-more">{forSale.map(tile)}</div>
-        </>
-      ) : null}
-      {soon.length > 0 ? (
-        <>
-          <h2 className="coll-section">{t("home.comingSoon")}</h2>
-          <div className="coll-grid coll-soon">{soon.map(tile)}</div>
-        </>
-      ) : null}
+      <BoardFoot key={board.id} board={board} shelf={shelf} user={user} shop={shop} inUse={board === inUse}
+                 onOwned={() => setArrived(board.id)} onUsed={() => setPicked(null)} />
+      {row(t("home.yours"), "coll-yours", shelf.yours)}
+      {row(t("home.moreBoards"), "coll-more", shelf.forSale)}
+      {row(t("home.comingSoon"), "coll-soon", shelf.soon)}
     </>
   );
 }

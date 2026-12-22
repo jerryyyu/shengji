@@ -2,16 +2,16 @@
 // small, with nobody at it. The stage shows the whole table or its upper
 // right corner, where every widget answers a tap, on any board shown.
 import { useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode, Ref } from "react";
-import { locale } from "../i18n";
-import { BoardArt, useArt } from "./BoardArt";
+import type { ReactNode, Ref } from "react";
+import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
+import { nameOf } from "./names";
 import type { TableBoard } from "./registry";
 import { FRAME, SLOTS } from "./slots";
 import { boardProps } from "./tokens";
-import type { Names } from "./types";
-
-export const nameOf = (n: Names): string => ({ en: n.en, "zh-Hans": n.zh, "zh-Hant": n.hant })[locale()];
+import type { VarStyle } from "./tokens";
+import type { Box, Widget } from "./types";
+import { useArt } from "./useArt";
 
 /** The frame's safe areas, a phone's held sideways. */
 const SAFE = 47;
@@ -30,18 +30,17 @@ function Frame({ board, k, x = 0, y = 0, handle, children }: {
   const art = useArt(board);
   const felt = useRef<HTMLDivElement>(null);
   const { style, ...props } = boardProps(board);
+  const framed: VarStyle = { ...style, "--safe-l": `${SAFE}px`, "--safe-r": `${SAFE}px`, transform: `scale(${k}) translate(${-x}px, ${-y}px)` };
+  const boxOf = (el: Element | null): Box => {
+    const f = felt.current?.getBoundingClientRect();
+    const b = el?.getBoundingClientRect();
+    return f && b ? [(b.left - f.left) / k, (b.top - f.top) / k, b.width / k, b.height / k] : [0, 0, 0, 0];
+  };
   return (
-    <div className="board-frame" {...props}
-         style={{ ...style, "--safe-l": `${SAFE}px`, "--safe-r": `${SAFE}px`, transform: `scale(${k}) translate(${-x}px, ${-y}px)` } as CSSProperties}>
+    <div className="board-frame" {...props} style={framed}>
       <div className="felt" ref={felt}>
         {board.drawn.kind === "undrawn" ? null : <div className="table-emblem" aria-hidden="true">升级</div>}
-        {art ? (
-          <BoardArt art={art} u={1} handle={handle ?? null} boxOf={(el) => {
-            const f = felt.current!.getBoundingClientRect();
-            const b = el.getBoundingClientRect();
-            return [(b.left - f.left) / k, (b.top - f.top) / k, b.width / k, b.height / k];
-          }} />
-        ) : null}
+        {art ? <BoardArt art={art} u={1} handle={handle ?? null} boxOf={boxOf} /> : null}
         {children}
       </div>
     </div>
@@ -51,6 +50,17 @@ function Frame({ board, k, x = 0, y = 0, handle, children }: {
 /** A tile's strip of `board`: the middle of the table, still. */
 export function BoardStrip({ board }: { board: TableBoard }) {
   return <span className="board-strip"><Frame board={board} k={0.42} x={FRAME.w / 2} y={150} /></span>;
+}
+
+/** A widget's button on the stage, `k` px to a unit: its touch area, and never under a finger's. */
+function WidgetTap({ widget: { slot, names }, k, onTap }: { widget: Widget; k: number; onTap: () => void }) {
+  const { side, x, y, hit: [hw, hh] } = SLOTS[slot];
+  const width = Math.max(hw, TOUCH / k);
+  const height = Math.max(hh, TOUCH / k);
+  return (
+    <button type="button" className="board-tap" aria-label={nameOf(names)} onClick={onTap}
+            style={{ [side]: SAFE + x - width / 2, top: Math.max(0, y - height / 2), width, height }} />
+  );
 }
 
 /** The selected board in the Collection's stage. */
@@ -71,18 +81,12 @@ export function BoardStage({ board, view }: { board: TableBoard; view: BoardView
   }, []);
   const [x, y, w, h] = WINDOW[view];
   const k = (width || w) / w;
+  const shape: VarStyle = { "--board-window": `${w} / ${h}` };
+  const taps = view === "closeUp" ? art?.widgets ?? [] : [];
   return (
-    <div ref={box} className="coll-felt board-stage" style={{ "--board-window": `${w} / ${h}` } as CSSProperties}>
+    <div ref={box} className="coll-felt board-stage" style={shape}>
       <Frame board={board} k={k} x={x} y={y} handle={widgets}>
-        {view === "closeUp" ? art?.widgets.map(({ slot, names }) => {
-          const { side, x: from, y: mid, hit } = SLOTS[slot];
-          const [bw, bh] = [Math.max(hit[0], TOUCH / k), Math.max(hit[1], TOUCH / k)];
-          return (
-            <button key={slot} type="button" className="board-tap" aria-label={nameOf(names)}
-                    style={{ [side]: SAFE + from - bw / 2, top: Math.max(0, mid - bh / 2), width: bw, height: bh }}
-                    onClick={() => widgets.current?.tap(slot)} />
-          );
-        }) : null}
+        {taps.map((widget) => <WidgetTap key={widget.slot} widget={widget} k={k} onTap={() => widgets.current?.tap(widget.slot)} />)}
       </Frame>
     </div>
   );

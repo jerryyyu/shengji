@@ -5,14 +5,15 @@ The served release and its record are in [DEPLOY.md](../DEPLOY.md#current-produc
 
 ## The production bot
 
-Release 57 is live since; it matched release 56 on every replayed decision ([DEPLOY.md](../DEPLOY.md) holds its section), so
-the measurements below are release 56's.
+**Live: release 57.** It is release 56 without two unused model packages, and it matched release 56 on every replayed
+decision ([DEPLOY.md](../DEPLOY.md) has its section), so the measurements below are release 56's. New duels and screens
+compare against release 57 as served; release 56 is the rollback target.
 
 **Release 56** (since 2026-12-05, Fly v200; [DEPLOY.md](../DEPLOY.md#current-production) has the record
 and rollback). It is release 55 with the RT5 A unified model, retrained on the 500k-round release-55 self-play
 corpus, plus the unified model's value scoring the bury (`ubv`); the declaration is unchanged. It measured
 +0.04745 levels/round [+0.03737, +0.05727] against release 55 as served over 7,840 fresh paired deals (rt5c,
-M5 Ultra). New duels and screens compare against release 56 as served.
+M5 Ultra).
 
 How the bot plays: one unified transformer reads the public history once per decision; that forward gives the
 belief that draws 64 hidden-hand worlds and the prior that admits 8 candidate plays; its readout scores the
@@ -23,7 +24,7 @@ declaration still uses the G3 value model); the heuristic is the anchor and the 
 
 Earlier releases, newest first (full history in [DEPLOY.md](../DEPLOY.md) and [AI_POLICIES.md](../AI_POLICIES.md)):
 
-- **55**: release 54 with the RT4 unified model, retrained on RT2's data mix plus 500k rounds of UT-GEN2 self-play; the rollback target.
+- **55**: release 54 with the RT4 unified model, retrained on RT2's data mix plus 500k rounds of UT-GEN2 self-play.
 - **54**: release 53 with the bury budget at 3 s.
 - **53**: the all-data unified model in four slots of release 52's search (belief, root prior, leaf values, replies), on a fast readout path.
 - **52**: release 51 plus the combo51 search rules (elt, elm, els1600, wht, rcec).
@@ -127,7 +128,7 @@ Open work: the board issue (see AGENTS.md) and [RL_PLAN.md](../RL_PLAN.md#planne
 
 <img src="visuals/how-a-change-ships.svg" alt="How a change ships: idea, DEV test with a predeclared bar, screen duel of 3,920 seat-swapped deals, confirmation duel of 7,840 fresh deals, latency gate on one core, reviewed release PR with green CI, deploy on Jerry&#39;s word, Fly check. Inside one duel, the candidate plays the served release head to head, each deal twice with the seats swapped; example cbaC, a confirmation of the release-50 candidate: +0.0618 [+0.0507, +0.0729] levels per round vs release 49 as served, CONFIRMED because the mean is at least +0.005 and the 95% lower bound is above zero." width="100%">
 
-Screens and confirmations are paired, seat-swapped head-to-head duels against the served release (release 56):
+Screens and confirmations are paired, seat-swapped head-to-head duels against the served release (release 57):
 each deal is played twice with the seats swapped, and the read is signed levels per round with a deal bootstrap.
 A screen of 3,920 deals passes when the mean is at least +0.005 and the one-sided 80% lower bound is above zero; a
 screen pass earns a 7,840-deal fresh-seed confirmation (mean at least +0.005, 95% lower bound above zero) or a

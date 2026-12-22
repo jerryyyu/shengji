@@ -35,8 +35,8 @@ Open http://localhost:8000, create a room and add three bots. For frontend work,
 ## Tests
 
 ```bash
-cd server && uv run python scripts/test_checkout.py --engine pure -- -q
-cd web && npm run lint && npm test
+(cd server && uv run python scripts/test_checkout.py --engine pure -- -q)
+(cd web && npm run lint && npm test)
 ```
 
 ## Where things are

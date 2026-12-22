@@ -297,9 +297,9 @@ def leaderboard(store: LadderStore, house: Iterable[str] = ()) -> dict[str, Any]
     provisional ones unranked. A bot no fit includes yet is listed as
     provisional with no rating once it has finished a round. The house bots
     in ``house`` (the ones the server seats) are listed even before that, an
-    anchor at its pinned rating, ranked. ``rounds`` counts every round played
-    so far, running games included; ratings, ranks and placement move only
-    with a fit. Names and numbers only; a bot's tags and keys never leave the
+    anchor at its pinned rating, ranked. ``rounds`` counts eligible rounds,
+    including running games. Placement counts finished games. Ratings and
+    ranks move with a fit. Names and numbers only; a bot's tags and keys never leave the
     store."""
     latest = store.latest_fit()
     rows = _listed(store, latest, frozenset(house))

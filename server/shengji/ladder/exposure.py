@@ -33,8 +33,15 @@ def forfeit_round(conn: sqlite3.Connection, gid: str, seats: list[int]) -> int |
 def _running(conn: sqlite3.Connection) -> Games:
     """The running games, each cut at the round a seat struck out in, as it
     will be once finished. A seat is known to have struck out from its first
-    move autoplayed for a forfeit (``auto`` 3, table.AUTO_FORFEIT)."""
-    for g in conn.execute("SELECT id, seats_json FROM ladder_games WHERE status = 'active'").fetchall():
+    move autoplayed for a forfeit (``auto`` 3, table.AUTO_FORFEIT). A house
+    substitution (``auto`` 4, table.AUTO_HOUSE) excludes the entire game,
+    including rounds before the substitution and mid-deal refusals."""
+    for g in conn.execute("""
+        SELECT g.id, g.seats_json FROM ladder_games g
+        WHERE g.status = 'active' AND NOT EXISTS (
+            SELECT 1 FROM ladder_actions a WHERE a.game_id = g.id AND a.auto = 4
+        )
+    """):
         stop = conn.execute("""
             SELECT min(a.round_no)
             FROM (SELECT seat, max(rev) AS rev FROM ladder_strikes WHERE game_id = ? GROUP BY seat) s

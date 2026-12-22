@@ -146,6 +146,35 @@ async function table(browser, device, board) {
   await page.context().close();
 }
 
+/** Switched off as soon as the middle is lit and a tap counts again: how bright each lit prop then gets, against how bright it was. */
+async function early(browser, device, { board, slot, lit }) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([THEIRS]) });
+  await scenario(rep, `${device} ${board} early`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    await sleep(900);
+    const got = await page.evaluate(async ({ slot: s, lit: ms }) => {
+      const b = document.querySelector(`.board-slot[data-slot="${s}"]`).getBoundingClientRect();
+      const at = [b.left + b.width / 2, b.top + b.height / 2];
+      const tap = () => document.elementFromPoint(...at).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: at[0], clientY: at[1] }));
+      const props = [...document.querySelectorAll(".board-centre > .board-part")].filter((e) => e.style.width === "48px" && e.style.height === "48px");
+      const look = () => props.map((e) => Number(getComputedStyle(e).opacity));
+      tap();
+      await new Promise((r) => setTimeout(r, ms + 320));
+      const was = look();
+      const took = !tap();
+      const most = look();
+      for (const end = performance.now() + 2200; performance.now() < end; await new Promise(requestAnimationFrame)) {
+        for (const [n, o] of look().entries()) most[n] = Math.max(most[n], o);
+      }
+      return { took, was, most, last: look(), moving: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length };
+    }, { slot, lit });
+    const { took, was, most, last, moving } = got;
+    const ok = took && was.length === 4 && was[0] > 0 && was[3] < 1 && most.every((o, n) => o <= was[n] + 0.03) && last.every((o) => o === 0) && moving === 0;
+    await rep.check(`${device} ${board}: off again while its props are lighting, none of them brighter for it`, ok ? null : JSON.stringify(got), page);
+  });
+  await page.context().close();
+}
+
 /** Each window prop's nearest play, tag, seat or header group on the page now: how far its middle is, in the board's px. */
 const nearest = (page) => page.evaluate(() => {
   const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
@@ -228,6 +257,10 @@ async function collection(browser, device) {
 const browser = await launch();
 try {
   for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);
+  for (const d of TABLES.slice(0, 1)) {
+    await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });
+    await early(browser, d, { board: "market", slot: "E", lit: 2400 });
+  }
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {
     await plain(browser, d, account("classic"), "Classic");

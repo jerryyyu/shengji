@@ -173,7 +173,7 @@ const IDS = ["bulb0", "bulb1", "bulb2", "warm", "steam0", "steam1", "steam2", ..
 const DARK: Pose = Object.fromEntries(IDS.map((id) => [id, { opacity: 0 }]));
 const each = (all: readonly unknown[], id: string, rows: (n: number) => Row[]) => Object.fromEntries(all.map((_, n) => [`${id}${n}`, rows(n)]));
 const sway: Row[] = [[0, down(0)], [100, down(3)], [200, down(0)]];
-const light: Act = { ms: 3080, rows: {
+const light: Act = { ms: 2400, rows: {
   wire: sway, ...each(BULBS, "bulb", (n) => fade(200 + 100 * n, 130)),
   ...each(PLATE, "neon", (n) => fade(520 + 60 * n, 110)),
   // one flicker once the whole sign is on
@@ -181,6 +181,7 @@ const light: Act = { ms: 3080, rows: {
   ...each(LAMPS, "lamp", (n) => fade(1250 + 40 * n, 130)),
   warm: fade(1500, 500),
   ...each(STEAM, "steam", (n) => [[1900 + 110 * n, down(5), 0], [2180 + 110 * n, down(0), 1]]),
+  // the last dishes light behind whatever comes next
   ...lightUp(2050, 230, 260) } };
 const douse: Act = { ms: 1500, rows: {
   wire: sway, warm: fadeOut(0, 300), ...each(STEAM, "steam", () => fadeOut(0, 200)),

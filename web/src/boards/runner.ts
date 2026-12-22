@@ -43,6 +43,8 @@ export class WidgetRunner {
   private readonly festive: boolean;
   private state: string;
   private running: Animation[] = [];
+  /** Parts still playing out rows that outlast the act they were in. */
+  private readonly trailing = new Map<string, Animation>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** The sparks this act has still to send, and their timers. */
   private owed: { to: Spark["to"]; timer: ReturnType<typeof setTimeout> }[] = [];
@@ -105,6 +107,7 @@ export class WidgetRunner {
     this.owed = [];
     this.waiting = null;
     this.again = false;
+    this.stopTrailing();
     if (this.playing) this.end();
     if (waiting === "sparked") this.sparkStill();
     return owed.map(({ to }) => to);
@@ -147,6 +150,7 @@ export class WidgetRunner {
     this.playing = true;
     const rest = this.widget.states[this.state].pose;
     if (prefersReducedMotion()) {
+      this.stopTrailing();
       this.pose(act.still?.pose ?? rest);
       this.endAfter(act.still?.ms ?? 0);
       return;
@@ -159,10 +163,31 @@ export class WidgetRunner {
   private animate(act: Act): void {
     const place = this.deps.place();
     for (const [id, rows] of Object.entries(act.rows)) {
-      const list = typeof rows === "function" ? rows(place) : rows;
-      const move = this.deps.part(id)?.animate?.(keyframes(list, act.ms, act.ease), act.ms);
-      if (move) this.running.push(move);
+      const list = this.takenOver(id, typeof rows === "function" ? rows(place) : rows);
+      const ms = Math.max(act.ms, list[list.length - 1][0]);
+      const move = this.deps.part(id)?.animate?.(keyframes(list, ms, act.ease), ms);
+      if (!move) continue;
+      if (ms > act.ms) this.trailing.set(id, move);
+      else this.running.push(move);
     }
+  }
+
+  /** `rows` for a part that may still be playing out an earlier act: that stops,
+   *  and these start from as bright as it was, so one not yet lit stays dark. */
+  private takenOver(id: string, rows: readonly Row[]): readonly Row[] {
+    const trail = this.trailing.get(id);
+    const el = this.deps.part(id);
+    if (!trail || !el) return rows;
+    this.trailing.delete(id);
+    if (trail.playState === "finished") return rows;
+    const bright = Number(getComputedStyle(el).opacity);
+    trail.cancel();
+    return rows.map(([ms, transform, opacity = null]): Row => [ms, transform, opacity === null ? null : opacity * bright]);
+  }
+
+  private stopTrailing(): void {
+    for (const move of this.trailing.values()) move.cancel();
+    this.trailing.clear();
   }
 
   private endAfter(ms: number): void {

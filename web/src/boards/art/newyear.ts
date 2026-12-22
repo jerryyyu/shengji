@@ -140,11 +140,12 @@ const centreLights: Part[] = [
 const LIGHTS = ["rim", "floor", ...EIGHT.map((n) => `petal${n}`), ...EIGHT.map((n) => `ring${n}`), "roundel", "spring", "lit", "left", "right", ...LIT_IDS];
 const DARK: Pose = Object.fromEntries(LIGHTS.map((id) => [id, { opacity: 0 }]));
 const swing: Row[] = [[0, turn(0)], [200, turn(5)], [480, turn(-3)], [800, turn(0)]];
-const light: Act = { ms: 2760, rows: {
+const light: Act = { ms: 1700, rows: {
   lantern: swing, lit: fade(0, 250), left: fade(250, 250), right: fade(500, 250),
   ...Object.fromEntries(EIGHT.map((n) => [`ring${n}`, fade(350 + 80 * n, 150)])),
   ...Object.fromEntries(EIGHT.map((n) => [`petal${n}`, fade(1200 + 40 * n, 160)])),
   roundel: fade(1040, 160), spring: fade(1100, 160), floor: fade(1150, 350), rim: fade(1400, 250),
+  // the props light behind whatever comes next
   ...lightUp(1750, 210, 300) } };
 const douse: Act = { ms: 1500, rows: {
   lantern: swing, right: fadeOut(1050, 150), left: fadeOut(1150, 150), lit: fadeOut(1250, 250),

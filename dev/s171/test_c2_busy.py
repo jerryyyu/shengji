@@ -228,6 +228,7 @@ def test_busy_comparison_separates_phase_regressions_and_mid_deal_queue():
     calls = room["declarations"]
     calls[0]["final"] = True
     assert not compare()["sufficient_sample"]
+    assert compare()["timing_verdict"] == "INCONCLUSIVE"
     calls[0]["final"] = False
     for call in calls[:10]:
         call.update(elapsed_s=0.2, queue_s=0.075)
@@ -351,6 +352,7 @@ def test_single_early_deadline_fails_even_when_p99_passes(tmp_path, fault_arm):
         reports.append(json.loads((logs / "report.json").read_text()))
     result = c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
     assert result["tails"]["candidate"]["mid"] == {"n": 1000, "p99_s": 0.15}
+    assert result["timing_verdict"] == "FAIL"
     assert result["declare_counts"][fault_arm] == {"budget": 1, "complete": 999, "short": 0}
     assert not result["clears_150ms"] and not result["timing_bars_met"]
 

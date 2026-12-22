@@ -15,6 +15,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any
 
+from c2_cleanup import arm_cleanup
 from c2_cli import FlyCLI
 from c2_image import check_guest_inputs, verify_guest
 from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
@@ -26,9 +27,10 @@ from shengji.luna.benchmark_readout_receipt import run_once
 PAIRS = 54
 WORK_SECONDS = 24 * 3600
 GUEST_SECONDS = WORK_SECONDS + 180
-REGION = "ewr"
-# https://docs.fly.io/about/pricing — performance-1x includes 2 GB at the EWR base rate.
+REGION = "iad"
+# https://docs.fly.io/about/pricing — performance-1x includes 2 GB at the IAD base rate.
 NANO_USD_SECOND = 12_732
+CAP_NANO_USD = 3_000_000_000
 USD_HOUR = NANO_USD_SECOND * 3600 / 1_000_000_000
 GUEST = {"cpu_kind": "performance", "cpus": 1, "memory_mb": 2048}
 
@@ -45,7 +47,7 @@ class Plan:
         if not re.fullmatch(r"registry\.fly\.io/[a-z0-9-]+@sha256:[a-f0-9]{64}", self.image):
             raise ValueError("unbound image")
         if self.usd_per_hour != USD_HOUR:
-            raise ValueError("wrong EWR compute rate")
+            raise ValueError("wrong IAD compute rate")
 
 
 def compute_cost(seconds: int) -> dict[str, object]:
@@ -274,6 +276,8 @@ class Session:
             archive, revision = self.guest
             verify_guest(archive, self.plan.image, revision)
             check_guest_inputs(Path(__file__).resolve().parents[2], revision)
+        if GUEST_SECONDS * NANO_USD_SECOND > CAP_NANO_USD:
+            raise ValueError("guest lifetime exceeds compute cap")
         self.check_region()
         self.root.mkdir(mode=0o700)
         if self.app in _names(self.fly("apps", "list", "--org", "personal", "--json")):
@@ -296,6 +300,9 @@ class Session:
             self.record("created.json", {"output": created})
             self.remaining()
             self.provision()
+            if isinstance(self.transport, FlyCLI):
+                # Give normal teardown its bounded destroy and inventory window first.
+                arm_cleanup(self.transport, self.root, self.machine, deadline=self.deadline + 120)
             for name in arm_ids(self.plan.token, PAIRS):
                 before = self.verify()
                 pin = collect(self.machine, name, min(810, self.remaining()))
@@ -362,7 +369,11 @@ def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) 
         raise ValueError("wrong ownership")
     seconds = teardown["machine_seconds_upper"]
     expected = compute_cost(seconds)
-    if not seconds or any(teardown.get(key) != value for key, value in expected.items()):
+    if (
+        not seconds
+        or seconds * NANO_USD_SECOND > CAP_NANO_USD
+        or any(teardown.get(key) != value for key, value in expected.items())
+    ):
         raise ValueError("inconsistent compute cost")
     binding = _binding(root, policies)
     sealed = terminal.get("binding")

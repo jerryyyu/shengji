@@ -16,13 +16,13 @@ class Fake:
         self.machine = {
             "name": "shengji-c2-load-fixture1",
             "id": "abc123456789",
-            "region": "ewr",
+            "region": "iad",
             "state": "started",
             "image_ref": {"digest": PLAN.image.split("@")[1]},
             "config": {"guest": fly.GUEST.copy(), "auto_destroy": True, "restart": {"policy": "no"}},
         }
         self.names = []
-        self.regions = [{"code": "ewr", "deprecated": False}]
+        self.regions = [{"code": "iad", "deprecated": False}]
         self.fail = None
 
     def __call__(self, *args, timeout):
@@ -292,7 +292,7 @@ def test_reject_arbitrary_rate():
 @pytest.mark.parametrize(
     "field,value",
     [
-        ("region", "iad"),
+        ("region", "ewr"),
         ("shape", {}),
         ("rate_usd_hour", 0.01),
         ("machine_seconds_upper", True),
@@ -340,11 +340,11 @@ def test_launcher_hold_after_collection_stops_before_second_arm(tmp_path):
     [
         None,
         [],
-        ["ewr"],
-        [{"code": "iad", "deprecated": False}],
-        [{"code": "ewr"}],
-        [{"code": "ewr", "deprecated": True}],
-        [{"code": "ewr", "deprecated": False}] * 2,
+        ["iad"],
+        [{"code": "ewr", "deprecated": False}],
+        [{"code": "iad"}],
+        [{"code": "iad", "deprecated": True}],
+        [{"code": "iad", "deprecated": False}] * 2,
     ],
 )
 def test_unavailable_region_stops_before_reservation(tmp_path, regions):
@@ -408,9 +408,19 @@ def test_destroy_timeout_checks_inventory_once_without_certifying_cleanup(tmp_pa
     with pytest.raises(subprocess.TimeoutExpired) as caught:
         fly.Session(PLAN, root, fake).run(fake.collect)
     assert caught.value is failure
-    assert fake.calls[fake.calls.index(("apps", "destroy")):] == [("apps", "destroy"), ("apps", "list")]
+    assert fake.calls[fake.calls.index(("apps", "destroy")) :] == [("apps", "destroy"), ("apps", "list")]
     assert json.loads((root / "cleanup-observation.json").read_text()) == {
-        "app": fake.machine["name"], "state": state,
+        "app": fake.machine["name"],
+        "state": state,
     }
     assert not (root / "teardown.json").exists()
     assert not (root / "terminal.json").exists()
+
+
+def test_lifetime_over_cap_refused_before_creation(tmp_path, monkeypatch):
+    monkeypatch.setattr(fly, "GUEST_SECONDS", fly.CAP_NANO_USD // fly.NANO_USD_SECOND + 1)
+    fake = Fake()
+    root = tmp_path / "run"
+    with pytest.raises(ValueError, match="compute cap"):
+        fly.Session(PLAN, root, fake).run(fake.collect)
+    assert not root.exists()

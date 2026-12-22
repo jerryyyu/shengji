@@ -43,6 +43,7 @@ def test_bury_work_survives_timing_window(tmp_path, fault_arm, fault):
     assert result["timing_bars_met"] is (fault is None)
     arm = "candidate" if fault_arm else "baseline"
     assert result["tails"][arm]["bury"]["p99_s"] == 0.4
+    assert result["timing_verdict"] == ("FAIL" if fault == "budget" else "NOT CLEARED" if fault else "PASS")
     assert result["clears_150ms"]
     if fault:
         assert result["bury_counts"][arm][fault] == 1

@@ -47,6 +47,7 @@ def test_one_bad_play_among_three_hundred(tmp_path, pooled, fault):
     arm = "candidate" if pooled else "baseline"
     assert result["tails"][arm]["play"] == {"n": 300, "p99_s": 0.11}
     assert result["play_counts"][arm][fault] == 1
+    assert result["timing_verdict"] == ("FAIL" if fault == "budget" else "NOT CLEARED" if fault else "PASS")
     assert result["clears_150ms"]
 
 

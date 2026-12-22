@@ -343,11 +343,27 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
         result[f"{phase}_counts"] = totals
         if any(arm["complete"] != sum(arm.values()) for arm in totals.values()):
             result["timing_bars_met"] = False
+    result["timing_verdict"] = _verdict(result, counts, work)
     result["pace_at_trump"] = {
         "baseline": c2_pace.summary(reports[::2]),
         "candidate": c2_pace.summary(reports[1::2]),
     }
     return result
+
+
+def _verdict(
+    result: dict[str, Any], counts: dict[str, dict[str, int]], work: dict[str, dict[str, dict[str, int]]]
+) -> str:
+    turns = [arm for totals in work.values() for arm in totals.values()]
+    if any(arm["budget"] for arm in [*counts.values(), *turns]):
+        verdict = "FAIL"
+    elif any(arm["search-error"] or arm["belief"] for arm in turns) or any(arm["short"] for arm in counts.values()):
+        verdict = "NOT CLEARED"
+    elif not result["sufficient_sample"]:
+        verdict = "INCONCLUSIVE"
+    else:
+        verdict = "PASS" if result["timing_bars_met"] else "FAIL"
+    return verdict
 
 
 def _evaluate(by_arm: dict[str, dict[str, list[float]]], counts: dict[str, dict[str, int]]) -> dict[str, Any]:

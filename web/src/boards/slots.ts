@@ -4,10 +4,10 @@
 import type { Box, SlotId, Spot, Widget, WindowId } from "./types";
 
 export const SLOTS: Record<SlotId, Spot> = {
-  E: { side: "right", x: 147, y: 22, draw: [40, 44], hit: [56, 44], solid: true },
-  R: { side: "right", x: 56, y: 86, draw: [52, 52], hit: [60, 60], solid: true },
-  F: { side: "right", x: 77, y: 244, draw: [44, 36], hit: [56, 44], solid: false },
-  L: { side: "left", x: 71, y: 102, draw: [44, 40], hit: [56, 56], solid: false },
+  E: { side: "right", x: 147, y: 22, draw: [40, 44], hit: [56, 44], spark: [37, 39], solid: true },
+  R: { side: "right", x: 56, y: 86, draw: [52, 52], hit: [60, 60], spark: [50, 2], solid: true },
+  F: { side: "right", x: 77, y: 244, draw: [44, 36], hit: [56, 44], spark: [42, 2], solid: false },
+  L: { side: "left", x: 71, y: 102, draw: [44, 40], hit: [56, 56], spark: [42, 2], solid: false },
 };
 
 /** The table a board's units are px of. */
@@ -41,8 +41,8 @@ export function edgeOf({ side, x }: Spot, w: number, u: number): { edge: "left" 
 /** Where `w` stands. */
 export const spotOf = (w: Widget): Spot => w.spot ?? SLOTS[w.slot];
 
-/** The area of the felt a tap may land in for a widget at `spot` drawn at `drawn`, `u` px to a unit. */
-export function hitArea({ hit: [hw, hh] }: Spot, [x, y, w, h]: Box, u: number): Box {
+/** The area of the felt a tap may land in, `hit` units wide and high about the middle of what is drawn there, `u` px to a unit. */
+export function hitArea([hw, hh]: Spot["hit"], [x, y, w, h]: Box, u: number): Box {
   return [x + w / 2 - (hw * u) / 2, y + h / 2 - (hh * u) / 2, hw * u, hh * u];
 }
 

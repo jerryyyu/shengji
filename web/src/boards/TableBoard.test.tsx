@@ -4,6 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameState } from "../protocol";
+import { NEWYEAR } from "./art/palettes";
+import standIn from "./art/standIn";
 import TableBoard from "./TableBoard";
 import { cueOf, widgetsOn } from "./moments";
 import { parseBoard } from "./registry";
@@ -102,9 +104,84 @@ describe("a tap on the felt", () => {
     await vi.waitFor(() => expect(unlit()).toBe(0), { timeout: 4000 });
   });
 
+  it("lifts the widget while the finger is down, and three taps are enough to lose its spark", async () => {
+    localStorage.clear();
+    await draw(game());
+    const press = () => host.querySelector('[data-slot="R"] .board-press')!.hasAttribute("data-pressed");
+    const down = (x: number, y: number) => host.querySelector(".felt")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: x, clientY: y }));
+    const up = () => document.dispatchEvent(new Event("pointerup"));
+    const sparks = () => [...host.querySelectorAll<HTMLElement>(".board-spark")].map((e) => e.parentElement!.dataset.slot);
+    down(600, 200);
+    expect(press()).toBe(false);
+    down(741, 86);
+    expect(press()).toBe(true);
+    up();
+    expect(press()).toBe(false);
+    expect(sparks()).toEqual(["R", "E"]);
+    const clock = vi.spyOn(Date, "now");
+    for (let n = 1; n <= 3; n++) {
+      act(() => { taken(".felt", 741, 86); });
+      expect(sparks()).toEqual(n < 3 ? ["R", "E"] : ["E"]);
+      // the act ends at once on a hidden page, and its cooldown with the clock
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      clock.mockReturnValue(9e12 + n * 10_000);
+    }
+  });
+
+  /** The board only the tests draw: a globe that fills in steps, and a tree to poke. */
+  const standInBoard = { ...parseBoard("koi"), drawn: { kind: "art", tokens: NEWYEAR, load: async () => ({ default: standIn }) } } as const;
+
+  it.each([["raises it by two", {}, 2], ["is dropped when your turn comes", { turn: 0 }, 1], ["is dropped when the phase changes", { phase: "bury" }, 1]])("a second quick shake of the globe %s", async (_, over, level) => {
+    RECTS.push(['[data-slot="F"]', [700, 225, 44, 36]]);
+    const show = (state: GameState) => act(async () => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={standInBoard} state={state} /></div></div>);
+    });
+    const empty = () => [...host.querySelectorAll<HTMLElement>(".board-centre .board-part")].filter((el) => el.style.opacity === "0").length;
+    await show(game());
+    await vi.waitFor(() => expect(host.querySelector('[data-slot="F"]')).not.toBeNull());
+    vi.useFakeTimers();
+    const before = empty();
+    expect([taken(".felt", 722, 243), taken(".felt", 722, 243)]).toEqual([true, true]);
+    await show(game(over));
+    vi.advanceTimersByTime(10_000);
+    expect(before - empty()).toBe(level);
+    vi.useRealTimers();
+    RECTS.pop();
+  });
+
+  it("a prop is poked where no widget or companion takes the tap, and only while widgets do", async () => {
+    const show = (state: GameState, companion: boolean) => act(async () => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={standInBoard} state={state} />
+        {companion ? <div className="tc-walk" /> : null}</div></div>);
+    });
+    const at: Record<string, [number, number, number, number]> = { '[data-window="window-br"]': [526, 216, 48, 48], ".tc-walk": [530, 220, 44, 44], '[data-slot="F"]': [0, 0, 1, 1] };
+    for (const [sel, box] of Object.entries(at)) RECTS.push([sel, box]);
+    await show(game(), false);
+    await vi.waitFor(() => expect(host.querySelector('[data-window="window-br"]')).not.toBeNull());
+    const sway = vi.fn(() => ({ cancel: () => {} }));
+    for (const el of host.querySelectorAll<HTMLElement>(".board-part")) el.animate = sway as unknown as typeof el.animate;
+    await show(game({ turn: 0 }), false);
+    expect(taken(".felt", 550, 240)).toBe(false);
+    await show(game(), true);
+    expect([taken(".felt", 550, 240), sway.mock.calls.length]).toEqual([false, 0]);
+    await show(game(), false);
+    expect([taken(".felt", 400, 240), taken(".felt", 550, 240), sway.mock.calls.length]).toEqual([false, true, 2]);
+    // a widget over the same spot is answered in its place
+    RECTS.unshift(['[data-slot="R"]', [530, 220, 52, 52]]);
+    sway.mockClear();
+    expect(taken(".felt", 550, 240)).toBe(true);
+    expect(sway.mock.contexts.every((el) => (el as unknown as HTMLElement).closest('[data-window]') === null)).toBe(true);
+    expect(sway).toHaveBeenCalled();
+    RECTS.splice(0, 1);
+    RECTS.splice(-3);
+  });
+
   it("is the felt's on your turn", async () => {
     await draw(game({ turn: 0 }));
     expect(taken(".felt", 741, 86)).toBe(false);
+    expect(host.querySelector(".board")!.hasAttribute("data-resting")).toBe(true);
   });
 
   it("the board is decoration: no name, no tab stop, and Classic adds nothing to the table", async () => {

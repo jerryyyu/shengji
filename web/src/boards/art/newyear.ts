@@ -138,6 +138,7 @@ const lanterns: Widget = {
       parts: [{ id: "lit", ...drawn([-18, -26, 88, 88], `${LIT_RED}<circle cx="26" cy="18" r="44" fill="url(#glow)"/><ellipse cx="26" cy="18" rx="21" ry="14" fill="url(#silk)"/>${BIG_RIBS}<ellipse cx="26" cy="19" rx="11" ry="7" fill="#ffe6cc" fill-opacity=".7"/>${CAPS}`) }] },
   ],
   start: "dark",
+  festive: "lit",
   states: {
     dark: { pose: DARK, on: { tap: { act: "light", to: "lit" }, won: { act: "light", to: "lit" }, sparked: { act: "light", to: "lit" } } },
     lit: { pose: {}, on: { tap: { act: "douse", to: "dark" }, deal: { act: "douse", to: "dark" } } },
@@ -202,7 +203,7 @@ const off = { act: "go", to: "hung", sparks: { slot: "R", at: HIT + 150 } } as c
 const firecrackers: Widget = {
   slot: "E", names: { en: "Firecrackers", zh: "鞭炮", hant: "鞭炮" },
   // beside the centre art, wholly below the rail: the widest free column on that side
-  spot: { side: "centre", x: 177, y: 45, draw: [44, 76], hit: [56, 90], solid: true },
+  spot: { side: "centre", x: 177, y: 45, draw: [44, 76], hit: [56, 90], spark: [49, 39], solid: true },
   parts: [
     on("flare", LIT_ROUNDEL + LIT_SPRING, round(30)),
     ...PAPER.map((p, n) => on(`paper${n}`, paper(p, n), round(9))),

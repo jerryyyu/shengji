@@ -9,7 +9,7 @@ describe("where a widget stands", () => {
   });
 
   it("its touch area is about the same middle as its drawing", () => {
-    expect(hitArea(SLOTS.R, [715, 60, 52, 52], 1)).toEqual([711, 56, 60, 60]);
+    expect(hitArea(SLOTS.R.hit, [715, 60, 52, 52], 1)).toEqual([711, 56, 60, 60]);
   });
 
   it("a phone draws a board at its own size, a larger table up to 1.6", () => {

@@ -3,7 +3,7 @@ import art from "./art/standIn";
 import { WidgetRunner, keyframes } from "./runner";
 import type { Place, SlotId, Widget } from "./types";
 
-const [LAMP, BELL] = art.widgets;
+const [LAMP, BELL, GLOBE] = art.widgets;
 const PLACE: Place = { felt: [0, 0, 844, 390], centre: [-293, 90] };
 let els: Map<string, HTMLElement>;
 let animate: ReturnType<typeof vi.fn>;
@@ -43,13 +43,59 @@ describe("a widget's acts", () => {
     expect(animate).toHaveBeenCalledTimes(2);
   });
 
-  it("does not answer a tap during an act or its cooldown", () => {
+  it("ignores a tap during an act or its cooldown, so a double tap never switches a lamp on and off again", () => {
     const r = runner(LAMP, ["glow", "lit"]);
-    expect([r.tap(), r.tap()]).toEqual([true, false]);
-    vi.advanceTimersByTime(600);
-    expect(r.tap()).toBe(false);
-    vi.advanceTimersByTime(LAMP.cooldown);
-    expect(r.tap()).toBe(true);
+    expect([r.tap(), r.ready, r.tap()]).toEqual([true, false, false]);
+    vi.advanceTimersByTime(601);
+    expect([r.ready, r.tap()]).toEqual([false, false]);
+    vi.advanceTimersByTime(60_000);
+    expect([opacity("lit"), animate.mock.calls.length]).toEqual(["", 2]);
+    expect([r.ready, r.tap()]).toEqual([true, true]);
+  });
+
+  describe("a widget that keeps a tap", () => {
+    const KEEPS: Widget = { ...LAMP, keepsTap: true };
+
+    it("keeps one made during an act or its cooldown, and plays it after both", () => {
+      const r = runner(KEEPS, ["glow", "lit"]);
+      expect([r.tap(), r.ready, r.tap(), r.ready, r.tap()]).toEqual([true, true, true, false, false]);
+      vi.advanceTimersByTime(600 + LAMP.cooldown - 1);
+      expect([opacity("lit"), animate.mock.calls.length]).toEqual(["", 2]);
+      vi.advanceTimersByTime(1);
+      expect([opacity("lit"), animate.mock.calls.length, r.ready]).toEqual(["0", 4, true]);
+      vi.advanceTimersByTime(60_000);
+      expect(animate).toHaveBeenCalledTimes(4);
+      // one made in the cooldown waits it out too
+      r.tap();
+      vi.advanceTimersByTime(601);
+      expect([r.tap(), opacity("lit")]).toEqual([true, ""]);
+      vi.advanceTimersByTime(LAMP.cooldown);
+      expect(opacity("lit")).toBe("0");
+    });
+
+    it("plays a moment of the game before it", () => {
+      const r = runner(KEEPS, ["glow", "lit"]);
+      r.tap();
+      r.tap();
+      r.cue("deal");
+      vi.advanceTimersByTime(600);
+      expect(opacity("lit")).toBe("0");
+      vi.advanceTimersByTime(600 + LAMP.cooldown);
+      expect(opacity("lit")).toBe("");
+    });
+
+    it.each([["the table moves on", (r: WidgetRunner) => r.forget()], ["the page hides", (r: WidgetRunner) => { r.settle(); }]])("drops it when %s, mid-act or in the cooldown", (_, drop) => {
+      for (const into of [100, 700]) {
+        animate.mockClear();
+        const r = runner(KEEPS, ["glow", "lit"]);
+        r.tap();
+        vi.advanceTimersByTime(into);
+        r.tap();
+        drop(r);
+        vi.advanceTimersByTime(60_000);
+        expect([opacity("lit"), animate.mock.calls.length, vi.getTimerCount(), r.ready]).toEqual(["", 2, 0, true]);
+      }
+    });
   });
 
   it("plays a moment of the game once the act under way ends, and only one its state answers", () => {
@@ -136,6 +182,67 @@ describe("a widget's acts", () => {
     expect(opacity("lit")).toBe("");
     lamp.cue("sparked");
     expect(animate).toHaveBeenCalledTimes(2);
+  });
+
+  it("in Spring Festival a festive widget opens lit, and stays lit through a new deal until it is tapped", () => {
+    const festive: Widget = { ...LAMP, festive: "lit" };
+    vi.setSystemTime(new Date("2027-02-04T12:00:00"));
+    runner(festive, ["glow", "lit"]);
+    expect(opacity("lit")).toBe("0");
+    vi.setSystemTime(new Date("2027-02-06T12:00:00"));
+    const r = runner(festive, ["glow", "lit"]);
+    r.cue("deal");
+    expect([opacity("lit"), animate.mock.calls.length]).toEqual(["", 0]);
+    r.tap();
+    vi.advanceTimersByTime(600);
+    expect(opacity("lit")).toBe("0");
+    runner(LAMP, ["glow", "lit"]);
+    expect(opacity("lit")).toBe("0");
+  });
+
+  describe("a widget that fills in steps", () => {
+    const IDS = ["globe", "level1", "level2", "level3", "level4"];
+    /** How many of the centre's levels show. */
+    const full = () => IDS.slice(1).filter((id) => opacity(id) !== "0").length;
+
+    it("fills over four shakes, stays full, and the next shake empties it, round and round", () => {
+      const r = runner(GLOBE, IDS);
+      const after = Array.from({ length: 11 }, () => { expect(r.tap()).toBe(true); vi.advanceTimersByTime(500); return full(); });
+      expect(after).toEqual([1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1]);
+      vi.advanceTimersByTime(60_000);
+      expect([full(), vi.getTimerCount()]).toEqual([1, 0]);
+    });
+
+    it("moves only the level it is on, and keeps its step when cut short", () => {
+      const r = runner(GLOBE, IDS);
+      r.tap();
+      r.settle();
+      animate.mockClear();
+      r.tap();
+      expect([full(), animate.mock.calls.length]).toEqual([2, 2]);
+      r.settle();
+      expect(full()).toBe(2);
+    });
+
+    it("two quick shakes raise it by two; of five quick ones, one is kept", () => {
+      const quick = (n: number) => {
+        const r = runner(GLOBE, IDS);
+        const taken = Array.from({ length: n }, () => r.tap()).filter(Boolean).length;
+        vi.advanceTimersByTime(5000);
+        return [taken, full()];
+      };
+      expect(quick(2)).toEqual([2, 2]);
+      expect(quick(5)).toEqual([2, 2]);
+    });
+
+    it("a new deal empties it from any step, and under Reduce Motion each step is there at once", () => {
+      reduce(true);
+      const r = runner(GLOBE, IDS);
+      r.tap(); r.tap(); r.tap();
+      expect(full()).toBe(3);
+      r.cue("deal");
+      expect([full(), animate.mock.calls.length]).toEqual([0, 0]);
+    });
   });
 
   it("rows that cross the felt are worked out from the table as drawn", () => {

@@ -2,7 +2,8 @@
 // transforms and opacities on its parts, then the next state's still pose.
 // At rest it holds inline styles only, so a table at rest asks for no frame.
 import { prefersReducedMotion } from "../motion";
-import type { Act, Cue, Place, Pose, Row, SlotId, Step, Widget } from "./types";
+import { springFestival } from "./festival";
+import type { Act, Cue, Place, Poke, Pose, Row, SlotId, Step, Widget } from "./types";
 
 /** An act's rows for one part as keyframes: held before the first and after the last. */
 export function keyframes(rows: readonly Row[], ms: number, ease = "ease-in-out"): Keyframe[] {
@@ -25,10 +26,19 @@ export interface RunnerDeps {
   spark: (slot: SlotId) => void;
 }
 
+/** What a runner plays: a widget's states and acts, or a prop's one move. */
+export type Moves = Pick<Widget, "start" | "festive" | "states" | "acts" | "cooldown" | "keepsTap">;
+
+/** A prop's poke as the one state and act it is. */
+export const movesOf = ({ act, pose = {} }: Poke): Moves => ({
+  start: "still", states: { still: { pose, on: { tap: { act: "poke", to: "still" } } } }, acts: { poke: act }, cooldown: 0,
+});
+
 export class WidgetRunner {
-  private readonly widget: Widget;
+  private readonly widget: Moves;
   private readonly deps: RunnerDeps;
   private readonly ids: readonly string[];
+  private readonly festive: boolean;
   private state: string;
   private running: Animation[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -37,25 +47,49 @@ export class WidgetRunner {
   private playing = false;
   /** When the next tap is answered. */
   private readyAt = 0;
+  /** A tap made too soon is kept, to play once the act and its cooldown are over. */
+  private again = false;
   /** The latest cue that came mid-act; it plays when the act ends. */
   private waiting: Cue | null = null;
 
-  constructor(widget: Widget, ids: readonly string[], deps: RunnerDeps) {
+  constructor(widget: Moves, ids: readonly string[], deps: RunnerDeps) {
     this.widget = widget;
     this.ids = ids;
     this.deps = deps;
-    this.state = widget.start;
-    this.pose(widget.states[widget.start].pose);
+    this.festive = widget.festive !== undefined && springFestival();
+    this.state = this.festive && widget.festive ? widget.festive : widget.start;
+    this.pose(widget.states[this.state].pose);
   }
 
-  /** A tap: true when it played something. One during an act or its cooldown is not answered. */
+  /** Whether a tap would be taken now: it plays at once, or is kept until it can. */
+  get ready(): boolean {
+    return this.free || (this.widget.keepsTap === true && !this.again);
+  }
+
+  /** Between acts, with the last one's cooldown over and no tap waiting. */
+  private get free(): boolean {
+    return !this.playing && !this.again && Date.now() >= this.readyAt;
+  }
+
+  /** A tap: true when it was taken. During an act or its cooldown it is
+   *  ignored, or, by a widget that keeps one (`keepsTap`), played after them. */
   tap(): boolean {
-    if (this.playing || Date.now() < this.readyAt) return false;
-    return this.answer("tap");
+    if (!this.ready) return false;
+    if (this.free) return this.answer("tap");
+    this.again = true;
+    if (!this.playing) this.tapWhenFree();
+    return true;
+  }
+
+  /** Lets go of a tap that was kept: the table has moved on. */
+  forget(): void {
+    this.again = false;
+    if (!this.playing) clearTimeout(this.timer);
   }
 
   /** Something in the game: played now, or once the act playing ends. */
   cue(name: Cue): void {
+    if (this.festive && name === "deal") return;
     if (this.playing) this.waiting = name;
     else this.answer(name);
   }
@@ -68,6 +102,7 @@ export class WidgetRunner {
     clearTimeout(spark?.timer);
     this.spark = null;
     this.waiting = null;
+    this.again = false;
     if (this.playing) this.end();
     if (waiting === "sparked") this.sparkStill();
     return spark?.slot ?? null;
@@ -84,6 +119,7 @@ export class WidgetRunner {
   private answer(name: Cue): boolean {
     const step: Step | undefined = this.widget.states[this.state].on[name];
     if (!step) return false;
+    clearTimeout(this.timer);
     this.state = step.to;
     // one set off sets off no other, so no ring of widgets can run on
     if (name !== "sparked") this.sparkLater(step);
@@ -142,7 +178,15 @@ export class WidgetRunner {
     this.pose(this.widget.states[this.state].pose);
     const next = this.waiting;
     this.waiting = null;
-    if (next) this.answer(next);
+    if (next && this.answer(next)) return;
+    if (this.again) this.tapWhenFree();
+  }
+
+  private tapWhenFree(): void {
+    const play = () => { this.again = false; this.answer("tap"); };
+    const wait = this.readyAt - Date.now();
+    if (wait > 0) this.timer = setTimeout(play, wait);
+    else play();
   }
 
   private pose(pose: Pose): void {
@@ -158,7 +202,7 @@ export class WidgetRunner {
 /** Settles every widget of a board: all of them stop first, then each one a
  *  stopped act had still to set off takes its end state, so nothing is started
  *  whatever order they stand in. */
-export function settleAll(runners: ReadonlyMap<SlotId, WidgetRunner>): void {
+export function settleAll(runners: ReadonlyMap<string, WidgetRunner>): void {
   const owed = [...runners.values()].map((r) => r.settle());
   for (const slot of owed) if (slot) runners.get(slot)?.sparkStill();
 }

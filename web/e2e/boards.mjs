@@ -49,6 +49,8 @@ const seen = (page) => page.evaluate(() => {
     controls: all(".opponent, .hud-more, .chat-launch, .last-trick-btn, .trick-play, .hand .card, .action-bar .btn")
       .map((e) => ({ name: e.className, ...box(e) })).filter((b) => b.w > 0),
     pose: all(".board-part").map((e) => `${e.style.transform}|${e.style.opacity}`).join(),
+    sparks: all(".board-spark").filter((e) => e.getBoundingClientRect().width > 0).length,
+    lifted: all(".board-press[data-pressed]").length,
     moving: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length,
     ground: getComputedStyle(document.body).backgroundColor,
     you: yours.style.transform,
@@ -85,16 +87,30 @@ async function table(browser, device, board) {
     await expect("no widget is drawn on a card, a seat or a control", clash.length === 0, clash);
     await expect("the corner widget has room", at.slots.R.shown, "hidden");
     await expect("nothing of the board moves at rest", at.moving === 0, at.moving);
+    await expect("each widget shows it can be tapped", at.sparks === 2, at.sparks);
 
     const { cx, cy } = at.slots.R;
+    const finger = await page.context().newCDPSession(page);
+    if (page.qa.d.touch) {
+      await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: cx, y: cy }] });
+      await sleep(150);
+      const { lifted } = await seen(page);
+      await finger.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+      await sleep(200);
+      const { lifted: after, moving } = await seen(page);
+      await expect("a widget lifts under a finger, and one taken away plays nothing", lifted === 1 && after === 0 && moving === 0, [lifted, after, moving]);
+    }
     await tap(cx, cy);
     await sleep(150);
     const mid = await seen(page);
-    await sleep(ms + 200);
+    await sleep(500);
+    // at once, before your companion next takes a walk of its own
+    const { you } = await seen(page);
+    await expect("the tap does not walk your companion", you === at.you, [at.you, you]);
+    await sleep(ms - 300);
     const after = await seen(page);
     const played = [mid.moving > 0, after.pose !== at.pose, after.moving];
     await expect("a tap plays the widget, then nothing moves", JSON.stringify(played) === JSON.stringify([true, changes, 0]), played);
-    await expect("the tap does not walk your companion", after.you === at.you, [at.you, after.you]);
 
     await push(page, YOURS);
     await sleep(700);

@@ -35,15 +35,21 @@ it("keeps the published order and shows a half-width only on estimates", async (
   expect(board.textContent).not.toContain("hidden");
   expect(board.querySelector("caption")).toBeNull();
   expect(board.querySelector("header a")?.getAttribute("href")).toBe("/");
-  expect(board.querySelector("header a:last-child")?.textContent).toBe("Play");
+  expect([...board.querySelectorAll("header .btn.gold")].map(a => [a.getAttribute("href"), a.textContent])).toEqual([["/", "Play"]]);
+  expect(board.querySelectorAll(".btn.gold")).toHaveLength(1);
+  expect([...board.querySelectorAll("header .topbar-tab")].map(a => [a.className, a.getAttribute("href"), a.getAttribute("aria-current")]))
+    .toEqual([["topbar-tab", "/guides", null], ["topbar-tab", "/rules", null], ["topbar-tab on", "/ladder", "page"]]);
   expect([...board.querySelectorAll("footer a")].map(a => a.getAttribute("href")))
-    .toEqual(["/rules", "/guides", "/privacy", "/terms"]);
+    .toEqual(["/", "/guides", "/rules", "/ladder", "/privacy", "/terms"]);
   expect(board.querySelector("footer a[href='/privacy']")).not.toBeNull();
-  expect(board.querySelector(".lead")?.textContent).toContain("Sheng Ji AI research");
-  expect([...board.querySelectorAll(".ladder-content > a")].map(a => [a.className, a.getAttribute("href"), a.textContent]))
-    .toEqual([["action wide", "/ladder/start", "Build a bot and join the ladder ›"], ["more", "#recent", "Recent replays ›"]]);
+  expect(board.querySelector(".lead")?.textContent).toBe("An open ladder for Sheng Ji bots, with public results and replays.");
+  expect([...board.querySelectorAll(".ladder > a")].map(a => [a.className, a.getAttribute("href"), a.textContent]))
+    .toEqual([["btn secondary wide", "/ladder/start", "Build a bot"]]);
+  expect(board.querySelector("a[href='#recent']")).toBeNull();
+  expect(board.querySelector("h1 .tag")?.textContent).toBe("Beta");
+  expect(rows[0].querySelector(".lb-rank.top.medal-1")?.textContent).toBe("1");
   expect(board.querySelector("h2#recent")).not.toBeNull();
-  expect(rows[1].querySelector(".new-bot")?.textContent).toBe("New");
+  expect(rows[1].querySelector(".lb-new")?.textContent).toBe("New");
   expect(board.querySelector("bot")).toBeNull();
   expect(fetch).toHaveBeenCalledWith("/api/ladder/games/recent?current_engine=true", expect.anything());
   expect(rows[1].querySelector("a")?.getAttribute("href")).toBe("/ladder/bots/" + fresh.id);
@@ -113,18 +119,20 @@ it("separates live placement progress from published estimates and never links a
   expect(page.textContent).toContain("30 / 30");
   expect(page.textContent).toContain("New");
   expect(page.textContent).not.toContain("hidden");
-  expect(page.querySelectorAll(".ladder-content a")).toHaveLength(0);
-  expect(page.querySelector("header a")?.getAttribute("href")).toBe("/ladder");
+  expect(page.querySelectorAll("a[href^='/ladder/games']")).toHaveLength(0);
+  expect(page.querySelector("header .topbar-tab.on")?.getAttribute("href")).toBe("/ladder");
+  expect(page.querySelector("h1 .tag.live")?.textContent).toBe("Playing now");
+  expect(page.querySelector("h1 .tag:not(.live)")).toBeNull();
   expect([...page.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[30, 30], [1, 2]]);
   expect(page.textContent).toContain("1 / 2");
   const live = await profile({ ...data, standing: { ...fresh, rounds: 29 }, rounds: 41,
     games: [{ ...game, rounds: 26, rated: true, rated_rounds: 1 }] });
-  expect(live.querySelector(".summary tbody td:last-child")?.textContent).toBe("41");
+  expect(live.querySelector(".summary .me-tile:last-child b")?.textContent).toBe("41");
   expect(live.textContent).toContain("30 / 30");
   expect(live.querySelector("ul a")?.textContent).toContain("Rounds counted: 1");
   const excluded = await profile({ ...data, games: [{ ...game, rated_rounds: 0 }] });
   expect(excluded.querySelector("ul a")?.textContent).toContain("Rounds counted: 0");
-  expect(excluded.querySelector("ul small")?.textContent).toBe("Excluded from ratings");
+  expect(excluded.querySelector("ul .excluded")?.textContent).toBe("Excluded from ratings");
   const older = await profile({ ...data, placement_target: undefined });
   expect(older.querySelector("progress")).toBeNull();
   const pending = await profile({ ...data, partners: 2, placement_needed: { rounds: 0, partners: 0 } });
@@ -136,14 +144,15 @@ it("links finished replays and presents daily snapshots newest first without inv
   const data = { bot: fresh, standing: fresh, games: [game] };
   const base = await profile(data);
   expect(base.querySelector("ul a")?.getAttribute("href")).toBe("/ladder/games/" + game.id);
-  expect(base.querySelector(".summary tbody td:last-child")?.textContent).toBe(String(fresh.rounds));
+  expect(base.querySelector(".summary .me-tile:last-child b")?.textContent).toBe(String(fresh.rounds));
+  expect([...base.querySelectorAll(".summary .me-tile")].map(tile => tile.textContent)).toEqual(["—Rank", "1100Rating ± 90", "200Rounds"]);
   expect(base.textContent).not.toContain("Playing now");
   expect(base.querySelector("progress")).toBeNull();
   const page = await profile({ ...data, history: [
     { at: 1, rating: 923, provisional: true, rounds: 3 },
     { at: 172801, rating: 987, provisional: false, rounds: 31 },
   ] });
-  const history = page.querySelectorAll("table:last-child tbody tr");
+  const history = page.querySelectorAll("table.history tbody tr");
   expect(history).toHaveLength(2);
   expect(history[0].textContent).toContain("987");
   expect(history[1].textContent).toContain("923New");

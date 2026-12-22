@@ -1,26 +1,11 @@
-.ladder-game {
-  box-sizing: border-box;
-  max-width: 42rem;
-  height: 100dvh;
-  overflow-y: auto;
-  margin: auto;
-  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
-  color: var(--text);
-}
-.ladder-game-label, .ladder-game h1 small { color: var(--text-dim); }
-.ladder-beta {
-  display: inline-block;
-  padding: 2px 8px;
-  background: var(--gold);
-  color: var(--ground);
-  border-radius: var(--r-pill);
-  font-size: 12px;
-  font-weight: 700;
-}
-.ladder-game h1 { font-size: clamp(20px, 5vw, 28px); margin: 16px 0 24px; overflow-wrap: anywhere; }
+/* A ladder game's round list, in the site frame: the page scrolls inside
+   the app's fixed root. */
+.ladder-game { box-sizing: border-box; height: 100dvh; overflow-y: auto; background: var(--page); color: var(--text); }
+.ladder-game-label { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
+.ladder-game h1 { margin: 0; font-size: clamp(20px, 5vw, 28px); color: var(--text-strong); overflow-wrap: anywhere; }
 .ladder-game h1 span { display: inline-block; }
-.ladder-game h1 small { display: block; font-size: 14px; margin: 4px 0; }
-.ladder-game ol { list-style: none; padding: 0; }
+.ladder-game h1 small { display: block; margin: 4px 0; font-size: var(--fs-14); color: var(--text-dim); }
+.ladder-game ol { list-style: none; margin: 0; padding: 0; }
 .ladder-game ol a {
   display: grid;
   grid-template-columns: minmax(8ch, auto) 1fr auto auto;
@@ -32,11 +17,11 @@
   background: var(--raised);
   border-radius: var(--ctl-r);
   text-decoration: none;
-  color: var(--gold);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 .ladder-game a strong { color: var(--text-strong); }
 .ladder-game a span:first-of-type { color: var(--text-2); overflow-wrap: anywhere; }
 .ladder-game li small { display: block; color: var(--text-dim); margin-top: 4px; }
-.ladder-game a:hover { background: var(--raised-on); }
+@media (hover: hover) and (pointer: fine) { .ladder-game ol a:hover { background: var(--raised-on); } }
 .ladder-game a:focus-visible { outline: 2px solid var(--gold); }

@@ -1,7 +1,8 @@
 /* The site pages' frame: the guides, the rules and the bot ladder share one
    header (the 升级 mark home, the tabs, Play as the page's one gold), one
    560px column on the page ground and one footer, all built on chrome.css.
-   Every rule is scoped to .site, so nothing here reaches the app. */
+   Its classes (.site, site-*, .prose, .lead, .byline) belong to the site
+   pages alone, so nothing here restyles the app's own screens. */
 
 .site { --site-gutter-l: max(16px, env(safe-area-inset-left, 0px)); --site-gutter-r: max(16px, env(safe-area-inset-right, 0px)); }
 body.site { margin: 0; background: var(--page); color: var(--text); font: var(--fs-16)/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;

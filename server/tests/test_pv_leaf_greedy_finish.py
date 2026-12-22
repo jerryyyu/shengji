@@ -156,7 +156,7 @@ def test_a_deadline_inside_the_finish_is_servings_anchor_fallback(monkeypatch):
     rnd = _fresh_round(707_102); seat = rnd.turn
     seen = {}
 
-    def expire(bot, clones, target, gate, keep, version, stats=None):
+    def expire(bot, clones, target, gate, keep, version, stats=None, **_options):
         seen["gate"] = gate; seen["keep"] = keep; seen["clones"] = len(clones); seen["version"] = version
         raise pv.PVSearchBudgetExceeded("pv-search serving budget expired")
     monkeypatch.setattr(tree, "greedy_finish_current_trick", expire)

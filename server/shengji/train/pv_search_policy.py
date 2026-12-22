@@ -368,8 +368,8 @@ batches and evaluations.  It does not apply with ``lgf`` or an overridden
 value pass.  Two outcomes differ from the full pass: a one-candidate pass that
 would have run past the serving budget, or met a non-finite value score, falls
 back to the anchor without the switch and plays the selected candidate with
-it.  A consumer of every candidate's value (the trajectory harvest, the M9
-panel, the counterfactual value diagnostic) refuses the switch before it
+it.  A consumer of every candidate's value (the trajectory harvest)
+refuses the switch before it
 starts (`require_value_means`, `refuse_single_candidate_fast_env`).
 
 The search's fast paths each reproduce a reference byte for byte and fall

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import InfoHead from "./InfoHead";
 import { followInfoLink } from "./route";
 
-export const PRIVACY_UPDATED = "2026-11-27";
+export const PRIVACY_UPDATED = "2026-12-22";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -187,7 +187,8 @@ export default function PrivacyPage() {
             To find where the app is confusing or slow, it sends our server short usage events: which
             screen you opened and how long you stayed on the one before, which of a fixed set of
             buttons you tapped, how long a turn took and how often you changed your selection, which
-            notices you saw, the steps of a sign-in (which button, and whether it went through), when
+            notices you saw, which screen you were on when you took a screenshot in the app (never the
+            picture), the steps of a sign-in (which button, and whether it went through), when
             you joined or left the queue (ranked or casual) and how long you waited, when the app opened,
             which How to play steps you saw, and when a round started and how it ended (the kind of
             table, how many bots, how many tricks, whether your side won, or whether you left). Rounds

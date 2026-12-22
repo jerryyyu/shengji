@@ -21,8 +21,9 @@ describe("the privacy page", () => {
                               "IP addresses and server logs", "Where it is kept", "Deleting your account",
                               "Children", "Automated play", "Contact"]);
     const text = host.textContent ?? "";
-    expect(text).toContain("Last updated 2026-11-27");
+    expect(text).toContain("Last updated 2026-12-22");
     expect(text).toContain("whether a script is driving the page");
+    expect(text).toContain("which screen you were on when you took a screenshot in the app (never the picture)");
     expect(text).toContain("checks Apple’s signature before using it");
     expect(text).toContain("Apple’s transaction ids, the purchase date, the App Store country");
     expect(text).toContain("a refunded purchase is kept, marked with the refund date, and its look is removed");

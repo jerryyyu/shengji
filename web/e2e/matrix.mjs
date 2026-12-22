@@ -178,6 +178,13 @@ function roundEndFits(page) {
     const out = [];
     if (card.scrollHeight > card.clientHeight + 1) out.push(`round-end card scrolls: ${card.scrollHeight}px of content in ${card.clientHeight}px`);
     if (r.top < -1 || r.bottom > innerHeight + 1) out.push(`round-end card ${Math.round(r.height)}px tall leaves the ${innerHeight}px screen`);
+    // the mark under it is drawn whole, between the card and the safe area, or not at all
+    // (on a turned table, "under" is toward the screen's left edge)
+    const box = document.querySelector(".app-mark");
+    if (!box) return [...out, "no mark under the round-end card"];
+    const m = box.querySelector("p").getBoundingClientRect(), b = box.getBoundingClientRect();
+    const [gap, room] = document.querySelector(".app.rotated") ? [r.left - m.right, m.left - b.left] : [m.top - r.bottom, b.bottom - m.bottom];
+    if (m.height && (gap < 0 || room < -0.5)) out.push(`the mark leaves the room under the card: ${Math.round(gap)}px from the card, ${Math.round(room)}px to spare`);
     return out;
   });
 }

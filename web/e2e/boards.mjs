@@ -16,7 +16,7 @@ const PRODUCT = "com.jerryyu.shengji.board.newyear";
 const BOARDS = {
   newyear: { ground: "rgb(71, 10, 17)", ms: 1700, changes: true },
   market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
-  koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: false },
+  koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
 };
 
 const account = (board, boards = true) => ({
@@ -57,6 +57,24 @@ const seen = (page) => page.evaluate(() => {
     wide: document.documentElement.scrollWidth - innerWidth,
   };
 });
+/** Watches the four lily pads for `ms`: how near the red koi's middle comes to each, in the board's px, and how many are open at the end. */
+function lilies(page, ms) { return page.evaluate((ms) => new Promise((done) => {
+  const mid = (e) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
+  const pads = [...document.querySelectorAll("[data-fixture]")].map((f) => f.querySelector(".board-part"));
+  const red = [...document.querySelectorAll('.board-slot[data-slot="R"] .board-part:has(> .board-part)')].at(-1);
+  const u = new DOMMatrix(getComputedStyle(document.querySelector(".board-centre")).transform).a;
+  const near = pads.map(() => Infinity);
+  const until = performance.now() + ms;
+  const look = () => {
+    const [x, y] = mid(red);
+    for (const [n, pad] of pads.entries()) { const [px, py] = mid(pad); near[n] = Math.min(near[n], Math.round(Math.hypot(px - x, py - y) / u)); }
+    if (performance.now() < until) requestAnimationFrame(look);
+    else done({ near, open: pads.filter((p) => p.querySelector(".board-part").style.transform.startsWith("scale(1)")).length });
+  };
+  look();
+}), ms).then((got) => ({ ...got, ok: got.near.length === 4 && got.open === 4 && got.near.every((d) => d <= 40) })); }
+/** Any other board: only the wait. */
+const idle = (_page, ms) => sleep(ms).then(() => ({ ok: true }));
 const meets = (a, b) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
 
 /** How far the centre art is from the middle of the trick cross: across the screen, and along the side plays' line. */
@@ -68,7 +86,7 @@ function centring({ centre, sides }, { w, h }) {
 }
 
 async function table(browser, device, board) {
-  const { ground, ms, changes } = BOARDS[board];
+  const { ground, ms, changes, over = idle } = BOARDS[board];
   const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([THEIRS]) });
   const tap = (x, y) => (page.qa.d.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   const expect = (what, ok, got) => rep.check(`${device} ${board}: ${what}`, ok ? null : JSON.stringify(got), page);
@@ -108,7 +126,8 @@ async function table(browser, device, board) {
     // at once, before your companion next takes a walk of its own
     const { you } = await seen(page);
     await expect("the tap does not walk your companion", you === at.you, [at.you, you]);
-    await sleep(ms - 300);
+    const lap = await over(page, ms - 300);
+    await expect("any koi reach all four of their lily pads, and each opens", lap.ok, lap);
     const after = await seen(page);
     const played = [mid.moving > 0, after.pose !== at.pose, after.moving];
     await expect("a tap plays the widget, then nothing moves", JSON.stringify(played) === JSON.stringify([true, changes, 0]), played);

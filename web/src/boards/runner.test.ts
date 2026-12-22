@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import art from "./art/standIn";
 import { WidgetRunner, keyframes } from "./runner";
-import type { Place, SlotId, Widget } from "./types";
+import type { Place, Spark, Widget } from "./types";
 
 const [LAMP, BELL, GLOBE] = art.widgets;
+const middleOf = (to: Spark["to"]) => (to === "R" ? [7, 9] as const : [0, 0] as const);
 const PLACE: Place = { felt: [0, 0, 844, 390], centre: [-293, 90] };
 let els: Map<string, HTMLElement>;
 let animate: ReturnType<typeof vi.fn>;
 let cancel: ReturnType<typeof vi.fn>;
-let spark: ReturnType<typeof vi.fn<(slot: SlotId) => void>>;
+let spark: ReturnType<typeof vi.fn<(to: Spark["to"]) => void>>;
 
 function runner(widget: Widget, ids: string[]): WidgetRunner {
   els = new Map(ids.map((id) => {
@@ -16,7 +17,7 @@ function runner(widget: Widget, ids: string[]): WidgetRunner {
     el.animate = animate as unknown as typeof el.animate;
     return [id, el];
   }));
-  return new WidgetRunner(widget, ids, { part: (id) => els.get(id) ?? null, place: () => PLACE, spark });
+  return new WidgetRunner(widget, ids, { part: (id) => els.get(id) ?? null, place: () => PLACE, spark, middleOf });
 }
 const reduce = (on: boolean) => { window.matchMedia = ((q: string) => ({ matches: on && q.includes("reduce") })) as typeof window.matchMedia; };
 const opacity = (id: string) => els.get(id)!.style.opacity;
@@ -24,7 +25,7 @@ const opacity = (id: string) => els.get(id)!.style.opacity;
 beforeEach(() => {
   vi.useFakeTimers();
   cancel = vi.fn();
-  spark = vi.fn<(slot: SlotId) => void>();
+  spark = vi.fn<(to: Spark["to"]) => void>();
   animate = vi.fn(() => ({ cancel }));
   reduce(false);
 });
@@ -143,12 +144,26 @@ describe("a widget's acts", () => {
     vi.advanceTimersByTime(5000);
     expect(spark.mock.calls).toEqual([["R"]]);
     r.tap();
-    expect([r.settle(), r.settle()]).toEqual(["R", null]);
+    expect([r.settle(), r.settle()]).toEqual([["R"], []]);
     vi.advanceTimersByTime(5000);
     expect(spark).toHaveBeenCalledTimes(1);
     reduce(true);
     r.tap();
     vi.advanceTimersByTime(0);
+    expect(spark).toHaveBeenCalledTimes(2);
+  });
+
+  it("sets off several, each in its own time, which may depend on where it stands", () => {
+    const { rest } = BELL.states;
+    const at = vi.fn(([x]: readonly [number, number]) => 50 * x);
+    const many: Widget = { ...BELL, states: { rest: { ...rest, on: { tap: { act: "ring", to: "rest", sparks: [{ to: "fixture-a", at: 100 }, { to: "R", at }, { to: "fixture-b", at: 700 }] } } } } };
+    const r = runner(many, ["bell"]);
+    r.tap();
+    expect(at).toHaveBeenCalledWith([7, 9], PLACE);
+    vi.advanceTimersByTime(350);
+    expect(spark.mock.calls).toEqual([["fixture-a"], ["R"]]);
+    expect(r.settle()).toEqual(["fixture-b"]);
+    vi.advanceTimersByTime(5000);
     expect(spark).toHaveBeenCalledTimes(2);
   });
 

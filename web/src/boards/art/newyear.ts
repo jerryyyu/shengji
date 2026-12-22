@@ -209,7 +209,7 @@ const go: Act = {
     } },
 };
 const UNSEEN = ["fuse", "spark", ...CRACKERS.map((_, n) => `burst${n}`), ...PAPER.map((_, n) => `paper${n}`)];
-const off = { act: "go", to: "hung", sparks: { slot: "R", at: HIT } } as const;
+const off = { act: "go", to: "hung", sparks: [{ to: "R", at: HIT }] } as const;
 const firecrackers: Widget = {
   slot: "E", names: { en: "Firecrackers", zh: "鞭炮", hant: "鞭炮" },
   // beside the centre art, on the widest free column on that side, and clear of the lanterns on an

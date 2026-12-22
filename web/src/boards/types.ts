@@ -148,11 +148,18 @@ export interface Act {
  *  (`Step.sparks`). */
 export type Cue = "tap" | "won" | "trick20" | "deal" | "sparked";
 
-/** The act played, the state after it and, `at` ms into the act, another
- *  slot's widget it sets off, which answers in the state it is in (one with
- *  nothing to answer stays as it is) and sets off no other. */
+/** The act played and the state after it. */
 export interface Answer { act: string; to: string }
-export interface Step extends Answer { sparks?: { slot: SlotId; at: number } }
+/** Something a widget sets off partway through an act: another widget, or a
+ *  fixture, which answers in the state it is in (one with nothing to answer
+ *  stays as it is) and sets off no other. */
+export interface Spark {
+  to: SlotId | FixtureId;
+  /** Ms into the act, or how to tell from where the middle of that thing
+   *  stands, in board units from this widget's slot box. */
+  at: number | ((middle: readonly [number, number], place: Place) => number);
+}
+export interface Step extends Answer { sparks?: readonly Spark[] }
 
 /** A still state and what it answers each cue with. */
 export interface WidgetState {
@@ -182,8 +189,21 @@ export interface Widget {
   keepsTap?: boolean;
 }
 
+export type FixtureId = `fixture-${string}`;
+/** A small thing on the board with a state of its own that widgets change, as
+ *  they play: a lily pad whose flower is open or closed. It takes no tap. It
+ *  answers `sparked`; one that comes mid-act waits, one at most. */
+export interface Fixture extends Pick<Widget, "start" | "states" | "acts"> {
+  id: FixtureId;
+  /** What its parts' boxes are measured from. */
+  at: "centre" | "tl" | "tr" | "bl" | "br";
+  parts: readonly Part[];
+}
+
 export interface BoardArt {
   still: readonly Still[];
+  /** Drawn over the still art and under every widget. */
+  fixtures?: readonly Fixture[];
   widgets: readonly Widget[];
 }
 

@@ -1,3 +1,4 @@
+import { ladderDisabled } from "../ladder/disabled";
 import { useEffect, useState } from "react";
 import { SUIT_SYMBOL } from "../components/Card";
 import { useT } from "../i18n";
@@ -19,7 +20,7 @@ type Page = { list: Listing } | { replay: Loaded } | "loading" | "failed" | "dis
 
 async function read(game: string, round: number, signal: AbortSignal): Promise<Page> {
   const response = await fetch(`/api/ladder/games/${game}/rounds${round ? `/${round}` : ""}`, { signal });
-  if (response.status === 503) return "disabled";
+  if (await ladderDisabled(response)) return "disabled";
   if (!response.ok) return "failed";
   if (!round) return { list: await response.json() };
   const doc: WatchDoc = await response.json();

@@ -74,8 +74,15 @@ describe("ladder replay", () => {
     expect(host.querySelector("li:last-child small")?.textContent).toContain("Banker Lin");
   });
 
+  it.each([0, 1])("keeps navigation on a temporary outage at round %i", async initial => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("service unavailable", { status: 503 })));
+    await act(async () => root.render(<LadderGame game={game} initial={initial} />));
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Couldn't open");
+    expect(host.querySelector('a[href="/ladder"]')).not.toBeNull();
+  });
+
   it("hides the page if the ladder was disabled", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "ladder_disabled" } }, { status: 503 })));
     await act(async () => root.render(<LadderGame game={game} initial={0} />));
     expect(host.textContent).toBe("");
   });

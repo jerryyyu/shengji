@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 // @ts-expect-error jsdom ships no types and the repo has none
 import { JSDOM, VirtualConsole } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { FONT_FILES, REPORT_URL, ReportError, contentOf, problems, reportContent, reportPage } from "./page";
+import { FONT_FILES, REPORT_URL, ReportError, contentOf, mediaFiles, problems, reportContent, reportPage } from "./page";
 
 const PUBLIC = fileURLToPath(new URL("../../public", import.meta.url));
 const page = readFileSync(join(PUBLIC, "report", "index.html"), "utf8");
@@ -31,6 +31,7 @@ describe("the committed report", () => {
     expect(replays.length).toBeGreaterThanOrEqual(4);
     for (const r of replays) expect(r.plays.length, r.title).toBeGreaterThan(1);
     expect(content).toContain(REPORT_URL);
+    for (const file of mediaFiles(content)) expect(existsSync(join(PUBLIC, "report", "media", file)), file).toBe(true);
     for (const [, js] of content.matchAll(/<script>([\s\S]*?)<\/script>/g)) expect(() => new Function(js)).not.toThrow();
   });
 
@@ -93,6 +94,15 @@ describe("the import", () => {
 
   it("takes off the title, the host's meta tag and the font link, and nothing else", () => {
     expect(reportContent(fragment)).toBe(content);
+  });
+
+  it("takes a film and its poster from the report's own media folder, and from nowhere else", () => {
+    const film = (src: string, poster: string) => content.replace("</main>", `<video controls preload="none" poster="${poster}"><source src="${src}" type="video/mp4"></video></main>`);
+    const own = film("/report/media/loop.mp4?v=1", "/report/media/loop.jpg");
+    expect(problems(own)).toEqual([]);
+    expect(mediaFiles(own)).toEqual(["loop.jpg", "loop.mp4"]);
+    expect(problems(film("https://example.com/loop.mp4", "/report/media/loop.jpg"))).toHaveLength(1);
+    expect(problems(film("/report/media/loop.mp4", "//example.com/loop.jpg"))).toHaveLength(1);
   });
 
   it("refuses a report that is cut short, has two h1s, a dead link, or loads something from elsewhere", () => {

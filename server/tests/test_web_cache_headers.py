@@ -110,13 +110,18 @@ def test_a_versioned_sound_is_cached_for_good_and_an_unversioned_one_is_not(tmp_
     assert c.get("/sounds/bi.mp3?x=9").headers["cache-control"] == "no-cache"
 
 
-def test_the_reports_fonts_are_cached_for_good_by_version(tmp_path):
+def test_the_reports_files_are_cached_for_good_by_version_and_a_film_can_be_sought(tmp_path):
     c = _client(tmp_path)
     (tmp_path / "report" / "fonts").mkdir(parents=True)
     (tmp_path / "report" / "fonts" / "a.woff2").write_bytes(b"wOF2")
     r = c.get("/report/fonts/a.woff2?v=9")
     assert r.headers["cache-control"] == "public, max-age=31536000, immutable" and r.headers["content-type"] == "font/woff2"
     assert c.get("/report/fonts/a.woff2").headers["cache-control"] == "no-cache"
+    (tmp_path / "report" / "media").mkdir()
+    (tmp_path / "report" / "media" / "a.mp4").write_bytes(bytes(range(100)))
+    film = c.get("/report/media/a.mp4?v=9", headers={"Range": "bytes=10-19"})
+    assert film.status_code == 206 and film.content == bytes(range(10, 20)) and film.headers["content-type"] == "video/mp4"
+    assert film.headers["cache-control"] == "public, max-age=31536000, immutable"
 
 def test_ladder_game_links_serve_the_shell_only_when_enabled(tmp_path, monkeypatch):
     client = _client(tmp_path)

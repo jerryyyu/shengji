@@ -54,7 +54,23 @@ export function contentOf(page: string): string {
 
 const count = (content: string, re: RegExp) => content.match(re)?.length ?? 0;
 const PAIRED = ["style", "script", "main", "section", "svg", "details", "figure", "table", "div", "button"];
-const LOADS = /<(?:script|img|iframe|source|video|audio|link|object|embed)\b[^>]*\b(?:src|href|data)="[^"]*"|@import[^;]*|url\((?!#|["']?#|["']?data:)[^)]*\)/g;
+const LOADING_TAG = /<(?:script|img|iframe|source|video|audio|track|link|object|embed|image|use)\b[^>]*>/g;
+const LOADED = /\s(?:src|srcset|href|data|poster)="([^"]*)"/g;
+const CSS_LOADED = /@import\s*([^;]*)|url\(["']?([^)"']*)["']?\)/g;
+/** Pictures and films the report shows live beside it, in public/report/media/. */
+const MEDIA = /^\/report\/media\/([\w.-]+)(?:\?v=\w+)?$/;
+
+/** Every address the content makes a browser fetch by itself. */
+function loads(content: string): string[] {
+  const tags = [...content.matchAll(LOADING_TAG)].flatMap(([tag]) => [...tag.matchAll(LOADED)].map((m) => m[1]));
+  const css = [...content.matchAll(CSS_LOADED)].map((m) => m[1] ?? m[2]);
+  return [...tags, ...css].filter((u) => !u.startsWith("#") && !u.startsWith("data:"));
+}
+
+/** The files in public/report/media/ the content shows. */
+export function mediaFiles(content: string): string[] {
+  return loads(content).flatMap((u) => MEDIA.exec(u)?.[1] ?? []);
+}
 
 function unclosed(content: string): string[] {
   return PAIRED.map((tag) => ({ tag, opened: count(content, new RegExp(`<${tag}[\\s>]`, "g")), closed: count(content, new RegExp(`</${tag}>`, "g")) }))
@@ -76,7 +92,7 @@ export function problems(content: string): string[] {
     ...(whole ? [] : ["it is cut short: styles, a main and scripts were expected"]),
     ...(content.includes(OPEN.trim()) || content.includes(CLOSE.trim()) ? ["it holds this page's own marks"] : []),
     ...unclosed(content),
-    ...[...content.matchAll(LOADS)].map(([load]) => `it loads ${load.slice(0, 90)}`),
+    ...loads(content).filter((u) => !MEDIA.test(u)).map((u) => `it loads ${u.slice(0, 90)}`),
     ...deadLinks(content),
   ];
 }

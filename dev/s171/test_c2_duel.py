@@ -104,8 +104,9 @@ if sys.argv[1]=='capture':
     assert priority == 19
     owner = pathlib.Path('../.claude-host.lock/owner').read_text().split()
     assert owner[1] == pathlib.Path.cwd().name
-    if __file__.endswith('c2_duel.py'):
-        assert owner[0] == os.environ['C2_OWNER']
+    import hashlib
+    assert owner[0] == os.environ['C2_OWNER']
+    assert os.environ['C2_PLAN_SHA'] == hashlib.sha256(pathlib.Path('reservation.json').read_bytes()).hexdigest()
     assert os.environ['LANE_ARMED_ID']==pathlib.Path('launcher.RELEASE').read_text().strip()
     pathlib.Path('terminal.json').write_text('{}')
 """)

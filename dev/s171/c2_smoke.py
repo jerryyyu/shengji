@@ -188,16 +188,26 @@ def main() -> None:
     if action == "stage":
         stage(head)
         return
-    plan = json.loads((ROOT / "reservation.json").read_bytes())
+    packet = import_module("rt5_udv_strength_packet")
+    pin = os.environ["C2_PLAN_SHA"]
+    token = os.environ["LANE_ARMED_ID"]
+    plan = json.loads(packet._sealed(ROOT / "reservation.json", packet.META_BYTES, pin))
     if plan["head"] != head or plan.get("smoke") is not True:
         raise ValueError("reservation drift")
+    if not idle_load():
+        raise ValueError("Ultra load ceiling")
+    queue(ROOT / "queue.json", token)
     if action == "guard":
-        if not idle_load():
-            raise ValueError("Ultra load ceiling")
-        queue(ROOT / "queue.json", os.environ["LANE_ARMED_ID"])
         return
-    if os.getpriority(os.PRIO_PROCESS, 0) != 19 or not (ROOT / "attempt").is_dir():
+    attempt = ROOT / "attempt"
+    owner = packet._bytes(ROOT.parent / ".claude-host.lock/owner", 1024).decode().partition("\n")[0].split()
+    if owner[:2] != [os.environ["C2_OWNER"], ROOT.name] or not attempt.is_dir() or attempt.resolve() != attempt:
+        raise ValueError("missing attempt or lock ownership")
+    if packet._bytes(ROOT / "launcher.RELEASE", 4096).decode().partition("\n")[0].split()[:1] != [token]:
+        raise ValueError("release changed")
+    if os.getpriority(os.PRIO_PROCESS, 0) != 19:
         raise ValueError("expected supervised low-priority capture")
+    (attempt / "capture").mkdir()
     supervise(
         ROOT,
         [
@@ -206,7 +216,7 @@ def main() -> None:
             str(TREE / "dev/s171/rt5_udv_strength_packet.py"),
             str(ROOT),
             "--reservation-sha256",
-            digest(ROOT / "reservation.json"),
+            pin,
         ],
         480,
     )

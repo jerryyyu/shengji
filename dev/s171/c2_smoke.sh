@@ -3,7 +3,7 @@
 set -u -o pipefail
 umask 077
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-for var in ${!LANE_@} ${!SHENGJI_@} ${!PYTHON@}; do echo "unexpected setting $var"; exit 6; done
+for var in ${!C2_@} ${!LANE_@} ${!SHENGJI_@} ${!PYTHON@}; do echo "unexpected setting $var"; exit 6; done
 fleet=/Users/jeryyu/fleet
 root=$fleet/codex-s217-smoke-v2
 tree=$root/source
@@ -62,6 +62,8 @@ LANE_FILES=("$script" "$worker" "$lib" pins reservation.json)
 for f in "${LANE_FILES[@]}"; do [ -s "$f" ] && [ ! -L "$f" ] || exit 6; done
 LANE_PINS=$(cat pins) || exit 6
 . "$tree/server/scripts/lanes/lane_lib.sh" || exit 6
+C2_PLAN_SHA=$(lane_sha reservation.json) || exit 6
+export C2_OWNER=$$ C2_PLAN_SHA
 preflight() { clean_source && "$py" -B "$worker" guard; }
 LANE_PIN_HOOK=preflight
 case "${1:-}" in

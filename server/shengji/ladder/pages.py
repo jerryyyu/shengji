@@ -140,9 +140,12 @@ def _count(n: int, unit: str) -> str:
     return f"{n} {unit}{'' if n == 1 else 's'}"
 
 
-def bot_page(name: str, entry: dict[str, Any] | None) -> Page:
-    """``entry`` is the bot's row on the board, None for one the board leaves off."""
-    if entry is None:
+def bot_page(name: str, bot_id: str, board: list[dict[str, Any]] | None) -> Page:
+    """``board`` is the standings, None when they could not be read."""
+    entry = next((row for row in board or () if row["id"] == bot_id), None)
+    if board is None:
+        facts = "ratings and replays"
+    elif entry is None:
         facts = "not on the board"
     elif entry["rank"] is None:
         facts = f"not ranked yet, {_count(entry['rounds'], 'counted round')}"
@@ -167,7 +170,7 @@ async def _bot(ladder: Ladder, bot_id: str) -> Page:
     bot = await ladder.db(partial(ladder.store.bot, bot_id))
     if bot is None or bot.status != "active":
         return UNKNOWN_BOT
-    return bot_page(bot.name, next((row for row in await ladder.standings() if row["id"] == bot_id), None))
+    return bot_page(bot.name, bot_id, await ladder.standings())
 
 
 def _game(ladder: Ladder, game_id: str, number: int | None) -> Page:
@@ -207,7 +210,7 @@ async def ladder_page(ladder: Ladder, shell: Path, path: str) -> Response:
         return Response(status_code=404, headers={"Cache-Control": "no-store"})
     path = path.rstrip("/")
     if path == "ladder":
-        bots = await _or(ladder.standings, [])
+        bots = await ladder.standings()
         table = standings_html(bots) if bots else ""
         return HTMLResponse(page.replace(_STANDINGS, table, 1), headers={"Cache-Control": "no-store"})
     return HTMLResponse(retagged(page, await _own_words(ladder, path), path),

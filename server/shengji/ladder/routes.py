@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 import math
 import os
 import re
@@ -52,6 +53,8 @@ from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
 from .view import SPEC_VERSION
 from .watch import round_listing, watch_round
 
+log = logging.getLogger(__name__)
+
 BODY_MAX = 4 * 1024
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{2,31}")
 DESCRIPTION_MAX = 280
@@ -64,6 +67,8 @@ NOTE_EVERY_S = 60.0
 # page views share one reading of the standings for this long, so a crawler
 # costs the database no more than one visitor
 STANDINGS_TTL_S = 30.0
+# and after a failed reading none tries again for this long
+STANDINGS_RETRY_S = 5.0
 
 
 class ApiError(Exception):
@@ -140,7 +145,10 @@ class Ladder:
         self.polls: dict[tuple[str, str], asyncio.Event] = {}
         self._noted: dict[tuple[str, str], tuple[float, bool]] = {}
         self._swept = -math.inf
-        self._standings: tuple[float, list[dict[str, Any]]] = (-math.inf, [])
+        # the last standings read (None before the first), and when to read again
+        self._standings: list[dict[str, Any]] | None = None
+        self._standings_due = -math.inf
+        self._standings_lock = asyncio.Lock()
 
     def db[T](self, fn: Callable[[], T]) -> Awaitable[T]:
         return self.mm.runtime.db()(fn)
@@ -148,15 +156,25 @@ class Ladder:
     def house_ids(self) -> list[str]:
         return [house_id(p) for p in self.mm.seated_policies()]
 
-    async def standings(self) -> list[dict[str, Any]]:
-        """The public board's entries for the standings page, at most
-        ``STANDINGS_TTL_S`` old."""
-        read_at, bots = self._standings
-        if self.now() - read_at >= STANDINGS_TTL_S:
-            board = await self.db(partial(ratings.leaderboard, self.store, self.house_ids()))
-            bots = board["bots"]
-            self._standings = (self.now(), bots)
-        return bots
+    async def standings(self) -> list[dict[str, Any]] | None:
+        """The public board's entries for the web pages. One reading at a
+        time: requests that find it due wait for the one under way and take
+        its answer. A failed reading leaves the last good one standing, or
+        None when there is none, and is not repeated for ``STANDINGS_RETRY_S``."""
+        if self.now() < self._standings_due:
+            return self._standings
+        async with self._standings_lock:
+            if self.now() < self._standings_due:
+                return self._standings
+            try:
+                board = await self.db(partial(ratings.leaderboard, self.store, self.house_ids()))
+            except Exception:
+                log.exception("ladder standings unavailable")
+                self._standings_due = self.now() + STANDINGS_RETRY_S
+            else:
+                self._standings = board["bots"]
+                self._standings_due = self.now() + STANDINGS_TTL_S
+            return self._standings
 
     # ------------------------------------------------------------ guards
     def limit(self, limiter: RateLimiter, key: str) -> None:

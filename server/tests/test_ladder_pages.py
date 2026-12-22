@@ -3,6 +3,7 @@ which page search engines may keep, each address's own tags and heading, and
 a hostile bot name."""
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import re
@@ -145,14 +146,63 @@ def test_the_standings_are_in_the_page_as_the_script_draws_them(client, monkeypa
     assert reads == [1]
 
 
+class _Board:
+    """Counts readings of the standings, each long enough for every waiting
+    request to find it under way; ``down`` makes them fail."""
+
+    def __init__(self, ladder: routes.Ladder, monkeypatch) -> None:
+        self.ladder, self.reads, self.down, self.time = ladder, 0, False, 0.0
+        ladder.now = lambda: self.time
+
+        async def db(_fn):
+            self.reads += 1
+            for _ in range(5):
+                await asyncio.sleep(0)
+            if self.down:
+                raise OSError("disk")
+            return {"bots": [{"read": self.reads}]}
+
+        monkeypatch.setattr(ladder, "db", db)
+
+    def ask(self, n: int = 8) -> list[Any]:
+        async def together():
+            return await asyncio.gather(*(self.ladder.standings() for _ in range(n)))
+
+        return asyncio.run(together())
+
+
+def test_requests_at_once_share_one_reading_cold_and_expired(ladder, monkeypatch):
+    board = _Board(ladder, monkeypatch)
+    assert board.ask() == [[{"read": 1}]] * 8
+    board.time = routes.STANDINGS_TTL_S - 1
+    assert board.ask() == [[{"read": 1}]] * 8 and board.reads == 1
+    board.time = routes.STANDINGS_TTL_S
+    ladder._standings_lock = asyncio.Lock()    # each asyncio.run is its own loop
+    assert board.ask() == [[{"read": 2}]] * 8 and board.reads == 2
+
+
+def test_a_failing_store_is_asked_once_and_then_left_alone(ladder, monkeypatch):
+    board = _Board(ladder, monkeypatch)
+    board.down = True
+    assert board.ask() == [None] * 8 and board.ask() == [None] * 8 and board.reads == 1
+    board.time, board.down = routes.STANDINGS_RETRY_S, False
+    ladder._standings_lock = asyncio.Lock()
+    assert board.ask() == [[{"read": 2}]] * 8
+    board.time, board.down = board.time + routes.STANDINGS_TTL_S, True
+    ladder._standings_lock = asyncio.Lock()
+    assert board.ask() == [[{"read": 2}]] * 8 and board.reads == 3, "the last good standings stay"
+
+
 def test_a_failing_store_leaves_the_page_up(client, monkeypatch):
     def broken(*_args):
         raise OSError("disk")
 
     monkeypatch.setattr(ratings, "leaderboard", broken)
-    monkeypatch.setattr(LadderStore, "bot", broken)
     page = client.get("/ladder")
     assert page.status_code == 200 and "<h1" in page.text and "<table" not in page.text
+    bot = _Page(client.get("/ladder/bots/h_r56").text)
+    assert bot.texts["title"] == ["House R56 · Bot ladder · Sheng Ji"] and "not on the board" not in bot.metas["description"][0]
+    monkeypatch.setattr(LadderStore, "bot", broken)
     assert _Page(client.get(f"/ladder/bots/{BOT}").text).texts["title"] == ["Bot · Sheng Ji"]
 
 

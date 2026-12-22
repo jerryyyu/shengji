@@ -488,3 +488,48 @@ def test_positive_aggregate_cannot_override_uncertain_phase(monkeypatch, phase):
     result = c2_busy.busy_tails([_busy_report(False), _busy_report(True)], baseline="served", candidate="pooled")
     assert result["timing_bars_met"]
     assert result["timing_verdict"] == "INCONCLUSIVE"
+
+
+@pytest.mark.parametrize("sizes,slow,action", [
+    ([100]*6, [5]*6, "FUTILITY"),
+    ([100]*6, [1, 9, 5, 5, 5, 5], "CONTINUE"),
+    ([100]*6, [4, 5, 5, 5, 5, 5], "CONTINUE"),
+    ([9, 20, 20, 20, 20, 20], [5]*6, "CONTINUE"),
+    ([16]*6, [5]*6, "CONTINUE"),
+    ([10, 10, 20, 20, 20, 20], [1]*6, "FUTILITY"),
+])
+def test_stage_policy(sizes, slow, action):
+    from c2_transfer import stage_action
+
+    blocks = [{"pooled": False} for _ in sizes]
+    for n, count in zip(sizes, slow, strict=True):
+        mid = [0.151]*count + [0.150]*(n-count)
+        blocks.append({"pooled": True, "samples": {"mid": mid}})
+    work = {phase+"_counts": {"candidate": {"complete": 1}} for phase in ("declare", "play", "bury")}
+    assert stage_action(blocks, work) == action
+    work["bury_counts"]["baseline"] = {"complete": 1, "short": 1}
+    assert stage_action(blocks, work) == "INVALID"
+
+
+def test_stage_reuses_validated_blocks(monkeypatch, tmp_path):
+    import c2_transfer as transfer
+
+    seen = set()
+
+    def read(path, pin):
+        assert path.name not in seen
+        seen.add(path.name)
+        return dict(_busy_report(path.name.startswith("pooled")), run_id=path.name, clock_gap_ns=0)
+
+    monkeypatch.setattr(transfer, "_read_arm", read)
+    policies = ("served", "pooled")
+    pins = dict.fromkeys(transfer.arm_ids("fixture1", 6), "a"*64)
+    stage = transfer.compare(tmp_path, pins, token="fixture1", pairs=transfer.Window(6, stage=True), policies=policies)
+    assert stage["action"] == "CONTINUE" and "timing_verdict" not in stage
+    assert stage["tails"]["candidate"]["mid_compute"]["p99_s"] == 0.125
+    pins = dict.fromkeys(transfer.arm_ids("fixture1", 7), "b"*64)
+    window = transfer.Window(7, prefix=json.loads(json.dumps(stage["blocks"])))
+    result = transfer.compare(tmp_path, pins, token="fixture1", pairs=window, policies=policies)
+    assert seen == set(pins)
+    assert result["tails"]["candidate"]["mid"]["n"] == 7000
+    assert result["tails"]["candidate"]["all_compute"]["p99_s"] == 0.125

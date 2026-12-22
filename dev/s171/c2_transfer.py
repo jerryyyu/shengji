@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from hashlib import sha256
 from http.client import HTTPConnection
 from importlib import import_module
@@ -296,19 +297,52 @@ def check_readout(root: Path) -> None:
                 raise ValueError("timing readout HOLD")
 
 
-def compare(root: Path, pins: dict[str, str], *, token: str, pairs: int, policies: tuple[str, str]) -> dict[str, Any]:
-    """Consume only the exact reserved sequence from the sealed terminal."""
-    expected = arm_ids(token, pairs)
+@dataclass(frozen=True)
+class Window:
+    pairs: int
+    stage: bool = False
+    prefix: list[dict[str, Any]] | None = None
+
+
+def compare(
+    root: Path, pins: dict[str, str], *, token: str, pairs: int | Window, policies: tuple[str, str],
+) -> dict[str, Any]:
+    """Consume only the unread suffix after authenticating the saved prefix."""
+    window = pairs if isinstance(pairs, Window) else Window(pairs)
+    expected = arm_ids(token, window.pairs)
     if set(pins) != set(expected):
         raise ValueError("incomplete or extra arms")
+    prefix = window.prefix or []
+    if policies[0] == policies[1] or len(prefix) % 4 or [r["run_id"] for r in prefix] != expected[:len(prefix)]:
+        raise ValueError("wrong stage order or policies")
     reports = []
-    for name in expected:
+    for name in expected[len(prefix):]:
         check_readout(root)
         reports.append(_read_arm(root / name, pins[name]))
     check_readout(root)
-    result = import_module("c2_busy").busy_tails(reports, baseline=policies[0], candidate=policies[1])
+    busy = import_module("c2_busy")
+    reports = prefix + busy.reduce_reports(reports, baseline=policies[0], candidate=policies[1])
+    result = busy.score_blocks(reports)
+    if window.stage:
+        return {"blocks": reports, "tails": result["tails"], "action": stage_action(reports, result)}
     result["clock_gap_ns"] = {r["run_id"]: r["clock_gap_ns"] for r in reports}
     return result
+
+
+def stage_action(blocks: list[dict[str, Any]], result: dict[str, Any]) -> str:
+    for phase in ("declare", "play", "bury"):
+        for counts in result[phase + "_counts"].values():
+            if counts["complete"] != sum(counts.values()):
+                return "INVALID"
+    mid = [block["samples"]["mid"] for block in blocks if block["pooled"]]
+    if len(mid) != 6 or len(blocks) != 12:
+        raise ValueError("wrong stage size")
+    n = sum(map(len, mid))
+    slow = [sum(t > 0.150 for t in arm) for arm in mid]
+    if (n >= 100 and min(map(len, mid)) >= 10 and 20 * sum(slow) >= n
+            and all(100 * count > len(arm) for count, arm in zip(slow, mid, strict=True))):
+        return "FUTILITY"
+    return "CONTINUE"
 
 
 if __name__ == "__main__":

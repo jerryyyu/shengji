@@ -18,13 +18,14 @@ from c2_cleanup import arm_cleanup
 from c2_cli import READ_ATTEMPTS, READ_DELAY_SECONDS, UPLOAD_SECONDS, FlyCLI, elapsed, retry_read
 from c2_image import R57, check_guest_inputs, verify_guest
 from c2_phase import DRAWS, SEED
-from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
+from c2_transfer import Transfer, Window, _payload, arm_ids, check_readout, compare
 from c2_watch import check_launch_hold, guarded
 from shengji.luna.benchmark_readout_receipt import run_once
 
 # The saved W64 cohort had 1725 mid-deal calls in 1280 room-rounds.
 # Three rooms at seven rounds project 1528 calls across 54 runs per arm.
 PAIRS = 54
+STAGE = 6
 WORK_SECONDS = 24 * 3600
 GUEST_SECONDS = WORK_SECONDS + 180
 REGION = "iad"
@@ -143,7 +144,7 @@ class Session:
         for source in [binding["reader"], *binding["scoring"].values()]:
             Path(source["path"]).relative_to(repo)
         packet = {
-            "schema": "c2-timing-v2",
+            "schema": "c2-timing-v3",
             "binding": binding,
             "controller": controller,
             "app": self.app,
@@ -178,7 +179,9 @@ class Session:
                 Path(__file__).with_name("c2_controls.json").read_bytes()
             ),
             "bar": {
-                "percentile": "linear p99",
+                "percentile": "linear p99, queue included. Compute excludes queue for diagnostics only.",
+                "stage": {"pairs": STAGE, "mid_min": 100, "per_arm_min": 10,
+                          "stop": "each candidate mid >1% above 150ms and pooled >=5%, no early pass"},
                 "candidate_mid_min": 1000,
                 "mid_and_all_max_s": 0.150,
                 "play_and_bury_max_s": "max(1.1 * baseline, baseline + 0.005)",
@@ -436,6 +439,24 @@ class Session:
         if isinstance(self.transport, FlyCLI) and not self.reservation_pin:
             raise ValueError("missing reviewed reservation")
 
+    def _stage(self, pins: dict[str, str], observations: list) -> tuple[str, bool]:
+        assert self.binding is not None
+        policies = tuple(self.binding["policies"])
+        if self.binding != {**_binding(self.root, policies), "scoring": _scoring_sources()}:
+            raise ValueError("stage reader changed")
+        _machine_evidence({"machine": self.machine, "observations": observations}, self.plan, STAGE)
+        identity = _stage_identity(self.binding, self.reservation_pin, pins, plan=self.plan)
+        check_readout(self.root)
+        print("Stage seals", json.dumps(identity, sort_keys=True), flush=True)
+        stage = run_once(self.root / "stage", identity, lambda: compare(
+            self.root, pins, token=self.plan.token, pairs=Window(STAGE, stage=True), policies=policies,
+        ))
+        check_readout(self.root)
+        stage_pin = sha256(json.dumps(stage, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()).hexdigest()
+        _saved(self.root / "stage", identity, stage_pin)
+        print("Stage", stage["action"], stage_pin, flush=True)
+        return stage_pin, stage["action"] != "CONTINUE"
+
     def _run(self, collect: Callable[[str, str, float], str], *, prepare: Callable[[], None] | None) -> str:
         self._preflight()
         self.check_region()
@@ -456,6 +477,7 @@ class Session:
         # An ambiguous create cannot establish ownership. Preserve the intent for operator reconciliation.
         created = self.fly("apps", "create", self.app, "--org", "personal")
         pins = {}
+        stage_pin = None
         observations = []
         try:
             self.record("created.json", {"output": created})
@@ -476,6 +498,11 @@ class Session:
                 observations.append({"arm": name, "before": before, "after": after})
                 pins[name] = pin
                 self.record(name + ".json", {"seal": pin, "machine": self.machine})
+                if len(pins) != 2 * STAGE or not isinstance(self.transport, FlyCLI):
+                    continue
+                stage_pin, stop = self._stage(pins, observations)
+                if stop:
+                    break
         finally:
             self.teardown()
         self.remaining()
@@ -484,6 +511,7 @@ class Session:
             {
                 "machine": self.machine,
                 "pins": pins,
+                "stage_sha256": stage_pin,
                 "observations": observations,
                 "binding": self.binding,
                 "image": self.plan.image,
@@ -494,25 +522,30 @@ class Session:
         return sha256((self.root / "terminal.json").read_bytes()).hexdigest()
 
 
-def _saved(output: Path, identity: dict[str, Any]) -> dict[str, Any]:
+def _saved(output: Path, identity: dict[str, Any], pin: str | None = None) -> dict[str, Any]:
     if output.is_symlink() or not (output / "receipt.json").is_file():
         raise ValueError("incomplete timing claim")
     receipt = json.loads(_payload(output / "receipt.json"))
     if receipt.get("status") != "complete" or receipt.get("identity") != identity:
         raise ValueError("wrong saved timing identity")
     saved = _payload(output / "result.json")
-    if sha256(saved).hexdigest() != receipt.get("result_sha256"):
+    seal = sha256(saved).hexdigest()
+    if seal != receipt.get("result_sha256") or (pin is not None and seal != pin):
         raise ValueError("wrong saved timing result")
     check_readout(output.parent)
     return json.loads(saved)
 
 
-def _machine_evidence(terminal: dict[str, Any], plan: Plan) -> dict[str, Any]:
+def _stage_identity(binding: dict[str, Any], reservation: str | None, pins: dict[str, str], *, plan: Plan) -> dict[str, Any]:
+    return {**binding, "reservation": reservation, "pins": {k: pins[k] for k in arm_ids(plan.token, STAGE)}}
+
+
+def _machine_evidence(terminal: dict[str, Any], plan: Plan, pairs: int | None = None) -> dict[str, Any]:
     machine = terminal.get("machine")
     if not isinstance(machine, str) or not re.fullmatch("[a-f0-9]{10,24}", machine):
         raise ValueError("invalid machine evidence")
     guest = {"machine": machine, "region": REGION, "image": plan.image.split("@")[1], "shape": GUEST}
-    expected = [{"arm": name, "before": guest, "after": guest} for name in arm_ids(plan.token, PAIRS)]
+    expected = [{"arm": name, "before": guest, "after": guest} for name in arm_ids(plan.token, pairs or PAIRS)]
     # JSON distinguishes a boolean from a one-CPU observation.
     observed = terminal.get("observations")
     if json.dumps(observed, sort_keys=True) != json.dumps(expected, sort_keys=True):
@@ -531,8 +564,7 @@ def _reserved_terminal(root: Path, pin: str, reservation_pin: str) -> dict[str, 
     return terminal
 
 
-def read_timing(root: Path, plan: Plan, pin: str, *, reservation_pin: str, policies: tuple[str, str]) -> dict[str, Any]:
-    terminal = _reserved_terminal(root, pin, reservation_pin)
+def _check_teardown(root: Path, plan: Plan, terminal: dict[str, Any]) -> None:
     proof = _payload(root / "teardown.json")
     if terminal["image"] != plan.image or terminal["teardown"] != sha256(proof).hexdigest():
         raise ValueError("wrong image or teardown")
@@ -547,6 +579,20 @@ def read_timing(root: Path, plan: Plan, pin: str, *, reservation_pin: str, polic
         or any(teardown.get(key) != value for key, value in expected.items())
     ):
         raise ValueError("inconsistent compute cost")
+
+
+def _load_stage(root: Path, terminal: dict[str, Any], plan: Plan) -> dict[str, Any] | None:
+    if PAIRS < STAGE:
+        return None
+    stage_id = _stage_identity(terminal["binding"], terminal["reservation_sha256"], terminal["pins"], plan=plan)
+    if not re.fullmatch("[a-f0-9]{64}", str(terminal.get("stage_sha256"))):
+        raise ValueError("missing stage seal")
+    return _saved(root / "stage", stage_id, terminal["stage_sha256"])
+
+
+def read_timing(root: Path, plan: Plan, pin: str, *, reservation_pin: str, policies: tuple[str, str]) -> dict[str, Any]:
+    terminal = _reserved_terminal(root, pin, reservation_pin)
+    _check_teardown(root, plan, terminal)
     binding = _binding(root, policies)
     sealed = terminal.get("binding")
     if not isinstance(sealed, dict) or sealed.keys() != binding.keys() | {"scoring"}:
@@ -558,13 +604,21 @@ def read_timing(root: Path, plan: Plan, pin: str, *, reservation_pin: str, polic
     output = root / "readout"
     if os.path.lexists(output):
         return _saved(output, identity)
-    machine = _machine_evidence(terminal, plan)
     if binding["scoring"] != _scoring_sources():
         raise ValueError("timing scoring sources changed")
 
+    stage = _load_stage(root, terminal, plan)
+    pairs = STAGE if stage is not None and stage["action"] != "CONTINUE" else PAIRS
+    machine = _machine_evidence(terminal, plan, pairs)
+
     def analyze() -> dict[str, Any]:
         check_readout(root)
-        result = compare(root, terminal["pins"], token=plan.token, pairs=PAIRS, policies=policies)
+        if stage is not None and stage["action"] != "CONTINUE":
+            if set(terminal["pins"]) != set(arm_ids(plan.token, STAGE)):
+                raise ValueError("unexpected arms after stop")
+            return {"timing_verdict": stage["action"], "timing_bars_met": False, "tails": stage["tails"], "guest": machine}
+        window = Window(pairs, prefix=stage["blocks"] if stage else None)
+        result = compare(root, terminal["pins"], token=plan.token, pairs=window, policies=policies)
         check_readout(root)
         return {**result, "guest": machine}
 

@@ -18,7 +18,7 @@ import scripts
 import shengji
 from scripts import ladder_capacity_bench
 
-NAME = "codex-s217-fly-v2"
+NAME = "codex-s217-fly-v3"
 BASE = Path.home() / "fleet" / NAME
 QUEUE = Path.home() / ".claude/jobs/68f9c8bd/tmp/fl-pilot/tools/fleet_queue.json"
 SCRIPT = Path(__file__).resolve()

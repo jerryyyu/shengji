@@ -34,6 +34,7 @@ import logging
 import os
 import random
 import secrets
+import sqlite3
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
@@ -67,6 +68,7 @@ HOUSE_FALLBACK = "house_fallback"
 STRIKE_KIND = {AUTO_TIMEOUT: "timeout", AUTO_ILLEGAL: "illegal_cap"}
 
 DEAL_CARD_ENV = "SHENGJI_LADDER_DEAL_CARD_S"
+FINISH_RETRY_S = (1.0, 5.0)
 Status = Literal["active", "finished", "paused", "failed"]
 
 
@@ -314,8 +316,17 @@ class LadderTable:
                   "winner_team": last.winner_team if last is not None and last.game_over else None,
                   "forfeited": sorted(self._forfeit), "house_fallbacks": self.house_fallbacks}
         # a substituted house decision leaves the named policy's result unrated
-        await self._db(partial(self._rt.store.finish_game, self.game_id, status="finished", result=result,
-                               rated=self.house_fallbacks == 0))
+        write = partial(self._rt.store.finish_game, self.game_id, status="finished", result=result,
+                        rated=self.house_fallbacks == 0)
+        for wait in FINISH_RETRY_S:      # repeating the same result is safe, and a failed table holds its seats
+            try:
+                await self._db(write)
+                break
+            except sqlite3.OperationalError:
+                log.warning("ladder result not saved, trying again game=%s", self.game_id)
+                await self._rt.clock.sleep(wait)
+        else:
+            await self._db(write)
         self.status = "finished"
         self._bump()
 

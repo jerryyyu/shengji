@@ -300,6 +300,23 @@ def _refuse(*_args, **_kwargs):
     raise sqlite3.OperationalError("disk I/O error")
 
 
+def test_a_forfeit_whose_result_is_briefly_unwritable_still_ends_finished(tmp_path, monkeypatch):
+    table, clock = _new(tmp_path, remote=(2,))
+    store, tries = table._rt.store, []
+    write = store.finish_game
+
+    def flaky(*args, **kwargs):
+        tries.append(clock.t)
+        if len(tries) < 3:
+            raise sqlite3.OperationalError("database is locked")
+        write(*args, **kwargs)
+
+    monkeypatch.setattr(store, "finish_game", flaky)
+    asyncio.run(_play_out(table, clock, lambda _s, _v: None))
+    row = store.game(table.game_id)
+    assert table.status == "finished" and len(tries) == 3 and row is not None and row.status == "finished"
+
+
 def test_a_game_that_played_on_past_a_forfeit_ends_where_its_log_does(tmp_path, monkeypatch):
     """The logs of games that ran before a forfeit ended them."""
     async def main() -> None:

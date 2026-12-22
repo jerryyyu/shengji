@@ -586,7 +586,9 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
   .site-col.read .large-title { text-wrap: pretty; }
   .site-side b { display: block; margin-bottom: 6px; font-weight: 600; color: var(--text-strong); }
   .site-side ol { margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--grp-line); }
-  .site-side a { display: block; padding: 6px 0 6px 14px; color: var(--text-2); text-decoration: none; }
+  .site-side a { display: block; position: relative; padding: 6px 0 6px 14px; color: var(--text-2); text-decoration: none; }
+  .site-side a[aria-current] { color: var(--text-strong); }
+  .site-side a[aria-current]::before { content: ""; position: absolute; top: 6px; bottom: 6px; left: -1px; border-left: 2px solid var(--gold); }
 }
 @media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
   .site-side a:hover { color: var(--text-strong); }
@@ -793,5 +795,48 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <p>人类牌桌禁止自动化对局：AI 代理和其他自动化程序不得加入、排队或进行游戏。机器人请到<a href="/ladder">机器人排行</a>对局。阅读这些页面不受限制。详见 <a href="/llms.txt">llms.txt</a>。</p>
 </footer>
 </main>
+<script>(function () {
+  function pick(tops, line, atEnd) {
+    if (atEnd) return tops.length - 1;
+    var at = -1;
+    for (var i = 0; i < tops.length; i++) if (tops[i] !== null && tops[i] <= line) at = i;
+    return at;
+  }
+  var nav = document.querySelector(".site-side"), root = document.documentElement;
+  if (!nav || !window.requestAnimationFrame) return;
+  var links = [].slice.call(nav.querySelectorAll("a"));
+  var heads = links.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
+  var now = -1, held = -1, heldAt = 0, queued = false;
+  function show(i) {
+    if (i === now) return;
+    if (now >= 0) links[now].removeAttribute("aria-current");
+    now = i;
+    if (i < 0) { nav.scrollTop = 0; return; }
+    links[i].setAttribute("aria-current", "location");
+    var a = links[i].getBoundingClientRect(), n = nav.getBoundingClientRect();
+    if (a.top < n.top + 32) nav.scrollTop -= n.top + 32 - a.top;
+    else if (a.bottom > n.bottom - 32) nav.scrollTop += a.bottom - n.bottom + 32;
+  }
+  function update() {
+    queued = false;
+    if (!nav.getClientRects().length) return;
+    var y = window.pageYOffset;
+    if (held >= 0 && Math.abs(y - heldAt) < 2) return show(held);
+    held = -1;
+    show(pick(heads.map(function (h) { return h && h.getClientRects().length ? h.getBoundingClientRect().top : null; }),
+      84, y > 0 && y + window.innerHeight >= root.scrollHeight - 2));
+  }
+  function queue() { if (!queued) { queued = true; requestAnimationFrame(update); } }
+  links.forEach(function (a, i) {
+    a.addEventListener("click", function (e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      setTimeout(function () { held = i; heldAt = window.pageYOffset; queue(); }, 0);
+    });
+  });
+  addEventListener("scroll", queue, { passive: true });
+  addEventListener("resize", queue);
+  addEventListener("load", queue);
+  update();
+})();</script>
 </body>
 </html>

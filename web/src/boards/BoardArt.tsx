@@ -1,10 +1,10 @@
 // A board's pictures: its still art, its rail and its widgets, under
 // everything else on the felt. It takes no taps itself; whoever draws it
 // (the table, the Collection's stage) hears them and tells the runners.
-import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, Ref } from "react";
 import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
-import { WidgetRunner } from "./runner";
+import { WidgetRunner, settleAll } from "./runner";
 import type { VarStyle } from "./tokens";
 import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Spot, Still, Widget } from "./types";
 import "./boards.css";
@@ -87,7 +87,8 @@ export function BoardArt({ art, u, boxOf, hidden = "", handle }: {
     else els.delete(`${slot}/${id}`);
   };
 
-  useEffect(() => {
+  // a layout effect: its cleanup runs while the parts are still there to pose
+  useLayoutEffect(() => {
     const own = runners.current;
     for (const w of art.widgets) {
       const part = (id: string) => els.get(`${w.slot}/${id}`) ?? null;
@@ -101,13 +102,12 @@ export function BoardArt({ art, u, boxOf, hidden = "", handle }: {
       const spark = (slot: SlotId) => own.get(slot)?.cue("sparked");
       own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, spark }));
     }
-    const settle = () => { for (const r of own.values()) r.settle(); };
     // a page no longer shown holds nothing mid-act
-    const seen = () => { if (document.visibilityState === "hidden") settle(); };
+    const seen = () => { if (document.visibilityState === "hidden") settleAll(own); };
     document.addEventListener("visibilitychange", seen);
     return () => {
       document.removeEventListener("visibilitychange", seen);
-      settle();
+      settleAll(own);
       own.clear();
     };
   }, [art, els]);

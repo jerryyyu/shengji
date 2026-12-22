@@ -125,13 +125,14 @@ export type Cue = "tap" | "won" | "trick20" | "deal" | "sparked";
 
 /** The act played, the state after it and, `at` ms into the act, another
  *  slot's widget it sets off, which answers in the state it is in (one with
- *  nothing to answer stays as it is). */
-export interface Step { act: string; to: string; sparks?: { slot: SlotId; at: number } }
+ *  nothing to answer stays as it is) and sets off no other. */
+export interface Answer { act: string; to: string }
+export interface Step extends Answer { sparks?: { slot: SlotId; at: number } }
 
 /** A still state and what it answers each cue with. */
 export interface WidgetState {
   pose: Pose;
-  on: Partial<Record<Cue, Step>>;
+  on: Partial<Record<Exclude<Cue, "sparked">, Step>> & { sparked?: Answer };
 }
 
 export interface Widget {

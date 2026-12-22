@@ -89,7 +89,7 @@ describe("a widget's acts", () => {
     expect(animate).toHaveBeenCalledTimes(2);
   });
 
-  it("sets another widget off once, partway through its act; at once when cut short or under Reduce Motion", () => {
+  it("sets another widget off once, partway through its act; at once under Reduce Motion; settled first, it says which", () => {
     const r = runner(BELL, ["bell"]);
     r.tap();
     vi.advanceTimersByTime(399);
@@ -97,13 +97,36 @@ describe("a widget's acts", () => {
     vi.advanceTimersByTime(5000);
     expect(spark.mock.calls).toEqual([["R"]]);
     r.tap();
-    r.settle();
-    expect(spark).toHaveBeenCalledTimes(2);
-    reduce(true);
+    expect([r.settle(), r.settle()]).toEqual(["R", null]);
     vi.advanceTimersByTime(5000);
+    expect(spark).toHaveBeenCalledTimes(1);
+    reduce(true);
     r.tap();
     vi.advanceTimersByTime(0);
-    expect(spark).toHaveBeenCalledTimes(3);
+    expect(spark).toHaveBeenCalledTimes(2);
+  });
+
+  it("one set off sets off no other, so two that name each other cannot run on", () => {
+    const { tap } = BELL.states.rest.on;
+    // @ts-expect-error an answer to a spark has none of its own
+    const ring: Widget = { ...BELL, states: { rest: { pose: {}, on: { sparked: tap } } } };
+    const r = runner(ring, ["bell"]);
+    r.cue("sparked");
+    expect(animate).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(5000);
+    expect(spark).not.toHaveBeenCalled();
+  });
+
+  it("set off mid-act and then settled, it still ends lit, with nothing started", () => {
+    const lamp = runner(LAMP, ["glow", "lit"]);
+    lamp.tap();
+    vi.advanceTimersByTime(600 + LAMP.cooldown);
+    lamp.tap();
+    lamp.cue("sparked");
+    lamp.settle();
+    expect(opacity("lit")).toBe("");
+    expect(animate).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("a widget set off answers in the state it is in: dark it lights, lit it stays", () => {

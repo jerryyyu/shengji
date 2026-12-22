@@ -60,18 +60,33 @@ export class WidgetRunner {
     else this.answer(name);
   }
 
-  /** Ends any act at once, on its next state's still pose. */
-  settle(): void {
+  /** Ends any act at once, on its next state's still pose, and starts nothing.
+   *  Returns the slot its act had still to set off: `settleAll` sees to it. */
+  settle(): SlotId | null {
+    const { spark, waiting } = this;
     clearTimeout(this.timer);
+    clearTimeout(spark?.timer);
+    this.spark = null;
     this.waiting = null;
     if (this.playing) this.end();
+    if (waiting === "sparked") this.sparkStill();
+    return spark?.slot ?? null;
+  }
+
+  /** Set off while the board settles: straight to the state that act ends on. */
+  sparkStill(): void {
+    const step = this.widget.states[this.state].on.sparked;
+    if (!step) return;
+    this.state = step.to;
+    this.pose(this.widget.states[step.to].pose);
   }
 
   private answer(name: Cue): boolean {
-    const step = this.widget.states[this.state].on[name];
+    const step: Step | undefined = this.widget.states[this.state].on[name];
     if (!step) return false;
     this.state = step.to;
-    this.sparkLater(step);
+    // one set off sets off no other, so no ring of widgets can run on
+    if (name !== "sparked") this.sparkLater(step);
     this.play(this.widget.acts[step.act]);
     return true;
   }
@@ -121,7 +136,7 @@ export class WidgetRunner {
     for (const a of this.running) a.cancel();
     this.running = [];
     this.playing = false;
-    // an act cut short still sets off what it was going to
+    // an act with no length still sets off what it was going to
     this.sparkNow();
     this.readyAt = Date.now() + this.widget.cooldown;
     this.pose(this.widget.states[this.state].pose);
@@ -138,4 +153,12 @@ export class WidgetRunner {
       el.style.opacity = pose[id]?.opacity === undefined ? "" : String(pose[id].opacity);
     }
   }
+}
+
+/** Settles every widget of a board: all of them stop first, then each one a
+ *  stopped act had still to set off takes its end state, so nothing is started
+ *  whatever order they stand in. */
+export function settleAll(runners: ReadonlyMap<SlotId, WidgetRunner>): void {
+  const owed = [...runners.values()].map((r) => r.settle());
+  for (const slot of owed) if (slot) runners.get(slot)?.sparkStill();
 }

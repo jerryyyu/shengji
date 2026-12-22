@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { BOARDS } from "./registry";
 import { WINDOW_BOX, ZONE, spotOf } from "./slots";
-import type { BoardArt, Part, Row, Widget } from "./types";
+import type { BoardArt, Part, Row, Widget, Step } from "./types";
 
 const PLACE = { felt: [-715, -60, 844, 390], centre: [-293, 90] } as const;
 /** The most parts one widget may move, and the most bytes all of a board's inline drawings may take. */
@@ -64,7 +64,7 @@ describe.each(BOARDS.filter((b) => b.drawn.kind === "art"))("$id's art", ({ draw
   it("a widget sets off only another that answers it", async () => {
     const { widgets } = await load();
     for (const w of widgets) {
-      for (const { act, sparks } of Object.values(w.states).flatMap((s) => Object.values(s.on))) {
+      for (const { act, sparks } of Object.values(w.states).flatMap((s): Step[] => Object.values(s.on))) {
         if (!sparks) continue;
         const other = widgets.find((x) => x.slot === sparks.slot && x !== w);
         expect(other && Object.values(other.states).some((s) => s.on.sparked)).toBe(true);

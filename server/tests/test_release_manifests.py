@@ -570,6 +570,8 @@ def test_rollback_to_release55_restores_the_rt4_pair(
 def test_declare_pool_from_registry_matches_prepared_worlds(release50_packages, release56_pair,
                                                            monkeypatch):
     from release_fixtures import r53_local_env, served_bot
+    from shengji.api import server as srv
+    from test_bot_scheduler import _declare_room
     from test_unified_serving import _timeless, declare_chance
 
     base = r53_local_env(release50_packages, release56_pair, release_env(57))
@@ -583,14 +585,27 @@ def test_declare_pool_from_registry_matches_prepared_worlds(release50_packages, 
     assert candidate.policy_name == name == reference.policy_name + "-declare-pool"
     assert candidate.unified_declare_reuse_world_pool is True
     assert candidate.model_ids("declare")["value"] == RT5_SHA[:8]
-    # The asynchronous server hands a deep copy to the worker. Check the configured
-    # budget, then compare completed searches independently of host load.
-    candidate = copy.deepcopy(candidate)
+    # Compare completed searches independently of host load.
     assert candidate.serving_budget_seconds == reference.serving_budget_seconds == 3
     candidate.serving_budget_seconds = reference.serving_budget_seconds = None
     rnd, seat = declare_chance(reference, 3)
-    assert candidate.decide_declare(copy.deepcopy(rnd), seat) == reference.decide_declare(rnd, seat)
-    record = candidate.last_declare_record
+    expected = reference.decide_declare(copy.deepcopy(rnd), seat)
+    assert expected
+    room = _declare_room()
+    room.game.round = rnd
+    room.bot = candidate
+
+    async def schedule():
+        active = {}
+        await srv._schedule_async_mid_deal_declare(room, rnd, seat, active, set(), [False])
+        await active[seat]
+
+    asyncio.run(schedule())
+    completed, = [data for kind, data in room.records if kind == "model_search" and data["event"] == "completed"]
+    assert completed["seat"] == seat and completed["policy"] == name and not completed["final"]
+    assert rnd.declaration["seat"] == seat and rnd.declaration["cards"] == expected
+    assert [(data["seat"], data["cards"]) for kind, data in room.records if kind == "declare"] == [(seat, expected)]
+    record, = [data["record"] for kind, data in room.records if kind == "declare_decision"]
     assert record["world_pool_reused"] and record["worlds_completed"] == 64
     assert record["fallback_reason"] is None
     assert _timeless(record) == _timeless(reference.last_declare_record)

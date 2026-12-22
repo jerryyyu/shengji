@@ -150,8 +150,8 @@ def adapter_bot(monkeypatch, env, pair, seed):
     bot = factory(seed=seed)
     assert bot.policy_name == name
     us.install_shared_forward(bot, model)
-    us.install_value_readout(bot, model, keep_prefix=True)
-    us.install_reply_readout(bot, model, keep_prefix=True)
+    us.install_value_readout(bot, model)
+    us.install_reply_readout(bot, model)
     return bot
 
 
@@ -275,7 +275,7 @@ def test_set_the_registry_gains_one_name_beside_the_served_ones(release50_packag
     assert bot.policy_name == env["SHENGJI_BOT"] and serving.active()
     assert bot.unified_sha256 == pair["unified"][1]
     assert bot.model_ids("play")["belief"] == pair["belief"][1][:8]
-    assert bot.encode_prefix_cache is True and bot.leaf_greedy_finish is True
+    assert bot.leaf_greedy_finish is True
 
 
 def test_a_belief_package_with_another_trunk_refuses_at_registration(release50_packages, pair, monkeypatch,
@@ -1199,7 +1199,7 @@ def test_projected_reply_ranks_the_same_candidates_in_the_same_value_batches(tmp
 
     def run(clones):
         trace.clear()
-        bot = lgf_bot(7, True, 5)
+        bot = lgf_bot(7, 5)
         bot.unified_fast = True
         bot.batch_size = 3
         us.install_value_readout(bot, model)
@@ -1209,7 +1209,7 @@ def test_projected_reply_ranks_the_same_candidates_in_the_same_value_batches(tmp
         frame.pos = pos - 1
         copies = [copy.deepcopy(c, {id(c.ordering): c.ordering}) for c in clones]
         stats = search.greedy_finish_current_trick(bot, copies, frame.tricks + 1,
-                                                   lambda: trace.append("gate"), 3, 7, fast_clone=True,
+                                                   lambda: trace.append("gate"), 3, 7,
                                                    guard=lambda: trace.append("guard"))
         return ([c.history[-1] for c in copies], stats, list(trace),
                 frame.value_memo, bot.unified_value_memo, bot.unified_value_rows,
@@ -1247,7 +1247,7 @@ def test_reply_readout_preserves_custom_callbacks(tmp_path, monkeypatch, custom)
         pytest.skip("projected replies require the compiled engine")
     (clone, seat, candidates), _ = _multi_reply_fixture(1, 2)
     model = load_unified_readout_numpy(*_random_pair(tmp_path)["unified"])
-    bot = lgf_bot(7, True, 5)
+    bot = lgf_bot(7, 5)
     bot.unified_fast = True
     us.install_value_readout(bot, model)
     us.install_reply_readout(bot, model)

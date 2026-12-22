@@ -1,6 +1,6 @@
-"""The batched prefix encoder (``SHENGJI_PV_ENCODE_BATCH_FAST=1``,
-`pv_encode_prefix.fused_many_batched`): the same tensors as `fused_many` byte
-for byte, and the same rows kept, refused or skipped.
+"""The batched prefix encoder (`pv_encode_prefix.fused_many_batched`): the
+same tensors as `fused_many` byte for byte, and the same rows kept, refused or
+skipped.
 
 Torch-free and package-free.  Witnesses: (a) `fused_many_batched` is
 `fused_many` byte for byte (every field, the None pattern) at encoder v1, v2
@@ -8,12 +8,8 @@ and v7 on value leaves from the root seat and open reply clones from the seat
 to act, in forward and reversed order, over seeded rounds and the named leaf
 scenarios; (b) it declines what `fused_many` declines (another root's prefix,
 an unsupported version, an unknown card, a malformed hand); (c) `encode_leaves`
-and `reply_rows` on a batched prefix return the unbatched rows; (d) paired
-``lgf`` bots with the prefix cache on, the switch off and on, decide
-identically over seeded rounds (cards, record, sampler state, the finish's
-counters, the evaluator's counters) at v2 and v7; (e) the switch is off by
-default, read from the environment like the other latency switches, and enters
-no name or payload.
+and `reply_rows` on a batched prefix return the unbatched rows.  Paired ``lgf``
+bots over these encoders are `test_pv_native` (k).
 """
 import copy
 
@@ -23,14 +19,11 @@ import pytest
 from shengji.train import pv_encode_prefix as pe
 from shengji.train import pv_search_policy as pv
 from test_pv_doomed_throw_reselect import throw_loving_scores
-from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
-from test_pv_encode_prefix import (SCENARIOS, counters, find_root, leaves_for, stub_evaluator,
+from test_pv_encode_prefix import (SCENARIOS, find_root, leaves_for, stub_evaluator,
                                    stub_predict_for, worlds_for)
-from test_pv_leaf_greedy_finish import LEAF_KEYS, R46_RULES
+from test_pv_leaf_greedy_finish import R46_RULES
 from test_pv_lgf_reply_prefix import CAPPED_SEED, _roots
-from pv_lead_fixtures import _fresh_round
 
-FLAG = "SHENGJI_PV_ENCODE_BATCH_FAST"
 FIELDS = ("public", "history", "world", "perspective")
 
 
@@ -133,65 +126,14 @@ def test_encode_leaves_and_reply_rows_on_a_batched_prefix_are_the_unbatched_rows
     assert leaves_checked > 500 and replies_checked > 200
 
 
-# ------------------------------------------------- (d) paired lgf bots
-
-def lgf_bot(version, batched, seed):
+def lgf_bot(version, seed):
     config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, worlds=8, candidates=8, cap=4000,
                                batch_size=16, leaf_greedy_finish=True, **R46_RULES)
     bot = pv.PVSearchBot(stub_predict_for(version), evaluator=stub_evaluator(version),
                          version=version, config=config, checkpoint="/dev/null", seed=seed)
-    bot.encode_prefix_cache = True
-    bot.leaf_greedy_stream = True
-    if batched:
-        bot.encode_batch_fast = True
     bot.scores = throw_loving_scores
     return bot
 
 
 def _comparable(record):
     return {k: v for k, v in record.items() if not k.endswith("seconds") and not k.endswith("_ms")}
-
-
-@pytest.mark.parametrize("version", [2, 7])
-def test_the_batched_lgf_bot_decides_exactly_as_the_unbatched_one(version, monkeypatch):
-    calls = []
-    real = pe.fused_many_batched
-    monkeypatch.setattr(pe, "fused_many_batched", lambda *a: calls.append(1) or real(*a))
-    decisions = applied = 0
-    for seed in (CAPPED_SEED, 707_001):
-        rnd = _fresh_round(seed)
-        plain = [lgf_bot(version, False, 100 + s) for s in range(4)]
-        fast = [lgf_bot(version, True, 100 + s) for s in range(4)]
-        while rnd.phase == "play":
-            seat = rnd.turn
-            a = plain[seat].decide_play(copy.deepcopy(rnd), seat)
-            b = fast[seat].decide_play(copy.deepcopy(rnd), seat)
-            ra, rb = plain[seat].last_decision_record, fast[seat].last_decision_record
-            assert a == b and _comparable(ra) == _comparable(rb), (seed, len(rnd.history))
-            assert LEAF_KEYS <= set(rb)
-            assert plain[seat].sampler.rng.getstate() == fast[seat].sampler.rng.getstate()
-            assert plain[seat]._leaf_greedy["stats"] == fast[seat]._leaf_greedy["stats"]
-            assert counters(plain[seat].evaluator) == counters(fast[seat].evaluator)
-            decisions += 1
-            applied += bool(ra["leaf_greedy_finish_applied"])
-            rnd.play(seat, a)
-    assert decisions >= 80 and applied > 20 and calls
-    assert np.isfinite(rb["value_means"]).all()
-
-
-# ------------------------------------------------- (e) env, default and name
-
-def test_the_switch_is_off_by_default_and_enters_no_name():
-    assert pv.PVSearchBot.encode_batch_fast is False
-    assert pv.LATENCY_SWITCH_ENV["encode_batch_fast"] == FLAG
-    assert pv.latency_switches({})["encode_batch_fast"] is False
-    assert pv.latency_switches({FLAG: "1"})["encode_batch_fast"] is True
-    assert pv.latency_switches({FLAG: "0"})["encode_batch_fast"] is False
-    with pytest.raises(pv.PVSearchPolicyError, match=FLAG):
-        pv.latency_switches({FLAG: "yes"})
-    env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
-    assert pv.pv_env_recipe({**env, FLAG: "1"}) == pv.pv_env_recipe(env)
-    with pytest.raises(pv.PVSearchPolicyError, match=FLAG):
-        pv.pv_env_recipe({**env, FLAG: "2"})
-    assert "encode_batch_fast" not in vars(lgf_bot(2, False, 1))
-    assert pe.HistoryPrefix.of(_fresh_round(707_001)).batched is False

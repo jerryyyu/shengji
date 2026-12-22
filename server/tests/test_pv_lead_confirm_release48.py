@@ -86,15 +86,16 @@ def test_release48_lcc32_plays_a_lead_through_the_server_path(
         assert sorted(record["played"]) == sorted(record["lead_confirm_to"])
 
 
-def test_lead_confirm_keeps_its_server_decision_with_native_paths(
+def test_lead_confirm_decides_as_its_reference_paths_through_the_server(
         pinned_production_package, pinned_release48_belief_package, tmp_path, monkeypatch):
-    """Release 48 off and with ``lcc32``: the native latency switches change no card, record or sampler stream of a lead
+    """Release 48 off and with ``lcc32``: the fast paths change no card, record or sampler stream of a lead
     through the server's snapshot path (the stage's fresh draws included)."""
     import random
+    from contextlib import nullcontext
+    from reference_paths import reference_paths
     from shengji.api import server as srv
     from shengji.engine.game import Game
-    from shengji.train import pv_search_policy as pv
-    from test_pv_native_release48 import NATIVE_SWITCHES, _comparable, _counters
+    from test_pv_native_release48 import _comparable, _counters
     from release_fixtures import apply_to_process, r48_local_env as local_env
     from test_pv_search_serving import _play_state
 
@@ -104,16 +105,12 @@ def test_lead_confirm_keeps_its_server_decision_with_native_paths(
         apply_to_process(monkeypatch, local_env(
             pinned_production_package, pinned_release48_belief_package, env))
         results = []
-        for native in (False, True):
-            flags = {pv.LATENCY_SWITCH_ENV[attr]: str(int(native)) for attr in NATIVE_SWITCHES}
-            for key, value in flags.items():
-                monkeypatch.setenv(key, value)
+        for paths in (reference_paths(monkeypatch), nullcontext()):
             _, name, factory = served_entries(
-                pinned_production_package, pinned_release48_belief_package, {**env, **flags})
+                pinned_production_package, pinned_release48_belief_package, env)
             bot = factory(seed=7)
             assert bot.lead_confirm == k
             assert (name == RELEASE48) is (k == 0)
-            assert all(getattr(bot, attr) is native for attr in NATIVE_SWITCHES)
             bot.leaf_greedy_deadline_ms = 0
             bot.serving_budget_seconds = None
             rnd = _play_state()
@@ -124,7 +121,8 @@ def test_lead_confirm_keeps_its_server_decision_with_native_paths(
             room.ids = [dict(enumerate(hand)) for hand in rnd.hands]
             room._kitty_given = True
             room.log_event = lambda kind, **data: None
-            decision = srv._compute_bot_turn(srv._snapshot_bot_turn(room, rnd.turn, "bot"))
+            with paths:
+                decision = srv._compute_bot_turn(srv._snapshot_bot_turn(room, rnd.turn, "bot"))
             searched = decision.snapshot.bot_copy
             record = searched.last_decision_record
             assert record["work_complete"] and record["worlds"] == 64

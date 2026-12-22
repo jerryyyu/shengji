@@ -1,4 +1,4 @@
-"""The batched prefix encoding under ``SHENGJI_PV_ENCODE_PREFIX_CACHE=1``:
+"""The batched prefix encoding:
 `pv_encode_prefix.fused_many` (the value leaves of one decision root, the
 prefix laid down once per batch) and `pv_encode_prefix.reply_rows` (the
 ``lgf`` greedy finish's reply policy rows on the same prefix).
@@ -8,14 +8,11 @@ Torch-free and package-free.  Witnesses: (a) every row `fused_many` builds is
 byte at encoder v1, v2 and v7, and it declines exactly the rows ``fused``
 declines; (b) `reply_rows` is ``flat_input(root_tensors(...))`` byte for byte,
 on the prefix, past rows the prefix does not cover and when the batch check
-fails; (c) paired ``lgf`` bots over seeded rounds decide identically with the
-switch on (cards, record, sampler state, the finish's counters).  The served
-bot on the pinned packages is `test_pv_leaf_greedy_stream` (d), which runs
-this encoding with the switch on.
+fails.  Paired ``lgf`` bots over this encoding are `test_pv_native` (k), the
+served bot on the pinned packages `test_pv_native_release48`.
 """
 import copy
 
-import numpy as np
 import pytest
 
 from shengji.ai.cwv_policy import afterstate
@@ -24,16 +21,10 @@ from shengji.ai.heuristic import HeuristicBot
 from shengji.harvest.legal import enumerate_legal
 from shengji.train import pv_encode_prefix as pe
 from shengji.train.policy_prior import flat_input, root_tensors
-from test_pv_doomed_throw_reselect import HashNoiseEvaluator, throw_loving_scores
-from test_pv_leaf_greedy_finish import LEAF_KEYS, R46_RULES, leaf_bot
 from pv_lead_fixtures import _fresh_round
 
 #: a heuristic round with a capped (4000) follow listing on its first trick
 CAPPED_SEED = 707_014
-
-
-def _comparable(record):
-    return {k: v for k, v in record.items() if not k.endswith("seconds") and not k.endswith("_ms")}
 
 
 def _roots(seeds):
@@ -131,44 +122,3 @@ def test_reply_rows_are_the_reference_policy_rows_byte_for_byte(monkeypatch):
     monkeypatch.setattr(pe, "_valid_batch", lambda built, version: calls.append(len(built)) or False)
     got = pe.reply_rows(opened, seat, 2, pe.HistoryPrefix.of(rnd))
     assert calls and all(_same(a, b) for a, b in zip(got, reference))
-
-
-# ------------------------------------- (c) paired lgf bots, switch on/off
-
-def test_the_prefix_encoded_lgf_bot_is_the_plain_one_over_seeded_rounds(monkeypatch):
-    calls = []
-    real = pe.reply_rows
-    monkeypatch.setattr(pe, "reply_rows", lambda *a: calls.append(1) or real(*a))
-    evaluator = HashNoiseEvaluator()
-    decisions = applied = 0
-    for seed in (CAPPED_SEED, 707_001):
-        rnd = _fresh_round(seed)
-        plain = [leaf_bot(evaluator, worlds=8, seed=100 + s, **R46_RULES) for s in range(4)]
-        fast = [leaf_bot(evaluator, worlds=8, seed=100 + s, **R46_RULES) for s in range(4)]
-        for bot in fast:
-            bot.encode_prefix_cache = True
-            bot.leaf_greedy_stream = True
-        for bot in plain + fast:
-            bot.scores = throw_loving_scores
-        while rnd.phase == "play":
-            seat = rnd.turn
-            a = plain[seat].decide_play(copy.deepcopy(rnd), seat)
-            b = fast[seat].decide_play(copy.deepcopy(rnd), seat)
-            ra, rb = plain[seat].last_decision_record, fast[seat].last_decision_record
-            assert a == b and _comparable(ra) == _comparable(rb), (seed, len(rnd.history))
-            assert LEAF_KEYS <= set(rb)
-            assert plain[seat].sampler.rng.getstate() == fast[seat].sampler.rng.getstate()
-            assert plain[seat]._leaf_greedy["stats"] == fast[seat]._leaf_greedy["stats"]
-            decisions += 1
-            applied += bool(ra["leaf_greedy_finish_applied"])
-            rnd.play(seat, a)
-    assert decisions >= 80 and applied > 20 and calls
-
-
-def test_without_the_switch_the_ply_encodes_by_the_reference(monkeypatch):
-    monkeypatch.setattr(pe, "reply_rows", lambda *a: pytest.fail("reply_rows without the switch"))
-    rnd = _fresh_round(CAPPED_SEED)
-    bot = leaf_bot(HashNoiseEvaluator(), worlds=4, **R46_RULES)
-    bot.decide_play(copy.deepcopy(rnd), rnd.turn)
-    assert bot.last_decision_record["leaf_greedy_finish_applied"]
-    assert np.isfinite(bot.last_decision_record["value_means"]).all()

@@ -1,37 +1,34 @@
 """The compiled hot paths of the served search (`pv_native`, `_pv_fast`).
 
-Torch-free and package-free.  Witnesses for ``SHENGJI_PV_ENCODE_NATIVE=1``:
+Torch-free and package-free.  Witnesses for the native encoder:
 (e) `fused_many_native` is `fused_many_batched` byte for byte (every field,
 the None pattern) at encoder v1, v2 and v7 on value leaves and open reply
 clones over seeded rounds and the named leaf scenarios, with the kernel
 building (not declining) the batches; (f) it declines to the batched builder
-what that builder skips or refuses; (g) paired ``lgf`` bots decide
-identically with the switch off and on; (h) the switch is off by default and
-enters no name.  Witnesses for ``SHENGJI_PV_LEAF_CLONE_FAST=1`` and
-``SHENGJI_PV_LEAF_TRICK_CACHE=1``: (i) `afterstate_fast` / `child_position_fast`
+what that builder skips or refuses; (g) without the compiled module the prefix
+keeps the batched builder.  Witnesses for the clones and their trick
+caches: (i) `afterstate_fast` / `child_position_fast`
 build the clones `afterstate` / `child_position` build, attribute for
 attribute, and `shallow_round` falls back to ``copy.copy`` off the default
 protocol; (j) a seeded follow-root clone holds the caches the trusted rollout
 builds playing the same trick from its lead, and finishes its trick as the
-unseeded clone does; (k) paired ``lgf`` bots with every native switch on
-decide as the plain bot.  Witnesses for ``SHENGJI_PV_WORLD_FAST=1``: (l)
+unseeded clone does; (k) ``lgf`` bots decide over seeded rounds exactly as on
+their reference paths (cards, record, sampler state, the finish's and the
+evaluator's counters), and end every decision with an empty leaf cache.
+Witnesses for the world draw: (l)
 `belief_sample_worlds` is `belief_seq.sample_worlds` (the worlds, the
 generator's state after, the refusals at the same state) on the proposal
 inputs of seeded decisions with random marginals, and declines arrays it does
 not take before touching the generator; (m) `world_completion` is
 ``_complete_determinized_hands`` (the hands, each refusal and its message).
-The served bot with every native switch on is `test_pv_native_release48`.
-Witnesses for ``SHENGJI_PV_LEGAL_NATIVE=1``:
+The served package bot against its reference paths is `test_pv_native_release48`.
+Witnesses for the native listing:
 (a) `pv_native.follow_listing` is ``islice(iter_follow_actions(...), cap)``
 action for action -- every follow case (in-suit with its validator, short,
 void), single, pair, tractor and throw leads, caps from 1 to unbounded -- over
 seeded deals; (b) `legal_replies_compact` with ``native`` returns the same
-listing, scoring products and single-action shape as without it; (c) paired
-``lgf`` bots decide identically with the switch off and on (cards, record,
-sampler state, the finish's counters, the evaluator's counters); (d) the
-switch is off by default, read from the environment like the other latency
-switches, and enters no name or payload; without the compiled module the
-listing declines and the Python reference runs.
+listing, scoring products and single-action shape as without it; (c) without
+the compiled module the listing declines and the Python reference runs.
 """
 import copy
 import random
@@ -46,17 +43,13 @@ from shengji.engine.game import Game
 from shengji.harvest import legal as harvest_legal
 from shengji.harvest.legal import iter_follow_actions, iter_lead_actions
 from shengji.train import pv_native
-from shengji.train import pv_search_policy as pv
 from shengji.train import pv_tree_search as pts
-from native_switches import NATIVE_OFF
-from test_pv_encode_batch_fast import lgf_bot
+from test_pv_encode_batch_fast import _comparable, lgf_bot
 from test_pv_encode_prefix import counters
-from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
 from test_pv_leaf_greedy_finish import LEAF_KEYS
 from test_pv_lgf_reply_prefix import CAPPED_SEED
 from pv_lead_fixtures import _fresh_round
-
-FLAG = "SHENGJI_PV_LEGAL_NATIVE"
+from reference_paths import reference_paths
 
 needs_native = pytest.mark.skipif(not pv_native.HAVE_NATIVE,
                                   reason="train/_pv_fast is not built")
@@ -245,54 +238,7 @@ def test_compact_replies_with_native_are_the_reference_listing_and_scores():
     assert checked > 300 and singles > 20
 
 
-# ------------------------------------------------- (c) paired lgf bots
-
-def _comparable(record):
-    return {k: v for k, v in record.items() if not k.endswith("seconds") and not k.endswith("_ms")}
-
-
-@needs_native
-@pytest.mark.parametrize("version", [2, 7])
-def test_the_native_listing_lgf_bot_decides_exactly_as_the_python_one(version, monkeypatch):
-    calls = []
-    real = pv_native.follow_listing
-    monkeypatch.setattr(pv_native, "follow_listing", lambda *a: calls.append(1) or real(*a))
-    decisions = applied = 0
-    for seed in (CAPPED_SEED, 707_001):
-        rnd = _fresh_round(seed)
-        plain = [lgf_bot(version, True, 100 + s) for s in range(4)]
-        fast = [lgf_bot(version, True, 100 + s) for s in range(4)]
-        for bot in fast:
-            bot.legal_native = True
-        while rnd.phase == "play":
-            seat = rnd.turn
-            a = plain[seat].decide_play(copy.deepcopy(rnd), seat)
-            b = fast[seat].decide_play(copy.deepcopy(rnd), seat)
-            ra, rb = plain[seat].last_decision_record, fast[seat].last_decision_record
-            assert a == b and _comparable(ra) == _comparable(rb), (seed, len(rnd.history))
-            assert LEAF_KEYS <= set(rb)
-            assert plain[seat].sampler.rng.getstate() == fast[seat].sampler.rng.getstate()
-            assert plain[seat]._leaf_greedy["stats"] == fast[seat]._leaf_greedy["stats"]
-            assert counters(plain[seat].evaluator) == counters(fast[seat].evaluator)
-            decisions += 1
-            applied += bool(ra["leaf_greedy_finish_applied"])
-            rnd.play(seat, a)
-    assert decisions >= 80 and applied > 20 and calls
-
-
-# ------------------------------------------------- (d) env, default, name, fallback
-
-def test_the_legal_switch_is_off_by_default_and_enters_no_name():
-    assert pv.PVSearchBot.legal_native is False
-    assert pv.LATENCY_SWITCH_ENV["legal_native"] == FLAG
-    assert pv.latency_switches({})["legal_native"] is False
-    assert pv.latency_switches({FLAG: "1"})["legal_native"] is True
-    with pytest.raises(pv.PVSearchPolicyError, match=FLAG):
-        pv.latency_switches({FLAG: "yes"})
-    env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
-    assert pv.pv_env_recipe({**env, FLAG: "1"}) == pv.pv_env_recipe(env)
-    assert "legal_native" not in vars(lgf_bot(2, True, 1))
-
+# ------------------------------------------------- (c) without the compiled module
 
 def test_without_the_compiled_module_the_listing_declines(monkeypatch):
     monkeypatch.setattr(pv_native, "_pv_fast", None)
@@ -307,14 +253,12 @@ def test_without_the_compiled_module_the_listing_declines(monkeypatch):
     assert [a[0][i] for i in range(len(a[0]))] == [b[0][i] for i in range(len(b[0]))]
 
 
-# ------------------------------------------------- (e)-(h) the native encoder
+# ------------------------------------------------- (e)-(g) the native encoder
 
 from shengji.train import pv_encode_prefix as pe  # noqa: E402
 from test_pv_encode_batch_fast import _same_row  # noqa: E402
 from test_pv_encode_prefix import SCENARIOS, find_root, leaves_for, worlds_for  # noqa: E402
 from test_pv_lgf_reply_prefix import _roots  # noqa: E402
-
-ENCODE_FLAG = "SHENGJI_PV_ENCODE_NATIVE"
 
 
 def _native_prefix(rnd):
@@ -463,44 +407,10 @@ def test_the_stacked_forward_is_the_rows_forward_across_chunks():
         assert x.tobytes() == y.tobytes() and a.forward_calls == b.forward_calls
 
 
-@needs_native
-@pytest.mark.parametrize("version", [2, 7])
-def test_the_native_encoder_lgf_bot_decides_exactly_as_the_batched_one(version, monkeypatch):
-    built = _kernel_counter(monkeypatch)
-    decisions = applied = 0
-    for seed in (CAPPED_SEED, 707_003):
-        rnd = _fresh_round(seed)
-        plain = [lgf_bot(version, True, 200 + s) for s in range(4)]
-        fast = [lgf_bot(version, True, 200 + s) for s in range(4)]
-        for bot in fast:
-            bot.encode_native = True
-            bot.legal_native = True
-        while rnd.phase == "play":
-            seat = rnd.turn
-            a = plain[seat].decide_play(copy.deepcopy(rnd), seat)
-            b = fast[seat].decide_play(copy.deepcopy(rnd), seat)
-            ra, rb = plain[seat].last_decision_record, fast[seat].last_decision_record
-            assert a == b and _comparable(ra) == _comparable(rb), (seed, len(rnd.history))
-            assert plain[seat].sampler.rng.getstate() == fast[seat].sampler.rng.getstate()
-            assert plain[seat]._leaf_greedy["stats"] == fast[seat]._leaf_greedy["stats"]
-            assert counters(plain[seat].evaluator) == counters(fast[seat].evaluator)
-            decisions += 1
-            applied += bool(ra["leaf_greedy_finish_applied"])
-            rnd.play(seat, a)
-    assert decisions >= 80 and applied > 20 and sum(built) > 100
-
-
-def test_the_encode_switch_is_off_by_default_and_enters_no_name():
-    assert pv.PVSearchBot.encode_native is False
-    assert pv.LATENCY_SWITCH_ENV["encode_native"] == ENCODE_FLAG
-    assert pv.latency_switches({})["encode_native"] is False
-    assert pv.latency_switches({ENCODE_FLAG: "1"})["encode_native"] is True
-    env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
-    assert pv.pv_env_recipe({**env, ENCODE_FLAG: "1"}) == pv.pv_env_recipe(env)
-    assert "encode_native" not in vars(lgf_bot(2, True, 1))
+def test_a_prefix_takes_the_native_builder_only_when_batched():
     rnd = _fresh_round(707_001)
-    assert pe.HistoryPrefix.of(rnd).native is None
-    assert pe.HistoryPrefix.of(rnd, native=True).native is None      # needs ``batched``
+    assert pe.HistoryPrefix.of(rnd).batched is False and pe.HistoryPrefix.of(rnd).native is None
+    assert pe.HistoryPrefix.of(rnd, native=True).native is None
 
 
 def test_without_the_compiled_module_the_native_prefix_is_off(monkeypatch):
@@ -514,8 +424,6 @@ def test_without_the_compiled_module_the_native_prefix_is_off(monkeypatch):
 
 from shengji.ai.cwv_policy import afterstate, child_position, finish_current_trick  # noqa: E402
 from shengji.engine.round import Round  # noqa: E402
-
-ALL_SWITCHES = tuple(NATIVE_OFF)
 
 
 def _state(rnd):
@@ -652,23 +560,26 @@ def test_seeding_leaves_lead_and_cached_tricks_alone():
     assert untrusted.trick.incumbent is None and untrusted.trick.running_points is None
 
 
-@needs_native
 @pytest.mark.parametrize("version", [2, 7])
-def test_every_native_switch_lgf_bot_decides_exactly_as_the_plain_one(version):
+def test_the_lgf_bot_decides_exactly_as_its_reference(version, monkeypatch):
+    built = _kernel_counter(monkeypatch) if pv_native.HAVE_NATIVE else None
+    listed = []
+    follow_listing = pv_native.follow_listing
+    monkeypatch.setattr(pv_native, "follow_listing",
+                        lambda *a: listed.append(1) or follow_listing(*a))
     decisions = applied = 0
     for seed in (CAPPED_SEED, 707_004):
         rnd = _fresh_round(seed)
-        plain = [lgf_bot(version, True, 300 + s) for s in range(4)]
-        fast = [lgf_bot(version, True, 300 + s) for s in range(4)]
-        for bot in fast:
-            for attr in ALL_SWITCHES:
-                setattr(bot, attr, True)
+        plain = [lgf_bot(version, 300 + s) for s in range(4)]
+        fast = [lgf_bot(version, 300 + s) for s in range(4)]
         while rnd.phase == "play":
             seat = rnd.turn
-            a = plain[seat].decide_play(copy.deepcopy(rnd), seat)
+            with reference_paths(monkeypatch):
+                a = plain[seat].decide_play(copy.deepcopy(rnd), seat)
             b = fast[seat].decide_play(copy.deepcopy(rnd), seat)
             ra, rb = plain[seat].last_decision_record, fast[seat].last_decision_record
             assert a == b and _comparable(ra) == _comparable(rb), (seed, len(rnd.history))
+            assert LEAF_KEYS <= set(rb)
             assert plain[seat].sampler.rng.getstate() == fast[seat].sampler.rng.getstate()
             assert plain[seat]._leaf_greedy["stats"] == fast[seat]._leaf_greedy["stats"]
             assert counters(plain[seat].evaluator) == counters(fast[seat].evaluator)
@@ -677,18 +588,8 @@ def test_every_native_switch_lgf_bot_decides_exactly_as_the_plain_one(version):
             applied += bool(ra["leaf_greedy_finish_applied"])
             rnd.play(seat, a)
     assert decisions >= 80 and applied > 20
-
-
-def test_the_clone_and_cache_switches_are_off_by_default_and_enter_no_name():
-    env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
-    for attr, flag in (("leaf_cache_release", "SHENGJI_PV_LEAF_CACHE_RELEASE"),
-                       ("leaf_clone_fast", "SHENGJI_PV_LEAF_CLONE_FAST"),
-                       ("leaf_trick_cache", "SHENGJI_PV_LEAF_TRICK_CACHE")):
-        assert getattr(pv.PVSearchBot, attr) is False
-        assert pv.LATENCY_SWITCH_ENV[attr] == flag
-        assert pv.latency_switches({flag: "1"})[attr] is True
-        assert pv.pv_env_recipe({**env, flag: "1"}) == pv.pv_env_recipe(env)
-        assert attr not in vars(lgf_bot(2, True, 1))
+    if pv_native.HAVE_NATIVE:
+        assert sum(built) > 100 and listed
 
 
 # ------------------------------------------------- (l)-(m) the world draw
@@ -846,9 +747,7 @@ def test_the_fast_paths_keep_a_replaced_reference(monkeypatch):
     real_batched = pe.fused_many_batched
     monkeypatch.setattr(pe, "fused_many_batched", lambda *a, **k: seen.append("encode")
                         or real_batched(*a, **k))
-    bot = lgf_bot(7, True, 5)
-    for attr in ALL_SWITCHES:
-        setattr(bot, attr, True)
+    bot = lgf_bot(7, 5)
     state = _fresh_round(CAPPED_SEED)
     for _ in range(6):
         seat = state.turn
@@ -861,15 +760,6 @@ def test_the_fast_paths_keep_a_replaced_reference(monkeypatch):
         assert pv_native.follow_listing(list(hands[1]), [hands[0][0]], ordering, 4000) is None
     assert pv_native.is_reference_belief_draw(belief_seq.sample_worlds)
     assert not pv_native.is_reference_belief_draw(lambda *a: belief_seq.sample_worlds(*a))
-
-
-def test_the_world_switch_is_off_by_default_and_enters_no_name():
-    env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
-    assert pv.PVSearchBot.world_fast is False
-    assert pv.LATENCY_SWITCH_ENV["world_fast"] == "SHENGJI_PV_WORLD_FAST"
-    assert pv.latency_switches({"SHENGJI_PV_WORLD_FAST": "1"})["world_fast"] is True
-    assert pv.pv_env_recipe({**env, "SHENGJI_PV_WORLD_FAST": "1"}) == pv.pv_env_recipe(env)
-
 
 
 # ------------------------------------------------- (n) references by identity
@@ -917,10 +807,10 @@ def test_a_same_code_draw_with_other_globals_is_not_the_reference():
     assert not pv_native.is_reference_belief_draw(replacement)
 
 
-def test_the_proposal_runs_a_replaced_draw_with_world_fast_on(monkeypatch):
+def test_the_native_proposal_runs_a_replaced_draw(monkeypatch):
     """The served consumer (`BeliefProposal._refill` with ``native``): the
     replacement installed over the module attribute is what draws, refusal
-    included; the reference draw gives the switch-off worlds."""
+    included; the reference draw gives the worlds of a proposal without it."""
     from shengji.ai.belief_numpy import BeliefProposal
     P, n_c, M, sizes = _hall_state()
 
@@ -975,7 +865,7 @@ def test_reference_snapshots_decline_mutated_globals_and_functions(monkeypatch):
     probe.__defaults__ = (1,)
     probe.__code__ = (lambda x, n=1: x - n).__code__
     assert not probe_snapshot.intact()
-    # every switch's own guard
+    # every fast path's own guard
     import copy as copy_module
     assert pts.clone_references_intact(pts.child_position)
     monkeypatch.setattr(copy_module, "copy", lambda x: copy_module._reconstruct)

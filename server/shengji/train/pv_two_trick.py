@@ -203,11 +203,8 @@ def score_leaves(bot, rnd, seat, actions, worlds, check_budget=None, capture=Non
 
     second = None if capture is None else np.full(capture.shape, np.nan, dtype=np.float64)
     try:
-        prefix = None
-        if bot.encode_prefix_cache:
-            from .pv_encode_prefix import HistoryPrefix
-            prefix = HistoryPrefix.of(rnd, batched=bot.encode_batch_fast,
-                                      native=bot.encode_native)
+        from .pv_encode_prefix import HistoryPrefix
+        prefix = HistoryPrefix.of(rnd, batched=True, native=True)
         rows = play_next_trick(bot, [c for c in copies.values() if c.phase == "play"],
                                target, guard, prefix)
         state["policy_rows"] += rows

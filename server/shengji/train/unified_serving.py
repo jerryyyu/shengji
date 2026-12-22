@@ -195,8 +195,8 @@ def install(bot, model, fast: bool = False, sites=()):
     activate()
     try:
         slots.install_shared_forward(bot, model)
-        slots.install_value_readout(bot, model, keep_prefix=True)
-        slots.install_reply_readout(bot, model, keep_prefix=True)
+        slots.install_value_readout(bot, model)
+        slots.install_reply_readout(bot, model)
     except slots.UnifiedSlotError as exc:
         raise PVSearchPolicyError(f"unified slots: {exc}") from exc
     bot.unified_sha256 = model.package_sha256

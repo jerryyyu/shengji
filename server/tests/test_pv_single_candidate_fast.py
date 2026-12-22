@@ -26,7 +26,6 @@ from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
 from test_pv_leaf_greedy_finish import R46_RULES
 from pv_lead_fixtures import _fresh_round
 from test_pv_tree_search import endgame
-from native_switches import NATIVE_OFF
 
 FLAG = "SHENGJI_PV_SINGLE_CANDIDATE_FAST"
 #: the fields a skipped pass leaves out: its value, batches and evaluations, and the marker
@@ -182,10 +181,7 @@ def test_an_exact_lead_stage_that_starts_keeps_the_pass():
 def test_the_switch_is_off_by_default_and_enters_no_name():
     assert pv.PVSearchBot.single_candidate_fast is False
     assert "single_candidate_fast" not in vars(bot(False, SERVED_RULES))
-    assert pv.latency_switches({FLAG: "1"}) == {"encode_prefix_cache": False,
-                                                "single_candidate_fast": True,
-                                                "leaf_greedy_stream": False,
-                                                "encode_batch_fast": False, **NATIVE_OFF}
+    assert pv.latency_switches({FLAG: "1"}) == {"single_candidate_fast": True}
     with pytest.raises(pv.PVSearchPolicyError, match=FLAG):
         pv.latency_switches({FLAG: "true"})
     env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
@@ -195,6 +191,19 @@ def test_the_switch_is_off_by_default_and_enters_no_name():
     off.decide_play(copy.deepcopy(rnd), rnd.turn)
     assert "single_candidate_fast" not in off.last_decision_record
     assert np.isfinite(off.last_decision_record["value_means"]).all()
+
+
+@pytest.mark.parametrize("raw", ["0", "1", "yes"])
+def test_env_keys_of_the_unconditional_fast_paths_are_ignored(raw):
+    """The release manifests' env names these keys; a server that has no such
+    switch takes the same recipe whatever they say."""
+    keys = [f"SHENGJI_PV_{name}" for name in (
+        "ENCODE_PREFIX_CACHE", "LEAF_GREEDY_STREAM", "ENCODE_BATCH_FAST", "LEGAL_NATIVE",
+        "ENCODE_NATIVE", "LEAF_CACHE_RELEASE", "LEAF_CLONE_FAST", "LEAF_TRICK_CACHE", "WORLD_FAST")]
+    env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
+    named = {**env, **dict.fromkeys(keys, raw)}
+    assert pv.latency_switches(named) == pv.latency_switches(env) == {"single_candidate_fast": False}
+    assert pv.pv_env_recipe(named) == pv.pv_env_recipe(env)
 
 
 # ------------------------------------------------- (e) numeric-value consumers refuse the switch

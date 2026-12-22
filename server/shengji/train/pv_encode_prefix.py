@@ -1,9 +1,8 @@
 """Prefix-cached encoding of a served decision's value leaves and prior roots.
 
-``SHENGJI_PV_ENCODE_PREFIX_CACHE=1`` (OFF by default; no name, payload or
-decision reads it) routes `PVSearchBot._score_leaves`, `PVSearchBot.scores`
-and the ``lgf`` greedy finish's reply plies through this module.  Every tensor
-it returns is the reference encoder's tensor byte for byte:
+`PVSearchBot._score_leaves`, `PVSearchBot.scores` and the ``lgf`` greedy
+finish's reply plies encode through this module.  Every tensor it returns is
+the reference encoder's tensor byte for byte:
 
 * Value leaves.  Every leaf of one decision is a clone of the decision root,
   so its ``history`` starts with the root's ``history`` list of complete tricks
@@ -992,14 +991,13 @@ def score_bury_leaves(evaluator, base, positions, seats):
     return values
 
 
-def encode_leaves(evaluator, positions, root_seat, prefix, batched=True):
+def encode_leaves(evaluator, positions, root_seat, prefix):
     """``(values, rows, pending, fast)`` for `score_leaves`: the terminal values
     filled in ``values``, the model rows in position order with their indices,
     and how many rows the prefix built; None when the call must take the
     reference path whole (an unsupported evaluator, encoder or seat, any
-    exception, a failed batch check).  The prefix rows are built by
-    `fused_many`; ``batched=False`` builds each by `HistoryPrefix.fused`
-    instead (the same tensors; the tests' oracle)."""
+    exception, a failed batch check).  The prefix rows are built by the
+    prefix's own builder (`_builder`)."""
     if prefix is None or not _plain_evaluator(evaluator) or type(root_seat) is not int \
             or not 0 <= root_seat < 4:
         return None
@@ -1012,7 +1010,7 @@ def encode_leaves(evaluator, positions, root_seat, prefix, batched=True):
         rows, pending, fast = [], [], []
         live = [index for index, rnd in enumerate(positions) if rnd.phase != "round_end"]
         build = _builder(prefix)
-        if batched and live and prefix.native is not None and _stacked_evaluator(evaluator):
+        if live and prefix.native is not None and _stacked_evaluator(evaluator):
             stacked = native_arrays(prefix, [positions[index] for index in live],
                                     [root_seat] * len(live), version)
             if stacked is not None and _valid_stacked(*stacked, version):
@@ -1024,19 +1022,14 @@ def encode_leaves(evaluator, positions, root_seat, prefix, batched=True):
             if stacked is None:
                 # the kernel declined: the batched builder's rows
                 build = fused_many_batched
-        built = build(prefix, [positions[index] for index in live], [root_seat] * len(live),
-                      version) if batched else None
-        built = dict(zip(live, built)) if built is not None else None
+        built = dict(zip(live, build(prefix, [positions[index] for index in live],
+                                     [root_seat] * len(live), version)))
         for index, rnd in enumerate(positions):
             if rnd.phase == "round_end":
                 values[index] = float(
                     terminal_distribution(rnd, root_seat) @ evaluator.support)
                 continue
-            if built is not None:
-                row = built[index]
-            else:
-                parts = prefix.fused(rnd, root_seat)
-                row = None if parts is None else _widened(version, *parts, rnd, root_seat)
+            row = built[index]
             if row is None:
                 rows.append(reference(rnd, root_seat))
             else:
@@ -1050,7 +1043,7 @@ def encode_leaves(evaluator, positions, root_seat, prefix, batched=True):
     return values, rows, pending, len(fast)
 
 
-def score_leaves(evaluator, positions, root_seat, prefix, batched=True):
+def score_leaves(evaluator, positions, root_seat, prefix):
     """``evaluator.score(positions, root_seat)``, its leaves encoded on ``prefix``.
 
     The terminal rows, the row order, the forward pass and the evaluator's
@@ -1058,7 +1051,7 @@ def score_leaves(evaluator, positions, root_seat, prefix, batched=True):
     """
     wall0, cpu0 = time.perf_counter(), time.process_time()
     n = len(positions)
-    encoded = encode_leaves(evaluator, positions, root_seat, prefix, batched) if n else None
+    encoded = encode_leaves(evaluator, positions, root_seat, prefix) if n else None
     if encoded is None:
         return evaluator.score(positions, root_seat)
     values, rows, pending, _ = encoded

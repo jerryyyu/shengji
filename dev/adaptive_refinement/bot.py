@@ -186,7 +186,7 @@ class AdaptiveRefinementMixin:
         refusals = self._refusals.observe(rnd) if getattr(self, "refusal_constraints", False) else ()
         if getattr(self, "belief_declarations", False):
             pin_prior_declarations(mem, rnd, seat)
-        complete = world_completion(self.sampler, rnd, seat) if getattr(self, "world_fast", False) else None
+        complete = world_completion(self.sampler, rnd, seat)
         worlds, _, _ = sample_worlds_history_legal(
             self.sampler, rnd, seat, self.worlds, refusals,
             mem=mem, check_budget=check_budget, propose=self._ref_proposal, constrain=True,

@@ -12,15 +12,15 @@
 
 import { APP_STORE_URL } from "../appStore.ts";
 import { APP_CARD_CSS, appCard } from "./appCard.ts";
-import { EXAMPLE_CSS, EXAMPLE_JS, INTERACTIVE_CSS, cardDefs, hasInteractive, interactiveScript } from "./interactive.ts";
-import { HOWTO_CSS, hasHowto, trustBlock } from "./howto.ts";
+import { EXAMPLE_CSS, EXAMPLE_JS, INTERACTIVE_CSS, QUIZ_JS, cardDefs, hasInteractive } from "./interactive.ts";
+import { STEPS_CSS, STEPS_FIRST, hasSteps, numberSteps, stepsContents, stepsScript, trustBlock, type ContentsItem } from "./howto.ts";
 import { SITE_ORIGIN } from "../siteOrigin.ts";
 import { CALCULATOR_SLUG, calculatorHtml } from "./calculator.ts";
 import { esc, resetIds, type Lang } from "./cards.ts";
 import { COPY_CSS, copyPageButton, copyScript, pageMarkdown, withCodeCopy } from "./copyPage.ts";
 import { PUZZLE_CSS, PUZZLE_HUB, favouredOptions, neutralTitle, puzzleBody, puzzleHubHtml, puzzleScript } from "./puzzle.ts";
 import { GuideError, SECTIONS, parseFrontMatter, plain, render, type FrontMatter, type Heading, type Section } from "./markdown.ts";
-import { RULES_PATHS, SITE_CSS, sideToc, siteFooter, siteHeader } from "../site/pages.ts";
+import { RULES_PATHS, SITE_CSS, contentsLine, sideToc, siteFooter, siteHeader } from "../site/pages.ts";
 import { tocScript } from "../site/tocCurrent.ts";
 import { TOK } from "../tokens.ts";
 
@@ -291,9 +291,11 @@ function faqLd(lang: Lang, url: string, where: string, headings: Heading[]): unk
   };
 }
 
-/** The page's table of contents: its ## headings. */
-function toc(lang: Lang, headings: Heading[], open = false): string {
-  const items = headings.filter((h) => h.level === 2).map((h) => `<li><a href="#${h.id}">${esc(plain(h.text))}</a></li>`);
+/** The contents of an article: its ## headings. */
+const contentsOf = (headings: Heading[]): ContentsItem[] => headings.filter((h) => h.level === 2).map((h) => [h.id, esc(plain(h.text))]);
+
+function toc(lang: Lang, contents: readonly ContentsItem[], open = false): string {
+  const items = contents.map(contentsLine);
   return `<nav class="toc${open ? " open" : ""}" aria-labelledby="toc"><details${open ? " open" : ""}><summary class="toc-h" id="toc">${T[lang].toc}</summary><ol>\n${items.join("\n")}\n</ol></details></nav>`;
 }
 
@@ -326,10 +328,13 @@ export function earlyToken(lang: Lang, slug: string): string {
   return `gt-${lang}-${slug}`;
 }
 
+function stepsBody(body: string, lang: Lang): string {
+  return `<style>${STEPS_CSS}</style>${STEPS_FIRST}\n${cardDefs(body)}\n${body}\n<script>${stepsScript(lang)}</script>`;
+}
+
 function interactiveBody(body: string, { slug, lang }: FrontMatter): string {
-  const css = hasHowto(body) ? `${INTERACTIVE_CSS}${HOWTO_CSS}` : INTERACTIVE_CSS;
   const examples = slug === "underrated-card-games" && lang === "en";
-  return `<style>${css}${examples ? EXAMPLE_CSS : ""}</style>\n${cardDefs()}\n${body}\n<script>${interactiveScript(lang)}${examples ? EXAMPLE_JS : ""}</script>`;
+  return `<style>${INTERACTIVE_CSS}${examples ? EXAMPLE_CSS : ""}</style>\n${cardDefs(body)}\n${body}\n<script>${QUIZ_JS}${examples ? EXAMPLE_JS : ""}</script>`;
 }
 
 function authorLd(name: string): unknown {
@@ -367,7 +372,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
     breadcrumbLd(lang, url, title),
   ];
   if (meta.schema === "HowTo") {
-    const steps = guide.headings.filter((h) => h.level === 2 && h.firstParagraph);
+    const steps = guide.headings.filter((h) => h.level === 2 && h.firstParagraph && h.id !== "more");
     graph.push({
       "@type": "HowTo",
       "@id": `${url}#howto`,
@@ -415,12 +420,17 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   } else if (meta.slug === PUZZLE_HUB && refs.length) {
     body = `${puzzleTools}${puzzleHubHtml(lang, refs[0].href)}\n${guide.html}\n<script>${puzzleScript(lang, refs)}</script>`;
   }
-  body = withEarlyCard(body, appCard(lang, earlyToken(lang, meta.slug)));
-  if (meta.toc) body = beforeH2(body, 0, toc(lang, guide.headings));
+  const stepped = hasSteps(body);
+  const contents = stepped ? stepsContents(guide.headings.map((h) => ({ ...h, text: plain(h.text) }))) : contentsOf(guide.headings);
+  const early = appCard(lang, earlyToken(lang, meta.slug));
+  // the steps run on to the invitation to play; the card stands under it
+  body = stepped ? body.replace('<h2 id="more"', `${early}\n$&`) : withEarlyCard(body, early);
+  if (meta.toc) body = beforeH2(body, 0, toc(lang, contents));
   if (meta.trust) body = `${body}\n${trustBlock(lang, meta.updated)}`;
   if (hasInteractive(body)) body = interactiveBody(body, meta);
+  if (stepped) body = stepsBody(numberSteps(body, contents, lang), lang);
   // a puzzle's headings give its answer away, so it lists none
-  const side = puzzleAt >= 0 ? "" : sideToc(lang, guide.headings.filter((h) => h.level === 2).map((h) => [h.id, esc(plain(h.text))] as const));
+  const side = puzzleAt >= 0 ? "" : sideToc(lang, contents);
   const related = meta.related.map((slug) => {
     const g = byKey.get(`${lang}/${slug}`);
     if (!g) throw new GuideError(`${lang}/${meta.slug}: related guide ${slug} does not exist`);
@@ -437,7 +447,7 @@ ${frameTop(lang, false)}
 ${side}
 <article class="prose">
 <h1 class="large-title long"${titleAttrs}>${esc(title).replaceAll("Sheng Ji", "Sheng&nbsp;Ji")}</h1>
-<p class="lead"${ledeAttrs}>${esc(description)}</p>
+<p class="lead"${ledeAttrs}>${esc(plain(meta.lead ?? meta.description))}</p>
 <p class="byline">${t.by}${esc(meta.author)}${t.sep}${t.updated} ${meta.updated}</p>
 ${copy.button}${meta.slug === CALCULATOR_SLUG ? `${calculatorHtml(lang)}\n` : ""}${body}
 </article>
@@ -537,7 +547,7 @@ function rulesPage(lang: Lang, src: Source): string {
     },
     faqLd(lang, url, src.path, headings),
   ];
-  const side = sideToc(lang, headings.filter((h) => h.level === 2).map((h) => [h.id, esc(plain(h.text))] as const));
+  const side = sideToc(lang, contentsOf(headings));
   const withCard = beforeH2(html, RULES_QUICK_SECTIONS, appCard(lang, `rules-${lang}-top`));
   return `${head({
     lang, title: plain(meta.seotitle ?? meta.title), description, url, alternates: alternatesOf(LANGS, (l) => RULES_PATHS[l]),
@@ -549,7 +559,7 @@ ${siteHeader(lang, "rules", true)}
 ${side}
 <article class="prose">
 <h1 class="large-title">${esc(title).replaceAll("Sheng Ji", "Sheng&nbsp;Ji")}</h1>
-${beforeH2(withCard, 0, toc(lang, headings, true))}
+${beforeH2(withCard, 0, toc(lang, contentsOf(headings), true))}
 </article>
 ${appCard(lang, `rules-${lang}`)}
 ${siteFooter(lang, "rules", LANGS.map((l) => [l, RULES_PATHS[l]] as const))}

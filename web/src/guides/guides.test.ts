@@ -192,6 +192,12 @@ describe("each page's metadata", () => {
       const h2s = [...html.slice(body).matchAll(/<h2 id="/g)].map((m) => m.index! + body);
       const firstP = html.indexOf("<p>", body);
       if (slugOf(p) === CALCULATOR_SLUG) continue; // its widget, above the guide text, has headings of its own
+      if (html.includes('class="hp-scene"')) {
+        // the steps run on to the invitation to play, and the card stands under it
+        expect(early, p).toBeGreaterThan(html.indexOf('class="btn gold hp-go"'));
+        expect(early, p).toBeLessThan(html.indexOf('<h2 id="more"'));
+        continue;
+      }
       if (h2s.length >= 2) {
         expect(early, p).toBeGreaterThan(h2s[0]);
         expect(early, p).toBeLessThan(h2s[1]);
@@ -210,7 +216,7 @@ describe("each page's metadata", () => {
 
   it("carry the card sprite once on a page with an interactive figure, and point every figure's cards at it", () => {
     for (const [p, html] of pages) {
-      const interactive = /data-gi-(play|ladder|quiz)/.test(html);
+      const interactive = /data-gi-quiz|class="hp-scene"/.test(html);
       expect(html.split('<svg class="gi-defs"').length - 1, p).toBe(interactive ? 1 : 0);
       for (const [, code] of html.matchAll(/<use href="#gic-(\w+)"/g)) expect(html, p).toContain(`<g id="gic-${code}">`);
     }
@@ -239,7 +245,9 @@ describe("each page's metadata", () => {
     const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", "underrated-card-games", BOT_GUIDE, ...slugs.filter((s) => s.startsWith("tough-"))];
     for (const [p, html] of pages) {
       const scripts = html.match(/<script(?![^>]*application\/ld\+json)[^>]*>/g) ?? [];
-      const inline = Number(scripted.some((s) => p.includes(`/${s}/`))) + Number(html.includes('class="site-side"'));
+      // the steps also mark the page before anything is drawn (howto.ts STEPS_FIRST)
+      const steps = Number(p.endsWith("/how-to-play/index.html"));
+      const inline = steps + Number(scripted.some((s) => p.includes(`/${s}/`))) + Number(html.includes('class="site-side"'));
       expect(scripts, p).toEqual(Array(inline).fill("<script>"));
       expect(html.split(TOC_JS), p).toHaveLength(html.includes('class="site-side"') ? 2 : 1);
       expect(html, p).not.toMatch(/<link[^>]+stylesheet/);
@@ -254,6 +262,42 @@ describe("each page's metadata", () => {
       expect(html.split('name="apple-itunes-app"').length - 1, p).toBe(1);
       expect(html, p).toContain(tag);
     }
+  });
+});
+
+describe("how to play", () => {
+  const texts = LANGS.map((l) => [l, built.get(`${GUIDE_DIRS[l]}/how-to-play/index.html`)!] as const);
+
+  it("has the same steps, sections and links in all three languages, and keeps the ids older links use", () => {
+    const shape = texts.map(([lang, html]) => {
+      const article = /<article[\s\S]*<\/article>/.exec(html)![0];
+      return { ids: [...article.matchAll(/<h[23] id="([^"]+)"/g)].map((m) => m[1])
+        // the glossary is for readers of English
+        .filter((id) => id !== "the-words-you-ll-hear-at-the-table"), scenes: article.match(/class="hp-scene/g)!.length,
+        asks: article.match(/class="hp-try"/g)!.length, sentences: article.match(/<li class="hp-(?:now|later)">/g)!.length,
+        links: [...article.matchAll(/href="(\/[^"]*)"/g)].map((m) => m[1].replace(GUIDE_DIRS[lang], "guides").replace(RULES_PATHS[lang], "/rules")).sort() };
+    });
+    expect(shape[1]).toEqual(shape[0]);
+    expect(shape[2]).toEqual(shape[0]);
+    for (const [, html] of texts) {
+      for (const id of ["deal-and-call-trump", "learn-which-cards-are-trump", "the-banker-takes-the-kitty-and-buries-8", "lead-follow-win-the-trick",
+        "pairs-and-tractors", "points-are-5s-10s-and-kings", "ruff-when-you-re-out-of-a-suit", "throws-step-by-step", "when-a-throw-fails", "following-a-throw",
+        "a-throw-in-trump", "the-last-trick-and-the-kitty", "count-the-score-and-move-the-levels", "if-your-table-plays-differently", "your-turn", "what-this-hand-teaches"]) {
+        expect(html.split(` id="${id}"`), id).toHaveLength(2);
+      }
+    }
+  });
+
+  it("describes its nine steps to search engines in the page's own sentences", () => {
+    for (const [lang, html] of texts) {
+      const steps = ld(html)["@graph"].find((n) => n["@type"] === "HowTo")!.step as { name: string; text: string }[];
+      expect(steps, lang).toHaveLength(9);
+      for (const s of steps) expect(s.text.length, `${lang} ${s.name}`).toBeGreaterThan(lang === "en" ? 60 : 15);
+    }
+  });
+
+  it("asks nobody to play before it has shown them how: one invitation, to the site's own table", () => {
+    for (const [, html] of texts) expect(html.match(/<a class="btn gold hp-go" href="\/">/g)).toHaveLength(1);
   });
 });
 
@@ -295,9 +339,9 @@ describe("the bot guide", () => {
 describe("the guide visuals", () => {
   it("give every guide at least two diagrams and one animation, each with a text alternative", () => {
     for (const [p, html] of guidePages) {
-      const figures = html.match(/<figure class="gv"/g) ?? [];
+      const figures = html.match(/<figure class="gv"|class="hp-svg"/g) ?? [];
       expect(figures.length, p).toBeGreaterThanOrEqual(2);
-      expect(html, p).toMatch(/class="gv-svg gv-anim/);
+      expect(html, p).toMatch(/class="gv-svg gv-anim|class="hp-beats"/);
       for (const [, svg] of html.matchAll(/(<svg class="gv-svg[\s\S]*?<\/svg>)/g)) {
         expect(svg, p).toMatch(/role="img" aria-labelledby="(gv\d+)"[\s\S]*<title id="\1">[^<]{10,}<\/title>/);
       }
@@ -630,7 +674,7 @@ describe("the site frame", () => {
       if (/^answer:/m.test(sourceOf(p).split("\n---")[0])) expect(side, p).toBeUndefined();
       if (!side) continue;
       listed += 1;
-      for (const [, id] of side.matchAll(/href="#([^"]+)"/g)) expect(html, p).toContain(`<h2 id="${id}"`);
+      for (const [, id] of side.matchAll(/href="#([^"]+)"/g)) expect(html, p).toMatch(new RegExp(`<h[23] id="${id}"`));
     }
     expect(listed).toBeGreaterThan(0);
   });

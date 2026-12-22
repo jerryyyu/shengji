@@ -736,50 +736,8 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
   .gi figcaption { margin-top: 8px; font-size: 14px; color: #9aa3b2; }
   .gi svg { display: block; height: auto; }
   .gi-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
-  .gi-table { width: 100%; max-width: 420px; margin: 0 auto; border-radius: 12px;
-              background: radial-gradient(ellipse at 50% 45%, #2a7049 0%, #1d5638 60%, #164530 100%); }
-  .gi-play:not(.gi-js) .gi-pre { display: none; }
-  .gi-c { transition: transform .45s ease-out, opacity .45s ease-out; }
-  .gi-js .gi-c[data-off], .gi-js .gi-ring[data-off], .gi-js .gi-sum[data-off] { opacity: 0; }
-  .gi-js .gi-c[data-off] { transform: translateY(14px); }
-  .gi-js.gi-done .gi-c:not(.gi-pre) { transform: translate(var(--dx), var(--dy)) scale(.92); opacity: .35; }
-  .gi-ring, .gi-sum { transition: opacity .3s; }
-  .gi-steps { margin: 10px 0 0; padding-left: 22px; }
-  .gi-steps li { margin: 0 0 10px; color: #d3d8e0; }
-  .gi-steps p { margin: 0 0 4px; }
-  .gi-js .gi-steps { list-style: none; padding: 0; min-height: 132px; }
-  .gi-js .gi-steps li:not([data-now]) { display: none; }
-  .gi-hold { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: #9aa3b2; }
   .gi-row { width: calc(var(--gi-w) * .72); max-width: 100%; }
-  .gi-res { font-size: 15px; color: #f2c14e; }
-  .gi-res strong { color: #e9ecf2; margin-left: 6px; }
-  .gi-ctl[hidden], .gi-lctl[hidden] { display: none; }
-  .gi-ctl { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-  .gi-ctl button, .gi-lctl button { min-width: 44px; min-height: 44px; border: 1px solid #3a4250; border-radius: 12px;
-                    background: #242a35; color: #e9ecf2; font: 700 20px/1 system-ui, sans-serif; cursor: pointer; }
-  .gi-ctl button:focus-visible, .gi-lctl button:focus-visible, .gi-lctl select:focus-visible, .gi-opts button:focus-visible,
-  .gi-ans summary:focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
-  .gi-ctl button:disabled { opacity: .4; cursor: default; }
-  .gi-n { margin-left: auto; font-size: 14px; color: #9aa3b2; }
-  .gi-lctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
-  .gi-lctl [role="group"] { display: flex; gap: 6px; }
-  .gi-lctl button { font-size: 18px; padding: 0 10px; }
-  .gi-lctl button.red { color: #ff7a8a; }
-  .gi-lctl button[aria-pressed="true"] { border-color: #f2c14e; background: #3a3320; }
-  .gi-lctl label { font-size: 15px; color: #d3d8e0; }
-  .gi-lctl select { min-height: 44px; margin-left: 4px; padding: 0 8px; border: 1px solid #3a4250; border-radius: 10px;
-                    background: #242a35; color: #e9ecf2; font-size: 16px; }
-  .gi-rungs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 6px; margin: 0; padding: 0; list-style: none; }
-  .gi-rungs li { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: #d3d8e0; text-align: center; }
-  .gi-rungs li { position: relative; }
-  .gi-rungs li + li { padding-left: 14px; }
-  .gi-rungs li + li::before { content: "›"; position: absolute; left: 1px; top: 18px; color: #f2c14e; font-size: 18px; font-weight: 700; }
-  .gi-rungs svg { width: calc(var(--gi-w) * .8); }
-  .gi-sides { margin: 8px 0 0; font-size: 14px; color: #9aa3b2; }
-  .gi-anim-in .gi-rungs li { animation: gi-in .35s ease-out both; }
-  .gi-anim-in .gi-rungs li:nth-child(2) { animation-delay: .05s; } .gi-anim-in .gi-rungs li:nth-child(3) { animation-delay: .1s; }
-  .gi-anim-in .gi-rungs li:nth-child(4) { animation-delay: .15s; } .gi-anim-in .gi-rungs li:nth-child(5) { animation-delay: .2s; }
-  @keyframes gi-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .gi-opts button:focus-visible, .gi-ans summary:focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
   .gi-ask { margin: 0 0 8px; color: #e9ecf2; }
   .gi-qtrick, .gi-qhand { margin: 6px 0; font-size: 13px; color: #9aa3b2; }
   .gi-qtrick ul { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 0; padding: 0; list-style: none; }
@@ -793,16 +751,13 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
   .gi-ol { font-size: 15px; color: #d3d8e0; }
   .gi-ans summary { cursor: pointer; color: #f2c14e; font-weight: 700; min-height: 32px; }
   .gi-ans p { margin: 6px 0 0; }
-  @media (prefers-reduced-motion: reduce) {
-    .gi *, .gi-c { transition: none !important; animation: none !important; }
-  }
 
   .gv-trick .gv-p, .gv-trick .gv-win { animation: none; }
   .gv-replay { min-height: 44px; padding: 0 12px; margin-top: 6px; font: inherit;
     color: #f2c14e; border: 1px solid currentColor; border-radius: 12px; background: transparent; cursor: pointer; }
   @media (prefers-reduced-motion: reduce) { .gv-replay { display: none; } }
 </style>
-<svg class="gi-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><g id="gic-BJ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44" font-size="7.5" font-weight="800" text-anchor="middle"><text x="8.5" y="12">J</text><text x="8.5" y="20.2">O</text><text x="8.5" y="28.4">K</text><text x="8.5" y="36.599999999999994">E</text><text x="8.5" y="44.8">R</text></g><text x="37" y="63" fill="#cf2f44" font-size="17" text-anchor="middle">★</text></g></g><g id="gic-LJ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e" font-size="7.5" font-weight="800" text-anchor="middle"><text x="8.5" y="12">J</text><text x="8.5" y="20.2">O</text><text x="8.5" y="28.4">K</text><text x="8.5" y="36.599999999999994">E</text><text x="8.5" y="44.8">R</text></g><text x="37" y="63" fill="#23252e" font-size="17" text-anchor="middle">☆</text></g></g><g id="gic-S2"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">2</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">2</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-S3"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-S4"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-S5"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-S6"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">6</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">6</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-S7"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-S8"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-S9"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-S10"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-SJ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">J</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">J</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-SQ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-SK"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-SA"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-H2"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">2</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">2</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-H3"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-H4"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-H5"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-H6"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">6</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">6</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-H7"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-H8"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-H9"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-H10"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-HJ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">J</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">J</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-HQ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-HK"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-HA"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-D2"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">2</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">2</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-D3"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-D4"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-D5"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-D6"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">6</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">6</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-D7"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-D8"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-D9"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-D10"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-DJ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">J</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">J</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-DQ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-DK"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-DA"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-C2"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">2</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">2</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-C3"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-C4"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-C5"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-C6"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">6</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">6</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-C7"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-C8"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-C9"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-C10"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-CJ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">J</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">J</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-CQ"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-CK"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g><g id="gic-CA"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g></defs></svg>
+<svg class="gi-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><g id="gic-S5"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">5</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-S10"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-SK"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g></g><g id="gic-H3"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">3</text><text x="8" y="24" font-size="11" text-anchor="middle">♥</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♥</text></g></g></g><g id="gic-D4"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">4</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g></g><g id="gic-C9"><g transform="translate(0 0)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♣</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♣</text></g></g></g></defs></svg>
 <p class="aside"><strong>What's the least-known card game here?</strong> Omi, from Sri Lanka. Its only Wikipedia article is in Sinhala and drew 2,198 views in a year, against 817,379 for Bridge.</p>
 <p>You pick up <span class="red">♦A</span>, <span class="red">♦K</span>, <span class="red">♦9</span> and ♠Q. Would you call diamonds as trump before you see the other half of your hand? That's the opening decision in <a href="#6-omi-sri-lanka">Omi</a>, a Sri Lankan favorite with just <a href="#how-often-each-game-is-looked-up">2,198 Wikipedia views in a year</a>.</p>
 <p>All eight games work with four people. If you have one ordinary deck and want to deal every card, start with <a href="#7-big-two-china-and-the-philippines">Big Two</a>.</p>
@@ -928,117 +883,7 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <p>To see where these land against the classics, read <a href="/guides/card-game-tier-list">our card game tier list</a>. For a game from each of eight countries, see <a href="/guides/card-games-around-the-world">card games around the world</a>.</p>
 <script>
 (function () {
-  var C = {"sep":"; ","step":"Step {n} of {t}","play":"Play","pause":"Pause","g":{"bj":"Big jokers","lj":"Little jokers","main":"{c}","other":"Other {r}s, equal","all":"All {r}s, equal","run":"{s}, {top} down"},"suitName":{"S":"Spades","H":"Hearts","D":"Diamonds","C":"Clubs"},"sign":{"S":"♠","H":"♥","D":"♦","C":"♣"},"sidesLevel":"Then the side suits; their {r}s have moved up into trump.","status":{"ok":"Legal.","win":"Legal, and it beats the lead.","suit":"You still hold the suit led.","pair":"You hold a pair in the suit led, so it goes in.","tractor":"You hold a tractor in the suit led, so it goes in.","all":"Every card you hold in the suit led goes in first.","count":"Pick {n} cards."},"statusNt":"No trump, {r}s as the level: {n} of the 108 cards are trump.","outcome":{"d3":"Defenders up 3 levels","d2":"Defenders up 2 levels","d1":"Defenders up 1 level","a0":"Attackers take the deal","a":"Attackers take the deal and go up {n}"}};
-  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var each = function (list, f) { Array.prototype.forEach.call(list, f); };
-  function fill(s, v) { return s.replace(/\{(\w+)\}/g, function (_, k) { return String(v[k]); }); }
-  function gicLadder(trump, rank) {
-  var R = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"], out = [["BJ"], ["LJ"]], i;
-  var others = ["S", "H", "D", "C"].filter(function (s) { return s !== trump; });
-  if (trump === "NT") { out.push(["S", "H", "D", "C"].map(function (s) { return s + rank; })); return out; }
-  out.push([trump + rank]);
-  out.push(others.map(function (s) { return s + rank; }));
-  for (i = R.length - 1; i >= 0; i--) if (R[i] !== rank) out.push([trump + R[i]]);
-  return out;
-}
-  each(document.querySelectorAll("[data-gi-play]"), function (fig) {
-    var total = Number(fig.getAttribute("data-total")), now = total, timer = null;
-    var ctl = fig.querySelector(".gi-ctl"), n = fig.querySelector(".gi-n");
-    var btn = {};
-    each(ctl.querySelectorAll("button"), function (b) { btn[b.getAttribute("data-gi")] = b; });
-    function show(k) {
-      now = Math.max(1, Math.min(total, k));
-      each(fig.querySelectorAll("[data-from]"), function (el) {
-        var from = Number(el.getAttribute("data-from")), to = el.hasAttribute("data-to") ? Number(el.getAttribute("data-to")) : total;
-        if (now >= from && now <= to) el.removeAttribute("data-off"); else el.setAttribute("data-off", "");
-      });
-      each(fig.querySelectorAll(".gi-steps li"), function (li) {
-        if (Number(li.getAttribute("data-step")) === now) li.setAttribute("data-now", ""); else li.removeAttribute("data-now");
-      });
-      fig.classList.toggle("gi-done", now === total && !reduce);
-      n.textContent = fill(C.step, { n: now, t: total });
-      btn.back.disabled = now === 1;
-      btn.next.disabled = now === total;
-    }
-    var seen = null;
-    function stop() {
-      if (timer) { clearInterval(timer); timer = null; }
-      btn.play.textContent = "\u25b6"; btn.play.setAttribute("aria-label", C.play);
-    }
-    function start() {
-      // one interval at most: a second start replaces the first
-      if (timer) clearInterval(timer);
-      if (now === total) show(1);
-      btn.play.textContent = "\u275a\u275a"; btn.play.setAttribute("aria-label", C.pause);
-      timer = setInterval(function () { if (now >= total) stop(); else show(now + 1); }, 1500);
-    }
-    // the reader's first control takes playback over: the autoplay never starts after it
-    function manual() {
-      if (seen) { seen.disconnect(); seen = null; }
-    }
-    btn.replay.addEventListener("click", function () { manual(); stop(); show(1); start(); });
-    btn.back.addEventListener("click", function () { manual(); stop(); show(now - 1); });
-    btn.next.addEventListener("click", function () { manual(); stop(); show(now + 1); });
-    btn.play.addEventListener("click", function () { manual(); if (timer) stop(); else start(); });
-    fig.addEventListener("keydown", function (e) {
-      if (e.key === "ArrowRight") { manual(); stop(); show(now + 1); e.preventDefault(); }
-      if (e.key === "ArrowLeft") { manual(); stop(); show(now - 1); e.preventDefault(); }
-    });
-    ctl.hidden = false;
-    fig.classList.add("gi-js");
-    show(total);
-    if (!reduce && "IntersectionObserver" in window) {
-      seen = new IntersectionObserver(function (es) {
-        if (!seen || !es.some(function (e) { return e.isIntersecting && e.intersectionRatio >= 0.6; })) return;
-        manual(); show(1); start();
-      }, { threshold: 0.6 });
-      seen.observe(fig);
-    }
-  });
-  each(document.querySelectorAll("[data-gi-ladder]"), function (fig) {
-    var trump = fig.getAttribute("data-trump"), rank = fig.getAttribute("data-rank");
-    var list = fig.querySelector(".gi-rungs"), cap = fig.querySelector("figcaption"), sides = fig.querySelector(".gi-sides");
-    var sel = fig.querySelector("[data-level]");
-    function draw() {
-      var o = gicLadder(trump, rank), g = C.g, rungs = [[o[0], g.bj], [o[1], g.lj]];
-      if (trump === "NT") rungs.push([o[2], fill(g.all, { r: rank })]);
-      else {
-        var run = [].concat.apply([], o.slice(4));
-        rungs.push([o[2], C.sign[trump] + rank], [o[3], fill(g.other, { r: rank })],
-          [run, fill(g.run, { s: C.suitName[trump], top: run[0].slice(1) })]);
-      }
-      var ns = "http://www.w3.org/2000/svg";
-      while (list.firstChild) list.removeChild(list.firstChild);
-      rungs.forEach(function (r) {
-        var li = document.createElement("li"), svg = document.createElementNS(ns, "svg"), w = 50 + (r[0].length - 1) * 19 + 4;
-        svg.setAttribute("viewBox", "0 0 " + w + " 74");
-        svg.setAttribute("style", "--gi-w:" + w + "px");
-        svg.setAttribute("aria-hidden", "true");
-        r[0].forEach(function (c, i) {
-          var u = document.createElementNS(ns, "use");
-          u.setAttribute("href", "#gic-" + c);
-          u.setAttribute("x", String(2 + i * 19));
-          u.setAttribute("y", "2");
-          svg.appendChild(u);
-        });
-        var label = document.createElement("span");
-        label.textContent = r[1];
-        li.appendChild(svg);
-        li.appendChild(label);
-        list.appendChild(li);
-      });
-      list.setAttribute("aria-label", rungs.map(function (r) { return r[1]; }).join(C.sep));
-      sides.textContent = fill(C.sidesLevel, { r: rank });
-      cap.textContent = fill(trump === "NT" ? C.statusNt : C.status, { s: C.suitName[trump], r: rank, n: trump === "NT" ? 12 : 36 });
-      each(fig.querySelectorAll("[data-suit]"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-suit") === trump)); });
-      fig.classList.remove("gi-anim-in"); void fig.offsetWidth; fig.classList.add("gi-anim-in");
-    }
-    each(fig.querySelectorAll("[data-suit]"), function (b) {
-      b.addEventListener("click", function () { trump = b.getAttribute("data-suit"); draw(); });
-    });
-    sel.addEventListener("change", function () { rank = sel.value; draw(); });
-    fig.querySelector(".gi-lctl").hidden = false;
-  });
   each(document.querySelectorAll("[data-gi-quiz]"), function (fig) {
     var ans = fig.querySelector(".gi-ans");
     each(fig.querySelectorAll(".gi-opts li"), function (li) {
@@ -1055,96 +900,6 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
         ans.open = true;
       });
     });
-  });
-each(document.querySelectorAll("[data-gi-verdicts]"), function (fig) {
-    fig.classList.add("gi-js");
-    fig.querySelector(".hw-tap").hidden = false;
-    each(fig.querySelectorAll(".hw-case"), function (li) {
-      var q = li.querySelector(".hw-q"), b = document.createElement("button"), a = li.querySelector(".hw-a");
-      b.type = "button";
-      b.setAttribute("aria-expanded", "false");
-      while (q.firstChild) b.appendChild(q.firstChild);
-      q.appendChild(b);
-      a.id = a.id || ("hwa" + Math.random().toString(36).slice(2));
-      b.setAttribute("aria-controls", a.id);
-      b.addEventListener("click", function () {
-        var open = li.classList.toggle("hw-open");
-        b.setAttribute("aria-expanded", String(open));
-      });
-    });
-  });
-  each(document.querySelectorAll("[data-gi-slider]"), function (fig) {
-    var steps = JSON.parse(fig.getAttribute("data-steps"));
-    var box = fig.querySelector(".hw-sl"), input = box.querySelector("input"), out = box.querySelector("output");
-    var say = box.querySelector(".hw-out"), mk = box.querySelector(".hw-mk");
-    function draw() {
-      var p = Number(input.value), s = steps[p / 5];
-      out.textContent = String(p);
-      say.textContent = fill(C.outcome[s[0]], { n: s[1] });
-      mk.style.setProperty("--i", String(s[1]));
-      mk.className = "hw-mk hw-" + (s[0].charAt(0) === "d" ? "d" : "a");
-      each(fig.querySelectorAll("tbody tr"), function (tr) {
-        var r = tr.cells[0].textContent.split("\u2013"), lo = Number(r[0]), hi = Number(r[1] || r[0]);
-        tr.classList.toggle("hw-here", p >= lo && p <= hi);
-      });
-    }
-    input.addEventListener("input", draw);
-    box.hidden = false;
-  });
-  each(document.querySelectorAll("[data-gi-follow]"), function (fig) {
-    var data = JSON.parse(fig.getAttribute("data-cases")), id = Object.keys(data)[0], picked = [];
-    var live = fig.querySelector(".hw-live"), status = fig.querySelector(".hw-status"), leadSvg = fig.querySelector(".hw-leadfan");
-    var cards = fig.querySelectorAll(".hw-card"), ns = "http://www.w3.org/2000/svg";
-    var leadText = fig.querySelector(".hw-leadtext"), leadSaid = fig.querySelector(".hw-sr");
-    function drawLead() {
-      leadText.textContent = data[id].text;
-      leadSaid.textContent = data[id].said;
-      var lead = data[id].lead, w = 50 + (lead.length - 1) * 19 + 4;
-      while (leadSvg.firstChild) leadSvg.removeChild(leadSvg.firstChild);
-      leadSvg.setAttribute("viewBox", "0 0 " + w + " 74");
-      leadSvg.style.width = Math.round(w * 0.8) + "px";
-      lead.forEach(function (c, i) {
-        var u = document.createElementNS(ns, "use");
-        u.setAttribute("href", "#gic-" + c); u.setAttribute("x", String(2 + i * 19)); u.setAttribute("y", "2");
-        leadSvg.appendChild(u);
-      });
-    }
-    function check() {
-      var need = data[id].lead.length;
-      status.className = "hw-status";
-      if (picked.length !== need) { status.textContent = fill(C.status.count, { n: need }); return; }
-      var v = data[id].plays[picked.slice().sort(function (a, b) { return a - b; }).join(",")];
-      status.textContent = C.status[v];
-      status.classList.add(v === "ok" || v === "win" ? "hw-good" : "hw-bad");
-    }
-    function pick(k) {
-      id = k; picked = [];
-      each(fig.querySelectorAll("[data-case]"), function (b) { if (b.tagName === "BUTTON") b.setAttribute("aria-pressed", String(b.getAttribute("data-case") === k)); });
-      each(cards, function (b) { b.setAttribute("aria-pressed", "false"); });
-      drawLead(); check();
-    }
-    each(fig.querySelectorAll(".hw-chips button"), function (b) { b.addEventListener("click", function () { pick(b.getAttribute("data-case")); }); });
-    each(cards, function (b) {
-      b.addEventListener("click", function () {
-        var i = Number(b.getAttribute("data-i")), at = picked.indexOf(i);
-        if (at >= 0) picked.splice(at, 1);
-        else { if (picked.length >= data[id].lead.length) return; picked.push(i); }
-        b.setAttribute("aria-pressed", String(at < 0));
-        check();
-      });
-    });
-    fig.classList.add("gi-js");
-    live.hidden = false;
-    pick(id);
-  });
-  each(document.querySelectorAll("[data-gi-timeline]"), function (fig) {
-    var cells = fig.querySelectorAll(".hw-cell"), views = fig.querySelectorAll(".hw-view");
-    function show(i) {
-      each(cells, function (c) { c.setAttribute("aria-pressed", String(Number(c.getAttribute("data-i")) === i)); });
-      each(views, function (v) { v.hidden = Number(v.getAttribute("data-i")) !== i; });
-    }
-    each(cells, function (c) { c.addEventListener("click", function () { show(Number(c.getAttribute("data-i"))); }); });
-    show(cells.length - 1);
   });
 })();
 

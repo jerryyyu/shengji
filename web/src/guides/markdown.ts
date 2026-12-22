@@ -3,19 +3,21 @@
 // guide can hold no raw HTML; links may only point at a site path or https.
 //
 // Blocks: # to ### headings, paragraphs, - and 1. lists, pipe tables,
-// > notes, ```cards fences (cards.ts; the play, ladder and quiz kinds are
-// interactive.ts), and ```python, ```sh and ```json fences shown as written. Inline: **bold**, *italic*,
+// > notes, ```cards fences (cards.ts; the quiz kind is interactive.ts, the step
+// and fullhand kinds howto.ts), and ```python, ```sh and ```json fences shown as written. Inline: **bold**, *italic*,
 // `code`, [text](href). A heading may end in {#id} to fix its anchor. A red suit sign with its rank (♥K, ♦10) is coloured.
 
 import { esc, parseBlock, renderBlock, type Lang } from "./cards.ts";
-import { renderLadder, renderPlay, renderQuiz } from "./interactive.ts";
-import { renderFollow, renderSeats, renderSlider, renderTimeline, renderVerdicts } from "./howto.ts";
+import { renderQuiz } from "./interactive.ts";
+import { renderFullHand, renderStep, stepText } from "./howto.ts";
 
 export interface FrontMatter {
   title: string;
   /** The whole <title> and the share title, written to the search phrasing; without it the page's is the title. The H1 stays the title. */
   seotitle?: string;
   description: string;
+  /** The line under the title, when it is not the description. */
+  lead?: string;
   slug: string;
   order: number;
   related: string[];
@@ -82,7 +84,7 @@ export function parseFrontMatter(src: string, where: string, defaults: Readonly<
   const langs: Lang[] = raw.langs === "en" ? ["en"] : ["en", "zh", "hant"];
   return {
     meta: {
-      title: raw.title, seotitle: raw.seotitle, description: raw.description, slug: raw.slug, order, related,
+      title: raw.title, seotitle: raw.seotitle, description: raw.description, lead: raw.lead, slug: raw.slug, order, related,
       updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang as Lang, schema: raw.schema, answer: raw.answer,
       langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes", copy: raw.copy === "yes", section, short: raw.short,
     },
@@ -165,9 +167,8 @@ function tableHtml(rows: string[]): string {
 }
 
 /** The figures with a renderer of their own; cards.ts draws every other kind. */
-const FIGURES: ReadonlyMap<string, typeof renderPlay> = new Map([
-  ["play", renderPlay], ["ladder", renderLadder], ["quiz", renderQuiz], ["seats", renderSeats],
-  ["verdicts", renderVerdicts], ["slider", renderSlider], ["follow", renderFollow], ["timeline", renderTimeline],
+const FIGURES: ReadonlyMap<string, typeof renderQuiz> = new Map([
+  ["quiz", renderQuiz], ["step", renderStep], ["fullhand", (_, lang) => renderFullHand(lang)],
 ]);
 
 /** A fence's HTML: a figure for ```cards, the text itself for code. */
@@ -177,6 +178,13 @@ function fenceHtml(kind: string, src: string, lang: Lang): string {
   const { kind: figure, fields } = parseBlock(src);
   const draw = FIGURES.get(figure);
   return draw ? draw(fields, lang, inline) : renderBlock(src, lang, inline);
+}
+
+/** A step's section is described by what its table says. */
+function nameStep(heading: Heading | undefined, kind: string, src: string, lang: Lang): void {
+  if (!heading || heading.firstParagraph || kind !== "cards") return;
+  const { kind: figure, fields } = parseBlock(src);
+  if (figure === "step") heading.firstParagraph = stepText(fields, lang);
 }
 
 /** Markdown body to HTML. The page's h1 comes from the front matter, so a
@@ -208,7 +216,9 @@ export function render(body: string, lang: Lang): Rendered {
       let end = start;
       while (end < lines.length && !lines[end].startsWith("```")) end += 1;
       if (end >= lines.length) throw new GuideError("unclosed fence");
-      html.push(fenceHtml(kind, lines.slice(start, end).join("\n"), lang));
+      const src = lines.slice(start, end).join("\n");
+      html.push(fenceHtml(kind, src, lang));
+      nameStep(headings.at(-1), kind, src, lang);
       i = end + 1;
       continue;
     }

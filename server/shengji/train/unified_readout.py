@@ -1560,9 +1560,9 @@ def polish_eval(readout, z, batch: int = 16384, device="cpu") -> dict[str, float
 
 
 POLISH_CHECKPOINT = "polish-checkpoint.pt"
-#: Throughput options of ``polish``.  Each leaves every loss, gradient, selection and saved byte equal to the
-#: plain loop's, so they stay out of the saved settings and the resume identity (as a launcher choice may
-#: change across a resume).
+#: These options preserve the minibatch order and objective, so a resume may
+#: change them. Exact checkpoint parity requires repeatable tensor arithmetic.
+#: Separate multi-thread CPU runs can diverge even with the same seed.
 POLISH_SPEED_OPTIONS = ("prefetch", "defer_stats", "resident_shard")
 _RESIDENT_KEYS = ("S", "c", "leaf_row", "leaf_planes", "leaf_scalars", "leaf_target", "leaf_reply",
                   "leaf_reply_hand", "leaf_has_reply")

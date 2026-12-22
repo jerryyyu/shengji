@@ -17,11 +17,12 @@ import { isNative } from "../native";
 import { prefersReducedMotion } from "../motion";
 import { useMediaQuery } from "../phoneLayout";
 import { reloadShopPrices, useShop } from "../store/shop";
+import { useBuyLine } from "../store/useBuyLine";
 import { showToast } from "../toast";
 import { telemetry, useScreen } from "../telemetry";
 import CharacterPage, { SHORT_SCREEN, Stage, Tick, ViewSwitch, kindName, stageSize, useStageView } from "./CharacterPage";
 import BoardsSection from "./BoardsSection";
-import { BuyFoot, RestoreRow, useBuyLine } from "./StoreFoot";
+import { BuyFoot, RestoreRow } from "./StoreFoot";
 import { materialOf } from "../companion/flair";
 import "../companion/collection.css";
 

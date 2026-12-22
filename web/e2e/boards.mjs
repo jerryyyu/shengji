@@ -33,48 +33,54 @@ const OPTIONS = { storage: { "shengji.coach": "off", "shengji.muted": "1" } };
 
 /** What the page draws of the board, in viewport px. */
 const seen = (page) => page.evaluate(() => {
+  const all = (sel) => [...document.querySelectorAll(sel)];
   const box = (e) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; };
-  const opacity = (sel) => { const e = document.querySelector(sel); return e ? Number(getComputedStyle(e).opacity) : null; };
-  const lamp = '.board-slot[data-slot="R"] .board-part';
+  const slot = (e) => [e.dataset.slot, { ...box(e), shown: getComputedStyle(e).visibility !== "hidden" }];
+  const lamp = document.querySelector('.board-slot[data-slot="R"] .board-part');
+  const yours = document.querySelector(".tc-walk.tc-mine");
   return {
-    board: document.querySelector(".table-screen")?.dataset.board ?? null,
+    board: document.querySelector(".table-screen").dataset.board,
     centre: box(document.querySelector(".board-centre")),
-    sides: [...document.querySelectorAll(".trick-play.pos-left .trick-cards, .trick-play.pos-right .trick-cards")].map(box),
-    slots: Object.fromEntries([...document.querySelectorAll(".board-slot")].map((e) => [e.dataset.slot,
-      { ...box(e), shown: getComputedStyle(e).visibility !== "hidden" }])),
-    controls: [...document.querySelectorAll(".opponent, .hud-more, .chat-launch, .last-trick-btn, .trick-play, .hand .card, .action-bar .btn")]
+    sides: all(".trick-play.pos-left .trick-cards, .trick-play.pos-right .trick-cards").map(box),
+    slots: Object.fromEntries(all(".board-slot").map(slot)),
+    controls: all(".opponent, .hud-more, .chat-launch, .last-trick-btn, .trick-play, .hand .card, .action-bar .btn")
       .map((e) => ({ name: e.className, ...box(e) })).filter((b) => b.w > 0),
-    lit: opacity(lamp), moving: document.getAnimations().filter((a) => a.effect?.target?.closest?.(".board")).length,
+    lit: Number(getComputedStyle(lamp).opacity),
+    moving: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length,
     ground: getComputedStyle(document.body).backgroundColor,
-    you: document.querySelector(".tc-walk.tc-mine")?.style.transform ?? "",
+    you: yours.style.transform,
     wide: document.documentElement.scrollWidth - innerWidth,
   };
 });
 const meets = (a, b) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
 
+/** How far the centre art is from the middle of the trick cross: across the screen, and along the side plays' line. */
+function centring({ centre, sides }, { w, h }) {
+  const mean = (k) => sides.reduce((n, b) => n + b[k], 0) / sides.length;
+  const turned = w < h && w < 600;
+  return turned ? { across: Math.abs(centre.cy - h / 2), along: Math.abs(centre.cx - mean("cx")) }
+    : { across: Math.abs(centre.cx - w / 2), along: Math.abs(centre.cy - mean("cy")) };
+}
+
 async function table(browser, device) {
   const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
   const tap = (x, y) => (page.qa.d.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  const expect = (what, ok, got) => rep.check(`${device} ${what}`, ok ? null : JSON.stringify(got), page);
   await scenario(rep, `${device} board`, page, async () => {
     await until(page, () => document.querySelectorAll(".board-slot").length === 2 && document.querySelector(".tc-walk.tc-mine"));
     await sleep(900);
     const at = await seen(page);
     if (process.env.SHOTS) await shot(page, `board-${device}`);
-    await rep.check(`${device} the table wears the board and the page its ground`,
-      at.board === "newyear" && at.ground === "rgb(71, 10, 17)" ? null : `${at.board} ${at.ground}`, page);
-    await rep.check(`${device} no sideways scroll`, at.wide <= 0 ? null : `${at.wide}px`, page);
-    const rotated = page.qa.d.w < page.qa.d.h && page.qa.d.w < 600;
-    const cross = at.sides.length ? { x: at.sides.reduce((n, b) => n + b.cx, 0) / at.sides.length, y: at.sides.reduce((n, b) => n + b.cy, 0) / at.sides.length } : null;
+    await expect("the table wears the board and the page its ground", at.board === "newyear" && at.ground === "rgb(71, 10, 17)", [at.board, at.ground]);
+    await expect("no sideways scroll", at.wide <= 0, at.wide);
     // upright, an iPad's side plays stand apart from the middle; elsewhere the art's middle is the side plays' line
-    const off = !cross ? 0 : rotated ? Math.abs(at.centre.x - cross.x) : Math.abs(at.centre.y - cross.y);
-    const middle = rotated ? Math.abs(at.centre.y - page.qa.d.h / 2) : Math.abs(at.centre.x - page.qa.d.w / 2);
-    await rep.check(`${device} the centre art stands in the middle of the trick cross`,
-      middle <= 1 && off <= (device === "ipad-mini-port" ? 90 : 16) ? null : `${middle.toFixed(1)} across, ${off.toFixed(1)} along`, page);
-    const clash = Object.entries(at.slots).filter(([, s]) => s.shown)
-      .flatMap(([n, s]) => at.controls.filter((c) => meets(s, c)).map((c) => `${n} on ${c.name}`));
-    await rep.check(`${device} no widget is drawn on a card, a seat or a control`, clash.length ? clash.join(", ") : null, page);
-    await rep.check(`${device} the corner widget has room`, at.slots.R.shown ? null : "hidden", page);
-    await rep.check(`${device} nothing of the board moves at rest`, at.moving === 0 ? null : `${at.moving} animations`, page);
+    const { across, along } = centring(at, page.qa.d);
+    await expect("the centre art stands in the middle of the trick cross", across <= 1 && along <= (device === "ipad-mini-port" ? 90 : 16), { across, along });
+    const drawn = Object.entries(at.slots).filter(([, s]) => s.shown);
+    const clash = drawn.flatMap(([n, s]) => at.controls.filter((c) => meets(s, c)).map((c) => `${n} on ${c.name}`));
+    await expect("no widget is drawn on a card, a seat or a control", clash.length === 0, clash);
+    await expect("the corner widget has room", at.slots.R.shown, "hidden");
+    await expect("nothing of the board moves at rest", at.moving === 0, at.moving);
 
     const { cx, cy } = at.slots.R;
     await tap(cx, cy);
@@ -82,54 +88,58 @@ async function table(browser, device) {
     const mid = await seen(page);
     await sleep(900);
     const after = await seen(page);
-    await rep.check(`${device} a tap plays the widget and it holds, still`,
-      at.lit === 0 && mid.moving > 0 && after.lit === 1 && after.moving === 0 ? null : JSON.stringify([at.lit, mid.moving, after.lit, after.moving]), page);
-    await rep.check(`${device} the tap does not walk your companion`, after.you === at.you ? null : `${at.you} to ${after.you}`, page);
+    const played = [at.lit, mid.moving > 0, after.lit, after.moving];
+    await expect("a tap plays the widget and it holds, still", JSON.stringify(played) === "[0,true,1,0]", played);
+    await expect("the tap does not walk your companion", after.you === at.you, [at.you, after.you]);
 
     await push(page, YOURS);
     await sleep(700);
     await tap(cx, cy);
     await sleep(900);
-    const yours = await seen(page);
-    await rep.check(`${device} on your turn a widget takes no tap`, yours.lit === 1 ? null : "it answered", page);
+    await expect("on your turn a widget takes no tap", (await seen(page)).lit === 1, "it answered");
     const card = await page.evaluate(() => { const b = document.querySelector(".hand .card").getBoundingClientRect(); return [b.left + 12, b.top + b.height / 2]; });
     await tap(...card);
     await sleep(300);
-    await rep.check(`${device} a card still takes its tap`, (await page.evaluate(() => document.querySelectorAll(".hand .card.selected").length)) === 1 ? null : "not chosen", page);
+    const chosen = await page.evaluate(() => document.querySelectorAll(".hand .card.selected").length);
+    await expect("a card still takes its tap", chosen === 1, chosen);
   });
   await page.context().close();
 }
 
-/** The four window props against every play of 1, 2, 4 and 8 cards, led and won from each side, and the
- *  seats and tags round them; in the board's own px. A prop is a circle inside its square. */
+/** Each window prop's nearest play, tag, seat or header group on the page now: how far its middle is, in the board's px. */
+const nearest = (page) => page.evaluate(() => {
+  const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+  const near = ([x0, y0, x1, y1], [a0, b0, a1, b1]) => {
+    const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 44];
+    return Math.hypot(Math.max(a0 - x, 0, x - a1), Math.max(b0 - y, 0, y - b1)) / k;
+  };
+  const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")]
+    .map((e) => ({ name: e.classList[0], at: box(e) })).filter(({ at }) => at[2] > at[0]);
+  // the props are the 44 x 44 pictures round the cross
+  const props = [...document.querySelectorAll(".board-centre img")].filter((i) => i.style.width === "44px").map(box);
+  return props.map((p) => things.map(({ name, at }) => ({ name, d: near(p, at) })).sort((a, b) => a.d - b.d)[0]);
+});
+
+/** The four window props against every play of 1, 2, 4 and 8 cards, led and won from each side. A prop is
+ *  a circle of 22 inside its square. */
 async function windows(browser, device) {
   const page = await open(browser, device, { ...OPTIONS, still: true, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
+  const run = ["H3", "H3", "H4", "H4", "H5", "H5", "H6", "H6"];
+  const cases = [1, 2, 4, 8].flatMap((n) => [{ n, leader: 1 }, { n, leader: 3 }]);
   await scenario(rep, `${device} windows`, page, async () => {
     await until(page, () => document.querySelectorAll(".board-centre img").length >= 5);
-    const run = ["H3", "H3", "H4", "H4", "H5", "H5", "H6", "H6"];
-    const least = {};
-    for (const n of [1, 2, 4, 8]) for (const leader of [1, 3]) {
+    const found = [];
+    for (const { n, leader } of cases) {
       const trick = { leader, plays: [0, 1, 2, 3].map((k) => ({ seat: (leader + k) % 4, cards: run.slice(0, n) })) };
       await push(page, frame({ turn: null, tricks_done: 5, trick }));
       await sleep(250);
       await push(page, frame({ turn: null, tricks_done: 6, trick: { leader, plays: [] }, last_trick: { ...trick, winner: leader, points: 0 } }));
       await sleep(400);
-      const got = await page.evaluate(() => {
-        const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
-        // the props are the 44 x 44 pictures round the cross
-        const props = [...document.querySelectorAll(".board-centre img")].filter((i) => i.style.width === "44px").map(box);
-        const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")].map((e) => [e.classList[0], box(e)]).filter(([, b]) => b[2] > b[0]);
-        return props.map(([x0, y0, x1, y1]) => {
-          const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 44];
-          return things.map(([name, b]) => [Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])) / k, name]).sort((p, q) => p[0] - q[0])[0];
-        });
-      });
-      got.forEach(([d, name], i) => { if (!(least[i]?.[0] <= d)) least[i] = [d, `${name} n=${n}`]; });
+      found.push(...(await nearest(page)).map((p, prop) => ({ prop, n, ...p })));
     }
-    const all = Object.values(least);
-    console.log(`     ${device} least clearance ${all.map(([d, w]) => `${d.toFixed(1)} (${w})`).join(", ")}`);
-    await rep.check(`${device} no play, tag or seat reaches a window prop`,
-      all.length === 4 && all.every(([d]) => d >= 22) ? null : JSON.stringify(all), page);
+    const least = [0, 1, 2, 3].map((prop) => found.filter((f) => f.prop === prop).sort((a, b) => a.d - b.d)[0]);
+    console.log(`     ${device} least clearance ${least.map(({ d, name, n }) => `${d.toFixed(1)} (${name} n=${n})`).join(", ")}`);
+    await rep.check(`${device} no play, tag or seat reaches a window prop`, least.every(({ d }) => d >= 22) ? null : JSON.stringify(least), page);
   });
   await page.context().close();
 }

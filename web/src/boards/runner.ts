@@ -6,8 +6,8 @@ import type { Act, Cue, Place, Pose, Row, Widget } from "./types";
 
 /** An act's rows for one part as keyframes: held before the first and after the last. */
 export function keyframes(rows: readonly Row[], ms: number, ease = "ease-in-out"): Keyframe[] {
-  const [, fromTransform, fromOpacity] = rows[0];
-  const [until, toTransform, toOpacity] = rows[rows.length - 1];
+  const [, fromTransform, fromOpacity = null] = rows[0];
+  const [until, toTransform, toOpacity = null] = rows[rows.length - 1];
   const all: Row[] = [...rows];
   if (rows[0][0] > 0) all.unshift([0, fromTransform, fromOpacity]);
   if (until < ms) all.push([ms, toTransform, toOpacity]);
@@ -76,13 +76,17 @@ export class WidgetRunner {
       return;
     }
     this.pose(rest);
+    this.animate(act);
+    this.endAfter(act.ms);
+  }
+
+  private animate(act: Act): void {
     const place = this.place();
     for (const [id, rows] of Object.entries(act.rows)) {
       const list = typeof rows === "function" ? rows(place) : rows;
       const move = this.part(id)?.animate?.(keyframes(list, act.ms, act.ease), act.ms);
       if (move) this.running.push(move);
     }
-    this.endAfter(act.ms);
   }
 
   private endAfter(ms: number): void {

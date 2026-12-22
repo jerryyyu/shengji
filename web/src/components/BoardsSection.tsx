@@ -10,10 +10,11 @@ import { putBoard } from "../companion/writes";
 import { Segmented } from "../home/HomeShell";
 import { useT } from "../i18n";
 import type { ShopState } from "../store/shop";
+import { useBuyLine } from "../store/useBuyLine";
 import { telemetry } from "../telemetry";
 import { showToast } from "../toast";
 import { Tick, UseButton } from "./CharacterPage";
-import { BuyFoot, useBuyLine } from "./StoreFoot";
+import { BuyFoot } from "./StoreFoot";
 
 /** One board's tile: the middle of its table, its name and, on sale, its
  *  price; the tick is the one in use, the ring the one on the stage. */

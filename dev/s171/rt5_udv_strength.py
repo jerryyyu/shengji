@@ -229,6 +229,9 @@ def _smoke_report(
             "played_turns": played,
             "play_fallbacks": counts["play_fallbacks"],
             "play_fallback_rate": counts["play_fallbacks"] / played,
+            "bury_belief_observed": counts["bury_belief_observed"],
+            "bury_belief_unobserved": counts["bury_belief_unobserved"],
+            "bury_belief_fallbacks": counts["bury_belief_fallbacks"],
             "belief_observed": observed,
             "belief_unobserved": unknown,
             "belief_fallbacks": counts["belief_fallbacks"],
@@ -390,6 +393,15 @@ def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_f
                                        unified_model=model)
         if errors:
             raise ValueError(errors[0])
+        if direct:
+            # A recovered sampler can still produce a complete ballot. Count it once per banker decision.
+            team = faults[mode]["ex" if banker % 2 == mirror else "def"]
+            recovered = bury["receipt"].get("work", {}).get("belief_fallbacks")
+            if type(recovered) is int and recovered in (0, 1):
+                team["bury_belief_observed"] += 1
+                team["bury_belief_fallbacks"] += recovered
+            else:
+                team["bury_belief_unobserved"] += 1
         counts = [0] * 4
         for play in record["plays"]:
             seat = play["seat"]

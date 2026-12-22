@@ -57,7 +57,9 @@ def publish(root, *, side="def", change=None, reader="codex", drift=None):
     }
     sides = lane.packet.strength.room.dev.readout.SIDES
     result = lane.packet.strength._smoke_report(
-        {team: Counter(played_turns=32) for team in sides}, {team: [1.5] * 32 for team in sides}, [50] * 32
+        {team: Counter(played_turns=32, bury_belief_observed=16) for team in sides},
+        {team: [1.5] * 32 for team in sides},
+        [50] * 32,
     )
     result["work"][side].update(change or {})
     lane.packet.run_once(root / "readout", identity, lambda: result)
@@ -71,6 +73,11 @@ def publish(root, *, side="def", change=None, reader="codex", drift=None):
         {"play_fallbacks": 1},
         {"belief_fallbacks": 1},
         {"belief_unobserved": 1},
+        {"bury_belief_fallbacks": 1},
+        {"bury_belief_unobserved": 1},
+        {"bury_belief_observed": 15},
+        {"bury_belief_observed": 17},
+        {"bury_belief_observed": True},
         {"belief_observed": 31},
         {"play_elapsed_s": {"max": 1.500001, "p999": 1}},
     ],

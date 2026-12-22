@@ -344,6 +344,17 @@ def _check_direct_result(case, result, tape, plan, seed):
             assert side["belief_observed"] + side["belief_unobserved"] == side["played_turns"]
         records = [json.loads(line) for line in tape.read_bytes().splitlines()]
         sides = packet._sides(plan)
+        assert sum(w["bury_belief_observed"] for w in result["work"].values()) == 2
+        for record in records:
+            team = "ex" if record["bury"]["seat"] % 2 == record["row"]["mirror"] else "def"
+            work = record["bury"]["receipt"]["work"]
+            assert work["belief_fallbacks"] == 0
+            for value, key in [(1, "bury_belief_fallbacks"), (None, "bury_belief_unobserved")]:
+                work["belief_fallbacks"] = value
+                measured = strength.summarize_smoke(records, sides, (seed, 1))["work"]
+                assert measured[team][key] == 1
+                assert sum(w[key] for w in measured.values()) == 1
+            work["belief_fallbacks"] = 0
         play = records[0]["plays"][0]
         side = "ex" if play["seat"] % 2 == records[0]["row"]["mirror"] else "def"
         play.update(fallback=True, belief_fallback=None, elapsed_s=3)

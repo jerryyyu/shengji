@@ -26,8 +26,17 @@ def check_side(row: dict[str, Any]) -> None:
         or row["belief_observed"] != turns
     ):
         raise ValueError("incomplete smoke coverage")
-    for field in ("play_fallbacks", "belief_fallbacks", "belief_unobserved"):
-        if type(row[field]) is not int or row[field] != 0:
+    observed = row.get("bury_belief_observed")
+    if type(observed) is not int or observed < 0:
+        raise ValueError("incomplete smoke bury coverage")
+    for field in (
+        "play_fallbacks",
+        "belief_fallbacks",
+        "belief_unobserved",
+        "bury_belief_fallbacks",
+        "bury_belief_unobserved",
+    ):
+        if type(row.get(field)) is not int or row[field] != 0:
             raise ValueError("smoke stop bar")
     elapsed = row["play_elapsed_s"]
     peak, tail = elapsed["max"], elapsed["p999"]
@@ -81,6 +90,8 @@ def require_smoke(receipt_pin: str, plan_pin: str) -> dict[str, Any]:
         raise ValueError("incomplete smoke")
     for side in result["work"].values():
         check_side(side)
+    if sum(side["bury_belief_observed"] for side in result["work"].values()) != result["rooms"]:
+        raise ValueError("incomplete smoke bury coverage")
     smoke.guard(root)
     return result
 

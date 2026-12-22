@@ -290,8 +290,8 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      ends, under How to play, with Apple's black "Download on the App Store" badge (Apple's artwork from
      its Marketing Tools, unmodified, 40px tall with its clear space, alt text its only copy; Jerry
      2026-11-23: "adding App Store link on site"), a plain link to the same page and gone while a table
-     panel is the page; the /rules and /rules/zh footers carry the same link beside Play now (the Chinese page
-     with Apple's Chinese badge). The app shows none of them. A tap is the `app_store_badge` tap event. Chat lines and guest names are masked by the server's word filter
+     panel is the page; the rules pages (/rules, /rules/zh, /rules/zh-hant) carry the guides' app card under their
+     quick answers and at the end instead. The app shows none of them. A tap is the `app_store_badge` tap event. Chat lines and guest names are masked by the server's word filter
      (`api/chat_filter.py`); an account's display name with a listed word is refused ("That name is not
      allowed.").
    - A signed-in player still edits their name inline in Me (`NameEditForm`, saved to the account); the

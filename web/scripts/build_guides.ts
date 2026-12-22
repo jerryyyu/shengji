@@ -1,17 +1,16 @@
-// Builds the /guides pages from web/content/guides/ into web/public/ (see
-// src/guides/site.ts). `--check` writes nothing and exits 1 when a generated
+// Builds the /guides pages from web/content/guides/ and the /rules pages from
+// web/content/rules/ into web/public/ (see src/guides/site.ts). `--check` writes nothing and exits 1 when a generated
 // file is missing, differs from its sources or is left over from a removed
-// guide. It also writes the site frame (site/pages.ts) into the two rules
-// pages. Runs before every `npm run build`.
+// guide. Runs before every `npm run build`.
 /// <reference types="node" />
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONTENT_DIRS, GUIDE_DIRS, LANGS, buildSite, type Source } from "../src/guides/site.ts";
-import { RULES_PAGES } from "../src/site/pages.ts";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CONTENT = join(WEB, "content", "guides");
+const RULES = join(WEB, "content", "rules");
 const PUBLIC = join(WEB, "public");
 
 function readSources(): Source[] {
@@ -45,7 +44,7 @@ function main(): number {
   const check = process.argv.includes("--check");
   const sitemap = readFileSync(join(PUBLIC, "sitemap.xml"), "utf8");
   const llms = readFileSync(join(PUBLIC, "llms.txt"), "utf8");
-  const rules = new Map(RULES_PAGES.map(([p]) => [p, readFileSync(join(PUBLIC, p), "utf8")]));
+  const rules = readdirSync(RULES).filter((n) => n.endsWith(".md")).map((name) => ({ path: name, text: readFileSync(join(RULES, name), "utf8") }));
   const files = buildSite(readSources(), sitemap, llms, rules);
   const stale = existingPages().filter((p) => !files.has(p));
   const changed = [...files].filter(([p, text]) => {

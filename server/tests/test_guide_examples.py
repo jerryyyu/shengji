@@ -1,5 +1,5 @@
-"""Rule claims on the public rules pages and the card examples in the guides
-(web/content/guides/), checked against the engine, so a page cannot keep
+"""Rule claims and card examples on the public rules pages (web/content/rules/)
+and in the guides (web/content/guides/), checked against the engine, so a page cannot keep
 saying something the game does not do.
 
 Two kinds of check. Every card diagram that shows a combination, a trick, a
@@ -33,6 +33,7 @@ from shengji.engine.round import KITTY_MULTIPLIER, Round, Trick
 WEB = Path(__file__).resolve().parents[2] / "web"
 PUBLIC = WEB / "public"
 GUIDES = WEB / "content" / "guides"
+RULES = WEB / "content" / "rules"
 
 
 def _dealt(seed: int = 0) -> Round:
@@ -80,11 +81,13 @@ def test_the_rules_pages_state_the_first_round_banker_rule():
     assert "the banker is the player dealt the first card" in en
     assert "第一个亮主的人当庄家" not in zh
     assert "最后亮主的人坐庄" in zh and "拿到第一张牌的人坐庄" in zh
+    hant = (PUBLIC / "rules" / "zh-hant" / "index.html").read_text(encoding="utf-8")
+    assert "最後亮主的人坐莊" in hant and "拿到第一張牌的人坐莊" in hant
 
 
 def _blocks() -> list[tuple[str, dict[str, str]]]:
     out = []
-    for path in sorted(GUIDES.glob("*/*.md")):
+    for path in [*sorted(GUIDES.glob("*/*.md")), *sorted(RULES.glob("*.md"))]:
         text = path.read_text(encoding="utf-8")
         for body in re.findall(r"```cards\n(.*?)```", text, re.S):
             fields = dict(re.match(r"([a-z]+):\s*(.*)$", line.strip()).groups()
@@ -516,7 +519,8 @@ SUIT_SIGN = {"♠": "S", "♥": "H", "♦": "D", "♣": "C"}
 
 
 def _source(lang: str, slug: str) -> str:
-    return (GUIDES / lang / f"{slug}.md").read_text(encoding="utf-8")
+    path = RULES / f"{lang}.md" if slug == "rules" else GUIDES / lang / f"{slug}.md"
+    return path.read_text(encoding="utf-8")
 
 
 def _cards_in(text: str) -> list[str]:
@@ -589,7 +593,7 @@ def test_the_published_kitty_risk_table(lang):
         assert _int(worth) == 15 * KITTY_MULTIPLIER * cards_led[lead], (lang, lead)
 
 
-@pytest.mark.parametrize("slug", ["scoring-and-levels", "cheat-sheet"])
+@pytest.mark.parametrize("slug", ["scoring-and-levels", "rules"])
 @pytest.mark.parametrize("lang", ["en", "zh", "zh-hant"])
 def test_the_published_scoring_table(lang, slug):
     rows = _table(_source(lang, slug), r"Attackers' points|闲家得分|閒家得分")
@@ -609,8 +613,8 @@ def test_the_published_scoring_table(lang, slug):
 
 
 @pytest.mark.parametrize("lang", ["en", "zh", "zh-hant"])
-def test_the_cheat_sheet_tables(lang):
-    text = _source(lang, "cheat-sheet")
+def test_the_rules_tables(lang):
+    text = _source(lang, "rules")
     deck = make_deck()
     rows = _table(text, r"In two decks|两副牌里|兩副牌裡")
     assert [r[0] for r in rows] == ["5", "10", "K"]
@@ -625,7 +629,7 @@ def test_the_cheat_sheet_tables(lang):
     assert [cards_led[r[0]] for r in rows] == [1, 2, 3, 4]
     for lead, times in rows:
         assert _int(times) == KITTY_MULTIPLIER * cards_led[lead], (lang, lead)
-    assert re.search(r"×12|乘 12", text) and KITTY_MULTIPLIER * 6 == 12
+    assert "×12" in _source(lang, "how-to-win") and KITTY_MULTIPLIER * 6 == 12
 
 
 def test_a_tie_goes_to_the_card_played_first():
@@ -783,11 +787,11 @@ def _fact_tokens(text: str, hant: bool) -> list[str]:
     for extra in HANT_ONLY:
         text = text.replace(extra, "").replace(extra.replace("紅心大戰", "红心大战"), "")
     if hant:
-        text = text.translate(HANT_NUMERALS).replace("/zh-hant/", "/zh/").replace("lang: hant", "lang: zh")
+        text = text.translate(HANT_NUMERALS).replace("/zh-hant/", "/zh/").replace("/rules/zh-hant", "/rules/zh").replace("lang: hant", "lang: zh")
     return re.findall(rf"[0-9]+|[♠♥♦♣]|[A-Za-z]+|[−+×=%]|[{CHINESE_NUMERALS}]", text)
 
 
-@pytest.mark.parametrize("slug", sorted(p.stem for p in (GUIDES / "zh").glob("*.md")))
+@pytest.mark.parametrize("slug", ["rules", *sorted(p.stem for p in (GUIDES / "zh").glob("*.md"))])
 def test_each_traditional_guide_states_the_simplified_ones_facts(slug):
     zh = _fact_tokens(_source("zh", slug), hant=False)
     hant = _fact_tokens(_source("zh-hant", slug), hant=True)
@@ -951,7 +955,7 @@ def test_joker_pairs_replace_level_pairs_and_big_beats_little():
 
 
 def test_jokers_and_level_cards_are_always_trump():
-    """zh declaring-trump (常主) and the cheat sheet: whatever the trump suit,
+    """zh declaring-trump (常主) and the rules: whatever the trump suit,
     the jokers and all eight level cards are trump; side suits run A down to
     the lowest rank that is not the level (3 at level 2)."""
     for rank in RANKS:

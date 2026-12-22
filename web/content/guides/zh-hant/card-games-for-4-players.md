@@ -5,7 +5,7 @@ slug: card-games-for-4-players
 order: 24
 section: games
 short: "四人紙牌遊戲"
-related: [how-to-play, names-and-variants, cheat-sheet, how-to-win]
+related: [how-to-play, names-and-variants, how-to-win]
 updated: 2026-12-05
 published: 2026-12-05
 author: Jerry Yu

@@ -5,7 +5,7 @@
 // Blocks: # to ### headings, paragraphs, - and 1. lists, pipe tables,
 // > notes, and ```cards fences (cards.ts; the play, ladder and quiz kinds are
 // interactive.ts). Inline: **bold**, *italic*,
-// `code`, [text](href). A red suit sign with its rank (♥K, ♦10) is coloured.
+// `code`, [text](href). A heading may end in {#id} to fix its anchor. A red suit sign with its rank (♥K, ♦10) is coloured.
 
 import { esc, parseBlock, renderBlock, type Lang } from "./cards.ts";
 import { renderLadder, renderPlay, renderQuiz } from "./interactive.ts";
@@ -50,10 +50,11 @@ export class GuideError extends Error {}
 
 const REQUIRED = ["title", "description", "slug", "order", "related", "updated", "published", "author", "lang", "section"] as const;
 
-export function parseFrontMatter(src: string, where: string): { meta: FrontMatter; body: string } {
+/** The front matter and the body; `defaults` stands in for keys a page of its kind leaves out. */
+export function parseFrontMatter(src: string, where: string, defaults: Readonly<Record<string, string>> = {}): { meta: FrontMatter; body: string } {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(src);
   if (!m) throw new GuideError(`${where}: no front matter`);
-  const raw: Record<string, string> = {};
+  const raw: Record<string, string> = { ...defaults };
   for (const line of m[1].split("\n")) {
     if (!line.trim()) continue;
     const kv = /^([a-z]+):\s*(.*)$/.exec(line);
@@ -130,6 +131,13 @@ function slugId(text: string, used: Set<string>): string {
   return id;
 }
 
+/** An id the heading names itself, which no other heading may have taken. */
+function fixedId(id: string, used: Set<string>): string {
+  if (used.has(id)) throw new GuideError(`two headings share the id ${id}`);
+  used.add(id);
+  return id;
+}
+
 export interface Heading {
   level: number;
   text: string;
@@ -165,11 +173,11 @@ export function render(body: string, lang: Lang): Rendered {
   while (i < lines.length) {
     const line = lines[i];
     if (isBlank(line)) { i += 1; continue; }
-    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    const h = /^(#{1,6})\s+(.*?)(?:\s+\{#([a-z][a-z0-9-]*)\})?$/.exec(line);
     if (h) {
       const level = h[1].length;
       if (level === 1 || level > 3) throw new GuideError(`only ## and ### headings: ${JSON.stringify(line)}`);
-      const id = slugId(h[2], used);
+      const id = h[3] ? fixedId(h[3], used) : slugId(h[2], used);
       headings.push({ level, text: h[2], id, firstParagraph: "" });
       html.push(`<h${level} id="${id}">${inline(h[2])}</h${level}>`);
       i += 1;

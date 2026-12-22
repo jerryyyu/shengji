@@ -3,7 +3,9 @@
 // (Simplified Chinese) or web/public/zh-hant/guides/ (Traditional Chinese),
 // plus a hub per language and the guides' sitemap entries. A guide is written
 // in all three unless its front matter says `langs: en`; an English-only page
-// names no Chinese alternate and its language links go to the Chinese hubs. The header, footer and look
+// names no Chinese alternate and its language links go to the Chinese hubs.
+// The rules, web/content/rules/<dir>.md, become /rules, /rules/zh and
+// /rules/zh-hant the same way, in the same Markdown. The header, footer and look
 // are every site page's (site/pages.ts); the hub groups the guides by section.
 // scripts/build_guides.ts writes the files; --check and guides.test.ts compare
 // them with the sources.
@@ -17,7 +19,7 @@ import { CALCULATOR_SLUG, calculatorHtml } from "./calculator.ts";
 import { esc, resetIds, type Lang } from "./cards.ts";
 import { PUZZLE_CSS, PUZZLE_HUB, favouredOptions, neutralTitle, puzzleBody, puzzleHubHtml, puzzleScript } from "./puzzle.ts";
 import { GuideError, SECTIONS, parseFrontMatter, plain, render, type FrontMatter, type Heading, type Section } from "./markdown.ts";
-import { RULES_PAGES, SITE_CSS, frameRulesPage, sideToc, siteFooter, siteHeader } from "../site/pages.ts";
+import { RULES_PATHS, SITE_CSS, sideToc, siteFooter, siteHeader } from "../site/pages.ts";
 import { TOK } from "../tokens.ts";
 
 export interface Source {
@@ -65,7 +67,7 @@ const T = {
   en: {
     htmlLang: "en", ogLocale: "en_US",
     home: "Home", hub: "Guides",
-    rules: "/rules", rulesText: "The full rules", ladderText: "Bot ladder",
+    rulesText: "The full rules", ladderText: "Bot ladder",
     related: "Related guides",
     toc: "On this page",
     hubTitle: "Sheng Ji (Tractor) Guides: Rules, Scoring and Strategy",
@@ -80,7 +82,7 @@ const T = {
   zh: {
     htmlLang: "zh-Hans", ogLocale: "zh_CN",
     home: "首页", hub: "攻略",
-    rules: "/rules/zh", rulesText: "完整规则", ladderText: "机器人排行",
+    rulesText: "完整规则", ladderText: "机器人排行",
     related: "相关攻略",
     toc: "目录",
     hubTitle: "升级（拖拉机）攻略：规则、计分和技巧 | Sheng Ji",
@@ -95,7 +97,7 @@ const T = {
   hant: {
     htmlLang: "zh-Hant", ogLocale: "zh_TW",
     home: "首頁", hub: "攻略",
-    rules: "/rules/zh", rulesText: "完整規則", ladderText: "機器人排行",
+    rulesText: "完整規則", ladderText: "機器人排行",
     related: "相關攻略",
     toc: "目錄",
     hubTitle: "升級（拖拉機）攻略：規則、計分和技巧 | Sheng Ji",
@@ -158,10 +160,11 @@ ${SITE_CSS}
 ${APP_CARD_CSS}`;
 
 function head(opts: {
-  lang: Lang; title: string; description: string; url: string; slug?: string; langs: readonly Lang[];
-  ogTitle: string; ogType: string; ld: unknown;
+  lang: Lang; title: string; description: string; url: string; alternates: readonly (readonly [string, string])[];
+  ogTitle: string; ogType: string; ld: unknown; banner?: boolean; css?: string;
 }): string {
-  const alternates = alternateLinks(opts.langs, opts.slug)
+  const banner = opts.banner === false ? "" : `<meta name="apple-itunes-app" content="${APP_STORE_SMART_BANNER}" />\n`;
+  const alternates = opts.alternates
     .map(([hreflang, href]) => `<link rel="alternate" hreflang="${hreflang}" href="${href}" />`).join("\n");
   return `<!doctype html>
 <html lang="${T[opts.lang].htmlLang}">
@@ -170,8 +173,7 @@ function head(opts: {
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="theme-color" content="${TOK.page}" />
 <meta name="color-scheme" content="dark" />
-<meta name="apple-itunes-app" content="${APP_STORE_SMART_BANNER}" />
-<title>${esc(opts.title)}</title>
+${banner}<title>${esc(opts.title)}</title>
 <meta name="description" content="${esc(opts.description)}" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -194,7 +196,7 @@ ${alternates}
 <script type="application/ld+json">
 ${jsonLd(opts.ld)}
 </script>
-<style>${GUIDE_CSS}</style>
+<style>${GUIDE_CSS}${opts.css ?? ""}</style>
 </head>`;
 }
 
@@ -202,13 +204,18 @@ ${jsonLd(opts.ld)}
  *  English page also standing as x-default. Each page of a set names the same
  *  list, its own URL included, so the alternates are reciprocal. */
 export function alternateLinks(langs: readonly Lang[], slug?: string): [string, string][] {
+  return alternatesOf(langs, (l) => guidePath(l, slug));
+}
+
+function alternatesOf(langs: readonly Lang[], pathOf: (lang: Lang) => string): [string, string][] {
   const out: [string, string][] = [];
   for (const l of LANGS) {
-    if (langs.includes(l)) for (const h of HREFLANGS[l]) out.push([h, SITE_ORIGIN + guidePath(l, slug)]);
+    if (langs.includes(l)) for (const h of HREFLANGS[l]) out.push([h, SITE_ORIGIN + pathOf(l)]);
   }
-  out.push(["x-default", SITE_ORIGIN + guidePath("en", slug)]);
+  out.push(["x-default", SITE_ORIGIN + pathOf("en")]);
   return out;
 }
+
 /** The page's header and footer (site/pages.ts): the Guides tab lit, and in
  *  the footer each language's version of the page (its hub when the guide is
  *  not written in that language). */
@@ -241,10 +248,28 @@ function breadcrumbLd(lang: Lang, url: string, title?: string): unknown {
   return { "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: items };
 }
 
+/** The FAQPage node: every ### question on the page with its first paragraph as the answer. */
+function faqLd(lang: Lang, url: string, where: string, headings: Heading[]): unknown {
+  const questions = headings.filter((h) => h.level === 3 && /[?？]$/.test(h.text));
+  if (!questions.length) throw new GuideError(`${where}: an FAQPage guide needs ### questions ending in ?`);
+  for (const q of questions) {
+    if (!q.firstParagraph) throw new GuideError(`${where}: question ${JSON.stringify(q.text)} needs a paragraph answer`);
+  }
+  return {
+    "@type": "FAQPage",
+    "@id": `${url}#faq`,
+    inLanguage: T[lang].htmlLang,
+    mainEntity: questions.map((q) => ({
+      "@type": "Question", name: plain(q.text),
+      acceptedAnswer: { "@type": "Answer", text: plain(q.firstParagraph) },
+    })),
+  };
+}
+
 /** The page's table of contents: its ## headings. */
-function toc(lang: Lang, headings: Heading[]): string {
+function toc(lang: Lang, headings: Heading[], open = false): string {
   const items = headings.filter((h) => h.level === 2).map((h) => `<li><a href="#${h.id}">${esc(plain(h.text))}</a></li>`);
-  return `<nav class="toc" aria-labelledby="toc"><details><summary class="toc-h" id="toc">${T[lang].toc}</summary><ol>\n${items.join("\n")}\n</ol></details></nav>`;
+  return `<nav class="toc${open ? " open" : ""}" aria-labelledby="toc"><details${open ? " open" : ""}><summary class="toc-h" id="toc">${T[lang].toc}</summary><ol>\n${items.join("\n")}\n</ol></details></nav>`;
 }
 
 /** Puts `insert` before the n-th <h2 (0-based) of the body, or at its end. */
@@ -324,22 +349,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
       })),
     });
   }
-  if (meta.schema === "FAQPage") {
-    const questions = guide.headings.filter((h) => h.level === 3 && h.text.endsWith("?"));
-    if (!questions.length) throw new GuideError(`${lang}/${meta.slug}: an FAQPage guide needs ### questions ending in ?`);
-    for (const q of questions) {
-      if (!q.firstParagraph) throw new GuideError(`${lang}/${meta.slug}: question ${JSON.stringify(q.text)} needs a paragraph answer`);
-    }
-    graph.push({
-      "@type": "FAQPage",
-      "@id": `${url}#faq`,
-      inLanguage: t.htmlLang,
-      mainEntity: questions.map((q) => ({
-        "@type": "Question", name: plain(q.text),
-        acceptedAnswer: { "@type": "Answer", text: plain(q.firstParagraph) },
-      })),
-    });
-  }
+  if (meta.schema === "FAQPage") graph.push(faqLd(lang, url, `${lang}/${meta.slug}`, guide.headings));
   const site = { "@type": "WebSite", name: SITE_NAME, url: `${SITE_ORIGIN}/` };
   if (meta.schema === "WebApplication") {
     graph.push({
@@ -386,7 +396,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
     return row(guidePath(lang, slug), shortTitle(g.meta));
   });
   return `${head({
-    lang, title: seoTitle ?? title, description, url, slug: meta.slug, langs: meta.langs,
+    lang, title: seoTitle ?? title, description, url, alternates: alternateLinks(meta.langs, meta.slug),
     ogTitle: seoTitle ?? title, ogType: "article", ld: { "@context": "https://schema.org", "@graph": graph },
   })}
 <body class="site">
@@ -402,7 +412,7 @@ ${meta.slug === CALCULATOR_SLUG ? `${calculatorHtml(lang)}\n` : ""}${body}
 <h2 class="grp-head">${t.related}</h2>
 <ul class="grp">
 ${related.join("\n")}
-${row(t.rules, t.rulesText)}
+${row(RULES_PATHS[lang], t.rulesText)}
 ${row("/ladder", t.ladderText)}
 </ul>
 ${pageCta}${frameFoot(lang, meta.langs, meta.slug)}
@@ -440,7 +450,7 @@ ${gs.map((g) => row(guidePath(lang, g.meta.slug), shortTitle(g.meta), plain(g.me
 </ul>`);
   return `${head({
     lang, title: t.hubTitle, description: t.hubDescription, url,
-    langs: LANGS,
+    alternates: alternateLinks(LANGS),
     ogTitle: t.hubH1, ogType: "website", ld: { "@context": "https://schema.org", "@graph": graph },
   })}
 <body class="site">
@@ -451,6 +461,65 @@ ${frameTop(lang, true)}
 ${groups.join("\n")}
 ${appCard(lang, `guides-${lang}-hub`)}
 ${frameFoot(lang, LANGS)}
+</main>
+</body>
+</html>
+`;
+}
+
+// The rules' contents list stands open in two columns on a phone, so any rule is one tap from the top.
+const RULES_CSS = `
+  .toc.open ol { padding: 0 0 12px; list-style: none; columns: 2; }
+  .toc.open li { margin: 0; }
+  .toc.open a { display: block; padding: 5px 0; }
+`;
+/** The rules sections that answer an argument mid-game come first; the app card waits below them. */
+const RULES_QUICK_SECTIONS = 4;
+
+/** The rules in one language, from web/content/rules/<dir>.md. */
+function rulesPage(lang: Lang, src: Source): string {
+  const { meta, body } = parseFrontMatter(src.text, src.path, { slug: "rules", order: "0", related: "", section: "learn", author: SITE_NAME });
+  if (meta.lang !== lang) throw new GuideError(`${src.path}: lang must match the path`);
+  resetIds();
+  const { html, headings } = render(body, lang);
+  const t = T[lang];
+  const url = SITE_ORIGIN + RULES_PATHS[lang];
+  const title = plain(meta.title);
+  const description = plain(meta.description);
+  const org = { "@type": "Organization", name: SITE_NAME, url: `${SITE_ORIGIN}/` };
+  const graph = [
+    {
+      "@type": "Article",
+      "@id": `${url}#article`,
+      headline: title,
+      description,
+      inLanguage: t.htmlLang,
+      url,
+      image: IMAGE,
+      dateModified: meta.updated,
+      datePublished: meta.published,
+      about: { "@type": "Game", name: "Sheng Ji", alternateName: lang === "hant" ? ["升級", "Tractor", "拖拉機", "雙升", "八十分", "80 Points"] : ["升级", "Tractor", "拖拉机", "双升", "八十分", "80 Points"] },
+      isPartOf: { "@type": "WebSite", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
+      author: org,
+      publisher: org,
+    },
+    faqLd(lang, url, src.path, headings),
+  ];
+  const withCard = beforeH2(html, RULES_QUICK_SECTIONS, appCard(lang, `rules-${lang}-top`));
+  return `${head({
+    lang, title: plain(meta.seotitle ?? meta.title), description, url, alternates: alternatesOf(LANGS, (l) => RULES_PATHS[l]),
+    ogTitle: title, ogType: "article", ld: { "@context": "https://schema.org", "@graph": graph }, banner: false, css: RULES_CSS,
+  })}
+<body class="site">
+${siteHeader(lang, "rules", true)}
+<main class="site-col wide read">
+${sideToc(lang, headings.filter((h) => h.level === 2).map((h) => [h.id, esc(plain(h.text))] as const))}
+<article class="prose">
+<h1 class="large-title">${esc(title).replaceAll("Sheng Ji", "Sheng&nbsp;Ji")}</h1>
+${beforeH2(withCard, 0, toc(lang, headings, true))}
+</article>
+${appCard(lang, `rules-${lang}`)}
+${siteFooter(lang, "rules", LANGS.map((l) => [l, RULES_PATHS[l]] as const))}
 </main>
 </body>
 </html>
@@ -537,9 +606,9 @@ export function withGuidesInLlms(llms: string, guides: Guide[]): string {
   return llms.slice(0, start) + lines.join("\n") + llms.slice(end + LLMS_END.length);
 }
 
-/** Every generated file under web/public/, keyed by its path there; given
- *  the rules pages' current text (`rules`, keyed the same way), their framed text too. */
-export function buildSite(sources: Source[], sitemap: string, llms: string, rules?: ReadonlyMap<string, string>): Map<string, string> {
+/** Every generated file under web/public/, keyed by its path there; given the
+ *  rules' sources (`rules`, one <dir>.md per language), the rules pages too. */
+export function buildSite(sources: Source[], sitemap: string, llms: string, rules?: Source[]): Map<string, string> {
   const guides = parseGuides(sources);
   const byKey = new Map(guides.map((g) => [`${g.meta.lang}/${g.meta.slug}`, g]));
   const out = new Map<string, string>();
@@ -550,6 +619,12 @@ export function buildSite(sources: Source[], sitemap: string, llms: string, rule
   }
   out.set("sitemap.xml", withGuidesInSitemap(sitemap, guides));
   out.set("llms.txt", withGuidesInLlms(llms, guides));
-  if (rules) for (const [path, lang] of RULES_PAGES) out.set(path, frameRulesPage(rules.get(path) ?? "", path, lang));
+  if (rules) {
+    for (const lang of LANGS) {
+      const src = rules.find((r) => r.path === `${CONTENT_DIRS[lang]}.md`);
+      if (!src) throw new GuideError(`the rules lack ${CONTENT_DIRS[lang]}.md`);
+      out.set(outputFile(RULES_PATHS[lang]), rulesPage(lang, src));
+    }
+  }
   return out;
 }

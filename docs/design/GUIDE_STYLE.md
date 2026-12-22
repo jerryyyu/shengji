@@ -1,6 +1,6 @@
 # Guide style
 
-Applies to every page under `web/content/guides/{en,zh,zh-hant}/`, the guide hubs (`web/src/guides/site.ts`), and the static intro in `web/index.html`. The aim is a page that reads as if an experienced player wrote it at the table, and that a stranger can check against the game.
+Applies to every page under `web/content/guides/{en,zh,zh-hant}/`, the rules (`web/content/rules/{en,zh,zh-hant}.md`), the guide hubs (`web/src/guides/site.ts`), and the static intro in `web/index.html`. The aim is a page that reads as if an experienced player wrote it at the table, and that a stranger can check against the game.
 
 ## Voice
 
@@ -58,6 +58,8 @@ Constructions:
 
 ## Pages and what each owns
 
+The rules page (`/rules`, `/rules/zh`, `/rules/zh-hant`) is the one reference: it states every rule once, with no walkthrough or advice. Its first four sections (card order, points, scoring, what beats what) are what a table looks up mid-game, below an open contents list on a phone. how-to-play teaches with one real hand, links there for lookups, and is linked from its first paragraph. A guide below owns the worked examples and the reasoning.
+
 | Fact | Owner page | Elsewhere |
 | --- | --- | --- |
 | Deal, follow suit, trick basics | how-to-play | one clause + link |
@@ -69,7 +71,7 @@ Constructions:
 
 ## The hub and the frame
 
-Each guide's front matter names its hub `section` (`learn`, `better`, `tough` or `games`: Learn the game, Play better, Toughest decisions, Other card games) and a `short` row title for the hub and related lists. `title` and `seotitle` keep the search wording for the H1 and `<title>`; `short` is what a reader scans in a list: a few words, no colon, and for a puzzle no hint of its answer. The page frame (header, footer, the bot note) is `web/src/site/pages.ts`, shared with the rules pages; a guide never repeats it.
+Each guide's front matter names its hub `section` (`learn`, `better`, `tough` or `games`: Learn the game, Play better, Toughest decisions, Other card games) and a `short` row title for the hub and related lists. `title` and `seotitle` keep the search wording for the H1 and `<title>`; `short` is what a reader scans in a list: a few words, no colon, and for a puzzle no hint of its answer. The page frame (header, footer, the bot note) is `web/src/site/pages.ts`, shared with the rules pages; a guide never repeats it. A retired page's address moves with a 301 in `MOVED_PAGES` (`server/shengji/api/support.py`).
 
 ## Glossary
 
@@ -145,11 +147,10 @@ The zh pages follow this table. Where it is more specific than the one above (�
 | Get (App Store) | 获取 | Category: 游戏. |
 | Replay / Back / Next / Play / Pause | 重播 / 上一步 / 下一步 / 播放 / 暂停 | |
 | table of contents | 目录 | |
-| cheat sheet | 速查表 | |
 
 ### Traditional Chinese (zh-hant) pages
 
-Each zh-hant guide is the zh guide converted with OpenCC `s2twp` (Taiwan phrasing), then read through by hand. It keeps the zh guide's numbers, cards and Latin text in the same order (`test_guide_examples.py` compares them), so a zh edit is copied to zh-hant in the same change. The terms are the zh table's in Traditional characters (莊家、閒家、摳底、斃、墊牌、甩牌), with these differences:
+Each zh-hant page, the rules included, is the zh page converted with OpenCC `s2twp` (Taiwan phrasing), then read through by hand. It keeps the zh guide's numbers, cards and Latin text in the same order (`test_guide_examples.py` compares them), so a zh edit is copied to zh-hant in the same change. The terms are the zh table's in Traditional characters (莊家、閒家、摳底、斃、墊牌、甩牌), with these differences:
 
 | Simplified | Traditional | Why |
 |---|---|---|

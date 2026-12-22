@@ -6,7 +6,7 @@ order: 9
 section: better
 short: "Six habits that win"
 related: [bad-hand, counting-cards, burying-the-kitty, pairs-tractors-throws, toughest-decisions]
-updated: 2026-12-03
+updated: 2026-12-22
 published: 2026-12-03
 author: Jerry Yu
 lang: en
@@ -35,7 +35,7 @@ Start from 36, subtract the ones in your hand and the ones you buried, then one 
 
 25 − 12 = 13
 
-Thirteen trumps left among three players after four tricks. Count the top ones separately: you hold both ♥2s and one of each joker, so only one big joker and one little joker can still beat your level cards.
+Thirteen trumps left among three players after four tricks. Count the top ones separately: you hold both ♥2s and one of each joker, so only one big joker and one little joker can still beat your level cards. Once both big jokers have gone, a little joker is the top card.
 
 ## 3. Plan your first four leads
 
@@ -90,7 +90,7 @@ labels: Every diamond | Two low clubs | ♠5 is the only point card
 caption: The Advanced bot's bury in the hand above. It made a void in diamonds and buried 5 points.
 ```
 
-That ♠5 is a calculated risk: if the attackers win the last trick with a pair, it's worth 5 × 4 = 20 to them. The banker held 11 trumps, including both ♥2s and a big and a little joker, so it expected to win the last trick. With fewer trumps, bury no points. [Burying the kitty](/guides/burying-the-kitty) has the full method, and [toughest decision 1](/guides/tough-bury-short-suits) is a strong banker's bury where burying points to make a void tested better.
+That ♠5 is a calculated risk: if the attackers win the last trick with a pair, it's worth 5 × 4 = 20 to them. The banker held 11 trumps, including both ♥2s and a big and a little joker, so it expected to win the last trick. With fewer than 11 trumps, or no big joker, bury no points. Emptying a side suit of one to three cards is still worth it, because you can ruff that suit from then on. Keep your trumps, your pairs and the aces in the suits you keep. [Burying the kitty](/guides/burying-the-kitty) has the full method, and [toughest decision 1](/guides/tough-bury-short-suits) is a strong banker's bury where burying points to make a void tested better.
 
 ## 5. Give your partner points only when the trick is won
 
@@ -107,7 +107,7 @@ notes: | highest | | play last, add 10
 caption: Hearts are trump. You play last and your partner's ♠A has won, so your ♠10 adds 10 points to your side.
 ```
 
-The danger is feeding a trick that isn't safe. If someone plays after you, count the cards that could still beat your partner's. In [toughest decision 3](/guides/tough-dont-feed-the-trick) only one higher spade was left, but the last player held it in 241 of 256 test deals, and feeding a 10 lost the trick almost every time. When your partner's play can't be beaten, as with the throw in [toughest decision 2](/guides/tough-feed-partners-throw), pile on everything: feeding came out 0.9 levels a hand better there.
+The danger is feeding a trick that isn't safe. If someone plays after you, count the cards that could still beat your partner's. In [toughest decision 3](/guides/tough-dont-feed-the-trick) only one higher spade was left, but the last player held it in 241 of 256 test deals, and feeding a 10 lost the trick almost every time. The banker, out of spades, did better to trump. When your partner's play can't be beaten, as with the throw in [toughest decision 2](/guides/tough-feed-partners-throw), pile on everything: feeding came out 0.9 levels a hand better there.
 
 ## 6. Keep your biggest trumps for the end
 
@@ -115,7 +115,16 @@ The last trick decides the kitty. A banker who spends the big jokers early can l
 
 In [toughest decision 4](/guides/tough-keep-the-big-jokers) the banker could win a 10-point trick for sure with a pair of big jokers. Over 256 test deals, spending them gave the attackers the last trick 65% of the time, and keeping them 15 to 17%. Keeping them came out about two-thirds of a level a hand better.
 
-The same count works for the attackers. Lead a trump pair to the last trick and buried points count ×4 instead of ×2, so a pair held back can be worth more than it would mid-hand.
+The same count works for the attackers. Lead a trump pair to the last trick and buried points count ×4 instead of ×2, so a pair held back can be worth more than it would mid-hand. Lead as many cards as will stand: a throw of three pairs makes it ×12, as in [toughest decision 5](/guides/tough-last-trick-throw).
+
+## In your first games
+
+Four more things to watch:
+
+- **Count before you declare.** A hand of 25 cards holds about 8 of the 36 trumps. Jokers, the trump suit's level card and trump pairs win tricks; a long trump suit without them often doesn't. ([Declaring trump](/guides/declaring-trump))
+- **Don't overcall your partner** unless your suit is clearly better. A show usually means length in that suit.
+- **Don't break a pair without a reason.** When a pair is led you need one to stop a cheap win, and a pair you lead makes the others answer with pairs.
+- **Ruff once you're out of a suit.** Your trumps take the 10s and Kings the others have to play.
 
 ## With a bad hand
 

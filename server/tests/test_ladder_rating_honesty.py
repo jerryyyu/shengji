@@ -35,10 +35,10 @@ def _play(seats: list[str], rng: random.Random, gid: str, *, graded: bool) -> li
 @pytest.mark.parametrize("graded", [True, False])
 def test_the_published_error_matches_the_spread_of_repeated_ladders(graded):
     off, reported, dispersion = [], [], []
-    for seed in range(60 if graded else 30):
+    for seed in range(40):
         rng = random.Random(seed)
         rounds = []
-        for g in range(30 if graded else 120):      # a won-or-lost field needs time to move the starting dispersion
+        for g in range(120):      # long enough that the starting dispersion and the pull to 1000 have faded
             rounds += _play(rng.sample(sorted(TRUE), 4), rng, f"g{g}", graded=graded)
         fit = ratings.fit(rounds)
         dispersion.append(fit.dispersion)

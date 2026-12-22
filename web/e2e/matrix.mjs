@@ -57,6 +57,7 @@ function states() {
   out.push(["away_partner_long", (() => { const s = base({ trick: { leader: 1, plays: plays(1, 1, 1) }, turn: 2 }, { banker: 0, humans: [0, 1, 2, 3], names: ["Cheerful Tractor", "Stephanie", LONG_NAMES[0], LONG_NAMES[3]] }); for (const p of s.players.slice(1)) p.connected = false; s.players[1].controller = "bot_cover"; s.players[2].takeover_in = 22; s.players[3].takeover_in = 15; return s; })()]);
   out.push(["bot_holds_partner", (() => { const s = base({ trick: { leader: 1, plays: plays(1, 2, 2) }, turn: 3 }, { banker: 2 }); s.players[2].controller = "bot"; s.players[2].reserved_for = "Alice"; s.players[2].reserved_secs = 90; return s; })()]);
   out.push(["joining", base({ trick: { leader: 1, plays: plays(1, 2, 1) }, turn: 3, joining: [{ seat: 3, name: "Maximilian Featherst", when: "trick" }] }, { banker: 0 })]);
+  out.push(["joining_wide", base({ trick: { leader: 1, plays: plays(1, 2, 1) }, turn: 3, joining: [{ seat: 3, name: LONG_NAMES[1], when: "trick" }] }, { banker: 0 })]);
   out.push(["failed_throw", base({ trick: { leader: 0, plays: plays(0, 1, 1) }, turn: 1, notice: { id: 1, kind: "failed_throw", seat: 0, attempted: ["SA", "SK", "S9"], forced: ["S9"] } }, { banker: 0 })]);
   out.push(["ranked_clock", (() => { const s = base({ matched: true, ranked: true, trick: { leader: 1, plays: plays(1, 3, 2) }, turn: 0 }, { banker: 0 }); s.players[0].turn_deadline = 8; return s; })()]);
   out.push(["few_cards", base({ hand: hand(["S3", "HK"]), trick: { leader: 3, plays: plays(3, 1, 2) }, turn: 0 }, { banker: 0 })]);
@@ -95,7 +96,7 @@ async function runDevice(device) {
       for (const f of frames) { await push(page, f); await sleep(frames.length > 1 ? 120 : 0); }
       await sleep(110);
       const name = `${device}_${coach === "on" ? "coach_" : ""}${id}`;
-      await rep.check(name, [...await lint(page), ...await tagsInPills(page), ...await trickCardsReadable(page), ...await roundEndFits(page)], page);
+      await rep.check(name, [...await lint(page), ...await tagsInPills(page), ...await trickCardsReadable(page), ...await roundEndFits(page), ...await toastHoldsItsLine(page)], page);
       if (SHOTS && SHOTS.test(name)) await shot(page, name);
       if (page.qa.errors.length) { await rep.check(`${name}_pageerror`, page.qa.errors.splice(0)); }
     }
@@ -185,6 +186,11 @@ function tagsInPills(page) {
     if (!a.width || (a.left >= p.left - 1 && a.right <= p.right + 1)) return [];
     return [`tag outside its seat pill: ${t.className} "${t.textContent.trim().slice(0, 30)}" by ${Math.round(Math.max(p.left - a.left, a.right - p.right))}px`];
   }));
+}
+/** The toast's words stay inside its pill: a name with no space in it breaks rather than run out over the cards. */
+function toastHoldsItsLine(page) {
+  return page.evaluate(() => [...document.querySelectorAll(".toast")].filter((t) => t.scrollWidth > t.clientWidth + 1)
+    .map((t) => `toast text runs ${t.scrollWidth - t.clientWidth}px past its pill: "${t.textContent.slice(0, 40)}"`));
 }
 /** Off a phone, a trick card is never smaller than the wide table's 52px: the tablet table
  *  draws it larger, and a touch window too small for the tablet table takes the phone table,

@@ -4,7 +4,7 @@ only when a test drives it."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,8 @@ from tests.ladder_table_helpers import VirtualClock, drive, inline_db, seeded_po
 
 ADMIN = "admin-secret"
 SETTINGS = LadderSettings(enabled=True, admin_token=ADMIN, tag_secret=b"t" * 32)
+# with as many tables as bots, each bot gets its own
+ONE_TABLE, TWO_TABLES = replace(SETTINGS, max_tables=1), replace(SETTINGS, max_tables=2)
 # the wall clock the store and limits read, at the virtual clock's zero
 EPOCH = 1_900_000_000.0
 

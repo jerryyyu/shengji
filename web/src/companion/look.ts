@@ -19,17 +19,24 @@ export const DEFAULT_LOOK = `${DEFAULT_COMPANION}/${DEFAULT_COLOUR}`;
 export type CompanionKind = "tractor" | "bun" | "chick" | "sparrow" | SoldKind;
 export type Colour = TractorColourId | BunColourId | ChickColourId | SparrowColourId | SoldColourId;
 
+function coloursOf(table: object): Colour[] {
+  return Object.keys(table) as Colour[];
+}
+
 /** Every companion this client draws, in Collection order, each with its
  *  colours in Collection order. */
 export const COMPANIONS: Record<CompanionKind, readonly Colour[]> = {
-  tractor: Object.keys(TRACTOR_COLOURS) as Colour[],
-  bun: Object.keys(BUN_COLOURS) as Colour[],
-  chick: Object.keys(CHICK_COLOURS) as Colour[],
-  sparrow: Object.keys(SPARROW_COLOURS) as Colour[],
-  lamb: Object.keys(SOLD_COLOURS.lamb) as Colour[],
-  panda: Object.keys(SOLD_COLOURS.panda) as Colour[],
-  cat: Object.keys(SOLD_COLOURS.cat) as Colour[],
-  lion: Object.keys(SOLD_COLOURS.lion) as Colour[],
+  tractor: coloursOf(TRACTOR_COLOURS),
+  bun: coloursOf(BUN_COLOURS),
+  chick: coloursOf(CHICK_COLOURS),
+  sparrow: coloursOf(SPARROW_COLOURS),
+  lamb: coloursOf(SOLD_COLOURS.lamb),
+  panda: coloursOf(SOLD_COLOURS.panda),
+  cat: coloursOf(SOLD_COLOURS.cat),
+  lion: coloursOf(SOLD_COLOURS.lion),
+  rabbit: coloursOf(SOLD_COLOURS.rabbit),
+  fox: coloursOf(SOLD_COLOURS.fox),
+  dragon: coloursOf(SOLD_COLOURS.dragon),
 };
 
 /** The companions sold in the app, each one App Store product with every

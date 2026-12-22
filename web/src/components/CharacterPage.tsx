@@ -20,7 +20,7 @@ import { Segmented } from "../home/HomeShell";
 import { locale, tx, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { STORE_NAMES } from "../companion/characters";
-import type { SoldKind, SoonKind } from "../companion/characters";
+import type { SoldKind } from "../companion/characters";
 
 /** Where a look stands for this viewer, which picks the one button: Use, In
  *  use, the unlock line, Sign in to use, or a store character's price. */
@@ -32,10 +32,10 @@ const KIND_NAME: Partial<Record<CompanionKind, MessageKey>> = {
 
 /** A companion's name: the free ones' from the messages, a store
  *  character's from its own table (characters.ts). */
-export const kindName = (t: ReturnType<typeof useT>, kind: CompanionKind | SoonKind): string => {
-  const key = KIND_NAME[kind as CompanionKind];
+export const kindName = (t: ReturnType<typeof useT>, kind: CompanionKind): string => {
+  const key = KIND_NAME[kind];
   if (key) return t(key);
-  const name = STORE_NAMES[kind as SoldKind | SoonKind];
+  const name = STORE_NAMES[kind as SoldKind];
   const lang = locale();
   return lang === "zh-Hant" ? name.hant : lang === "zh-Hans" ? name.zh : name.en;
 };

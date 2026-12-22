@@ -16,9 +16,9 @@ import pytest
 
 from shengji.ladder.house import house_bot
 from shengji.ladder.store import ActionRow
-from shengji.ladder.table import AUTO_TIMEOUT, LadderError, LadderTable, Runtime, TableConfig
-from shengji.ladder.view import DEAL_CARDS
-from tests.ladder_table_helpers import (VirtualClock, _final_turn, _log, _new, _play_out, _state, drive, inline_db, settle, _resume)
+from shengji.ladder.table import AUTO_FORFEIT, AUTO_TIMEOUT, LadderError, LadderTable, Runtime, TableConfig
+from tests.ladder_table_helpers import (VirtualClock, _final_turn, _log, _new, _play_out, _state, drive, inline_db,
+                                        seeded_policy, settle, _resume)
 
 # ----------------------------------------------------------------- resume
 def _uninterrupted(tmp: Path, remote: tuple[int, ...], start: str) -> tuple[list[ActionRow], tuple[object, ...]]:
@@ -276,19 +276,72 @@ def test_resume_refuses_a_log_that_does_not_fit(tmp_path):
     assert row is not None and row.status == "void" and not row.rated
 
 
-def test_a_resumed_forfeit_keeps_autoplay_and_the_deal_pace(tmp_path):
+def test_a_crash_between_a_forfeit_and_the_result_ends_the_game_on_resume(tmp_path, monkeypatch):
     async def main() -> None:
-        whole, clock = _new(tmp_path / "whole", remote=(1, 2), config=TableConfig(start_level="Q"))
+        whole, clock = _new(tmp_path / "whole", remote=(1, 2))
         await _play_out(whole, clock, lambda _s, _v: None)
-        first, start = _new(tmp_path / "split", remote=(1, 2), config=whole.config)
-        await _play_out(first, start, lambda _s, _v: None, until=lambda: first.game.round_no == 2)
-        assert first.forfeited == {1, 2} and first.status != "finished"
+        first, start = _new(tmp_path / "split", remote=(1, 2))
+        with monkeypatch.context() as patch:
+            patch.setattr(first._rt.store, "finish_game", _refuse)
+            with pytest.raises(sqlite3.OperationalError):
+                await _play_out(first, start, lambda _s, _v: None)
+        row = first._rt.store.game(first.game_id)
+        assert row is not None and row.status == "active" and first.forfeited
         again, rest = _resume(first)
         await _play_out(again, rest)
-        assert _state(again) == _state(whole)
-        assert _log(again) == _log(whole)
-        # replaying round 1 waits for nothing; the pause after it and every later round are paid
-        later = again.game.round_no - 1
-        assert rest.t == later * (again.config.round_pause_s + DEAL_CARDS * again.config.deal_card_s)
+        assert _state(again) == _state(whole) and _log(again) == _log(whole) and rest.t == 0
+        ended, reference = again._rt.store.game(again.game_id), whole._rt.store.game(whole.game_id)
+        assert ended is not None and reference is not None and ended.result == reference.result
+
+    asyncio.run(main())
+
+
+def _refuse(*_args, **_kwargs):
+    raise sqlite3.OperationalError("disk I/O error")
+
+
+def test_a_forfeit_whose_result_is_briefly_unwritable_still_ends_finished(tmp_path, monkeypatch):
+    table, clock = _new(tmp_path, remote=(2,))
+    store, tries = table._rt.store, []
+    write = store.finish_game
+
+    def flaky(*args, **kwargs):
+        tries.append(clock.t)
+        if len(tries) < 3:
+            raise sqlite3.OperationalError("database is locked")
+        write(*args, **kwargs)
+
+    monkeypatch.setattr(store, "finish_game", flaky)
+    asyncio.run(_play_out(table, clock, lambda _s, _v: None))
+    row = store.game(table.game_id)
+    assert table.status == "finished" and len(tries) == 3 and row is not None and row.status == "finished"
+
+
+def test_a_game_that_played_on_past_a_forfeit_ends_where_its_log_does(tmp_path, monkeypatch):
+    """The logs of games that ran before a forfeit ended them."""
+    async def main() -> None:
+        first, start = _new(tmp_path, remote=(2,))
+        remote = first._remote
+
+        async def play_on(seat, kind):
+            if seat in first.forfeited:
+                await first._shield(first._locked_auto(seat, kind, AUTO_FORFEIT))
+            else:
+                await remote(seat, kind)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(first, "_stop_at_forfeit", lambda: None)
+            patch.setattr(first, "_remote", play_on)
+            await _play_out(first, start, lambda s, v: seeded_policy(s, v) if v["match"]["round_no"] < 2 else None,
+                            until=lambda: first.game.round_no == 4)
+        # while it waits to resume, the rounds after the forfeit are not counted
+        assert first._rt.store.live_exposure()["b_r2"] == (1, 1)
+        again, rest = _resume(first)
+        await _play_out(again, rest)
+        store = again._rt.store
+        row = store.game(again.game_id)
+        assert rest.t == 0 and row is not None and row.status == "finished" and row.result is not None
+        assert (row.result["rounds"], row.result["winner_team"], row.result["forfeited"]) == (3, None, [2])
+        assert [r.round_no for _, r in store.rated_rounds()] == [1]
 
     asyncio.run(main())

@@ -315,30 +315,33 @@ def test_every_look_ships_a_portrait():
             px = ip.read_png(path.read_bytes())
             assert px.shape == (192, 192, 4)
             assert px[0, 0, 3] == 0 and px[96, 96, 3] == 255      # a disc on a clear square
-    assert ip.portrait_path("tractor/../../x") is None and ip.portrait_path("dragon/red") is None
+    assert ip.portrait_path("tractor/../../x") is None and ip.portrait_path("dragon/moon") is None
 
 
 def test_a_person_with_a_look_shows_their_companion_in_place_of_initials():
     base = [(P, "Jerry Yu", TAKEN), (O, None, TAKEN), (H, None, FREE), (O, None, TAKEN)]
     plain = ip.table_view("4SMP", 0, base)
-    tractor = ip.table_view("4SMP", 0, [(P, "Jerry Yu", TAKEN, "tractor/red")] + base[1:])
-    bun = ip.table_view("4SMP", 0, [(P, "Jerry Yu", TAKEN, "bun/taro")] + base[1:])
-    unknown = ip.table_view("4SMP", 0, [(P, "Jerry Yu", TAKEN, "dragon/red")] + base[1:])
+    tractor = ip.table_view("4SMP", 0, [(P, "Jerry Yu", TAKEN, "tractor/red"), *base[1:]])
+    bun = ip.table_view("4SMP", 0, [(P, "Jerry Yu", TAKEN, "bun/taro"), *base[1:]])
+    dragon = ip.table_view("4SMP", 0, [(P, "Jerry Yu", TAKEN, "dragon/red"), *base[1:]])
+    unknown = ip.table_view("4SMP", 0, [(P, "Jerry Yu", TAKEN, "dragon/moon"), *base[1:]])
     assert (plain.seats[0].look, tractor.seats[0].look, bun.seats[0].look) == ("", "tractor/red", "bun/taro")
+    assert dragon.seats[0].look == "dragon/red"
     assert unknown.seats[0].look == "" and unknown.state() == plain.state()
     assert tractor.seats[0].initials == "JY"         # still only initials, never the name
     # a bot or an empty seat never carries a look
     assert ip.table_view("4SMP", 0, [(P, "a", TAKEN), (B, None, FREE, "bun/taro"),
                                      (O, None, FREE), (O, None, FREE)]).seats[2].look == ""
     # the card's cache and URL are keyed by the look
-    assert len({plain.state(), tractor.state(), bun.state()}) == 3
+    views = (plain, tractor, bun, dragon)
+    assert len({view.state() for view in views}) == len(views)
     ip.CARDS.clear()
-    cards = [ip._draw(v) for v in (plain, tractor, bun)]
+    cards = [ip._draw(view) for view in views]
     d = ip._load()["spec"]["seat"]
     left = (ip.WIDTH - 4 * d - 3 * ip.SEAT_GAP) / 2
     cx, cy = int(left + d / 2), int(ip.SEAT_TOP + d / 2)
     centres = [tuple(int(v) for v in c[cy + 40, cx]) for c in cards]
-    assert len(set(centres)) == 3
+    assert len(set(centres)) == len(views)
     # the ring stays the opener team's blue over the portrait's edge
     ring = ip.TEAM[True][1]
     assert all(max(abs(int(c[cy, int(left) + 3][i]) - ring[i]) for i in range(3)) < 40 for c in cards)

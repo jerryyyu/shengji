@@ -12,7 +12,6 @@
 .cmp-char .cmp-arm-r,
 .cmp-char .cmp-foot-l,
 .cmp-char .cmp-foot-r,
-.cmp-char .cmp-flap,
 .cmp-char .cmp-prop { transform-box: view-box; }
 
 
@@ -529,6 +528,30 @@
   98%, 100% { opacity: 0; transform: scale(0.2); }
 }
 
+.cmp-rabbit .cmp-sprig { transform-origin: 124px 126px; }
+.cmp-rabbit .cmp-bow { transform-origin: 248px 240px; }
+/* idle: the sprig nods with the ear's tip (the same clock as rabbit-tip, so no new beat) */
+.cmp-rabbit.cmp-idle .cmp-sprig { animation: rabbit-sprig 5.8s ease-in-out infinite; }
+@keyframes rabbit-sprig {
+  0%, 80%, 100% { transform: rotate(0); }
+  86%, 92% { transform: rotate(-8deg); }
+}
+/* hop and cheer: the sprig and the bow's tails swing out */
+.cmp-rabbit.cmp-hop .cmp-sprig { animation: rabbit-sprig-out 0.6s ease-out 1; }
+.cmp-rabbit.cmp-cheer .cmp-sprig { animation: rabbit-sprig-out 0.6s ease-out 2; }
+.cmp-rabbit.cmp-hop .cmp-bow { animation: rabbit-bow 0.6s ease-out 1; }
+.cmp-rabbit.cmp-cheer .cmp-bow { animation: rabbit-bow 0.6s ease-out 2; }
+@keyframes rabbit-sprig-out {
+  0%, 100% { transform: rotate(0); }
+  40% { transform: rotate(-12deg); }
+  72% { transform: rotate(5deg); }
+}
+@keyframes rabbit-bow {
+  0%, 100% { transform: rotate(0); }
+  40% { transform: rotate(10deg); }
+  72% { transform: rotate(-4deg); }
+}
+
 /* The Lucky Cat */
 .cmp-cat .cmp-head { transform-origin: 186px 232px; }
 .cmp-cat .cmp-arm-r { transform-origin: 268px 268px; }
@@ -759,38 +782,92 @@
   100% { opacity: 0; transform: translateY(8%) scale(1.1); }
 }
 
-/* The Fortune Fox */
+/* The Spirit Fox */
 .cmp-fox .cmp-head { transform-origin: 186px 238px; }
 .cmp-fox .cmp-ear-l { transform-origin: 140px 112px; }
 .cmp-fox .cmp-ear-r { transform-origin: 232px 112px; }
-.cmp-fox .cmp-tail { transform-origin: 244px 322px; }
-.cmp-fox .cmp-prop { transform-origin: 186px 296px; }
-.cmp-fox .cmp-flap { transform-origin: 186px 258px; }
-.cmp-fox .cmp-inside { opacity: 0; }
+.cmp-fox .cmp-tail { transform-origin: 128px 322px; }
+.cmp-fox .cmp-prop { transform-origin: 252px 302px; }
+.cmp-fox .cmp-fire { transform-box: view-box; transform-origin: 46px 162px; }
+.cmp-fox .cmp-toss { transform-box: view-box; transform-origin: 290px 232px; }
+.cmp-fox .cmp-wisp1 { transform-box: view-box; transform-origin: 96px 46px; }
+.cmp-fox .cmp-wisp2 { transform-box: view-box; transform-origin: 280px 38px; }
+.cmp-fox .cmp-wisp { opacity: 0; }
+/* idle: the head sways, the tail swishes, an ear tips, the foxfire gutters once in a while */
 .cmp-fox.cmp-idle .cmp-head { animation: panda-sway 5.2s ease-in-out infinite; }
 .cmp-fox.cmp-idle .cmp-tail { animation: fox-swish 3.2s ease-in-out infinite; }
 .cmp-fox.cmp-idle .cmp-ear-r { animation: rabbit-tip 6.2s ease-in-out infinite; }
+.cmp-fox.cmp-idle .cmp-fire { animation: fox-fire 3.4s ease-in-out infinite; }
 .cmp-fox.cmp-hop .cmp-tail { animation: fox-swish 0.6s ease-out 1; }
+.cmp-fox.cmp-hop .cmp-prop { animation: fox-leaf-wave 0.6s ease-out 1; }
 .cmp-fox.cmp-cheer .cmp-tail { animation: fox-swish 0.6s ease-in-out 2; }
-.cmp-fox.cmp-cheer .cmp-prop { animation: rabbit-bob 0.6s ease-in-out 2; }
+.cmp-fox.cmp-cheer .cmp-prop { animation: fox-leaf-wave 0.6s ease-in-out 2; }
 .cmp-fox.cmp-cheer .cmp-head { animation: char-cheer-head 1.2s ease-in-out 1; }
 @keyframes fox-swish {
-  0%, 100% { transform: rotate(4deg); }
-  50% { transform: rotate(-12deg); }
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(12deg); }
 }
-/* the coin toss: it throws the red envelope up over its head, the flap flies open and three big coins burst out;
-   two land either side with a glint, one drops back in as the envelope is caught */
-.cmp-fox .cmp-toss { transform-box: view-box; transform-origin: 186px 297px; }
+@keyframes fox-fire {
+  0%, 70%, 100% { transform: scale(1, 1); }
+  78% { transform: scale(1.1, 1.22); }
+  86% { transform: scale(0.94, 0.9); }
+  93% { transform: scale(1.04, 1.1); }
+}
+@keyframes fox-leaf-wave {
+  0%, 100% { transform: translate(0, 0) rotate(0); }
+  40% { transform: translate(0, -8px) rotate(-14deg); }
+  72% { transform: translate(0, 0) rotate(5deg); }
+}
+/* the foxfire dance: it tosses the maple leaf up; the leaf spins over its head and lights a foxfire to either side,
+   one then the other, while the tail's own flares; the fires bob, then scatter with a glint as the leaf drifts back
+   down to its paw. The accent's leaves leave at 640 and 960 ms, as each fire lights. */
 .cmp-fox.cmp-react .cmp-body { transform-box: view-box; transform-origin: 186px 354px; animation: fox-toss-body 2s ease-in-out 1; }
 .cmp-fox.cmp-react .cmp-head { animation: fox-toss-head 2s ease-in-out 1; }
-.cmp-fox.cmp-react .cmp-toss { animation: fox-toss 2s cubic-bezier(0.3, 0.7, 0.3, 1) 1; }
-.cmp-fox.cmp-react .cmp-flap { animation: fox-flap 2s cubic-bezier(0.3, 0.7, 0.3, 1) 1; }
-.cmp-fox.cmp-react .cmp-inside { animation: fox-inside 2s linear 1; }
+.cmp-fox.cmp-react .cmp-toss { animation: fox-leaf 2s cubic-bezier(0.3, 0.7, 0.3, 1) 1; }
 .cmp-fox.cmp-react .cmp-tail { animation: fox-swish 0.66s ease-in-out 3; }
-.cmp-fox.cmp-react .cmp-coin1 { animation: fox-coin1 2s cubic-bezier(0.3, 0.6, 0.4, 1) 1 both; }
-.cmp-fox.cmp-react .cmp-coin2 { animation: fox-coin2 2s cubic-bezier(0.3, 0.6, 0.4, 1) 1 both; }
-.cmp-fox.cmp-react .cmp-coin3 { animation: fox-coin3 2s cubic-bezier(0.3, 0.6, 0.4, 1) 1 both; }
+.cmp-fox.cmp-react .cmp-fire { animation: fox-fire-flare 2s ease-in-out 1; }
+.cmp-fox.cmp-react .cmp-wisp1 { animation: fox-wisp1 2s ease-out 1 both; }
+.cmp-fox.cmp-react .cmp-wisp2 { animation: fox-wisp2 2s ease-out 1 both; }
 .cmp-fox.cmp-react .cmp-glint { animation: fox-glint 2s ease-out 1 both; }
+@keyframes fox-leaf {
+  0%, 8% { transform: translate(0, 0) rotate(0); }
+  14% { transform: translate(4px, 12px) rotate(10deg); }
+  30% { transform: translate(-104px, -188px) rotate(-200deg); }
+  46% { transform: translate(-104px, -196px) rotate(-372deg); }
+  58% { transform: translate(-104px, -188px) rotate(-540deg); }
+  70% { transform: translate(-40px, -70px) rotate(-680deg); }
+  78% { transform: translate(0, 6px) rotate(-720deg); }
+  84%, 100% { transform: translate(0, 0) rotate(-720deg); }
+}
+@keyframes fox-fire-flare {
+  0%, 26%, 80%, 100% { transform: scale(1); }
+  34% { transform: scale(1.55); }
+  50% { transform: scale(1.35); }
+  64% { transform: scale(1.5); }
+}
+@keyframes fox-wisp1 {
+  0%, 30% { opacity: 0; transform: translate(0, 0) scale(0.2); }
+  34% { opacity: 1; transform: translate(0, 0) scale(1.15); }
+  40% { opacity: 1; transform: translate(0, 0) scale(1); }
+  52% { opacity: 1; transform: translate(0, -8px) scale(1.05); }
+  64% { opacity: 1; transform: translate(0, 0) scale(1); }
+  76%, 100% { opacity: 0; transform: translate(-22px, -26px) scale(0.5); }
+}
+@keyframes fox-wisp2 {
+  0%, 46% { opacity: 0; transform: translate(0, 0) scale(0.2); }
+  50% { opacity: 1; transform: translate(0, 0) scale(1.15); }
+  56% { opacity: 1; transform: translate(0, -6px) scale(1); }
+  64% { opacity: 1; transform: translate(0, 0) scale(1); }
+  76%, 100% { opacity: 0; transform: translate(22px, -26px) scale(0.5); }
+}
+@keyframes fox-glint {
+  0%, 68% { opacity: 0; transform: scale(0.2); }
+  74% { opacity: 1; transform: scale(1.1); }
+  80% { opacity: 0.4; transform: scale(0.7); }
+  86% { opacity: 1; transform: scale(1); }
+  93%, 100% { opacity: 0; transform: scale(0.4); }
+}
+
 @keyframes fox-toss-body {
   0%, 20%, 56%, 100% { transform: translate(0, 0) scale(1, 1); }
   12% { transform: translate(0, 0) scale(1.06, 0.93); }
@@ -805,107 +882,105 @@
   30%, 46% { transform: translate(0, -8px) rotate(-6deg); }
   64% { transform: translate(0, 6px) rotate(3deg); }
 }
-@keyframes fox-toss {
-  0%, 8%, 70%, 100% { transform: translate(0, 0) rotate(0) scale(1, 1); }
-  14% { transform: translate(0, 14px) rotate(0) scale(1.05, 0.92); }
-  30% { transform: translate(0, -240px) rotate(-10deg) scale(1.2, 1.2); }
-  37% { transform: translate(0, -236px) rotate(8deg) scale(1.2, 1.2); }
-  45% { transform: translate(0, -230px) rotate(0) scale(1.2, 1.2); }
-  62% { transform: translate(0, 0) rotate(0) scale(1.04, 0.94); }
-}
-@keyframes fox-flap {
-  0%, 28%, 60%, 100% { transform: scaleY(1); }
-  32%, 56% { transform: scaleY(-1); }
-}
-@keyframes fox-inside {
-  0%, 29%, 58%, 100% { opacity: 0; }
-  31%, 56% { opacity: 1; }
-}
-@keyframes fox-coin1 {
-  0%, 30% { opacity: 0; transform: translate(0, 0) scale(0.4); }
-  36% { opacity: 1; transform: translate(-40px, -36px) scale(1); }
-  46% { opacity: 1; transform: translate(-86px, -10px) scale(1); }
-  64%, 76% { opacity: 1; transform: translate(-112px, 264px) scale(1); }
-  86%, 100% { opacity: 0; transform: translate(-112px, 264px) scale(0.8); }
-}
-@keyframes fox-coin2 {
-  0%, 32% { opacity: 0; transform: translate(0, 0) scale(0.4); }
-  38% { opacity: 1; transform: translate(40px, -40px) scale(1); }
-  48% { opacity: 1; transform: translate(84px, -14px) scale(1); }
-  66%, 78% { opacity: 1; transform: translate(104px, 264px) scale(1); }
-  88%, 100% { opacity: 0; transform: translate(104px, 264px) scale(0.8); }
-}
-@keyframes fox-coin3 {
-  0%, 31% { opacity: 0; transform: translate(0, 0) scale(0.4); }
-  37% { opacity: 1; transform: translate(4px, -44px) scale(1); }
-  46% { opacity: 1; transform: translate(8px, -52px) scale(1); }
-  60% { opacity: 1; transform: translate(0, 216px) scale(0.8); }
-  65%, 100% { opacity: 0; transform: translate(0, 230px) scale(0.6); }
-}
-@keyframes fox-glint {
-  0%, 60% { opacity: 0; transform: scale(0.2); }
-  67% { opacity: 1; transform: scale(1.1); }
-  73% { opacity: 0.4; transform: scale(0.7); }
-  79% { opacity: 1; transform: scale(1); }
-  88%, 100% { opacity: 0; transform: scale(0.4); }
-}
 
 /* The Little Dragon */
 .cmp-dragon .cmp-head { transform-origin: 190px 226px; }
 .cmp-dragon .cmp-tail { transform-origin: 130px 320px; }
-.cmp-dragon .cmp-arm-l { transform-origin: 134px 250px; }
-.cmp-dragon .cmp-arm-r { transform-origin: 246px 250px; }
+.cmp-dragon .cmp-arm-l { transform-origin: 144px 276px; }
+.cmp-dragon .cmp-arm-r { transform-origin: 236px 276px; }
 .cmp-dragon .cmp-ear-l { transform-origin: 106px 146px; }
 .cmp-dragon .cmp-ear-r { transform-origin: 274px 146px; }
 .cmp-dragon .cmp-spin { transform-box: view-box; transform-origin: 190px 215px; }
-.cmp .cmp-flame, .cmp .cmp-puffs { transform-box: fill-box; transform-origin: 0% 60%; }
-/* idle: the head sways, the tail waves, the wings give a small flutter now and then */
+.cmp-dragon .cmp-prop { transform-box: view-box; transform-origin: 190px 292px; }
+.cmp-dragon .cmp-cloud { transform-box: view-box; transform-origin: 190px 356px; opacity: 0; }
+.cmp-dragon .cmp-flare { transform-box: view-box; transform-origin: 306px 180px; opacity: 0; }
+.cmp .cmp-puffs { transform-box: fill-box; transform-origin: 0% 60%; }
+/* idle: the head sways, the tail waves, a cheek lock twitches, the pearl lifts a little now and then */
 .cmp-dragon.cmp-idle .cmp-head { animation: panda-sway 5s ease-in-out infinite; }
 .cmp-dragon.cmp-idle .cmp-tail { animation: cat-tail 3.6s ease-in-out infinite; }
-.cmp-dragon.cmp-idle .cmp-arm-l { animation: dragon-flutter-l 4.8s ease-in-out infinite; }
-.cmp-dragon.cmp-idle .cmp-arm-r { animation: dragon-flutter-r 4.8s ease-in-out infinite; }
 .cmp-dragon.cmp-idle .cmp-ear-l { animation: panda-twitch-l 6.6s ease-in-out infinite; }
-@keyframes dragon-flutter-l {
-  0%, 80%, 100% { transform: rotate(0); }
-  85%, 93% { transform: rotate(20deg); }
-  89% { transform: rotate(4deg); }
+.cmp-dragon.cmp-idle .cmp-prop { animation: dragon-pearl 4.8s ease-in-out infinite; }
+@keyframes dragon-pearl {
+  0%, 80%, 100% { transform: translateY(0); }
+  88% { transform: translateY(-5px); }
 }
-@keyframes dragon-flutter-r {
-  0%, 80%, 100% { transform: rotate(0); }
-  85%, 93% { transform: rotate(-20deg); }
-  89% { transform: rotate(-4deg); }
-}
-/* cheer: wings thrown up, and a little puff of sparkles from its mouth */
-.cmp-dragon.cmp-cheer .cmp-arm-l { animation: dragon-wings-up-l 1.2s ease-in-out 1; }
-.cmp-dragon.cmp-cheer .cmp-arm-r { animation: dragon-wings-up-r 1.2s ease-in-out 1; }
+/* hop: the pearl bobs and the tail flicks (the hop had no part of its own) */
+.cmp-dragon.cmp-hop .cmp-prop { animation: dragon-pearl-bob 0.6s ease-out 1; }
+.cmp-dragon.cmp-hop .cmp-tail { animation: cat-tail 0.6s ease-out 1; }
+/* cheer: the pearl bobs twice, the cheek mane flares, and sparkles rise from the pearl */
 .cmp-dragon.cmp-cheer .cmp-head { animation: char-cheer-head 1.2s ease-in-out 1; }
 .cmp-dragon.cmp-cheer .cmp-tail { animation: cat-tail 0.6s ease-in-out 2; }
+.cmp-dragon.cmp-cheer .cmp-prop { animation: dragon-pearl-bob 0.6s ease-in-out 2; }
+.cmp-dragon.cmp-cheer .cmp-ear-l { animation: dragon-mane-l 1.2s ease-in-out 1; }
+.cmp-dragon.cmp-cheer .cmp-ear-r { animation: dragon-mane-r 1.2s ease-in-out 1; }
 .cmp-dragon.cmp-cheer .cmp-puffs { animation: dragon-sparkle 1.2s ease-out 1 both; }
-@keyframes dragon-wings-up-l {
-  0%, 100% { transform: rotate(0); }
-  20%, 70% { transform: rotate(30deg); }
-  44% { transform: rotate(10deg); }
+@keyframes dragon-pearl-bob {
+  0%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-10px); }
 }
-@keyframes dragon-wings-up-r {
+@keyframes dragon-mane-l {
   0%, 100% { transform: rotate(0); }
-  20%, 70% { transform: rotate(-30deg); }
-  44% { transform: rotate(-10deg); }
+  20%, 70% { transform: rotate(10deg); }
+  44% { transform: rotate(3deg); }
 }
+@keyframes dragon-mane-r {
+  0%, 100% { transform: rotate(0); }
+  20%, 70% { transform: rotate(-10deg); }
+  44% { transform: rotate(-3deg); }
+}
+/* the pearl chase: a cloud gathers under it and lifts it; it tosses the pearl ahead, turns one loop after it, rears,
+   and touches the pearl, which flares; the pearl comes back to its paws and it lands as the cloud thins.
+   The accent's cloud scrolls leave at 1440 ms, with the flare. */
+.cmp-dragon.cmp-react .cmp-body { transform-box: view-box; transform-origin: 190px 354px; animation: dragon-fly 2.4s ease-in-out 1; }
+.cmp-dragon.cmp-react .cmp-spin { animation: dragon-loop 2.4s ease-in-out 1; }
+.cmp-dragon.cmp-react .cmp-shadow { animation: dragon-fly-shadow 2.4s ease-in-out 1; }
+.cmp-dragon.cmp-react .cmp-head { animation: dragon-huff-head 2.4s ease-in-out 1; }
+.cmp-dragon.cmp-react .cmp-tail { animation: cat-tail 0.6s ease-in-out 4; }
+.cmp-dragon.cmp-react .cmp-arm-l { animation: dragon-reach-l 2.4s ease-in-out 1; }
+.cmp-dragon.cmp-react .cmp-arm-r { animation: dragon-reach-r 2.4s ease-in-out 1; }
+.cmp-dragon.cmp-react .cmp-prop { animation: dragon-pearl-toss 2.4s cubic-bezier(0.3, 0.7, 0.3, 1) 1; }
+.cmp-dragon.cmp-react .cmp-cloud { animation: dragon-cloud 2.4s ease-out 1 both; }
+.cmp-dragon.cmp-react .cmp-flare { animation: dragon-flare 2.4s ease-out 1 both; }
+@keyframes dragon-reach-l {
+  0%, 8%, 90%, 100% { transform: rotate(0); }
+  16% { transform: rotate(-30deg); }
+  22%, 82% { transform: rotate(-20deg); }
+}
+@keyframes dragon-reach-r {
+  0%, 8%, 90%, 100% { transform: rotate(0); }
+  16% { transform: rotate(-70deg); }
+  22%, 52% { transform: rotate(-20deg); }
+  60%, 82% { transform: rotate(-58deg); }
+}
+@keyframes dragon-pearl-toss {
+  0%, 8% { transform: translate(0, 0) scale(1); }
+  20% { transform: translate(116px, -124px) scale(1.15); }
+  33% { transform: translate(116px, -100px) scale(1.15); }
+  46%, 56% { transform: translate(116px, -116px) scale(1.15); }
+  60% { transform: translate(116px, -112px) scale(1.4); }
+  66%, 82% { transform: translate(116px, -112px) scale(1.25); }
+  92%, 100% { transform: translate(0, 0) scale(1); }
+}
+@keyframes dragon-cloud {
+  0%, 4% { opacity: 0; transform: scale(0.4, 0.6); }
+  14% { opacity: 1; transform: scale(1.05, 1); }
+  20%, 84% { opacity: 1; transform: scale(1, 1); }
+  94%, 100% { opacity: 0; transform: scale(1.3, 0.6); }
+}
+@keyframes dragon-flare {
+  0%, 58% { opacity: 0; transform: scale(0.2); }
+  61% { opacity: 1; transform: scale(1); }
+  70% { opacity: 0.9; transform: scale(1.15); }
+  82%, 100% { opacity: 0; transform: scale(1.3); }
+}
+
+
 @keyframes dragon-sparkle {
   0%, 20% { opacity: 0; transform: scale(0.2); }
   34% { opacity: 1; transform: scale(1); }
   70% { opacity: 1; transform: translate(10%, -30%) scale(1.3); }
   100% { opacity: 0; transform: translate(16%, -60%) scale(1.5); }
 }
-/* loop and fire: the wings beat, it lifts off and turns one loop, hovers, breathes one small puff of flame, and lands */
-.cmp-dragon.cmp-react .cmp-body { transform-box: view-box; transform-origin: 190px 354px; animation: dragon-fly 2.4s ease-in-out 1; }
-.cmp-dragon.cmp-react .cmp-spin { animation: dragon-loop 2.4s ease-in-out 1; }
-.cmp-dragon.cmp-react .cmp-shadow { animation: dragon-fly-shadow 2.4s ease-in-out 1; }
-.cmp-dragon.cmp-react .cmp-head { animation: dragon-huff-head 2.4s ease-in-out 1; }
-.cmp-dragon.cmp-react .cmp-arm-l { animation: dragon-beat-l 0.2s linear 10; animation-delay: 0.1s; }
-.cmp-dragon.cmp-react .cmp-arm-r { animation: dragon-beat-r 0.2s linear 10; animation-delay: 0.1s; }
-.cmp-dragon.cmp-react .cmp-tail { animation: cat-tail 0.6s ease-in-out 4; }
-.cmp-dragon.cmp-react .cmp-flame { animation: dragon-flame 2.4s ease-out 1 both; }
 @keyframes dragon-fly {
   0%, 100% { transform: translateY(0) scale(1, 1); }
   6% { transform: translateY(0) scale(1.06, 0.92); }
@@ -923,24 +998,10 @@
   0%, 6%, 94%, 100% { transform: scale(1); opacity: 1; }
   20%, 84% { transform: scale(0.6); opacity: 0.45; }
 }
-@keyframes dragon-beat-l {
-  0%, 100% { transform: rotate(-6deg); }
-  50% { transform: rotate(38deg); }
-}
-@keyframes dragon-beat-r {
-  0%, 100% { transform: rotate(6deg); }
-  50% { transform: rotate(-38deg); }
-}
 @keyframes dragon-huff-head {
   0%, 46%, 90%, 100% { transform: translate(0, 0) rotate(0); }
   54% { transform: translate(-2px, -4px) rotate(-7deg); }
   60%, 82% { transform: translate(4px, 4px) rotate(5deg); }
-}
-@keyframes dragon-flame {
-  0%, 56% { opacity: 0; transform: scale(0.1); }
-  62% { opacity: 1; transform: scale(1); }
-  80% { opacity: 1; transform: scale(1.08); }
-  90%, 100% { opacity: 0; transform: translate(3%, -10%) scale(1.1); }
 }
 
 /* The Sparrow */
@@ -1168,3 +1229,6 @@
   .cmp * { animation: none !important; }
   .cmp-grow { animation: none; }
 }
+
+.cmp-fox.cmp-still .cmp-wisp,
+.cmp-dragon.cmp-still .cmp-cloud { opacity: 1; }

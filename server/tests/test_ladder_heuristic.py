@@ -127,7 +127,7 @@ def test_the_heuristic_is_no_model_seat_and_fills_tables_past_the_model_cap(tmp_
     from shengji.ladder.house import HeuristicHouseBot
     assert "heuristic" not in MODEL_POLICIES and isinstance(house_bot("heuristic"), HeuristicHouseBot)
     mm = _mm(tmp_path, house=("heuristic", "r56"), max_model_tables=1)
-    assert mm.seated_policies() == ["heuristic", "r56", "random"]
+    assert mm.seated_policies() == ["heuristic", "r56"]
     for n in range(6):
         mm.queue[f"b_{n}"] = Entry(f"b_{n}", f"b_{n}", seen=1000.0, reg_tag="one-network")
     plans = mm.plan()

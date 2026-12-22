@@ -15,12 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import re
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -192,46 +191,6 @@ def _action(row: sqlite3.Row) -> ActionRow:
                      req_rev=row["req_rev"])
 
 
-def _finished_result(row: sqlite3.Row) -> dict[str, Any] | None:
-    """Use the same forfeit seats for refits, placement and queue admission."""
-    try:
-        result = json.loads(row["result_json"] if row["result_json"] is not None else "{}")
-    except (ValueError, RecursionError):
-        result = None
-    if isinstance(result, dict):
-        seats = result.get("forfeited", [])
-        if (isinstance(seats, list) and len(seats) <= 4
-                and all(type(seat) is int and 0 <= seat < 4 for seat in seats)
-                and len(set(seats)) == len(seats)):
-            return result
-    logging.getLogger(__name__).warning("skipping invalid ladder result game=%s", row["id"])
-    return None
-
-
-def _rated_games(conn: sqlite3.Connection, bot_id: str | None = None
-                 ) -> Iterator[tuple[str, list[str], int | None]]:
-    """A forfeited seat takes no further strikes. Its last strike identifies
-    the boundary even when the last action of a round triggered it."""
-    games = conn.execute("""
-        SELECT id, seats_json, result_json FROM ladder_games
-        WHERE status = 'finished' AND rated = 1
-          AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?))
-        ORDER BY id
-    """, (bot_id, bot_id))
-    for game in games:
-        gid = game["id"]
-        seats = json.loads(game["seats_json"])
-        stop: int | None = None
-        result = _finished_result(game)
-        if result is None:
-            continue
-        if result.get("forfeited"):
-            stop = exposure.forfeit_round(conn, gid, result["forfeited"])
-            if stop is None:
-                continue
-        yield gid, seats, stop
-
-
 def _round(row: sqlite3.Row) -> RoundRow:
     return RoundRow(game_id=row["game_id"], round_no=int(row["round_no"]), banker=int(row["banker"]),
                     banker_declared=bool(row["banker_declared"]), trump=row["trump"],
@@ -383,6 +342,13 @@ class LadderStore:
             row = conn.execute("SELECT voided FROM ladder_bans WHERE bot_id = ?", (bot_id,)).fetchone()
             return None if row is None else int(row[0])
 
+    def set_hidden(self, bot_id: str, *, hidden: bool) -> None:
+        self._write(lambda conn: moderation.set_hidden(conn, bot_id, hidden=hidden, now=self._now()))
+
+    def hidden_bots(self) -> frozenset[str]:
+        with closing(self._open()) as conn:
+            return frozenset(row[0] for row in conn.execute("SELECT bot_id FROM ladder_hidden"))
+
     def moderation_generation(self) -> int:
         with closing(self._open()) as conn:
             return moderation.generation(conn)
@@ -426,7 +392,7 @@ class LadderStore:
                 WHERE s.bot_id = ? AND s.at > ? AND g.status = 'finished'
                 GROUP BY s.game_id, s.seat ORDER BY event DESC
             """, (bot_id, now - 2 * DAY_SECONDS)):
-                result = _finished_result(row)
+                result = exposure.finished_result(row)
                 if result is not None and row["seat"] in result.get("forfeited", []):
                     events.setdefault(row["id"], row["event"])
         times = list(events.values())
@@ -556,12 +522,15 @@ class LadderStore:
             """, (engine, engine, bot_id, bot_id)).fetchall()
             games: list[dict[str, Any]] = []
             for row in rows:
-                result = _finished_result(row)
+                result = exposure.finished_result(row)
                 if result is None:
                     continue
                 seats = json.loads(row["seats_json"])
                 rated = bool(row["rated"])
                 counts: dict[str, int] = {}
+                fallbacks = result.get("house_fallbacks")
+                if not rated and type(fallbacks) is int and fallbacks > 0:
+                    counts["house_fallbacks"] = fallbacks
                 if rated and result.get("forfeited"):
                     stop = exposure.forfeit_round(conn, row["id"], result["forfeited"])
                     n = exposure.count(conn, row["id"], stop) if stop is not None else 0
@@ -577,6 +546,19 @@ class LadderStore:
             game["seats"] = [{"seat": i, "bot_id": seat, "name": names.get(seat, seat)}
                              for i, seat in enumerate(game["seats"])]
         return games
+
+    def last_played(self, bot_id: str) -> tuple[bool, float]:
+        """Whether the bot has finished a round or missed a decision, and when
+        that game ended, or else when it registered: its place in line."""
+        with closing(self._open()) as conn:
+            ended = conn.execute("""
+                SELECT max(coalesce(g.ended_at, g.created_at)) FROM ladder_games g
+                WHERE EXISTS (SELECT 1 FROM json_each(g.seats_json) WHERE value = ?)
+                  AND (EXISTS (SELECT 1 FROM ladder_rounds r WHERE r.game_id = g.id)
+                       OR EXISTS (SELECT 1 FROM ladder_strikes s WHERE s.game_id = g.id AND s.bot_id = ?))
+            """, (bot_id, bot_id)).fetchone()[0]
+            row = conn.execute("SELECT created_at FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone()
+        return ended is not None, float(ended if ended is not None else row["created_at"] if row is not None else 0)
 
     def active_game_ids(self) -> list[str]:
         """Decode each game's payload separately so one bad row cannot hide the rest."""
@@ -725,19 +707,19 @@ class LadderStore:
     def rated_exposure(self, bot_id: str) -> tuple[int, int]:
         """Count eligible rounds without loading round payloads."""
         with closing(self._open()) as conn:
-            rounds, partners = exposure.tally(conn, _rated_games(conn, bot_id)).get(bot_id, exposure.NONE)
+            rounds, partners = exposure.tally(conn, exposure.rated_games(conn, bot_id)).get(bot_id, exposure.NONE)
         return rounds, len(partners)
 
     def live_exposure(self) -> dict[str, tuple[int, int]]:
         """``rated_exposure`` of every bot, plus the rounds of running games."""
         with closing(self._open()) as conn:
-            return self._exposure.read(conn, _rated_games)
+            return self._exposure.read(conn)
 
     def rated_rounds(self) -> list[tuple[list[str], RoundRow]]:
         """All four seats count until the first forfeit round."""
         observations: list[tuple[list[str], RoundRow]] = []
         with closing(self._open()) as conn:
-            for gid, seats, stop in _rated_games(conn):
+            for gid, seats, stop in exposure.rated_games(conn):
                 shared = conn.execute("SELECT * FROM ladder_rounds WHERE game_id = ? "
                                       "AND (? IS NULL OR round_no < ?) ORDER BY round_no", (gid, stop, stop))
                 observations.extend((seats, _round(row)) for row in shared)

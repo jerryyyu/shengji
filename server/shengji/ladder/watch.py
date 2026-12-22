@@ -118,11 +118,13 @@ def replay_round(row: GameRow, rounds: list[RoundRow], actions: list[ActionRow],
     reconstructed = RoundRow(game_id, number, rnd.banker, rnd.first_round and rnd.declaration is not None,
                              rnd.trump_suit or "NT", result.attacker_points, result.kitty_points,
                              result.winner_team, result.level_change)
-    if reconstructed != rounds[number - 1] or result.game_over != (number == len(rounds)):
+    last = number == len(rounds)
+    unfinished = (row.result or {}).get("winner_team") is None      # a forfeit ended it between rounds
+    if reconstructed != rounds[number - 1] or result.game_over != (last and not unfinished):
         return None
     end = asdict(result)
     end["kitty"] = end.pop("kitty_cards")
     events.append({"e": "round_end", **end})
     return {"table": game_id, "watcher": "", "mode": "ranked", "live_round": None, "code": None,
-            "rerun": True, "waiting": False, "finished": True, "round": number, "seat": rnd.banker,
+            "rerun": True, "waiting": False, "finished": True, "last": last, "round": number, "seat": rnd.banker,
             "players": names, "events": events}

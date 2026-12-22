@@ -322,7 +322,7 @@ const rootOf = (kind: string, pose: string) => ["cmp", ...(DRAWINGS[kind as keyo
 const drawing = (kind: string, still: boolean) => tree(parseArt(DRAWINGS[kind as keyof typeof DRAWINGS].markup("" as never, "t", { pose: "react", detail: false, still })), null);
 /** The pieces a special adds to the figure: each fades in and out for it alone. */
 const PIECES = ["cmp-smoke", "cmp-dust", "cmp-jet", "cmp-pop", "cmp-feather", "cmp-trail",
-  "cmp-impact", "cmp-petals", "cmp-petals2", "cmp-dizzy", "cmp-crumbs", "cmp-coin", "cmp-glint", "cmp-card", "cmp-flame", "cmp-poof"];
+  "cmp-impact", "cmp-petals", "cmp-petals2", "cmp-dizzy", "cmp-crumbs", "cmp-glint", "cmp-card", "cmp-poof", "cmp-wisp", "cmp-cloud", "cmp-flare"];
 const pieces = (kind: string, els: El[]): El[] => els.flatMap((el) =>
   (PIECES.some((c) => el.classes.includes(c)) && styled(el, rootOf(kind, "react")).anim ? [el] : pieces(kind, el.kids)));
 

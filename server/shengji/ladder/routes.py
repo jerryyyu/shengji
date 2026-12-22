@@ -415,8 +415,7 @@ async def rotate_key(bot_id: str, request: Request) -> dict[str, object]:
 def _placement(store: LadderStore, bot_id: str, house: Sequence[str] = ()) -> dict[str, Any]:
     # The published rank changes only on a fit. A builder can see a
     # finished game's progress immediately, even before the first fit.
-    board = ratings.leaderboard(store, house)
-    entry = next((row for row in board["bots"] if row["id"] == bot_id), None)
+    entry = ratings.standing(store, bot_id, house)
     rounds, partners = store.rated_exposure(bot_id)
     pinned = bot_id in ratings.ANCHORS
     needed = {"rounds": 0 if pinned else max(0, ratings.PROVISIONAL_ROUNDS - rounds),
@@ -437,7 +436,8 @@ async def me(request: Request) -> dict[str, object]:
     placement = await ladder.db(partial(_placement, ladder.store, bot.id, _house_ids(ladder)))
     return {"bot": _bot_json(bot),
             **{k: placement[k] for k in ("page_url", "rank", "rounds", "partners", "placement_needed", "placement_target")},
-            "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused or until is not None},
+            "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused or until is not None,
+                      "position": ladder.mm.position(bot.id) if until is None else None},
             "games": [t.game_id for t, _ in ladder.mm.seated(bot.id)],
             "strikes_24h": strikes, "forfeits_24h": forfeits, "forfeit_cooldown_until": until}
 
@@ -513,6 +513,8 @@ async def active_games(request: Request) -> dict[str, object]:
     bot = await ladder.bot(request, heartbeat=True)
     if ladder.mm.paused:
         raise ApiError(503, "ladder_paused", "the ladder is paused")
+    if ladder.mm.awaiting_recovery(bot.id):
+        raise ApiError(503, "ladder_paused", "your game is awaiting server recovery")
     ladder.limit(ladder.limits.active, bot.id)
     games = []
     for table, seat in ladder.mm.seated(bot.id):
@@ -559,7 +561,8 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
         if row is None or row.status != "finished":
             raise ApiError(404, "not_found", "no replayable finished game with that id")
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
-        return {"players": names, "rounds": round_listing(row, ladder.store.rounds(game_id))}
+        gone = [names[seat] for seat in (row.result or {}).get("forfeited", [])]
+        return {"players": names, "rounds": round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone}
 
     return await ladder.db(listing)
 
@@ -635,6 +638,23 @@ async def ban(bot_id: str, request: Request) -> dict[str, object]:
     except KeyError as exc:
         raise ApiError(404, "not_found", "no remote bot with that id") from exc
     return {"banned": True, "voided": count}
+
+
+@router.post("/admin/bots/{bot_id}/hidden")
+async def hide(bot_id: str, request: Request) -> dict[str, object]:
+    """Take a remote bot off the board, or put it back. Not a ban: it plays
+    on, and its page, replays and every rating stay."""
+    ladder = _svc()
+    ladder.admin(request)
+    body = await _body(request)
+    hidden = body.get("hidden") if isinstance(body, dict) else None
+    if not isinstance(hidden, bool):
+        raise ApiError(400, "bad_request", "hidden must be true or false")
+    try:
+        await ladder.db(partial(ladder.store.set_hidden, bot_id, hidden=hidden))
+    except KeyError as exc:
+        raise ApiError(404, "not_found", "no remote bot with that id") from exc
+    return {"hidden": hidden}
 
 
 @router.post("/admin/pause")

@@ -19,14 +19,14 @@ def test_the_default_look_and_what_parses(accounts_on):
     assert a.DEFAULT_LOOK == "tractor/red"
     assert a.parse_look("tractor/red") == ("tractor", "red")
     assert a.parse_look("tractor/green") == ("tractor", "green")
-    for bad in ("tractor/mauve", "goat/mauve", "dragon/jade", "tractor", "", None, 3, "tractor/red/x"):
+    for bad in ("tractor/mauve", "goat/mauve", "dragon/moon", "tractor", "", None, 3, "tractor/red/x"):
         assert a.parse_look(bad) is None
     assert a.look_id(None) == "tractor/red"
     assert a.look_id({"look_companion": None, "look_colour": None}) == "tractor/red"
     # a row that chose nothing shows the free look it will be given
     assert a.look_id({"id": 5, "look_companion": None, "look_colour": None}) == a.first_look(5)
     # a stored look no longer offered falls back to the default
-    assert a.look_id({"look_companion": "dragon", "look_colour": "jade"}) == "tractor/red"
+    assert a.look_id({"look_companion": "dragon", "look_colour": "moon"}) == "tractor/red"
     assert a.account_look(None) == "tractor/red"
 
 
@@ -37,7 +37,7 @@ def test_a_new_account_has_its_first_look_and_put_persists_it(accounts_on, keypa
     session = {"cookie": cookie}
     assert client.get("/api/me", headers=session).json()["look"] == accounts_on.first_look(1)
     assert client.put("/api/me/look", json={"look": "tractor/red"}).status_code == 401
-    assert client.put("/api/me/look", json={"look": "dragon/jade"}, headers=session).status_code == 400
+    assert client.put("/api/me/look", json={"look": "dragon/moon"}, headers=session).status_code == 400
     resp = client.put("/api/me/look", json={"look": "tractor/red"}, headers=session)
     assert resp.status_code == 200 and resp.json()["look"] == "tractor/red"
     row = accounts_on.STORE.user(1)
@@ -150,7 +150,7 @@ def test_the_web_client_draws_the_same_default(accounts_on):
         table = re.search(rf"^export const {kind.upper()}_COLOURS = \{{\n(.*?)^\}} as const", store, re.M | re.S)
         assert tuple(re.findall(r"^  ([a-z]+): \{", table.group(1), re.M)) == accounts_on.LOOKS[kind]
     # the store's characters on sale: the same colours and the same App Store product
-    for kind in ("lamb", "panda", "cat", "lion"):
+    for kind in accounts_on.COMPANION_PRODUCTS:
         table = re.search(rf"^export const {kind.upper()}_COLOURS = \{{\n(.*?)^\}} as const", store, re.M | re.S)
         assert tuple(re.findall(r"^  ([a-z]+): \{", table.group(1), re.M)) == accounts_on.LOOKS[kind]
     characters = (Path(__file__).resolve().parents[2] / "web" / "src" / "companion" / "characters.ts").read_text()

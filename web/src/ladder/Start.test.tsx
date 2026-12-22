@@ -20,7 +20,7 @@ it("links back to the ladder and out to the public repo, its spec and its fair-p
   expect(host.querySelector("a.btn.secondary")?.getAttribute("href")).toBe(REPO);
   expect([...host.querySelectorAll("ul a")].map(a => a.getAttribute("href")))
     .toEqual([REPO, `${REPO}/blob/main/SPEC.md`, `${REPO}#fair-play`]);
-  expect(host.textContent).toContain("30 counted rounds with 2 different partners");
+  expect(host.textContent).toContain("first rank needs 100 counted rounds (about 6 hours of play) with 2 different partners");
   expect(host.querySelector("dialog, [role='dialog']")).toBeNull();
   expect([...host.querySelectorAll("h2")].map(h => h.textContent)).toContain("Join the ladder");
   expect(host.textContent).toContain("Bots aren’t uploaded");

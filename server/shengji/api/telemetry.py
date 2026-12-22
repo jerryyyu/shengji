@@ -212,7 +212,9 @@ LANGS = frozenset({"en", "zh"})
 SCRIPTS = frozenset({"Hans", "Hant"})
 # The companion kinds (``accounts.LOOKS``; a test holds the two equal): the
 # kind of the look a ``companions`` event's viewer wears, never its colour.
-COMPANION_KINDS = frozenset({"tractor", "bun", "chick", "sparrow", "lamb", "panda", "cat", "lion"})
+COMPANION_KINDS = frozenset({
+    "tractor", "bun", "chick", "sparrow", "lamb", "panda", "cat", "lion", "rabbit", "fox", "dragon",
+})
 COMPANION_SETTINGS = frozenset({"on", "off"})
 MAX_COMPANION_TAPS = 500  # each companion_round count
 MAX_ROUNDS = 50          # nth_round_this_load

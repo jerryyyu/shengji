@@ -3,7 +3,8 @@
 import json
 import logging
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from . import moderation
 
@@ -13,12 +14,12 @@ NONE: tuple[int, frozenset[str]] = (0, frozenset())
 
 
 def forfeit_round(conn: sqlite3.Connection, gid: str, seats: list[int]) -> int | None:
-    """First excluded round, or None if a strike cannot be verified."""
+    """First excluded round, or None if a strike cannot be verified. The game
+    may have ended in the middle of it, so it need not be a recorded round."""
     stop: int | None = None
     for seat in seats:
         hit = conn.execute("""
             SELECT a.round_no FROM ladder_actions a
-            JOIN ladder_rounds r ON r.game_id = a.game_id AND r.round_no = a.round_no
             WHERE a.game_id = ? AND a.seat = ? AND a.rev = (
                 SELECT max(rev) FROM ladder_strikes WHERE game_id = ? AND seat = ?
             )
@@ -33,8 +34,15 @@ def forfeit_round(conn: sqlite3.Connection, gid: str, seats: list[int]) -> int |
 def _running(conn: sqlite3.Connection) -> Games:
     """The running games, each cut at the round a seat struck out in, as it
     will be once finished. A seat is known to have struck out from its first
-    move autoplayed for a forfeit (``auto`` 3, table.AUTO_FORFEIT)."""
-    for g in conn.execute("SELECT id, seats_json FROM ladder_games WHERE status = 'active'").fetchall():
+    move autoplayed for a forfeit (``auto`` 3, table.AUTO_FORFEIT). A house
+    substitution (``auto`` 4, table.AUTO_HOUSE) excludes the entire game,
+    including rounds before the substitution and mid-deal refusals."""
+    for g in conn.execute("""
+        SELECT g.id, g.seats_json FROM ladder_games g
+        WHERE g.status = 'active' AND NOT EXISTS (
+            SELECT 1 FROM ladder_actions a WHERE a.game_id = g.id AND a.auto = 4
+        )
+    """):
         stop = conn.execute("""
             SELECT min(a.round_no)
             FROM (SELECT seat, max(rev) AS rev FROM ladder_strikes WHERE game_id = ? GROUP BY seat) s
@@ -42,6 +50,45 @@ def _running(conn: sqlite3.Connection) -> Games:
             WHERE EXISTS (SELECT 1 FROM ladder_actions f WHERE f.game_id = a.game_id AND f.seat = s.seat AND f.auto = 3)
         """, (g["id"], g["id"])).fetchone()[0]
         yield g["id"], json.loads(g["seats_json"]), stop
+
+
+def finished_result(row: sqlite3.Row) -> dict[str, Any] | None:
+    """Use the same forfeit seats for refits, placement and queue admission."""
+    try:
+        result = json.loads(row["result_json"] if row["result_json"] is not None else "{}")
+    except (ValueError, RecursionError):
+        result = None
+    if isinstance(result, dict):
+        seats = result.get("forfeited", [])
+        if (isinstance(seats, list) and len(seats) <= 4
+                and all(type(seat) is int and 0 <= seat < 4 for seat in seats)
+                and len(set(seats)) == len(seats)):
+            return result
+    logging.getLogger(__name__).warning("skipping invalid ladder result game=%s", row["id"])
+    return None
+
+
+def rated_games(conn: sqlite3.Connection, bot_id: str | None = None) -> Games:
+    """A forfeited seat takes no further strikes. Its last strike identifies
+    the boundary even when the last action of a round triggered it."""
+    games = conn.execute("""
+        SELECT id, seats_json, result_json FROM ladder_games
+        WHERE status = 'finished' AND rated = 1
+          AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?))
+        ORDER BY id
+    """, (bot_id, bot_id))
+    for game in games:
+        gid = game["id"]
+        seats = json.loads(game["seats_json"])
+        stop: int | None = None
+        result = finished_result(game)
+        if result is None:
+            continue
+        if result.get("forfeited"):
+            stop = forfeit_round(conn, gid, result["forfeited"])
+            if stop is None:
+                continue
+        yield gid, seats, stop
 
 
 def count(conn: sqlite3.Connection, gid: str, stop: int | None) -> int:
@@ -72,13 +119,13 @@ class Live:
         # (finished rated games, moderation generation) and what they add up to
         self._finished: tuple[tuple[int, int], Tally] | None = None
 
-    def read(self, conn: sqlite3.Connection, rated: Callable[[sqlite3.Connection], Games]) -> dict[str, tuple[int, int]]:
+    def read(self, conn: sqlite3.Connection) -> dict[str, tuple[int, int]]:
         conn.execute("BEGIN")      # one snapshot: a game is finished or running, never both or neither
         games = conn.execute("SELECT count(*) FROM ladder_games WHERE status = 'finished' AND rated = 1").fetchone()[0]
         key = (int(games), moderation.generation(conn))
         finished = self._finished
         if finished is None or finished[0] != key:
-            finished = self._finished = (key, tally(conn, rated(conn)))
+            finished = self._finished = (key, tally(conn, rated_games(conn)))
         running = tally(conn, _running(conn))
         out: dict[str, tuple[int, int]] = {}
         for bot in finished[1].keys() | running.keys():

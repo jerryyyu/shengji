@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useT, useLocale, type MessageKey } from "../i18n";
 
+import { ladderDisabled } from "./disabled";
 import SiteFrame from "./SiteFrame";
 
 interface Standing {
@@ -22,6 +23,7 @@ interface Game {
   ended_at: number;
   rated: boolean;
   rated_rounds?: number;
+  house_fallbacks?: number;
 }
 interface Data {
   bots: Standing[];
@@ -51,7 +53,7 @@ interface Profile {
 async function readBoard(signal: AbortSignal, id?: string): Promise<Data | Profile | null> {
   if (id) {
     const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}`, { signal });
-    if (response.status === 503) return null;
+    if (await ladderDisabled(response)) return null;
     if (!response.ok) throw new Error("profile unavailable");
     const result: Profile = await response.json();
     if (result.bot.id !== id) throw new Error("wrong profile");
@@ -59,7 +61,7 @@ async function readBoard(signal: AbortSignal, id?: string): Promise<Data | Profi
   }
   const [board, recent] = await Promise.all(["leaderboard", "games/recent"]
     .map(path => fetch("/api/ladder/" + path, { signal })));
-  if (board.status === 503 || recent.status === 503) return null;
+  if (await ladderDisabled(board) || await ladderDisabled(recent)) return null;
   if (!board.ok || !recent.ok) throw new Error("ladder unavailable");
   const { bots, fit } = await board.json();
   const { games } = await recent.json();
@@ -99,7 +101,7 @@ function Standings({ bots }: { bots: Standing[] }) {
     <tbody>{bots.map(bot => <tr key={bot.id}>
       <td><Rank bot={bot} /></td>
       <th scope="row">
-        <span className="bot-name">
+        <span className={houseNote(bot.id) ? "bot-name house" : "bot-name"}>
           <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
           {bot.provisional && <span className="lb-new">{t("watch.newBot")}</span>}
         </span>
@@ -128,7 +130,9 @@ function Replays({ games }: { games: Game[] }) {
             {" · "}{game.rated_rounds === undefined
               ? t("me.games.rounds", { n: game.rounds })
               : t("watch.ratedRounds", { n: game.rated_rounds })}
-            {!game.rated && <>{" · "}<span className="excluded">{t("watch.excluded")}</span></>}
+            {!game.rated && <>{" · "}<span className="excluded">
+              {game.house_fallbacks ? t("watch.houseFallback") : t("watch.excluded")}
+            </span></>}
           </small>
         </span>
         <span className="grp-value chev" />
@@ -237,7 +241,7 @@ export default function Board({ botId }: { botId?: string }) {
     <div className="ladder-cols">
       <div>
         <Standings bots={data.bots} />
-        {data.fit && <p className="ladder-note">{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
+        {data.fit && <p className="ladder-note">{t("watch.rankedBy")} {t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
       </div>
       <div className="rail"><Replays games={data.games} /></div>
     </div>

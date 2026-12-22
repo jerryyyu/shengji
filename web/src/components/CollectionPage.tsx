@@ -1,12 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "../auth";
 import { appStoreUrl } from "../appStore";
-import { COMPANIONS, COMPANION_KINDS, COMPANION_PRODUCTS, FREE_KINDS, lookCatalogue, lookId, parseLook, yoursOrder } from "../companion/look";
+import { COMPANIONS, COMPANION_KINDS, COMPANION_PRODUCTS, FREE_KINDS, isKind, lookCatalogue, lookId, parseLook, yoursOrder } from "../companion/look";
 import type { Colour, CompanionKind, LookEntry } from "../companion/look";
-import type { DrawnColour, DrawnKind } from "../companion/kinds";
 import { Companion } from "../companion/Companion";
-import { SOON, soonColour } from "../companion/characters";
-import type { SoonKind } from "../companion/characters";
 import { ownLook } from "../companion/own";
 import { lookAccount, markLooksSeen, markSeen, newLooks } from "../companion/seen";
 import { equip, intend, refreshAccount } from "../companion/writes";
@@ -26,23 +23,18 @@ import { BuyFoot, RestoreRow } from "./StoreFoot";
 import { materialOf } from "../companion/flair";
 import "../companion/collection.css";
 
-type Selected = CompanionKind | SoonKind;
-const isSoon = (k: Selected | null): k is SoonKind => (SOON as readonly string[]).includes(k ?? "");
-const isSelectable = (k: string | null): k is Selected =>
-  k !== null && (Object.prototype.hasOwnProperty.call(COMPANIONS, k) || (SOON as readonly string[]).includes(k));
-
 /** How long a smooth scroll back to the stage may take before it is finished at once. */
 const SCROLL_UP_MS = 700;
 
 /** One character's tile in the grid: its figure standing still on felt
  *  (only the stage's figure moves at rest, so a page left open draws no
- *  frames), its name, and in More companions its price or Soon. A tap hops
+ *  frames), its name, and in More companions its price. A tap hops
  *  the tile's figure once. A ring marks the one selected
  *  into the stage, the tick the one in use,
  *  and "New" one with a colour newly unlocked and not yet seen; a tile just
  *  bought rises into Yours (`arrive`). */
 function Tile({ kind, colour, label, sub, gold, dim, worn, isNew, selected, arrive, onOpen, onArrived }: {
-  kind: DrawnKind; colour: DrawnColour; label: string; sub?: string; gold?: boolean; dim?: boolean;
+  kind: CompanionKind; colour: Colour; label: string; sub?: string; gold?: boolean; dim?: boolean;
   worn?: boolean; isNew?: boolean; selected?: boolean; arrive?: boolean; onOpen: () => void; onArrived?: () => void;
 }) {
   const t = useT();
@@ -67,10 +59,10 @@ function Tile({ kind, colour, label, sub, gold, dim, worn, isNew, selected, arri
  *  one in use until a tile is tapped) live on felt: its moves cycle by
  *  themselves and a tap plays its special. Under it, its colours, Try on your
  *  table, the one status line and the one button (Use, In use, the unlock
- *  line, Buy, Sign in to buy, or Soon); then the
+ *  line, Buy, or Sign in to buy); then the
  *  grid. Yours: the free companions and the ones bought, a tick on the one in
  *  use, the one in use first and the rest by last use (`yoursOrder`). Where the store can sell (`useShop`), More companions: the store's
- *  characters with StoreKit's price, or Soon, and Restore purchases as the
+ *  characters with StoreKit's price, and Restore purchases as the
  *  last row. Everywhere else (an account the store is off for, a guest, the
  *  website, the China mainland storefront), Coming soon: the store's
  *  characters not owned, muted, with no price and no button; selected, the
@@ -97,7 +89,7 @@ export default function CollectionPage() {
   const shop = useShop();
   const worn = parseLook(inUse);
   // the character the player picked; null follows the one in use
-  const [picked, setPicked] = useState<Selected | null>(null);
+  const [picked, setPicked] = useState<CompanionKind | null>(null);
   const [shown, setShown] = useState<string>(inUse);
   const [arrived, setArrived] = useState<CompanionKind | null>(null);
   // Buy's answer belongs to the product it was for, Restore's to its row:
@@ -128,18 +120,17 @@ export default function CollectionPage() {
   // a tile and the stage, with no price and no button.
   // A store character StoreKit did not price is not sold here either.
   const comingSoon = !shop.shown && shop.settled;
-  const unpriced = (k: Selected): boolean =>
-    shop.shown && !isSoon(k) && !!COMPANION_PRODUCTS[k] && !owns(k) && !shop.prices[COMPANION_PRODUCTS[k]!];
-  const previewed = (k: Selected): boolean =>
-    (comingSoon && (isSoon(k) || (!!COMPANION_PRODUCTS[k] && !owns(k)))) || unpriced(k);
-  const available = (k: Selected): boolean => {
-    if (previewed(k)) return true;
-    if (isSoon(k)) return shop.shown;
-    if (entriesOf(k).length === 0) return false;
-    return !COMPANION_PRODUCTS[k] || owns(k) || shop.shown;
+  const unpriced = (k: CompanionKind): boolean => {
+    const product = COMPANION_PRODUCTS[k];
+    return shop.shown && !!product && !owns(k) && !shop.prices[product];
   };
-  const selected: Selected = picked !== null && available(picked) ? picked : worn.kind;
-  const kindShown = isSoon(selected) || previewed(selected) ? null : selected;
+  const previewed = (k: CompanionKind): boolean =>
+    (comingSoon && !!COMPANION_PRODUCTS[k] && !owns(k)) || unpriced(k);
+  const available = (k: CompanionKind): boolean =>
+    previewed(k) || (entriesOf(k).length > 0 && (owns(k) || shop.shown));
+  const selected = picked !== null && available(picked) ? picked : worn.kind;
+  const selectedPreview = previewed(selected);
+  const kindShown = selectedPreview ? null : selected;
 
   // The colour shown on the stage. Selecting a character shows its first new
   // colour, else the one in use or its first. Until the player taps a colour
@@ -206,10 +197,10 @@ export default function CollectionPage() {
   };
 
   // Select a character into the stage, in place.
-  const choose = (k: Selected) => {
+  const choose = (k: CompanionKind) => {
     setBought(null);
     setPicked(k);
-    if (!isSoon(k) && !previewed(k)) {
+    if (!previewed(k)) {
       const list = entriesOf(k);
       const id = fresh.find((f) => parseLook(f).kind === k && list.some((e) => e.id === f && e.unlocked))
         ?? (worn.kind === k ? inUse : `${k}/${COMPANIONS[k][0]}`);
@@ -261,7 +252,7 @@ export default function CollectionPage() {
       el.removeEventListener("wheel", touch);
     };
   }, [scrollUp, scroller]);
-  const select = (k: Selected) => {
+  const select = (k: CompanionKind) => {
     telemetry.tap("collection_tile");
     if (k !== selected) setSwaps((n) => n + 1);
     setTaps((n) => n + 1);
@@ -274,9 +265,9 @@ export default function CollectionPage() {
   // store character, the address waits; one this viewer may not see puts
   // the one in use back on the stage.
   const item = useCollectionItem();
-  const linked = isSelectable(item) ? item : null;
+  const linked = isKind(item) ? item : null;
   const waiting = linked !== null
-    && (account.status === "loading" || (!shop.settled && (isSoon(linked) || !!COMPANION_PRODUCTS[linked])));
+    && (account.status === "loading" || (!shop.settled && !!COMPANION_PRODUCTS[linked]));
   useEffect(() => {
     if (item === null || waiting) return;
     if (linked !== null && available(linked)) choose(linked);
@@ -296,7 +287,7 @@ export default function CollectionPage() {
 
   // a purchase received while the server was out of reach is said from its
   // delivery, which outlasts a tile change; one that needs a sign-in opens it
-  const selectedProduct = isSoon(selected) || previewed(selected) ? undefined : COMPANION_PRODUCTS[selected];
+  const selectedProduct = selectedPreview ? undefined : COMPANION_PRODUCTS[selected];
   const delivery = useDelivery(selectedProduct);
   useEffect(() => {
     if (selectedProduct && delivery?.state === "refused" && refusalMessage(delivery.err, "buy") === null) {
@@ -307,24 +298,13 @@ export default function CollectionPage() {
 
   // the stage's view lasts the visit, whichever character is selected; only a character's own stage (its chips) takes it
   const [view, setView] = useStageView();
-  const switchable = !previewed(selected) && !isSoon(selected);
   let stage;
-  if (previewed(selected)) {
-    const colour = isSoon(selected) ? soonColour(selected) : COMPANIONS[selected][0];
+  if (selectedPreview) {
+    const colour = COMPANIONS[selected][0];
     stage = (
       <div className="char-page">
         <Stage key={selected} kind={selected} colour={colour} size={stageSize(phone, short)} label={kindName(t, selected)} arrives={taps} />
         <p className="coll-status" role="status">{t("home.comingSoon")}</p>
-      </div>
-    );
-  } else if (isSoon(selected)) {
-    stage = (
-      <div className="char-page">
-        <Stage key={selected} kind={selected} colour={soonColour(selected)} size={stageSize(phone, short)} label={kindName(t, selected)} arrives={taps} />
-        <p className="coll-status" role="status">{kindName(t, selected)}</p>
-        <div className="coll-use-row">
-          <button type="button" className="btn big coll-use done" disabled>{t("home.soon")}</button>
-        </div>
       </div>
     );
   } else {
@@ -348,7 +328,7 @@ export default function CollectionPage() {
   const yours = yoursOrder(COMPANION_KINDS.filter((k) => (FREE_KINDS as readonly string[]).includes(k) || owns(k)),
                            worn.kind, user?.recent_looks);
   const forSale = COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k) && entriesOf(k).length > 0 && !unpriced(k));
-  const soon: Selected[] = comingSoon ? [...COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k)), ...SOON]
+  const soon = comingSoon ? COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k))
     : COMPANION_KINDS.filter(unpriced);
   const getApp = !isNative() && user === null;
 
@@ -357,7 +337,7 @@ export default function CollectionPage() {
                    onRefresh={() => { reloadShopPrices(); return refreshAccount(); }}>
       {/* the Stage · Table switch rides over the stage, outside the stage each tile swaps in, so it stays put */}
       <div className="coll-stage-host">
-        {switchable ? <ViewSwitch view={view} onView={setView} /> : null}
+        {!selectedPreview ? <ViewSwitch view={view} onView={setView} /> : null}
         <div key={selected} className={swaps > 0 ? "coll-swap" : undefined}>{stage}</div>
       </div>
       <h2 className="coll-section">{t("home.yours")}</h2>
@@ -372,23 +352,19 @@ export default function CollectionPage() {
           <h2 className="coll-section">{t("home.comingSoon")}</h2>
           <div className="coll-grid coll-soon">
             {soon.map((k) => (
-              <Tile key={k} kind={k} colour={isSoon(k) ? soonColour(k) : COMPANIONS[k][0]} label={kindName(t, k)} dim
+              <Tile key={k} kind={k} colour={COMPANIONS[k][0]} label={kindName(t, k)} dim
                     selected={selected === k} onOpen={() => select(k)} />
             ))}
           </div>
         </>
       ) : null}
-      {shop.shown ? (
+      {shop.shown && forSale.length > 0 ? (
         <>
           <h2 className="coll-section">{t("home.moreCompanions")}</h2>
           <div className="coll-grid coll-more">
             {forSale.map((k) => (
               <Tile key={k} kind={k} colour={COMPANIONS[k][0]} label={kindName(t, k)} selected={selected === k}
                     sub={shop.prices[COMPANION_PRODUCTS[k]!] ?? ""} gold onOpen={() => select(k)} />
-            ))}
-            {SOON.map((k) => (
-              <Tile key={k} kind={k} colour={soonColour(k)} label={kindName(t, k)} sub={t("home.soon")} dim
-                    selected={selected === k} onOpen={() => select(k)} />
             ))}
           </div>
         </>

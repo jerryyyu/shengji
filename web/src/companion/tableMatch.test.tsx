@@ -11,13 +11,11 @@ import { Companion } from "./Companion";
 import type { Pose } from "./Companion";
 import { DRAWINGS } from "./kinds";
 import type { DrawnColour, DrawnKind } from "./kinds";
-import { SOON, SOON_COLOURS } from "./characters";
 import { COMPANIONS } from "./look";
 import { LAMB_COLOURS, CAT_COLOURS } from "./storePalette";
 
 const ALL: [DrawnKind, string][] = [
   ...(Object.keys(COMPANIONS) as (keyof typeof COMPANIONS)[]).flatMap((k) => COMPANIONS[k].map((c) => [k, c] as [DrawnKind, string])),
-  ...SOON.flatMap((k) => Object.keys(SOON_COLOURS[k]).map((c) => [k, c] as [DrawnKind, string])),
 ];
 const POSES: Pose[] = ["idle", "hop", "cheer", "sleep", "react"];
 /** The marks the team's neckwear had, and (at rest, where no confetti flies) its paints. */

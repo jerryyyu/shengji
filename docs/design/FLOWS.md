@@ -750,8 +750,8 @@ keeps the table on screen.
   with their names and a tick on the one in use, ordered by last use (Jerry 2026-11-27: "for yours, can we order by
   last used?"): the one in use first, then the others by when one of their looks was last put in use (the server
   keeps it per look, `/api/me` `recent_looks`), then those never used in Collection order; then, where the store can sell, **More companions**, the store's
-  characters with StoreKit's own price or Soon for one not launched, and Restore purchases as the last, text, row;
-  where it cannot, **Coming soon** (即将推出 / 即將推出; Jerry 2026-11-27: "show coming soon section? even if we dont
+  unowned characters with StoreKit's own price. When all are owned, the empty group disappears. Restore purchases stays last.
+  Where it cannot, **Coming soon** (即将推出 / 即將推出; Jerry 2026-11-27: "show coming soon section? even if we dont
   say shop or have a price"), the store's characters not owned as muted tiles with no price, no Buy and no store
   wording, a selected one live on the stage (its moves cycle, a tap plays its special) with the one status line
   Coming soon and no button, no colours and no move chips. Two tiles across on a phone, three or four on a wide layout. A tap on a tile selects it into the stage in place:
@@ -782,8 +782,7 @@ keeps the table on screen.
   button puts it in use: Use, In use (inert), for a locked Tractor colour Use (inert, one size) with what unlocks
   it on the stage's status line ("Win 25 ranked rounds to unlock · 3 of 25", "Win a ranked round to unlock"), for
   a guest Sign in to use, which opens the
-  identity sheet, and for a store character not owned Buy with StoreKit's price (Soon, inert, for one not
-  launched). A tick marks the companion and the colour in use. A guest sees no counts.
+  identity sheet, and for a store character not owned Buy with StoreKit's price. An unpriced character stays in Coming soon until pricing arrives. A tick marks the companion and the colour in use. A guest sees no counts.
 - **The store** (store plumbing, behind `features.store`: the Collection allowlist plus `STORE_ENABLED=1`, or
   for testing purchases before launch, the accounts listed in the `STORE_ACCOUNTS` secret):
   More companions and Restore purchases show only in an app build with the StoreKit plugin, to an account the
@@ -805,11 +804,8 @@ keeps the table on screen.
   Spring Lamb 小羊 (the horn butt: it crouches and backs off, charges and butts head-down in one big star, its spring petals fanning out ahead of its horns, and bounces back, 1.5 s) and the Baby Panda 熊猫宝宝 / 熊貓寶寶
   (the bamboo bite), the Lucky Cat 招财猫 / 招財貓 (beckons
   and holds a big card up over its head that turns to a suit in a flash, a new suit each time and the joker about one
-  time in twelve) and the Dancing Lion 醒狮 / 醒獅 (its dance costume appears only for the dance), the Cat and the Lion
-  on sale from 1.0.4 for Chinese New Year (Jerry 2026-12-02); coming, shown as Soon tiles and, selected, on the stage in
-  their idle art with no look id, so they cannot be put in use or bought, the Jade Rabbit 玉兔 (breaks a mooncake and
-  holds half out), the Fortune Fox 福狐 (tosses its red envelope overhead; three big coins burst out) and the Little
-  Dragon 小龙 / 小龍 (flies a loop and breathes fire). Jerry 2026-11-27 approved reworking the five that were faint or painted outside a special's room
+  time in twelve) and the Dancing Lion 醒狮 / 醒獅 (its dance costume appears only for the dance). In 1.0.6 the Jade Rabbit 玉兔 shares a mooncake and keeps Lotus pink as its fourth colour,
+  the Fortune Fox 福狐 tosses a maple leaf to light Foxfire 狐火, and the Little Dragon 小龙 / 小龍 loops above a cloud for Pearl chase 戏珠 / 戲珠. Jerry 2026-11-27 approved reworking the five that were faint or painted outside a special's room
   at the table: all seven now paint inside it, and the Lion's dance runs 2.5 s. The stage plays each reaction to its end. At the
   table they are drawn as the free companions are: still drawings on their team's pads that walk, hop, cheer and
   grow.
@@ -818,7 +814,7 @@ keeps the table on screen.
   then "yea for TFT- we can apply to free companions too"; "The new premium animations are good - can we ship it").
   **Every companion**, free or bought, has its own gait at the one walking pace (the Tractor rolls, the Bun squishes,
   the Chick takes quick little steps, the Sparrow flutter-hops, the Lamb prances, the Panda waddles, the Cat prowls, the
-  Lion dance-steps: a whole number of
+  Lion dance-steps, the Rabbit bounds, the Fox trots and the Dragon floats. Each uses a whole number of
   steps fitted to the walk, so the pace never changes; a quick step aside keeps the plain hop), a habit of its own as
   one of its fidgets (an engine rumble, a deep breath, a peck, a head tilt, a wool shake, a slow rock, a beckoning nod,
   a mane toss; the sway where
@@ -832,14 +828,14 @@ keeps the table on screen.
   already has. **A store character** adds its material on top, and nothing else changes for it: the turn, the watch,
   the droop, the step aside and the pace are the same for everyone, so a bought figure tells nobody more about the
   game. Its pieces are its own (the Lamb's blossom petals, the Panda's bamboo leaves, the Cat's gold-edged playing cards, one
-  pip each through the four suits, the Lion's embroidered balls 绣球 with their two ribbons, each colour's own tints), and no
+  pip each through the four suits, the Lion's embroidered balls 绣球 with their two ribbons, the Rabbit's osmanthus, the Fox's maple leaves and the Dragon's clouds, each in its own tints), and no
   two store characters share a mark or a cue: a **trail** of two or three pieces as each hop lands (one for another
   seat's figure), behind it only (Jerry 2026-11-27: "For walking trail, the particles shouldn't be in front": every
   piece starts and lands behind the figure's middle along the way it walks, and the trail is drawn on a layer under
   the figures), part gold from team level 6, where the figures stop growing; an **idle cue** every 5 to 8 s at rest
   (a gold glint on the Lamb's horn, an ink ripple under the Panda, a card flicked up off the Cat's beckoning paw that turns over and glints, the
   Lion's mane ring pulsing twice behind its head, on the drum's two beats); a **burst** with its mark as a big play's jump
-  leaves the ground (a turning blossom ring, a double ink ripple, a hand of five cards fanning open over the Cat's head with the joker in the middle, a double pulse of the Lion's scalloped mane ring) and one piece falling beside it when the big trick
+  leaves the ground (a turning blossom ring, a double ink ripple, a hand of five cards fanning open over the Cat's head with the joker in the middle, a double pulse of the Lion's scalloped mane ring, a crescent moon, foxfire or a pearl) and one piece falling beside it when the big trick
   is lost; a **shower** with its special once a won round's sheet has closed; an **entrance** with its way in (petals,
   cards or balls spiral in round it, ink blooms open under it); and a small **accent** on its special (three petals ahead of the
   horn butt, a leaf fleck off the stalk at each bite, a card dealt off the paw at each beckon, a ball kicked up at each

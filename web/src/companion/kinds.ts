@@ -1,8 +1,7 @@
 // Each companion's drawing, in one table: its markup builder, its round
 // portrait, where its sleeping z rises from, how long its signature
 // reaction runs, and its colours' names. `Companion.tsx` and the Collection
-// read only this. The coming store characters are drawn here too, so their
-// tiles and pages show their own art; they have no look id (look.ts).
+// read only this.
 import { BUN_COLOURS, CAT_COLOURS, CHICK_COLOURS, DRAGON_COLOURS, FOX_COLOURS, LAMB_COLOURS, LION_COLOURS,
   PANDA_COLOURS, RABBIT_COLOURS, SPARROW_COLOURS } from "./storePalette";
 import { TRACTOR_COLOURS } from "./palette";
@@ -19,12 +18,10 @@ import { foxMarkup, foxPortraitUrl, FOX_Z } from "./Fox";
 import { lionMarkup, lionPortraitUrl, LION_Z } from "./Lion";
 import { dragonMarkup, dragonPortraitUrl, DRAGON_Z } from "./Dragon";
 import type { CharOpts } from "./rig";
-import type { SoonColourId, SoonKind } from "./characters";
 import type { Colour, CompanionKind } from "./look";
 
-/** Everything drawn: the companions a look can name, and the coming ones. */
-export type DrawnKind = CompanionKind | SoonKind;
-export type DrawnColour = Colour | SoonColourId;
+export type DrawnKind = CompanionKind;
+export type DrawnColour = Colour;
 
 type Name = { en: string; zh: string; hant: string };
 

@@ -73,7 +73,7 @@ describe("looks", () => {
       expect(parseLook(raw)).toEqual({ kind: "tractor", colour: "red" });
     }
     expect(parseLook("lamb/jade")).toEqual({ kind: "lamb", colour: "jade" });
-    for (const raw of [null, undefined, "", "lamb/mauve", "goat/jade", "panda/bamboo", "dragon/jade", "tractor/mauve", "tractor/red/x", 7]) {
+    for (const raw of [null, undefined, "", "lamb/mauve", "goat/jade", "panda/bamboo", "dragon/moon", "rabbit/night", "tractor/mauve", "tractor/red/x", 7]) {
       expect(parseLook(raw)).toEqual({ kind: "tractor", colour: "red" });
     }
   });

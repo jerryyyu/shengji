@@ -26,6 +26,13 @@ LAMB = "com.jerryyu.shengji.companion.lamb"
 PANDA = "com.jerryyu.shengji.companion.panda"
 CAT = "com.jerryyu.shengji.companion.cat"
 LION = "com.jerryyu.shengji.companion.lion"
+RABBIT = "com.jerryyu.shengji.companion.rabbit"
+FOX = "com.jerryyu.shengji.companion.fox"
+DRAGON = "com.jerryyu.shengji.companion.dragon"
+SOLD_COMPANIONS = {
+    "lamb": LAMB, "panda": PANDA, "cat": CAT, "lion": LION,
+    "rabbit": RABBIT, "fox": FOX, "dragon": DRAGON,
+}
 
 
 def _name(cn: str) -> x509.Name:
@@ -229,12 +236,18 @@ def test_a_purchase_unlocks_the_lamb_and_shows_in_me(accounts_on, client, shop, 
 
 
 @pytest.mark.parametrize("kind, product, colours", [
+    ("lamb", LAMB, ("newyear", "jade", "ink", "lacquer")),
+    ("panda", PANDA, ("classic", "russet", "ink", "gilded")),
     ("cat", CAT, ("white", "black", "gold", "calico")),
     ("lion", LION, ("red", "yellow", "black", "green")),
+    ("rabbit", RABBIT, ("moon", "osmanthus", "jade", "lotus")),
+    ("fox", FOX, ("orange", "snow", "silver", "black")),
+    ("dragon", DRAGON, ("red", "jade", "indigo", "lacquer")),
 ])
-def test_the_lucky_cat_and_the_dancing_lion_are_sold_like_the_lamb(accounts_on, client, shop, chain, kind, product,
-                                                                    colours):
+def test_each_sold_companion_unlocks_all_its_colours(accounts_on, client, shop, chain, kind, product, colours):
     assert accounts_on.COMPANION_PRODUCTS[kind] == product and accounts_on.LOOKS[kind] == colours
+    for colour in colours:
+        assert accounts_on.parse_look(f"{kind}/{colour}") == (kind, colour)
     looks = {e["id"]: e for e in client.get("/api/me", headers=shop).json()["looks"] if e["id"].startswith(f"{kind}/")}
     assert list(looks) == [f"{kind}/{c}" for c in colours]
     assert not any(e["unlocked"] for e in looks.values()) and {e["product"] for e in looks.values()} == {product}
@@ -243,11 +256,14 @@ def test_the_lucky_cat_and_the_dancing_lion_are_sold_like_the_lamb(accounts_on, 
     resp = client.post("/api/store/verify", json={"jws": chain.sign(_txn(productId=product)), "storefront": "USA"},
                        headers=shop)
     assert resp.status_code == 200, resp.text
-    assert resp.json()["products"] == [product]
-    assert all(e["unlocked"] for e in resp.json()["looks"] if e["id"].startswith(f"{kind}/"))
-    assert not any(e["unlocked"] for e in resp.json()["looks"] if e["id"].startswith(("lamb/", "panda/")))
-    resp = client.put("/api/me/look", json={"look": f"{kind}/{colours[3]}"}, headers=shop)
-    assert resp.status_code == 200 and accounts_on.account_look(1) == f"{kind}/{colours[3]}"
+    body = resp.json()
+    assert body["products"] == [product]
+    assert [e["id"] for e in body["looks"] if e["product"] and e["unlocked"]] == list(looks)
+    wanted = f"{kind}/{colours[-1]}"
+    resp = client.put("/api/me/look", json={"look": wanted}, headers=shop)
+    assert resp.status_code == 200 and resp.json()["look"] == wanted
+    assert accounts_on.account_look(1) == wanted
+    assert accounts_on.sold_look(accounts_on.STORE.user(1))
 
 
 def test_the_same_purchase_twice_is_one_entitlement(accounts_on, client, shop, chain):
@@ -321,31 +337,6 @@ def test_store_accounts_turns_the_store_on_for_those_accounts_alone(accounts_on,
     assert accounts_on.store_for(1) is False
 
 
-SOON = {"rabbit": "moon", "fox": "orange", "dragon": "red"}
-
-
-def test_the_coming_characters_can_be_neither_equipped_nor_bought(accounts_on, client, shop, chain):
-    from shengji.api import purchases
-
-    assert not set(SOON) & set(accounts_on.LOOKS)
-    assert not set(SOON) & set(accounts_on.COMPANION_PRODUCTS)
-    looks = client.get("/api/me", headers=shop).json()["looks"]
-    assert not any(e["id"].split("/")[0] in SOON for e in looks)
-    for kind, colour in SOON.items():
-        assert accounts_on.parse_look(f"{kind}/{colour}") is None
-        assert client.put("/api/me/look", json={"look": f"{kind}/{colour}"}, headers=shop).status_code == 400
-        product = f"com.jerryyu.shengji.companion.{kind}"
-        with pytest.raises(purchases.VerificationError, match="unknown_product"):
-            purchases.transaction(purchases.verify_jws(chain.sign(_txn(productId=product))))
-    # and over the wire, one of them
-    resp = client.post("/api/store/verify", json={"jws": chain.sign(_txn(productId="com.jerryyu.shengji.companion.rabbit"))},
-                       headers=shop)
-    assert resp.status_code == 400 and resp.json()["detail"] == "unknown_product"
-    assert client.get("/api/me", headers=shop).json()["products"] == []
-    with accounts_on.STORE._open() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM entitlements").fetchone()[0] == 0
-
-
 def test_the_china_storefront_buys_nothing(accounts_on, client, shop, chain):
     said = client.post("/api/store/verify", json={"jws": chain.sign(_txn()), "storefront": "CHN"},
                        headers=shop)
@@ -360,7 +351,7 @@ def test_the_china_storefront_buys_nothing(accounts_on, client, shop, chain):
 def test_a_guest_and_a_store_off_account_see_no_sold_companion(accounts_on, client, shop, monkeypatch):
     monkeypatch.setenv("STORE_ENABLED", "0")
     looks = client.get("/api/me", headers=shop).json()["looks"]
-    assert not any(e["id"].startswith(("lamb/", "panda/", "cat/", "lion/")) for e in looks)
+    assert not any(e["id"].partition("/")[0] in SOLD_COMPANIONS for e in looks)
     assert accounts_on.store_for(None) is False
 
 
@@ -670,14 +661,19 @@ def test_a_stale_refund_leaves_the_seat_look_alone(accounts_on, client, shop, ch
     assert client.get("/api/me", headers=shop).json()["look"] == "lamb/ink"
 
 
-def test_seats_and_leaderboard_rows_show_only_an_owned_look(accounts_on, client, shop, chain, monkeypatch):
+@pytest.mark.parametrize("look, product", [
+    ("lamb/jade", LAMB), ("rabbit/lotus", RABBIT), ("fox/silver", FOX), ("dragon/indigo", DRAGON),
+])
+def test_seats_and_leaderboard_rows_show_only_an_owned_look(accounts_on, client, shop, chain, monkeypatch, look, product):
     from shengji.api import ratings
 
-    assert client.post("/api/store/verify", json={"jws": chain.sign(_txn())}, headers=shop).status_code == 200
-    assert client.put("/api/me/look", json={"look": "lamb/jade"}, headers=shop).status_code == 200
+    signed = {"jws": chain.sign(_txn(productId=product))}
+    assert client.post("/api/store/verify", json=signed, headers=shop).status_code == 200
+    assert client.put("/api/me/look", json={"look": look}, headers=shop).status_code == 200
     _rounds_at(accounts_on.STORE, 1, [time.time() - 60])
     board = ratings.leaderboard(accounts_on.STORE, "all", 1)
-    assert board["me"]["look"] == "lamb/jade"
+    assert board["me"]["look"] == look
+    assert {r["look"] for r in board["players"]} == {look}
     monkeypatch.setenv("STORE_ENVIRONMENTS", "Production")
     accounts_on.STORE.seen_looks.clear()
     with client.websocket_connect("/ws", headers=shop) as ws:
@@ -754,12 +750,14 @@ def test_a_device_account_sees_the_shop_but_gets_no_token_and_cannot_buy(account
     assert "sign_in_required" not in purchases.PERMANENT_REFUSALS
 
 
-def test_a_transaction_refused_to_a_device_account_is_delivered_after_it_links(accounts_on, client, shop, chain, monkeypatch):
+@pytest.mark.parametrize("product", [LAMB, RABBIT, FOX, DRAGON])
+def test_a_transaction_refused_to_a_device_account_is_delivered_after_it_links(accounts_on, client, shop, chain,
+                                                                              monkeypatch, product):
     store = accounts_on.STORE
     signed_in = shop
     client.cookies.clear()
     device, device_id = _device_session(accounts_on, client, monkeypatch)
-    pending = chain.sign(_txn(originalTransactionId="131", transactionId="131"))
+    pending = chain.sign(_txn(originalTransactionId="131", transactionId="131", productId=product))
     assert client.post("/api/store/verify", json={"jws": pending}, headers=device).json()["detail"] == "sign_in_required"
     # the player signs in with Apple or Google: the device account merges into the signed-in one
     with store._open() as conn:
@@ -769,7 +767,7 @@ def test_a_transaction_refused_to_a_device_account_is_delivered_after_it_links(a
     client.cookies.clear()
     resp = client.post("/api/store/verify", json={"jws": pending}, headers=signed_in)
     assert resp.status_code == 200, resp.text
-    assert client.get("/api/me", headers=signed_in).json()["products"] == [LAMB]
+    assert client.get("/api/me", headers=signed_in).json()["products"] == [product]
 
 
 def test_the_shops_sign_in_entry_point_is_a_known_telemetry_source():
@@ -779,13 +777,8 @@ def test_the_shops_sign_in_entry_point_is_a_known_telemetry_source():
 
 
 # ------------------------------------------------------------ the store's ids
-def test_the_store_characters_are_the_lamb_the_panda_the_cat_and_the_lion_in_the_arts_colours(accounts_on):
-    a = accounts_on
-    assert a.COMPANION_PRODUCTS == {"lamb": LAMB, "panda": PANDA, "cat": CAT, "lion": LION}
-    assert a.LOOKS["lamb"] == ("newyear", "jade", "ink", "lacquer")
-    assert a.LOOKS["panda"] == ("classic", "russet", "ink", "gilded")
-    assert a.LOOKS["cat"] == ("white", "black", "gold", "calico")
-    assert a.LOOKS["lion"] == ("red", "yellow", "black", "green")
+def test_the_store_allowlist_has_each_sold_companion(accounts_on):
+    assert accounts_on.COMPANION_PRODUCTS == SOLD_COMPANIONS
 
 
 def test_an_old_goat_look_or_product_is_refused(accounts_on, client, shop, chain):
@@ -825,7 +818,7 @@ def _entitlement_rows(a) -> int:
 def test_a_comp_account_owns_every_sold_companion_without_an_entitlement(accounts_on, client, shop, monkeypatch):
     a = accounts_on
     monkeypatch.setenv("STORE_COMP_ACCOUNTS", " 7, 1 ,x")
-    every = {LAMB, PANDA, CAT, LION}
+    every = set(SOLD_COMPANIONS.values())
     assert a.comp_products(1) == every and a.comp_products(2) == frozenset()
     assert a.comp_products(None) == frozenset()
     assert a.STORE.owned_products(1) == every
@@ -847,7 +840,8 @@ def test_a_comp_account_that_also_bought_shows_the_purchase_not_a_gift(accounts_
     resp = client.post("/api/store/verify", json={"jws": chain.sign(_txn())}, headers=shop)
     assert resp.status_code == 200 and _entitlement_rows(accounts_on) == 1
     me = resp.json()
-    assert me["gifts"] == sorted({PANDA, CAT, LION}) and set(me["purchased_on"]) == {LAMB}
+    assert me["gifts"] == sorted(set(SOLD_COMPANIONS.values()) - {LAMB})
+    assert set(me["purchased_on"]) == {LAMB}
 
 
 def test_taking_the_id_out_takes_the_gift_away(accounts_on, client, shop, monkeypatch):

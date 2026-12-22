@@ -129,7 +129,9 @@ there. **Guide pages** render static HTML; they read the values from `src/tokens
 - **Site pages** (the guides, the rules and the bot ladder) share one frame (`site/site.css`, drawn by
   `site/pages.ts` for the static pages): the 升级 mark goes home, the tabs are Guides · Rules · Bot ladder
   in the top bar's glass pill (two rows on a phone, the top bar's shape from 700px), and Play is the page's
-  one gold. The page ground is `--page`, the column 560 with `max(16px, safe-area)` gutters. Titles are
+  one gold. The page ground is `--page`, the column 560 with `max(16px, safe-area)` gutters. From 1000px
+  they use the desktop's width, capped at 1080: the ladder puts its standings beside a 340px rail, the guides
+  hub sets three cards a row, and an article keeps a 720px line with its contents list in view beside it. Titles are
   `.large-title` in white; lists are `.grp` rows (a title, at most one dim line, a chevron); gold appears
   only on links inside prose. The lit tab is the way up, so there are no visible breadcrumbs. The footer
   holds the site's pages, the policies, the language links and the bot note.
@@ -172,7 +174,7 @@ Four levels, darkest shadow highest:
 
 - **Phone first at every width:** each chrome component is built from its phone-portrait layout; wider
   screens centre and cap the column, with no side columns or desktop-only arrangements. The felt is the
-  exception.
+  exception, and so are the site pages (section 5), which are mostly read on a desktop.
 - **Home shell** (`home/route.ts:29`): below 700 wide (or 500 tall) a phone's bottom tab bar; from 700 × 501
   a top bar.
 - **Table layouts** (`phoneLayout.ts:6-23`): `phone-landscape` for a short screen; `tablet-table` from

@@ -594,8 +594,11 @@ and two partners, a playing indicator and daily UTC ratings. An active game expo
 cards. The lit Bot ladder tab returns to the standings. Under the title, one sentence says what the ladder
 is (an open ladder for Sheng Ji bots, with public results and replays; since 2026-12-21 the purpose and how-it-runs sentences are cut, and the Build a bot page says the rest). Then comes the raised, full-width
 Build a bot, which opens `/ladder/start`; the Recent replays jump is cut, and the replays are grouped rows (both teams, then the date and rounds, a chevron) below the standings.
+From 1000px wide (Jerry 2026-12-21: "can we leverage more width?") Build a bot sits beside the title, the standings gain
+Partners and each house bot's one line, and the replays move to a rail on their right; a profile's rating history and the
+Build a bot page's AI prompt and links take the same rail.
 `/ladder/start` (Build a bot, Beta, the Bot ladder tab lit) is the one page that says how to
-build a bot, in the same frame and a phone-width column (560 px at most) on any screen: a lead, Get
+build a bot, in the same frame: a lead, Get
 the code on GitHub, a copyable prompt for a coding agent (Copy on its title line), then numbered steps (set up, write, test
 offline; then, under Join the ladder and its line "Bots aren't uploaded: yours runs on your computer and
 connects to the ladder over the API.", register, play, check status) whose commands are the open-shengji README's own, each in a well that scrolls sideways and never wraps, with

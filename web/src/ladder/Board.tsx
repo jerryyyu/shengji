@@ -10,6 +10,7 @@ interface Standing {
   provisional: boolean;
   pinned: boolean;
   rounds: number;
+  partners: number;
   // null: a house bot no rating update has included yet
   rating: number | null;
   ci95: [number, number] | null;
@@ -32,6 +33,8 @@ const HOUSE_NOTES: Record<string, MessageKey> = {
   h_r56: "watch.houseR56", h_standard: "watch.houseStandard",
   h_heuristic: "watch.houseHeuristic", h_random: "watch.houseRandom",
 };
+
+const houseNote = (id: string) => Object.hasOwn(HOUSE_NOTES, id) ? HOUSE_NOTES[id] : undefined;
 
 interface Profile {
   bot: { id: string; name: string };
@@ -76,21 +79,32 @@ function Rating({ bot }: { bot: Standing }) {
     <span className="ci"> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(0)}</span>}</>;
 }
 
+/** A house bot's one line, under its name where the table has the room. */
+function HouseNote({ id }: { id: string }) {
+  const t = useT();
+  const note = houseNote(id);
+  return note ? <small className="wide-only">{t(note)}</small> : null;
+}
+
 function Standings({ bots }: { bots: Standing[] }) {
   const t = useT();
   if (!bots.length) return <p className="ladder-note">{t("watch.noRatings")}</p>;
   return <table className="ladder-table standings">
     <thead><tr>
       <th scope="col">#</th><th scope="col">{t("watch.bot")}</th>
-      <th scope="col">{t("watch.rating")}</th><th scope="col">{t("me.games.roundsHead")}</th>
+      <th scope="col">{t("watch.rating")}</th>
+      <th scope="col" className="wide-only">{t("watch.partners")}</th>
+      <th scope="col">{t("me.games.roundsHead")}</th>
     </tr></thead>
     <tbody>{bots.map(bot => <tr key={bot.id}>
       <td><Rank bot={bot} /></td>
       <th scope="row">
         <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
         {bot.provisional && <span className="lb-new">{t("watch.newBot")}</span>}
+        <HouseNote id={bot.id} />
       </th>
       <td><Rating bot={bot} /></td>
+      <td className="wide-only">{bot.partners}</td>
       <td>{bot.rounds}</td>
     </tr>)}</tbody>
   </table>;
@@ -108,7 +122,7 @@ function Replays({ games }: { games: Game[] }) {
           {" "}{t("me.games.vs")}{" "}
           {t("watch.partnership", { a: game.seats[1].name, b: game.seats[3].name })}
           <small>
-            {new Date(game.ended_at * 1000).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
+            {new Date(game.ended_at * 1000).toLocaleString(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
             {" · "}{game.rated_rounds === undefined
               ? t("me.games.rounds", { n: game.rounds })
               : t("watch.ratedRounds", { n: game.rated_rounds })}
@@ -149,11 +163,32 @@ function Tiles({ standing, rounds }: { standing: Standing; rounds: number }) {
   </div>;
 }
 
-function BotPage({ profile }: { profile: Profile }) {
+/** Daily ratings, newest first, in the rail beside the replays on a desktop. */
+function History({ history }: { history: Profile["history"] }) {
   const t = useT();
   const locale = useLocale();
+  if (!history?.length) return null;
+  return <div className="rail">
+    <h2 className="grp-head">{t("watch.daily")}</h2>
+    <table className="ladder-table history">
+      <thead><tr>
+        <th scope="col">{t("watch.day")}</th>
+        <th scope="col">{t("watch.rating")}</th>
+        <th scope="col">{t("me.games.roundsHead")}</th>
+      </tr></thead>
+      <tbody>{history.slice().reverse().map(point => <tr key={point.at}>
+        <th scope="row">{new Date(point.at * 1000).toLocaleDateString(locale, { timeZone: "UTC" })}</th>
+        <td>{point.rating.toFixed(0)}{point.provisional && <span className="lb-new">{t("watch.newBot")}</span>}</td>
+        <td>{point.rounds}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+function BotPage({ profile }: { profile: Profile }) {
+  const t = useT();
   const { bot, standing, history } = profile;
-  const note = Object.hasOwn(HOUSE_NOTES, bot.id) ? HOUSE_NOTES[bot.id] : undefined;
+  const note = houseNote(bot.id);
   const isNew = !standing || standing.provisional;
   return <>
     <h1 className="large-title ladder-title"><bdi>{bot.name}</bdi>
@@ -163,22 +198,10 @@ function BotPage({ profile }: { profile: Profile }) {
     {note && <p className="lead">{t(note)}</p>}
     {standing && <Tiles standing={standing} rounds={profile.rounds ?? standing.rounds} />}
     <Placement profile={profile} />
-    <Replays games={profile.games} />
-    {history && history.length > 0 && <>
-      <h2 className="grp-head">{t("watch.daily")}</h2>
-      <table className="ladder-table history">
-        <thead><tr>
-          <th scope="col">{t("watch.day")}</th>
-          <th scope="col">{t("watch.rating")}</th>
-          <th scope="col">{t("me.games.roundsHead")}</th>
-        </tr></thead>
-        <tbody>{history.slice().reverse().map(point => <tr key={point.at}>
-          <th scope="row">{new Date(point.at * 1000).toLocaleDateString(locale, { timeZone: "UTC" })}</th>
-          <td>{point.rating.toFixed(0)}{point.provisional && <span className="lb-new">{t("watch.newBot")}</span>}</td>
-          <td>{point.rounds}</td>
-        </tr>)}</tbody>
-      </table>
-    </>}
+    <div className={history?.length ? "ladder-cols" : undefined}>
+    <div><Replays games={profile.games} /></div>
+    <History history={history} />
+    </div>
   </>;
 }
 
@@ -199,13 +222,21 @@ export default function Board({ botId }: { botId?: string }) {
   if (typeof data === "string") return <SiteFrame>
     <p className="ladder-note" role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>
   </SiteFrame>;
-  if ("bot" in data) return <SiteFrame><BotPage profile={data} /></SiteFrame>;
-  return <SiteFrame atTab>
-    <h1 className="large-title ladder-title">{t("watch.ladder")} <span className="tag">{t("watch.beta")}</span></h1>
-    <p className="lead">{t("watch.ladderAbout")}</p>
-    <a className="btn secondary wide" href="/ladder/start">{t("watch.build")}</a>
-    <Standings bots={data.bots} />
-    {data.fit && <p className="ladder-note">{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
-    <Replays games={data.games} />
+  if ("bot" in data) return <SiteFrame wide><BotPage profile={data} /></SiteFrame>;
+  return <SiteFrame atTab wide>
+    <div className="ladder-head">
+      <div>
+        <h1 className="large-title ladder-title">{t("watch.ladder")} <span className="tag">{t("watch.beta")}</span></h1>
+        <p className="lead">{t("watch.ladderAbout")}</p>
+      </div>
+      <a className="btn secondary wide" href="/ladder/start">{t("watch.build")}</a>
+    </div>
+    <div className="ladder-cols">
+      <div>
+        <Standings bots={data.bots} />
+        {data.fit && <p className="ladder-note">{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
+      </div>
+      <div className="rail"><Replays games={data.games} /></div>
+    </div>
   </SiteFrame>;
 }

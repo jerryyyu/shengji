@@ -69,3 +69,25 @@
 /* The mark's wordmark: the brand as written, set in capitals like the static pages' header. */
 .site-top .site-mark span { text-transform: uppercase; }
 .ladder-table.history thead th:first-child { text-align: left; }
+
+/* An empty list's line starts where its heading does. */
+.ladder .grp-head + .ladder-note { padding-left: 16px; }
+
+/* Desktop: the title beside its button, the main list beside a narrower rail. */
+.ladder .ladder-head, .ladder .ladder-cols, .ladder .ladder-cols > div { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ladder .wide-only { display: none; }
+@media (min-width: 1000px) {
+  .ladder .ladder-head { flex-direction: row; align-items: center; justify-content: space-between; gap: 32px; margin-bottom: 10px; }
+  .ladder .ladder-head > div { display: flex; flex-direction: column; gap: 10px; }
+  .ladder .ladder-head a.btn.wide { flex: none; width: auto; min-width: 200px; padding: 0 24px; }
+  .ladder .ladder-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; gap: 32px; }
+  .ladder .ladder-cols > .rail { grid-column: 2; grid-row: 1; }
+  .ladder .ladder-cols > * > :first-child { margin-top: 0; }
+  .ladder .ladder-cols:has(> .links) { grid-template-rows: auto 1fr; }
+  .ladder .ladder-cols > .steps-col { grid-column: 1; grid-row: 1 / span 2; }
+  .ladder .ladder-cols > .links { grid-column: 2; grid-row: 2; gap: 0; }
+  .ladder td.wide-only, .ladder th.wide-only { display: table-cell; }
+  .ladder small.wide-only { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-14); color: var(--text-dim); }
+  .ladder-table.standings :is(th, td) { padding: 0 14px; }
+  .ladder-table.standings tbody :is(th, td) { height: 64px; }
+}

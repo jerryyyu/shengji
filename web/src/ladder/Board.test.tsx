@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import Board from "./Board";
 
-const anchor = { id: "h_r56", name: "House R56", rank: 1, rating: 1059, rounds: 200,
+const anchor = { id: "h_r56", name: "House R56", rank: 1, rating: 1059, rounds: 200, partners: 6,
   pinned: true, provisional: false, ci95: [1059, 1059] };
 const fresh = { ...anchor, id: "b_000000000001", name: "<Bot>", rating: 1099.8, rank: null,
   pinned: false, provisional: true, ci95: [1010, 1190], description: "hidden" };
@@ -43,7 +43,7 @@ it("keeps the published order and shows a half-width only on estimates", async (
     .toEqual(["/", "/guides", "/rules", "/ladder", "/privacy", "/terms"]);
   expect(board.querySelector("footer a[href='/privacy']")).not.toBeNull();
   expect(board.querySelector(".lead")?.textContent).toBe("An open ladder for Sheng Ji bots, with public results and replays.");
-  expect([...board.querySelectorAll(".ladder > a")].map(a => [a.className, a.getAttribute("href"), a.textContent]))
+  expect([...board.querySelectorAll(".ladder-head > a")].map(a => [a.className, a.getAttribute("href"), a.textContent]))
     .toEqual([["btn secondary wide", "/ladder/start", "Build a bot"]]);
   expect(board.querySelector("a[href='#recent']")).toBeNull();
   expect(board.querySelector("h1 .tag")?.textContent).toBe("Beta");
@@ -60,7 +60,7 @@ it("keeps the published order and shows a half-width only on estimates", async (
 });
 
 it("lists the house bots before any rating update: anchors ranked, the rest New without a number", async () => {
-  const unrated = { rank: null, rating: null, ci95: null, rounds: 0, pinned: false, provisional: true };
+  const unrated = { rank: null, rating: null, ci95: null, rounds: 0, partners: 0, pinned: false, provisional: true };
   const bots = [anchor, { ...anchor, id: "h_standard", name: "House Standard", rank: 2, rating: 1000, rounds: 0 },
     { ...unrated, id: "h_heuristic", name: "House Heuristic" }, { ...unrated, id: "h_random", name: "House Random" }];
   const host = document.createElement("div");
@@ -70,8 +70,10 @@ it("lists the house bots before any rating update: anchors ranked, the rest New 
   await act(async () => root.render(<Board />));
   const rows = [...host.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent));
   act(() => root.unmount());
-  expect(rows).toEqual([["1", "House R56", "1059", "200"], ["2", "House Standard", "1000", "0"],
-    ["—", "House HeuristicNew", "—", "0"], ["—", "House RandomNew", "—", "0"]]);
+  expect(rows).toEqual([["1", "House R56Our strongest bot, the app’s Advanced level.", "1059", "6", "200"],
+    ["2", "House StandardThe app’s Standard level.", "1000", "6", "0"],
+    ["—", "House HeuristicNewA hand-written rules bot.", "—", "0", "0"],
+    ["—", "House RandomNewPlays a random legal move.", "—", "0", "0"]]);
   expect(host.textContent).not.toContain("Ratings updated");
 });
 

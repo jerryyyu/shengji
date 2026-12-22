@@ -90,14 +90,20 @@ describe("the replays", () => {
 });
 
 describe("the import", () => {
+  const small = '<style>:root{--paper:#ffffff}:root[data-theme="dark"]{--paper:#000000}</style>\n<main class="v2"><h1>x</h1></main>\n<script>void 0;</script>';
   const fragment = `<title>T</title>\n<meta name="claude:x" content="y">\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=X">\n${content}\n`;
 
   it("takes off the title, the host's meta tag and the font link, and nothing else", () => {
     expect(reportContent(fragment)).toBe(content);
   });
 
+  it("finds nothing wrong with a small whole report", () => {
+    expect(problems(small)).toEqual([]);
+    expect(contentOf(reportPage(small, fonts))).toBe(small);
+  });
+
   it("takes a film and its poster from the report's own media folder, and from nowhere else", () => {
-    const film = (src: string, poster: string) => content.replace("</main>", `<video controls preload="none" poster="${poster}"><source src="${src}" type="video/mp4"></video></main>`);
+    const film = (src: string, poster: string) => small.replace("</main>", `<video controls preload="none" poster="${poster}"><source src="${src}" type="video/mp4"></video></main>`);
     const own = film("/report/media/loop.mp4?v=1", "/report/media/loop.jpg");
     expect(problems(own)).toEqual([]);
     expect(mediaFiles(own)).toEqual(["loop.jpg", "loop.mp4"]);
@@ -105,9 +111,24 @@ describe("the import", () => {
     expect(problems(film("/report/media/loop.mp4", "//example.com/loop.jpg"))).toHaveLength(1);
   });
 
+  it.each([
+    ["a single-quoted picture", "<img src='https://example.com/x.png'>"],
+    ["an unquoted picture", "<img src=https://example.com/x.png>"],
+    ["a sharper picture in srcset", '<img src="/report/media/x.png" srcset="/report/media/x.png 1x, https://example.com/x.png 2x">'],
+    ["only a srcset", '<img srcset="https://example.com/x.png 2x">'],
+    ["a poster", "<video poster='https://example.com/x.jpg'></video>"],
+    ["a picture in a style attribute", `<p style='background:url("https://example.com/x.png")'>x</p>`],
+    ["an SVG image", "<svg><image href='//example.com/x.png'/></svg>"],
+    ["a frame", "<iframe srcdoc='<p>x'></iframe>"],
+    ["a dead link in single quotes", "<a href='#gone'>x</a>"],
+    ["a dead link without quotes", "<a href=#gone>x</a>"],
+  ])("refuses %s", (_, html) => {
+    expect(problems(small.replace("</main>", `${html}</main>`))).toHaveLength(1);
+  });
+
   it("refuses a report that is cut short, has two h1s, a dead link, or loads something from elsewhere", () => {
-    for (const bad of [content.slice(0, content.length / 2), content.replace("</main>", "<h1>x</h1></main>"), content.replace("</main>", '<a href="#nowhere">x</a></main>'),
-      content.replace("</main>", '<img src="https://example.com/x.png"></main>'), content.replace("</style>", "@import 'https://example.com/x.css';</style>")]) {
+    for (const bad of [small.slice(0, small.length / 2), small.replace("</main>", "<h1>x</h1></main>"), small.replace("</main>", '<a href="#nowhere">x</a></main>'),
+      small.replace("</main>", '<img src="https://example.com/x.png"></main>'), small.replace("</style>", "@import 'https://example.com/x.css';</style>")]) {
       expect(() => reportPage(bad, fonts)).toThrow(ReportError);
     }
   });

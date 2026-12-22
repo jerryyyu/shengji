@@ -6,6 +6,8 @@
 // scripts/import_report.ts writes public/report/index.html, and page.test.ts
 // rebuilds the committed page from its own fragment.
 
+// @ts-expect-error jsdom ships no types and the repo has none
+import { JSDOM } from "jsdom";
 import { SITE_ORIGIN } from "../siteOrigin.ts";
 
 export class ReportError extends Error {}
@@ -54,22 +56,34 @@ export function contentOf(page: string): string {
 
 const count = (content: string, re: RegExp) => content.match(re)?.length ?? 0;
 const PAIRED = ["style", "script", "main", "section", "svg", "details", "figure", "table", "div", "button"];
-const LOADING_TAG = /<(?:script|img|iframe|source|video|audio|track|link|object|embed|image|use)\b[^>]*>/g;
-const LOADED = /\s(?:src|srcset|href|data|poster)="([^"]*)"/g;
-const CSS_LOADED = /@import\s*([^;]*)|url\(["']?([^)"']*)["']?\)/g;
 /** Pictures and films the report shows live beside it, in public/report/media/. */
 const MEDIA = /^\/report\/media\/([\w.-]+)(?:\?v=\w+)?$/;
+const CSS_LOADED = /@import\s*([^;]*)|url\(\s*["']?([^)"']*)["']?\s*\)|image-set\(\s*["']([^"']*)/g;
+/** Elements that would move the page's addresses or hold a page of their own. */
+const FOREIGN = "base,meta,iframe,frame,object,embed,portal";
+
+/** The content as a browser reads it, in a document that runs and fetches nothing. */
+const parse = (content: string): ParentNode => JSDOM.fragment(content);
+
+const cssLoads = (css: string): string[] => [...css.matchAll(CSS_LOADED)].map((m) => m[1] ?? m[2] ?? m[3]);
+
+function attributeLoads(el: Element, { localName: name, value }: Attr): string[] {
+  if (name === "srcset" || name === "imagesrcset") return value.split(/,\s+|,(?=https?:|\/)/).map((c) => c.trim().split(/\s+/)[0]);
+  if (name === "src" || name === "poster" || name === "background") return [value.trim()];
+  if (name === "href" && !el.matches("a, area")) return [value.trim()];
+  return cssLoads(value);
+}
 
 /** Every address the content makes a browser fetch by itself. */
-function loads(content: string): string[] {
-  const tags = [...content.matchAll(LOADING_TAG)].flatMap(([tag]) => [...tag.matchAll(LOADED)].map((m) => m[1]));
-  const css = [...content.matchAll(CSS_LOADED)].map((m) => m[1] ?? m[2]);
-  return [...tags, ...css].filter((u) => !u.startsWith("#") && !u.startsWith("data:"));
+function loads(root: ParentNode): string[] {
+  const attributes = [...root.querySelectorAll("*")].flatMap((el) => [...el.attributes].flatMap((a) => attributeLoads(el, a)));
+  const styles = [...root.querySelectorAll("style")].flatMap((el) => cssLoads(el.textContent));
+  return [...attributes, ...styles].filter((u) => !u.startsWith("#") && !u.startsWith("data:"));
 }
 
 /** The files in public/report/media/ the content shows. */
 export function mediaFiles(content: string): string[] {
-  return loads(content).flatMap((u) => MEDIA.exec(u)?.[1] ?? []);
+  return loads(parse(content)).flatMap((u) => MEDIA.exec(u)?.[1] ?? []);
 }
 
 function unclosed(content: string): string[] {
@@ -77,14 +91,16 @@ function unclosed(content: string): string[] {
     .filter((t) => t.opened !== t.closed).map((t) => `${t.opened} <${t.tag}> but ${t.closed} </${t.tag}>`);
 }
 
-function deadLinks(content: string): string[] {
-  const ids = new Set([...content.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
-  return [...content.matchAll(/href="#([^"]+)"/g)].filter((m) => !ids.has(m[1])).map((m) => `it links #${m[1]}, which it doesn't have`);
+function deadLinks(root: ParentNode): string[] {
+  const ids = new Set([...root.querySelectorAll("[id]")].map((el) => el.id));
+  return [...root.querySelectorAll("a[href], area[href]")].flatMap((el) => el.getAttribute("href")?.trim() ?? [])
+    .filter((href) => href.length > 1 && href.startsWith("#") && !ids.has(decodeURIComponent(href.slice(1)))).map((href) => `it links ${href}, which it doesn't have`);
 }
 
 /** Why `content` can't be published as it is; empty when it can. */
 export function problems(content: string): string[] {
-  const h1s = count(content, /<h1[\s>]/g);
+  const root = parse(content);
+  const h1s = root.querySelectorAll("h1").length;
   const whole = content.startsWith("<style>") && content.endsWith("</script>") && content.includes('<main class="v2">');
   return [
     ...(h1s === 1 ? [] : [`${h1s} h1 headings, not one`]),
@@ -92,8 +108,9 @@ export function problems(content: string): string[] {
     ...(whole ? [] : ["it is cut short: styles, a main and scripts were expected"]),
     ...(content.includes(OPEN.trim()) || content.includes(CLOSE.trim()) ? ["it holds this page's own marks"] : []),
     ...unclosed(content),
-    ...loads(content).filter((u) => !MEDIA.test(u)).map((u) => `it loads ${u.slice(0, 90)}`),
-    ...deadLinks(content),
+    ...[...root.querySelectorAll(FOREIGN)].map((el) => `it holds a <${el.localName}>`),
+    ...loads(root).filter((u) => !MEDIA.test(u)).map((u) => `it loads ${u.slice(0, 90)}`),
+    ...deadLinks(root),
   ];
 }
 

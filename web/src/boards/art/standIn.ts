@@ -54,7 +54,7 @@ const art: BoardArt = {
     slot: "E", names: { en: "Bell", zh: "铃", hant: "鈴" },
     parts: [{ id: "bell", box: BELL, origin: [20, 0], src: svg(BELL, `<path d="M20 0V12M10 32L14 14H26L30 32Z" fill="#c9a04a" stroke="#c9a04a"/>`) }],
     start: "rest",
-    states: { rest: { pose: {}, on: { tap: { act: "ring", to: "rest", sparks: { slot: "R", at: 400 } }, trick20: { act: "ring", to: "rest" } } } },
+    states: { rest: { pose: {}, on: { tap: { act: "ring", to: "rest", sparks: [{ to: "R", at: 400 }] }, trick20: { act: "ring", to: "rest" } } } },
     acts: {
       ring: {
         ms: 800, still: { pose: { bell: { transform: "rotate(9deg)" } }, ms: 1000 },

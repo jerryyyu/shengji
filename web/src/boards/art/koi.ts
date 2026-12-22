@@ -1,10 +1,12 @@
 // Koi Garden: a lotus on a round pond among lily pads. A pull on the willow
 // turns the flower's two rings opposite ways; the two koi in the corner
-// swim once round the table, under the cards, and come home.
+// swim once round the middle, under the cards, and come home. Four of the
+// pads have a flower, open or closed: the koi change each as they pass it,
+// and the willow all four in a wave.
 // The centre is drawn about the middle of the trick cross, (0, 0).
 import { drawn, radial, radialAt, round } from "../drawing";
 import { heldAt, move, scale, turn } from "../moves";
-import type { Act, BoardArt, Box, Part, Place, Pose, Row, Widget } from "../types";
+import type { Act, BoardArt, Box, Fixture, FixtureId, Part, Place, Pose, Row, Step, Widget } from "../types";
 
 /** Art drawn on the 844 x 390 frame, whose cross has its middle at (422, 150). */
 const framed = (body: string, x = -422, y = -150) => `<g transform="translate(${x} ${y})">${body}</g>`;
@@ -12,17 +14,61 @@ const framed = (body: string, x = -422, y = -150) => `<g transform="translate(${
 // the pond
 
 const PADS = {
-  upperLeft: `<path d="M195.5 80.5L203.2 63.1A19 19 0 1 0 211.3 69.9Z" fill="#083a58"/><path d="M192 76L199.7 58.6A19 19 0 1 0 207.8 65.4Z" fill="#2c7a55"/><path d="M175.7 72.2A17.1 17.1 0 0 1 193.9 59.3A23.8 23.8 0 0 0 175.7 72.2Z" fill="#358159"/><path d="M208.7 79.8A17.1 17.1 0 0 1 190.1 92.7A24.7 24.7 0 0 0 208.7 79.8Z" fill="#1d5a41"/><path d="M192 76L199.8 89.5M192 76L190.6 91.5M192 76L182 87.9M192 76L177 80M192 76L177.4 70.7" stroke="#1d5a41" stroke-width=".8"/><path d="M225.5 64.5L224.8 74.5A10 10 0 1 0 219.6 72.6Z" fill="#083a58"/><path d="M222 60L221.3 70A10 10 0 1 0 216.1 68.1Z" fill="#2c7a55"/><path d="M213.4 58A9 9 0 0 1 223 51.2A12.5 12.5 0 0 0 213.4 58Z" fill="#358159"/><path d="M230.8 62A9 9 0 0 1 221 68.8A13 13 0 0 0 230.8 62Z" fill="#1d5a41"/><path d="M222 60L215.7 54.7M222 60L219.9 52.1M222 60L224.8 52.3M222 60L228.7 55.3M222 60L230.2 60" stroke="#1d5a41" stroke-width=".8"/>`,
+  upperLeft: `<path d="M195.5 80.5L203.2 63.1A19 19 0 1 0 211.3 69.9Z" fill="#083a58"/><path d="M192 76L199.7 58.6A19 19 0 1 0 207.8 65.4Z" fill="#2c7a55"/><path d="M175.7 72.2A17.1 17.1 0 0 1 193.9 59.3A23.8 23.8 0 0 0 175.7 72.2Z" fill="#358159"/><path d="M208.7 79.8A17.1 17.1 0 0 1 190.1 92.7A24.7 24.7 0 0 0 208.7 79.8Z" fill="#1d5a41"/><path d="M192 76L199.8 89.5M192 76L190.6 91.5M192 76L182 87.9M192 76L177 80M192 76L177.4 70.7" stroke="#1d5a41" stroke-width=".8"/>`,
+  small: `<path d="M225.5 64.5L224.8 74.5A10 10 0 1 0 219.6 72.6Z" fill="#083a58"/><path d="M222 60L221.3 70A10 10 0 1 0 216.1 68.1Z" fill="#2c7a55"/><path d="M213.4 58A9 9 0 0 1 223 51.2A12.5 12.5 0 0 0 213.4 58Z" fill="#358159"/><path d="M230.8 62A9 9 0 0 1 221 68.8A13 13 0 0 0 230.8 62Z" fill="#1d5a41"/><path d="M222 60L215.7 54.7M222 60L219.9 52.1M222 60L224.8 52.3M222 60L228.7 55.3M222 60L230.2 60" stroke="#1d5a41" stroke-width=".8"/>`,
   upperRight: `<path d="M563.5 76.5L549.8 70.4A15 15 0 1 0 555.1 64.1Z" fill="#083a58"/><path d="M560 72L546.3 65.9A15 15 0 1 0 551.6 59.6Z" fill="#2c7a55"/><path d="M547.1 69A13.5 13.5 0 0 1 561.5 58.8A18.8 18.8 0 0 0 547.1 69Z" fill="#358159"/><path d="M573.2 75A13.5 13.5 0 0 1 558.5 85.2A19.5 19.5 0 0 0 573.2 75Z" fill="#1d5a41"/><path d="M560 72L570.7 65.8M560 72L572.3 73.1M560 72L569.4 79.9M560 72L563.2 83.9M560 72L555.8 83.6" stroke="#1d5a41" stroke-width=".8"/>`,
   lowerLeft: `<path d="M287.5 230.5L303 234.4A16 16 0 1 0 298.6 242Z" fill="#083a58"/><path d="M284 226L299.5 229.9A16 16 0 1 0 295.1 237.5Z" fill="#2c7a55"/><path d="M270.2 222.8A14.4 14.4 0 0 1 285.6 211.9A20 20 0 0 0 270.2 222.8Z" fill="#358159"/><path d="M298.1 229.2A14.4 14.4 0 0 1 282.4 240.1A20.8 20.8 0 0 0 298.1 229.2Z" fill="#1d5a41"/><path d="M284 226L273.9 234.4M284 226L270.9 227.1M284 226L272.6 219.4M284 226L278.5 214.1M284 226L286.3 213.1" stroke="#1d5a41" stroke-width=".8"/>`,
   lowerRight: `<path d="M655.5 236.5L639.3 248.3A20 20 0 1 0 635.5 237.9Z" fill="#083a58"/><path d="M652 232L635.8 243.8A20 20 0 1 0 632 233.4Z" fill="#2c7a55"/><path d="M634.8 228A18 18 0 0 1 654 214.4A25 25 0 0 0 634.8 228Z" fill="#358159"/><path d="M669.6 236A18 18 0 0 1 650 249.6A26 26 0 0 0 669.6 236Z" fill="#1d5a41"/><path d="M652 232L652 215.6M652 232L661.4 218.6M652 232L667.4 226.4M652 232L667.8 236.2M652 232L662.5 244.6" stroke="#1d5a41" stroke-width=".8"/>`,
 };
-const BUD = `<path d="M298 217 C292.5 213.4 295.4 204.6 303.1 202.9 C308 209.1 304.6 217.8 298 217Z" fill="#083a58"/><path d="M296 214 C290.5 210.4 293.4 201.6 301.1 199.9 C306 206.1 302.6 214.8 296 214Z" fill="#9a4f76"/><path d="M296.4 212 C293.7 210.3 295 203.6 298.7 201.3 C301.1 204.9 299.6 211.6 296.4 212Z" fill="#a75c7f"/>`;
 const ripple = (r: number) => `<circle r="${r}" fill="none" stroke="#4998a7" stroke-width="1.2"/>`;
-const pond = `${radialAt("deep", [[0.35, "#083a58"], [1, "#0c4a6e"]], [0, 0, 98])}${ripple(102)}${ripple(106)}<circle r="98" fill="url(#deep)"/>${ripple(98)}`
-  + framed(PADS.upperRight)
-  // the lower left pad, its bud with it, stands clear of the WINS tag and an upright iPad's plays
-  + framed(PADS.lowerLeft + BUD, -412, -135);
+const pond = `${radialAt("deep", [[0.35, "#083a58"], [1, "#0c4a6e"]], [0, 0, 98])}${ripple(102)}${ripple(106)}<circle r="98" fill="url(#deep)"/>${ripple(98)}`;
+
+// the lilies
+const petalled = (d: string, n: number, fill: string) => `<path transform="rotate(${45 * n} -1 -1)" d="${d}" fill="${fill}"/>`;
+const FLOWER_PETALS = ["#743d5e", "#7a4164", "#81466a", "#884b70", "#8f5076", "#95557c", "#9c5a82", "#a35f88"];
+/** A small lotus about its pad's middle, open: eight petals, each paler than the last. */
+const LILY = `<circle cx=".4" cy="1" r="10.5" fill="#083a58" fill-opacity=".7"/>${FLOWER_PETALS.map((fill, n) =>
+  petalled("M-0.7 -3 C-4.9 -4.7 -4.1 -10.5 1 -12.3 C5.1 -8.9 3.9 -3.1 -0.7 -3Z", n, fill) + petalled("M-0.3 -4.9 C-2.4 -5.9 -1.8 -9.6 0.7 -10.8 C2.7 -8.8 2 -5.2 -0.3 -4.9Z", n, "#a35f88")).join("")}<circle cx="-1" cy="-1" r="2.8" fill="#6f7030"/><circle cx="-1.7" cy="-1.8" r="1.2" fill="#78782d"/>`;
+const CLOSED = `${scale(0.3)} ${turn(-50)}`;
+const OPEN = `${scale(1)} ${turn(0)}`;
+/** The pad dips as a koi reaches it, this far into its act; then the flower turns. */
+const TOUCH = 140;
+const dip = (y: number, k: number) => `translateY(${y}px) ${scale(k)}`;
+const stirred: Record<string, Row[]> = {
+  pad: [[0, dip(0, 1)], [TOUCH + 60, dip(2, 0.9)], [TOUCH + 320, dip(-0.6, 1.03)], [TOUCH + 600, dip(0, 1)]],
+  rings: [[0, scale(0.5), 0], [TOUCH - 1, scale(0.5), 0], [TOUCH, scale(0.5), 0.85], [TOUCH + 950, scale(1.75), 0]],
+};
+const flower = (...rows: [number, string][]): Row[] => rows.map(([ms, how]) => [TOUCH + ms, how]);
+const open: Act = { ms: TOUCH + 1150, ease: "linear", rows: { ...stirred, flower: flower([120, CLOSED], [820, `${scale(1.1)} ${turn(8)}`], [1150, OPEN]) } };
+const close: Act = { ms: TOUCH + 950, ease: "linear", rows: { ...stirred, flower: flower([120, OPEN], [520, `${scale(0.5)} ${turn(-30)}`], [900, CLOSED]) } };
+/** One pad of radius `r` about (x, y), measured from the corner or middle it stands by. */
+function lily(id: FixtureId, at: Fixture["at"], { x, y, r, pad }: { x: number; y: number; r: number; pad: string }): Fixture {
+  const middle = [x, y] as const;
+  const about = (w: number, h: number): Box => [x - w, y - h, 2 * w, 2 * h];
+  const placed = (body: string) => `<g transform="translate(${x} ${y})">${body}</g>`;
+  const hidden = { rings: { opacity: 0 } };
+  return {
+    id, at, start: "closed",
+    parts: [
+      { id: "pad", origin: middle, ...drawn(about(r + 8, r + 8), pad), parts: [{ id: "flower", origin: middle, ...drawn(about(15, 15), placed(LILY)) }] },
+      { id: "rings", origin: middle, ...drawn(about(r + 8, r + 6), placed(`<g fill="none" stroke="#4998a7"><ellipse rx="${r + 6}" ry="${r + 2}" stroke-width="1.6"/><ellipse rx="${r - 4}" ry="${r - 7}"/></g>`)) },
+    ],
+    states: {
+      closed: { pose: { ...hidden, flower: { transform: CLOSED } }, on: { sparked: { act: "open", to: "open" } } },
+      open: { pose: { ...hidden, flower: { transform: OPEN } }, on: { sparked: { act: "close", to: "closed" } } },
+    },
+    acts: { open, close },
+  };
+}
+const LILIES: readonly Fixture[] = [
+  lily("fixture-lower-right", "br", { x: -29, y: -30, r: 20, pad: framed(PADS.lowerRight, -681, -262) }),
+  // clear of the WINS tag and an upright iPad's plays
+  lily("fixture-lower-left", "centre", { x: -128, y: 91, r: 16, pad: framed(PADS.lowerLeft, -412, -135) }),
+  lily("fixture-upper-left", "tl", { x: 29, y: 32, r: 19, pad: framed(PADS.upperLeft, -163, -44) }),
+  lily("fixture-upper-right", "centre", { x: 138, y: -78, r: 15, pad: framed(PADS.upperRight) }),
+];
+/** The four from left to right, as the willow's wave reaches them. */
+const ACROSS = [2, 1, 3, 0].map((n) => LILIES[n].id);
 
 // the lotus
 
@@ -64,7 +110,7 @@ const willow: Widget = {
     { id: "leaf0", ...drawn([6, 24, 12, 12], leaf(12, 30, -20)) }, { id: "leaf1", ...drawn([23, 19, 12, 12], leaf(29, 25, 25)) },
   ],
   start: "still",
-  states: { still: { pose: { ring: { opacity: 0 }, leaf0: { opacity: 0 }, leaf1: { opacity: 0 } }, on: { tap: { act: "pull", to: "still" } } } },
+  states: { still: { pose: { ring: { opacity: 0 }, leaf0: { opacity: 0 }, leaf1: { opacity: 0 } }, on: { tap: { act: "pull", to: "still", sparks: ACROSS.map((to, n) => ({ to, at: 480 - TOUCH + 170 * n })) } } } },
   acts: { pull: { ms: 1800, ease: EASE, rows: pulled, still: turned } },
   cooldown: 1000,
 };
@@ -106,27 +152,55 @@ const LAP_MS = 6000;
 /** The black koi follows this far behind, then circles into place. */
 const LAG = 700;
 const HOME = [20, 20] as const;
-/** Where home and the cross's middle stand on the phone's table: the lap is stretched by how far apart they are here. */
-const REACH = [-313, 70] as const;
-const stretch = ({ centre: [x, y] }: Place) => [(x - HOME[0]) / REACH[0], (y - HOME[1]) / REACH[1]] as const;
-/** A heading on the phone's table, turned the way the stretched path runs. */
-function heading(deg: number, [kx, ky]: readonly [number, number]): number {
-  const a = (deg * Math.PI) / 180;
-  const there = (Math.atan2(ky * Math.sin(a), kx * Math.cos(a)) * 180) / Math.PI;
-  return deg + ((((there - deg) % 360) + 540) % 360) - 180;
+/** The koi's middle on the phone's table when home, from the cross's middle. */
+const HOME_FROM_MIDDLE = [313, -70] as const;
+/** Half the phone's table between its safe edges, and how far home stands in from the right one. */
+const HALF = 375;
+const HOME_IN = 62;
+const smooth = (k: number) => { const t = Math.min(1, Math.max(0, k)); return t * t * (3 - 2 * t); };
+/** Where the lap is, from home, on this table. It keeps its distance above and
+ *  below the middle, so it runs under the same cards and over the pads, and is
+ *  as wide as the table; `x` and `y` are from home on the phone's. The way
+ *  out of the corner and back into it bends to wherever home stands. */
+function lapAt([ms, x, y]: readonly [ms: number, x: number, y: number, ...rest: number[]], { centre: [cx, cy] }: Place): readonly [number, number] {
+  const wide = (HOME[0] - cx + HOME_IN) / HALF;
+  const from = ([dx, dy]: readonly [number, number]) => [cx + (HOME_FROM_MIDDLE[0] + dx) * wide - HOME[0], cy + HOME_FROM_MIDDLE[1] + dy - HOME[1]] as const;
+  const [px, py] = from([x, y]);
+  const [hx, hy] = from([0, 0]);
+  // on a narrow table the first pad and the last stand nearer home, so the way out is over sooner and the way back begins later
+  const bend = 750 - 500 * Math.max(0, 1 - wide);
+  const near = 1 - smooth(ms / (bend + 100)) + smooth((ms - LAP_MS + bend) / bend);
+  return [px - hx * near, py - hy * near];
 }
-const swim = (at: Place): Row[] => {
-  const k = stretch(at);
-  return LAP.map(([ms, x, y, deg]): Row => [ms, move(x * k[0], y * k[1], ms === 0 || ms === LAP_MS ? deg : heading(deg, k))]);
-};
-const follow = (at: Place): Row[] => {
-  const k = stretch(at);
-  return [[0, move(0, 0)], ...LAP.map(([ms, x, y, deg]): Row => {
-    // off to the side of the first one's path, but at both ends
-    const w = Math.min(1, ms / 600, (LAP_MS - ms) / 600);
-    return [ms + LAG, move(x * k[0] - 12 * w, y * k[1] - 14 * w, (ms === 0 || ms === LAP_MS ? deg : heading(deg, k)) - 180)];
-  }), [LAP_MS + LAG + 500, move(0, 0, 360)]];
-};
+const wrap = (deg: number) => ((((deg % 360) + 540) % 360) - 180);
+/** The lap on this table: ms, from home, and the heading, turned from the phone's as the path is. */
+function lapOn(place: Place): [ms: number, x: number, y: number, deg: number][] {
+  const path = LAP.map((row) => lapAt(row, place));
+  const way = (a: readonly number[], b: readonly number[]) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+  return LAP.map(([ms, , , deg], n) => {
+    const [x, y] = path[n];
+    if (n === 0 || n === LAP.length - 1) return [ms, x, y, deg];
+    const turned = wrap(way(path[n - 1], path[n + 1]) - way(LAP[n - 1].slice(1), LAP[n + 1].slice(1)));
+    return [ms, x, y, deg + turned];
+  });
+}
+/** When the red koi is nearest `to`, which is measured from the slot's corner. */
+export function passes(to: readonly [number, number], place: Place): number {
+  const path = lapOn(place);
+  let best = [Infinity, 0];
+  for (let n = 1; n < path.length; n++) for (let k = 0; k < 1; k += 0.1) {
+    const [ms, x, y] = [0, 1, 2].map((i) => path[n - 1][i] + (path[n][i] - path[n - 1][i]) * k);
+    const far = Math.hypot(HOME[0] + x - to[0], HOME[1] + y - to[1]);
+    if (far < best[0]) best = [far, ms];
+  }
+  return best[1];
+}
+const swim = (at: Place): Row[] => lapOn(at).map(([ms, x, y, deg]): Row => [ms, move(x, y, deg)]);
+const follow = (at: Place): Row[] => [[0, move(0, 0)], ...lapOn(at).map(([ms, x, y, deg]): Row => {
+  // off to the side of the first one's path, but at both ends
+  const w = Math.min(1, ms / 600, (LAP_MS - ms) / 600);
+  return [ms + LAG, move(x - 12 * w, y - 14 * w, deg - 180)];
+}), [LAP_MS + LAG + 500, move(0, 0, 360)]];
 /** A beat of 150 ms a side between `from` and `to`, growing into the lap and out of it. */
 function wag(from: number, to: number, deg: number, grow: number): Row[] {
   const sway = (a: number, k: number) => `rotate(${a.toFixed(1)}deg) ${scale(k)}`;
@@ -140,8 +214,8 @@ function wag(from: number, to: number, deg: number, grow: number): Row[] {
 /** Rings the koi leave: ms, and where from home. */
 const WAKE = [[766, -45, 132], [1294, -175, 144], [2427, -455, 144], [2917, -575, 128], [3830, -535, -8], [5043, -235, -18]] as const;
 const wake = (ms: number, x: number, y: number) => (at: Place): Row[] => {
-  const [kx, ky] = stretch(at);
-  const there = (k: number) => `translate(${(x * kx).toFixed(1)}px, ${(y * ky).toFixed(1)}px) ${scale(k)}`;
+  const [wx, wy] = lapAt([ms, x, y], at);
+  const there = (k: number) => `translate(${wx.toFixed(1)}px, ${wy.toFixed(1)}px) ${scale(k)}`;
   return [[0, there(0.3), 0], [ms - 1, there(0.3), 0], [ms, there(0.3), 0.7], [ms + 900, there(1.6), 0]];
 };
 const RING: Row[] = [[0, scale(0.3), 0.6], [700, scale(1.5), 0]];
@@ -154,6 +228,8 @@ const lap: Act = { ms: LAP_MS + LAG + 500, ease: "linear",
   },
   // Reduce Motion: they turn where they are
   still: { ms: 1000, pose: { ...NO_WAKE, red: { transform: move(-14, 10, REST - 30) }, black: { transform: move(12, -8, 25) }, ring: { transform: scale(1.14), opacity: 0.18 } } } };
+/** A lap changes each lily as the red koi reaches it. */
+const aLap: Step = { act: "lap", to: "home", sparks: LILIES.map(({ id }) => ({ to: id, at: (middle, place) => Math.max(0, passes(middle, place) - TOUCH) })) };
 const koi: Widget = {
   slot: "R", names: { en: "Koi", zh: "锦鲤", hant: "錦鯉" },
   parts: [
@@ -165,7 +241,7 @@ const koi: Widget = {
   start: "home",
   states: { home: {
     pose: { red: { transform: move(0, 0, REST) }, ring: { opacity: 0 }, ...NO_WAKE },
-    on: { tap: { act: "lap", to: "home" }, won: { act: "lap", to: "home" }, trick20: { act: "ripple", to: "home" } },
+    on: { tap: aLap, won: aLap, trick20: { act: "ripple", to: "home" } },
   } },
   acts: { lap, ripple: { ms: 700, rows: { ring: RING } } },
   cooldown: 800,
@@ -173,11 +249,10 @@ const koi: Widget = {
 
 const art: BoardArt = {
   still: [
-    { at: "centre", ...drawn([-160, -107, 320, 219], pond) },
-    // pads in the corners of the zone, from its own corners
-    { at: "tl", ...drawn([4, 4, 74, 56], framed(PADS.upperLeft, -163, -44)) },
-    { at: "br", ...drawn([-56, -56, 52, 52], framed(PADS.lowerRight, -681, -262)) },
+    { at: "centre", ...drawn(round(107), pond) },
+    { at: "tl", ...drawn([44, 4, 34, 32], framed(PADS.small, -163, -44)) },
   ],
+  fixtures: LILIES,
   widgets: [koi, willow],
 };
 export default art;

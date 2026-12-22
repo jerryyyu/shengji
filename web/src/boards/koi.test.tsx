@@ -1,0 +1,175 @@
+// Koi Garden: the lap on any table, and four lilies that both the koi and
+// the willow change, each keeping its own state.
+import { act, createRef } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import art, { passes } from "./art/koi";
+import { BoardArt } from "./BoardArt";
+import type { BoardHandle } from "./BoardArt";
+import type { Box, Place, Row } from "./types";
+
+const PHONE: Place = { felt: [-715, -60, 844, 390], centre: [-293, 90] };
+/** A sideways iPad 13: a little wider, and the middle far lower. */
+const IPAD: Place = { felt: [-756, -60, 860, 600], centre: [-349, 219] };
+/** An upright iPad mini: narrow, with home high above the middle. */
+const UPRIGHT: Place = { felt: [-500, -60, 640, 800], centre: [-149, 229] };
+/** The four pads from the corner of the koi's slot on a table, in the order the lap meets them. */
+const pads = ({ centre: [x, y] }: Place): [number, number][] => [[x + 230, y + 82], [x - 128, y + 91], [x - 230, y - 74], [x + 138, y - 78]];
+
+describe("the koi's lap", () => {
+  const { rows } = art.widgets[0].acts.lap;
+  /** Where a koi is at each row, from home, and its heading. */
+  const path = (id: string, at: Place) => {
+    const r = rows[id];
+    if (typeof r !== "function") throw new Error(`${id} swims the same way on every table`);
+    return r(at).map(([ms, t]: Row) => [ms, ...(String(t).match(/-?[\d.]+/g) ?? []).map(Number)]);
+  };
+
+  /** Tables as the browser lays them out: the middle, then the pads in the lap's order. */
+  it.each<[string, readonly [number, number], [number, number][], number]>([
+    ["a phone", [-281, 88], [[-63, 170], [-409, 179], [-499, 14], [-143, 10]], 20],
+    ["an iPad 13", [-348, 219], [[-118, 301], [-476, 310], [-578, 145], [-210, 141]], 20],
+    ["a wide desktop", [-518, 248], [[-288, 330], [-646, 339], [-748, 174], [-380, 170]], 20],
+    // it brushes a pad's edge where the table is this narrow
+    ["an upright iPad mini", [-150, 229], [[46, 311], [-278, 320], [-346, 155], [-12, 151]], 40],
+  ])("on %s it reaches all four pads, one after another", (_, centre, lilies, within) => {
+    const place: Place = { ...PHONE, centre };
+    const all = path("red", place);
+    const times = lilies.map((p) => passes(p, place));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    for (const [n, [x, y]] of lilies.entries()) {
+      const near = Math.min(...all.slice(1).flatMap(([, dx, dy], i) => [0, 0.25, 0.5, 0.75].map((k) =>
+        Math.hypot(20 + dx + (all[i][1] - dx) * k - x, 20 + dy + (all[i][2] - dy) * k - y))));
+      expect([n, near < within]).toEqual([n, true]);
+    }
+  });
+
+  it.each(["red", "black"])("%s ends where it started, at rest", (id) => {
+    for (const at of [PHONE, IPAD, UPRIGHT]) {
+      const all = path(id, at);
+      const [first, last] = [all[0], all[all.length - 1]];
+      expect(last.slice(1, 3)).toEqual([0, 0]);
+      expect((last[3] - first[3]) % 360).toBe(0);
+    }
+  });
+
+  it("faces the way it swims", () => {
+    const all = path("red", IPAD);
+    for (let i = 4; i < all.length - 4; i++) {
+      const way = (Math.atan2(all[i + 1][2] - all[i - 1][2], all[i + 1][1] - all[i - 1][1]) * 180) / Math.PI;
+      expect([i, Math.abs(((((all[i][3] - way) % 360) + 540) % 360) - 180) < 20]).toEqual([i, true]);
+    }
+  });
+});
+
+describe("the lilies", () => {
+  let host: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  const real = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
+  const live = new Set<object>();
+  let still = false;
+  const handle = createRef<BoardHandle>();
+  const NAMES = ["lower-right", "lower-left", "upper-left", "upper-right"];
+
+  beforeEach(() => {
+    still = false;
+    live.clear();
+    window.matchMedia = ((q: string) => ({ matches: still && q.includes("reduce") })) as typeof window.matchMedia;
+    Element.prototype.animate = function () {
+      const run = { cancel: () => { live.delete(run); } };
+      live.add(run);
+      return run as unknown as Animation;
+    };
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    if (real) Object.defineProperty(Element.prototype, "animate", real);
+    else Reflect.deleteProperty(Element.prototype, "animate");
+  });
+
+  /** Each pad's part, in the lap's order. */
+  const padsDrawn = () => NAMES.map((n) => host.querySelector<HTMLElement>(`[data-fixture="fixture-${n}"]`)!);
+  /** What the four show, open "o" or closed ".", in the lap's order. */
+  const seen = () => padsDrawn().map((p) => (p.querySelector<HTMLElement>(".board-part .board-part")!.style.transform.startsWith("scale(1)") ? "o" : ".")).join("");
+  const draw = () => {
+    /** The phone's table, in the felt's px. */
+    const boxOf = (el: Element | null): Box => {
+      const fixture = el?.closest("[data-fixture]");
+      if (fixture) { const [x, y] = pads(PHONE)[NAMES.indexOf(fixture.getAttribute("data-fixture")!.slice(8))]; return [715 + x, 60 + y, 0, 0]; }
+      if (el?.classList.contains("board-slot")) return [715, 60, 52, 52];
+      return el?.classList.contains("board") ? [0, 0, 844, 390] : [422, 150, 0, 0];
+    };
+    act(() => root.render(<BoardArt art={art} u={1} handle={handle} boxOf={boxOf} />));
+    vi.useFakeTimers();
+  };
+  const wait = (ms: number) => vi.advanceTimersByTime(ms);
+  const [KOI, WILLOW] = ["R", "E"] as const;
+
+  it("a lap opens each as the koi reaches it, and the next lap closes them", () => {
+    draw();
+    expect(seen()).toBe("....");
+    handle.current!.tap(KOI);
+    const after = [750, 850, 2200, 2300, 3600, 3700, 5100, 5200].reduce<[number, string[]]>(([t, all], ms) => { wait(ms - t); return [ms, [...all, seen()]]; }, [0, []])[1];
+    expect(after).toEqual(["....", "o...", "o...", "oo..", "oo..", "ooo.", "ooo.", "oooo"]);
+    wait(10_000);
+    handle.current!.tap(KOI);
+    wait(10_000);
+    expect([seen(), live.size, vi.getTimerCount()]).toEqual(["....", 0, 0]);
+  });
+
+  it("a pull changes all four in a wave from left to right", () => {
+    draw();
+    handle.current!.tap(WILLOW);
+    const at = (ms: number) => { wait(ms); return seen(); };
+    expect([at(339), at(1), at(170), at(170), at(170)]).toEqual(["....", "..o.", ".oo.", ".ooo", "oooo"]);
+  });
+
+  it("a pull during a lap is answered at once: open and closed stand side by side until both have been round", () => {
+    draw();
+    handle.current!.tap(KOI);
+    wait(3000);
+    expect(seen()).toBe("oo..");
+    expect(handle.current!.tap(WILLOW)).toBe(true);
+    wait(700);
+    expect(seen()).toBe("o.oo");                       // the wave has still to reach the first, and the koi's change to the third waits
+    wait(10_000);
+    // each has been changed twice, by the koi and by the willow
+    expect([seen(), live.size, vi.getTimerCount()]).toEqual(["....", 0, 0]);
+  });
+
+  it("one change waits for a flower that is still turning, and no more than one", () => {
+    draw();
+    handle.current!.tap(KOI);
+    wait(800);                                         // the first flower has just begun to open
+    handle.current!.tap(WILLOW);
+    wait(850);
+    expect(seen()).toBe("oooo");                       // the wave's change to it waits
+    wait(700);
+    expect(seen()[0]).toBe(".");
+  });
+
+  it("a hidden page leaves each as the lap or the wave would have", () => {
+    draw();
+    handle.current!.tap(KOI);
+    wait(1000);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect([seen(), live.size, vi.getTimerCount()]).toEqual(["oooo", 0, 0]);
+  });
+
+  it("Reduce Motion: a tap or a pull changes all four at once, with nothing moving", () => {
+    still = true;
+    draw();
+    handle.current!.tap(KOI);
+    wait(0);
+    expect(seen()).toBe("oooo");
+    handle.current!.tap(WILLOW);
+    wait(0);
+    expect([seen(), live.size]).toEqual(["....", 0]);
+  });
+});

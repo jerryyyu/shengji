@@ -7,14 +7,16 @@ import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import { propParts, propsOf } from "./props";
 import type { Prop } from "./props";
 import { WidgetRunner, movesOf, settleAll } from "./runner";
+import type { RunnerDeps } from "./runner";
 import { TapMark } from "./art/TapMark";
 import type { VarStyle } from "./tokens";
-import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Spot, Still, TapId, Widget } from "./types";
+import type { BoardArt as Art, Box, Cue, Fixture, FixtureId, Part, Place, Spark, Spot, Still, TapId, Widget } from "./types";
 import "./boards.css";
 
 type Point = readonly [number, number];
-/** A prop's move is all where it stands, so it asks for no place on the table. */
 const NOWHERE: Place = { felt: [0, 0, 0, 0], centre: [0, 0] };
+/** What a prop or a fixture is run with: it moves only where it stands, and sets off nothing. */
+const alone = (part: RunnerDeps["part"]): RunnerDeps => ({ part, place: () => NOWHERE, middleOf: () => ORIGIN, spark: () => {} });
 const ORIGIN: Point = [0, 0];
 const CORNERS = ["tl", "tr", "bl", "br"] as const;
 
@@ -102,10 +104,10 @@ export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = fa
   const root = useRef<HTMLDivElement>(null);
   const centre = useRef<HTMLDivElement>(null);
   const [els] = useState(() => new Map<string, HTMLElement>());
-  const runners = useRef(new Map<TapId, WidgetRunner>());
+  const runners = useRef(new Map<TapId | FixtureId, WidgetRunner>());
   const measure = useRef({ boxOf, u });
   measure.current = { boxOf, u };
-  const keep = (slot: TapId): Keep => (id, el) => {
+  const keep = (slot: TapId | FixtureId): Keep => (id, el) => {
     if (el) els.set(`${slot}/${id}`, el);
     else els.delete(`${slot}/${id}`);
   };
@@ -122,12 +124,19 @@ export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = fa
         const [cx, cy] = box(centre.current);
         return { felt: [(fx - sx) / k, (fy - sy) / k, fw / k, fh / k], centre: [(cx - sx) / k, (cy - sy) / k] };
       };
-      const spark = (slot: SlotId) => own.get(slot)?.cue("sparked");
-      own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, spark }));
+      const middleOf = (to: Spark["to"]): Point => {
+        const { boxOf: box, u: k } = measure.current;
+        const [sx, sy] = box(part("slot"));
+        const [x, y, width, height] = box(els.get(`${to}/${art.fixtures?.find((f) => f.id === to)?.parts[0].id ?? "slot"}`) ?? null);
+        return [(x + width / 2 - sx) / k, (y + height / 2 - sy) / k];
+      };
+      own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, middleOf, spark: (to) => own.get(to)?.cue("sparked") }));
+    }
+    for (const f of art.fixtures ?? []) {
+      own.set(f.id, new WidgetRunner({ ...f, cooldown: 0 }, idsOf(f.parts), alone((id) => els.get(`${f.id}/${id}`) ?? null)));
     }
     for (const prop of propsOf(art)) {
-      own.set(prop.at, new WidgetRunner(movesOf(prop.poke), idsOf(propParts(prop)), {
-        part: (id) => els.get(`${prop.at}/${id}`) ?? null, place: () => NOWHERE, spark: () => {} }));
+      own.set(prop.at, new WidgetRunner(movesOf(prop.poke), idsOf(propParts(prop)), alone((id) => els.get(`${prop.at}/${id}`) ?? null)));
     }
     // a page no longer shown holds nothing mid-act
     const seen = () => { if (document.visibilityState === "hidden") settleAll(own); };
@@ -151,15 +160,17 @@ export function BoardArt({ art, u, boxOf, hidden = "", sparks = "", resting = fa
   }), [els]);
 
   const transform = scaled(u);
+  const fixtures = (at: Fixture["at"]) => (art.fixtures ?? []).filter((f) => f.at === at).map((f) => <div key={f.id} data-fixture={f.id}><Parts parts={f.parts} keep={keep(f.id)} /></div>);
   const zone: VarStyle = { marginTop: -ZONE.up * u, height: (ZONE.up + ZONE.down) * u, "--board-zone": `${ZONE.w * u}px` };
   return (
     <div className="board" ref={root} data-resting={resting ? "" : undefined} aria-hidden="true">
       <div className="board-zone" style={zone}>
         {art.still.filter((s) => s.at === "zone").map((s) => <Picture key={s.src} className="board-field" src={s.src} />)}
-        {CORNERS.map((c) => <div key={c} className={`board-corner ${c}`} style={{ transform }}><Stills art={art} place={c} /></div>)}
+        {CORNERS.map((c) => <div key={c} className={`board-corner ${c}`} style={{ transform }}><Stills art={art} place={c} />{fixtures(c)}</div>)}
       </div>
       <div className="board-centre" style={{ transform }}>
         <Stills art={art} place="centre" />
+        {fixtures("centre")}
         {WINDOW_IDS.map((w) => <Stills key={w} art={art} place={w} by={WINDOWS[w]} />)}
         {propsOf(art).map((prop) => <PropArt key={prop.at} prop={prop} keep={keep(prop.at)} />)}
       </div>

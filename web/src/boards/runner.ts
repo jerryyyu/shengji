@@ -3,7 +3,7 @@
 // At rest it holds inline styles only, so a table at rest asks for no frame.
 import { prefersReducedMotion } from "../motion";
 import { springFestival } from "./festival";
-import type { Act, Cue, Place, Poke, Pose, Row, SlotId, Step, Widget } from "./types";
+import type { Act, Cue, Place, Poke, Pose, Row, Spark, Step, Widget } from "./types";
 
 /** An act's rows for one part as keyframes: held before the first and after the last. */
 export function keyframes(rows: readonly Row[], ms: number, ease = "ease-in-out"): Keyframe[] {
@@ -22,8 +22,10 @@ export interface RunnerDeps {
   /** The element of one of the widget's parts. */
   part: (id: string) => HTMLElement | null;
   place: () => Place;
-  /** This widget set off the one in `slot`. */
-  spark: (slot: SlotId) => void;
+  /** This widget set off another, or a fixture. */
+  spark: (to: Spark["to"]) => void;
+  /** Where the middle of one stands, in board units from this widget's slot box. */
+  middleOf: (to: Spark["to"]) => readonly [number, number];
 }
 
 /** What a runner plays: a widget's states and acts, or a prop's one move. */
@@ -42,8 +44,8 @@ export class WidgetRunner {
   private state: string;
   private running: Animation[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** The spark this act has still to send, and its timer. */
-  private spark: { slot: SlotId; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** The sparks this act has still to send, and their timers. */
+  private owed: { to: Spark["to"]; timer: ReturnType<typeof setTimeout> }[] = [];
   private playing = false;
   /** When the next tap is answered. */
   private readyAt = 0;
@@ -95,17 +97,17 @@ export class WidgetRunner {
   }
 
   /** Ends any act at once, on its next state's still pose, and starts nothing.
-   *  Returns the slot its act had still to set off: `settleAll` sees to it. */
-  settle(): SlotId | null {
-    const { spark, waiting } = this;
+   *  Returns what its act had still to set off: `settleAll` sees to it. */
+  settle(): Spark["to"][] {
+    const { owed, waiting } = this;
     clearTimeout(this.timer);
-    clearTimeout(spark?.timer);
-    this.spark = null;
+    for (const { timer } of owed) clearTimeout(timer);
+    this.owed = [];
     this.waiting = null;
     this.again = false;
     if (this.playing) this.end();
     if (waiting === "sparked") this.sparkStill();
-    return spark?.slot ?? null;
+    return owed.map(({ to }) => to);
   }
 
   /** Set off while the board settles: straight to the state that act ends on. */
@@ -127,18 +129,18 @@ export class WidgetRunner {
     return true;
   }
 
-  private sparkLater({ sparks }: Step): void {
-    if (!sparks) return;
-    const at = prefersReducedMotion() ? 0 : sparks.at;
-    this.spark = { slot: sparks.slot, timer: setTimeout(() => this.sparkNow(), at) };
-  }
-
-  private sparkNow(): void {
-    if (!this.spark) return;
-    const { slot, timer } = this.spark;
-    clearTimeout(timer);
-    this.spark = null;
-    this.deps.spark(slot);
+  private sparkLater({ sparks = [] }: Step): void {
+    const after = ({ to, at }: Spark): number => {
+      if (prefersReducedMotion()) return 0;
+      return typeof at === "number" ? at : at(this.deps.middleOf(to), this.deps.place());
+    };
+    this.owed = sparks.map((spark) => {
+      const one = { to: spark.to, timer: setTimeout(() => {
+        this.owed = this.owed.filter((o) => o !== one);
+        this.deps.spark(spark.to);
+      }, after(spark)) };
+      return one;
+    });
   }
 
   private play(act: Act): void {
@@ -173,7 +175,12 @@ export class WidgetRunner {
     this.running = [];
     this.playing = false;
     // an act with no length still sets off what it was going to
-    this.sparkNow();
+    const { owed } = this;
+    this.owed = [];
+    for (const { to, timer } of owed) {
+      clearTimeout(timer);
+      this.deps.spark(to);
+    }
     this.readyAt = Date.now() + this.widget.cooldown;
     this.pose(this.widget.states[this.state].pose);
     const next = this.waiting;
@@ -204,5 +211,5 @@ export class WidgetRunner {
  *  whatever order they stand in. */
 export function settleAll(runners: ReadonlyMap<string, WidgetRunner>): void {
   const owed = [...runners.values()].map((r) => r.settle());
-  for (const slot of owed) if (slot) runners.get(slot)?.sparkStill();
+  for (const to of owed.flat()) runners.get(to)?.sparkStill();
 }

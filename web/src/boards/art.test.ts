@@ -22,6 +22,7 @@ const TRANSFORM = /^(none|((translate[XY]?|scale[XY]?|skew[XY]|rotate)\([^()]*\)
 
 const flat = (parts: readonly Part[]): Part[] => parts.flatMap((p) => [p, ...flat(p.parts ?? [])]);
 const sources = (a: BoardArt) => [...a.still.map((s) => s.src),
+  ...(a.fixtures ?? []).flatMap((f) => flat(f.parts).map((p) => p.src)),
   ...a.widgets.flatMap((w) => [w.still, ...flat(w.parts).map((p) => p.src)])].filter((s) => s !== undefined);
 
 /** What is wrong with one part's rows in an act `ms` long. */
@@ -31,7 +32,8 @@ function rowProblems(rows: readonly Row[], ms: number): string[] {
   return [...(rows.length ? [] : ["no rows"]), ...(late ? ["times out of order"] : []), ...odd.map((t) => `transform ${t}`)];
 }
 
-function movesProblems(w: Moves, parts: readonly Part[]): string[] {
+/** What is wrong with how something moves, which every state must answer `asked`. */
+function movesProblems(w: Moves, parts: readonly Part[], asked: "tap" | "sparked" = "tap"): string[] {
   const ids = flat(parts).map((p) => p.id);
   const acts = Object.entries(w.acts);
   const hidden = Object.entries(w.states[w.start]?.pose ?? {}).filter(([, p]) => p.opacity === 0).map(([id]) => id);
@@ -44,7 +46,7 @@ function movesProblems(w: Moves, parts: readonly Part[]): string[] {
     ["a part named slot", ids.includes("slot")],
     [`starts in ${w.start}, no such state`, !(w.start in w.states)],
     [`opens a festival in ${w.festive}, no such state`, w.festive !== undefined && !(w.festive in w.states)],
-    ["a state a tap does nothing in", Object.values(w.states).some((s) => !s.on.tap)],
+    [`a state a ${asked} does nothing in`, Object.values(w.states).some((s) => !s.on[asked])],
     ["a step to an act or a state it does not have", steps.some((s) => !(s.act in w.acts) || !(s.to in w.states))],
     ["a pose or act of a part it does not have", named.some((id) => !ids.includes(id))],
     // held still, an act must say how each part stands that rests hidden: one it leaves out is shown
@@ -85,16 +87,24 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
     }
   });
 
-  it("a widget sets off only another that answers it", async () => {
-    const { widgets } = await load();
+  it("a widget sets off only another, or a fixture, that answers it, within its act", async () => {
+    const { widgets, fixtures = [] } = await load();
+    const answers = new Map<string, Moves["states"]>([...widgets.map((w) => [w.slot, w.states] as const), ...fixtures.map((f) => [f.id, f.states] as const)]);
     for (const w of widgets) {
-      for (const { act, sparks } of Object.values(w.states).flatMap((s): Step[] => Object.values(s.on))) {
-        if (!sparks) continue;
-        const other = widgets.find((x) => x.slot === sparks.slot && x !== w);
-        expect(other && Object.values(other.states).some((s) => s.on.sparked)).toBe(true);
-        expect(sparks.at >= 0 && sparks.at <= w.acts[act].ms).toBe(true);
+      for (const { act, sparks = [] } of Object.values(w.states).flatMap((s): Step[] => Object.values(s.on))) {
+        for (const { to, at } of sparks) {
+          expect(to !== w.slot && Object.values(answers.get(to) ?? {}).some((s) => s.on.sparked)).toBe(true);
+          const ms = typeof at === "number" ? at : at([-63, 172], PLACE);
+          expect(ms >= 0 && ms <= w.acts[act].ms).toBe(true);
+        }
       }
     }
+  });
+
+  it("each fixture has its own name, one start, and moves only parts of its own", async () => {
+    const { fixtures = [] } = await load();
+    expect(new Set(fixtures.map((f) => f.id)).size).toBe(fixtures.length);
+    for (const f of fixtures) expect([f.id, movesProblems({ ...f, cooldown: 0 }, f.parts, "sparked")]).toEqual([f.id, []]);
   });
 
   it("its pictures are small, still and self-contained", async () => {

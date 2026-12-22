@@ -261,7 +261,7 @@ def test_the_sitemap_lists_every_public_page(tmp_path):
     root = ET.fromstring(_public_client(tmp_path).get("/sitemap.xml").content)
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [e.text for e in root.findall("s:url/s:loc", ns)]
-    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "rules/zh-hant", "privacy", "terms")]
+    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "rules/zh-hant", "privacy", "terms", "ladder")]
     guides = [f"https://playshengji.com{path}" for path in _guide_routes()]
     assert locs[:len(base)] == base
     assert sorted(locs[len(base):]) == sorted(guides)
@@ -276,19 +276,15 @@ def test_llms_txt_states_the_automated_play_clause(tmp_path):
     assert "https://playshengji.com/zh-hant/guides" in text
 
 
-def test_the_ladder_stays_unindexed_until_it_is_announced(tmp_path):
-    """Before the announcement the bot ladder is linked (the site frame, llms.txt
-    and robots.txt name it as the automated-play exception) but not indexed: its
-    page carries noindex, the server adds X-Robots-Tag (test_web_cache_headers),
-    and the sitemap lists no ladder page. Announcing it flips all four together
-    with LADDER_ON_HOME in web/src/site/links.ts."""
+def test_the_ladder_standings_are_in_search_and_stay_the_one_automated_play_exception(tmp_path):
+    """The standings page is the ladder's one page in search; a bot's page, a replay and /ladder/start carry noindex
+    (test_ladder_pages), so the sitemap leaves them out."""
     import xml.etree.ElementTree as ET
 
     site = _public_client(tmp_path)
-    assert '<meta name="robots" content="noindex">' in (PUBLIC.parent / "ladder.html").read_text(encoding="utf-8")
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [e.text or "" for e in ET.fromstring(site.get("/sitemap.xml").content).findall("s:url/s:loc", ns)]
-    assert not [loc for loc in locs if "/ladder" in loc]
+    assert [loc for loc in locs if "/ladder" in loc] == ["https://playshengji.com/ladder"]
     llms = site.get("/llms.txt").text
     assert "The one exception is the bot ladder (https://playshengji.com/ladder)" in llms
     assert "https://playshengji.com/ladder/start" in llms

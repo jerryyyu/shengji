@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useT, useLocale, type MessageKey } from "../i18n";
 
 import { ladderDisabled } from "./disabled";
@@ -212,7 +212,8 @@ function BotPage({ profile }: { profile: Profile }) {
   </>;
 }
 
-export default function Board({ botId }: { botId?: string }) {
+/** `onSettled` runs once the data is drawn, or its failure is. */
+export default function Board({ botId, onSettled }: { botId?: string | undefined; onSettled?: (() => void) | undefined }) {
   const t = useT();
   const locale = useLocale();
   const [data, setData] = useState<Data | Profile | null | "loading" | "failed">("loading");
@@ -225,6 +226,8 @@ export default function Board({ botId }: { botId?: string }) {
     });
     return () => controller.abort();
   }, [botId]);
+  const settled = data !== "loading";
+  useLayoutEffect(() => { if (settled) onSettled?.(); }, [settled, onSettled]);
   if (data === null) return null;
   if (typeof data === "string") return <SiteFrame>
     <p className="ladder-note" role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>
@@ -234,7 +237,7 @@ export default function Board({ botId }: { botId?: string }) {
     <div className="ladder-head">
       <div>
         <h1 className="large-title ladder-title">{t("watch.ladder")} <span className="tag">{t("watch.beta")}</span></h1>
-        <p className="lead">{t("watch.ladderAbout")}</p>
+        <p className="lead">{t("watch.ladderAbout")}{locale === "en" && " "}{t("watch.ladderHow")}</p>
       </div>
       <a className="btn secondary wide" href="/ladder/start">{t("watch.build")}</a>
     </div>

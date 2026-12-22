@@ -1,0 +1,229 @@
+"""The ladder's web pages before any script runs (``shengji.ladder.pages``):
+which page search engines may keep, each address's own tags and heading, and
+a hostile bot name."""
+from __future__ import annotations
+
+import asyncio
+import html
+import json
+import re
+from html.parser import HTMLParser
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from shengji.api.server import WebFiles
+from shengji.ladder import pages, ratings, routes
+from shengji.ladder.config import LadderSettings
+from shengji.ladder.store import LadderStore
+from tests.ladder_table_helpers import inline_db
+
+WEB = Path(__file__).resolve().parents[2] / "web"
+BOARD = json.loads((Path(__file__).parent / "fixtures" / "ladder_board_rows.json").read_text(encoding="utf-8"))
+HOSTILE = BOARD["bots"][0]["name"]
+BOT, GAME = "b_0123456789ab", "g_0123456789abcdef"
+SITE = "https://playshengji.com"
+
+
+class _Page(HTMLParser):
+    """A page's tags and texts as a browser reads them."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.metas: dict[str, list[str]] = {}
+        self.links: dict[str, list[str]] = {}
+        self.texts: dict[str, list[str]] = {}
+        self.scripts = 0
+        self._open: list[str] = []
+        self.feed(text)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = dict(attrs)
+        if tag == "meta" and (key := a.get("name") or a.get("property")):
+            self.metas.setdefault(key, []).append(a.get("content") or "")
+        if tag == "link":
+            self.links.setdefault(a.get("rel") or "", []).append(a.get("href") or "")
+        self.scripts += tag == "script"
+        if tag in ("title", "h1", "script"):
+            self._open.append(tag)
+            self.texts.setdefault(tag, []).append("")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._open and self._open[-1] == tag:
+            self._open.pop()
+
+    def handle_data(self, data: str) -> None:
+        for tag in self._open:
+            self.texts[tag][-1] += data
+
+
+@pytest.fixture
+def ladder(tmp_path, monkeypatch) -> routes.Ladder:
+    for shell in ("index.html", "ladder.html"):
+        (tmp_path / shell).write_text((WEB / shell).read_text(encoding="utf-8"), encoding="utf-8")
+    store = LadderStore(tmp_path / "ladder.db", clock=lambda: 1_900_000_000.0)
+    mm: Any = SimpleNamespace(seated_policies=lambda: ("r56", "standard"), runtime=SimpleNamespace(db=lambda: inline_db))
+    made = routes.Ladder(LadderSettings(enabled=True), store, mm, secret=b"s" * 32, now=lambda: 1_900_000_000.0)
+    monkeypatch.setattr(routes, "LADDER", made)
+    store.create_bot(bot_id=BOT, name=HOSTILE, description="", reg_tag="a" * 16, key_hash="b" * 64)
+    store.ensure_house_bot(bot_id="h_r56", name="House R56", policy="r56")
+    store.create_game(game_id=GAME, seed_secret=b"s" * 32, config={}, seats=[BOT, "h_r56", "h_r56", BOT], engine_digest="e")
+    return made
+
+
+@pytest.fixture
+def client(ladder, tmp_path) -> TestClient:
+    app = FastAPI()
+    app.mount("/", WebFiles(directory=tmp_path, html=True), name="web")
+    return TestClient(app)
+
+
+def test_only_the_standings_page_may_be_indexed(client):
+    for path in ("/ladder", "/ladder/", "/ladder/start", f"/ladder/bots/{BOT}", f"/ladder/games/{GAME}", f"/ladder/games/{GAME}/2"):
+        r = client.get(path)
+        page = _Page(r.text)
+        indexed = path.rstrip("/") == "/ladder"
+        assert r.status_code == 200
+        assert (r.headers.get("x-robots-tag"), page.metas.get("robots")) == ((None, None) if indexed else ("noindex", ["noindex"])), path
+        assert page.links["canonical"] == [SITE + path.rstrip("/")] == page.metas["og:url"], path
+
+
+def test_every_page_has_one_of_each_tag_and_none_of_the_home_pages(client, ladder):
+    ladder.store.finish_game(GAME, status="finished", result={"winner_team": 0}, rated=True)
+    home = _Page((WEB / "index.html").read_text(encoding="utf-8"))
+    seen = set()
+    for path in ("/ladder", "/ladder/start", "/ladder/bots/h_r56", f"/ladder/games/{GAME}", f"/ladder/games/{GAME}/2"):
+        text = client.get(path).text
+        page = _Page(text)
+        [title], [about], [h1] = page.texts["title"], page.metas["description"], page.texts["h1"]
+        assert page.metas["og:title"] == page.metas["twitter:title"] == [title]
+        assert page.metas["og:description"] == page.metas["twitter:description"] == [about]
+        assert page.metas["og:image"] == page.metas["twitter:image"] == [pages.IMAGE]
+        assert title not in home.texts["title"] and about not in home.metas["description"] and h1 not in home.texts["h1"]
+        assert "og:video" not in page.metas and "80 Points" not in text
+        assert ("application/ld+json" in text) == (path == "/ladder")
+        seen |= {title, about}
+    assert len(seen) == 10
+    assert "https://github.com/jerryyyu/open-shengji#readme" in client.get("/ladder/start").text.partition("<noscript>")[2]
+    assert (WEB / "public" / "og" / "ladder.jpg").read_bytes()[:3] == b"\xff\xd8\xff"
+
+
+def test_the_standings_page_describes_itself_truthfully():
+    page = _Page((WEB / "ladder.html").read_text(encoding="utf-8"))
+    [title], [about] = page.texts["title"], page.metas["description"]
+    assert len(title) <= 60 and 70 <= len(about) <= 160
+    graph = json.loads(page.texts["script"][0])["@graph"]
+    assert [node["@type"] for node in graph] == ["WebPage", "SoftwareSourceCode", "BreadcrumbList"]
+    assert graph[0]["description"] == about and graph[1]["codeRepository"] == pages.REPO
+    assert not {"aggregateRating", "review", "offers"} & {key for node in graph for key in node}
+
+
+def _table(text: str) -> list[list[str]]:
+    body = re.search(r"<tbody>(.*?)</tbody>", text, re.S)
+    assert body
+    return [[html.unescape(re.sub(r"<[^>]*>", "", cell)) for cell in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row)]
+            for row in re.findall(r"<tr>(.*?)</tr>", body.group(1))]
+
+
+def test_the_standings_are_in_the_page_as_the_script_draws_them(client, monkeypatch):
+    """Board.test.tsx holds the script's table to the same rows."""
+    reads = []
+
+    def leaderboard(_store, _house):
+        reads.append(1)
+        return {"bots": BOARD["bots"], "fit": None}
+
+    monkeypatch.setattr(ratings, "leaderboard", leaderboard)
+    plain = _Page((WEB / "ladder.html").read_text(encoding="utf-8")).scripts
+    for _ in range(3):
+        text = client.get("/ladder").text
+        assert _table(text) == BOARD["rows"]
+        assert _Page(text).scripts == plain and f'href="/ladder/bots/{BOT}"' in text
+    assert reads == [1]
+
+
+class _Board:
+    """Counts readings of the standings, each long enough for every waiting
+    request to find it under way; ``down`` makes them fail."""
+
+    def __init__(self, ladder: routes.Ladder, monkeypatch) -> None:
+        self.ladder, self.reads, self.down, self.time = ladder, 0, False, 0.0
+        ladder.now = lambda: self.time
+
+        async def db(_fn):
+            self.reads += 1
+            for _ in range(5):
+                await asyncio.sleep(0)
+            if self.down:
+                raise OSError("disk")
+            return {"bots": [{"read": self.reads}]}
+
+        monkeypatch.setattr(ladder, "db", db)
+
+    def ask(self, n: int = 8) -> list[Any]:
+        async def together():
+            return await asyncio.gather(*(self.ladder.standings() for _ in range(n)))
+
+        return asyncio.run(together())
+
+
+def test_requests_at_once_share_one_reading_cold_and_expired(ladder, monkeypatch):
+    board = _Board(ladder, monkeypatch)
+    assert board.ask() == [[{"read": 1}]] * 8
+    board.time = routes.STANDINGS_TTL_S - 1
+    assert board.ask() == [[{"read": 1}]] * 8 and board.reads == 1
+    board.time = routes.STANDINGS_TTL_S
+    ladder._standings_lock = asyncio.Lock()    # each asyncio.run is its own loop
+    assert board.ask() == [[{"read": 2}]] * 8 and board.reads == 2
+
+
+def test_a_failing_store_is_asked_once_and_then_left_alone(ladder, monkeypatch):
+    board = _Board(ladder, monkeypatch)
+    board.down = True
+    assert board.ask() == [None] * 8 and board.ask() == [None] * 8 and board.reads == 1
+    board.time, board.down = routes.STANDINGS_RETRY_S, False
+    ladder._standings_lock = asyncio.Lock()
+    assert board.ask() == [[{"read": 2}]] * 8
+    board.time, board.down = board.time + routes.STANDINGS_TTL_S, True
+    ladder._standings_lock = asyncio.Lock()
+    assert board.ask() == [[{"read": 2}]] * 8 and board.reads == 3, "the last good standings stay"
+
+
+def test_a_failing_store_leaves_the_page_up(client, monkeypatch):
+    def broken(*_args):
+        raise OSError("disk")
+
+    monkeypatch.setattr(ratings, "leaderboard", broken)
+    page = client.get("/ladder")
+    assert page.status_code == 200 and "<h1" in page.text and "<table" not in page.text
+    bot = _Page(client.get("/ladder/bots/h_r56").text)
+    assert bot.texts["title"] == ["House R56 · Bot ladder · Sheng Ji"] and "not on the board" not in bot.metas["description"][0]
+    monkeypatch.setattr(LadderStore, "bot", broken)
+    assert _Page(client.get(f"/ladder/bots/{BOT}").text).texts["title"] == ["Bot · Sheng Ji"]
+
+
+def test_a_hostile_name_stays_text(client, ladder):
+    ladder.store.finish_game(GAME, status="finished", result={"winner_team": 0}, rated=True)
+    shells = {name: _Page((WEB / name).read_text(encoding="utf-8")).scripts for name in ("ladder.html", "index.html")}
+    for path, shell in ((f"/ladder/bots/{BOT}", "ladder.html"), (f"/ladder/games/{GAME}", "index.html")):
+        page = _Page(client.get(path).text)
+        assert page.scripts == shells[shell] - 1, "only the JSON-LD block is gone"
+        assert all(HOSTILE in text for text in (page.texts["title"][0], page.texts["h1"][0], page.metas["og:title"][0],
+                                               page.metas["og:description"][0], page.metas["twitter:title"][0]))
+
+
+def test_a_bot_and_a_replay_are_named_from_the_store(client, ladder):
+    page = _Page(client.get("/ladder/bots/h_r56").text)
+    assert page.texts["title"] == ["House R56 · Bot ladder · Sheng Ji"]
+    assert page.metas["description"][0].startswith("House R56 on the Sheng Ji bot ladder: rank 1, rating 1059, 0 counted rounds.")
+    running = _Page(client.get(f"/ladder/games/{GAME}").text)
+    assert running.texts["title"] == ["Replay · Sheng Ji"], "a running game's seats stay private"
+    ladder.store.finish_game(GAME, status="finished", result={"winner_team": 0}, rated=True)
+    title = _Page(client.get(f"/ladder/games/{GAME}").text).texts["title"][0]
+    assert title == f"{HOSTILE} & House R56 vs House R56 & {HOSTILE} · Replay · Sheng Ji"
+    ladder.store.ban(BOT, "abuse")
+    assert _Page(client.get(f"/ladder/bots/{BOT}").text).texts["title"] == ["Bot · Sheng Ji"]

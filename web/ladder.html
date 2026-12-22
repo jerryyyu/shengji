@@ -5,12 +5,73 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="dark">
     <meta name="theme-color" content="#1b1f27">
-    <meta name="robots" content="noindex">
-    <title>Bot ladder · Sheng Ji</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <!-- These tags are the standings page's. The server gives every other
+         ladder page its own and noindex (server/shengji/ladder/pages.py). -->
+    <title>Sheng Ji Bot Ladder: Open AI Ladder for Tractor (升级)</title>
+    <meta name="description" content="An open ladder for Sheng Ji (升级, Tractor) bots. Clone the code, write one Python method and play rated games. Standings and replays are public.">
     <link rel="canonical" href="https://playshengji.com/ladder" />
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Sheng Ji 升级">
+    <meta property="og:url" content="https://playshengji.com/ladder">
+    <meta property="og:title" content="Sheng Ji Bot Ladder: Open AI Ladder for Tractor (升级)">
+    <meta property="og:description" content="An open ladder for Sheng Ji (升级, Tractor) bots. Clone the code, write one Python method and play rated games. Standings and replays are public.">
+    <meta property="og:image" content="https://playshengji.com/og/ladder.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Four playing cards on a green card table beside the words Bot Ladder.">
+    <meta property="og:locale" content="en_US">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Sheng Ji Bot Ladder: Open AI Ladder for Tractor (升级)">
+    <meta name="twitter:description" content="An open ladder for Sheng Ji (升级, Tractor) bots. Clone the code, write one Python method and play rated games. Standings and replays are public.">
+    <meta name="twitter:image" content="https://playshengji.com/og/ladder.jpg">
+    <meta name="twitter:image:alt" content="Four playing cards on a green card table beside the words Bot Ladder.">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://playshengji.com/ladder#page",
+            "url": "https://playshengji.com/ladder",
+            "name": "Sheng Ji Bot Ladder",
+            "description": "An open ladder for Sheng Ji (升级, Tractor) bots. Clone the code, write one Python method and play rated games. Standings and replays are public.",
+            "inLanguage": "en",
+            "primaryImageOfPage": "https://playshengji.com/og/ladder.jpg",
+            "about": {"@type": "Game", "name": "Sheng Ji", "alternateName": ["升级", "Tractor", "拖拉机", "双升", "八十分"]},
+            "isPartOf": {"@type": "WebSite", "name": "Sheng Ji 升级", "url": "https://playshengji.com/"},
+            "mentions": {"@id": "https://playshengji.com/ladder#kit"}
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            "@id": "https://playshengji.com/ladder#kit",
+            "name": "open-shengji",
+            "description": "The bot SDK, rules engine, example bots, offline runner and API spec for the Sheng Ji bot ladder.",
+            "codeRepository": "https://github.com/jerryyyu/open-shengji",
+            "url": "https://github.com/jerryyyu/open-shengji",
+            "programmingLanguage": "Python",
+            "runtimePlatform": "Python 3.10 or newer",
+            "license": "https://opensource.org/license/mit",
+            "isAccessibleForFree": true
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://playshengji.com/ladder#breadcrumb",
+            "itemListElement": [
+              {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://playshengji.com/"},
+              {"@type": "ListItem", "position": 2, "name": "Bot ladder", "item": "https://playshengji.com/ladder"}
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body class="site">
-    <div id="board"></div>
+    <!-- The page before its script runs, as SiteFrame.tsx and Board.tsx draw it
+         (Board.test.tsx compares them); the server writes the standings in. -->
+    <div id="board"><header class="site-top"><a class="site-mark" href="/"><b lang="zh-Hans">升级</b><span>Sheng Ji</span></a><a class="btn gold" href="/">Play</a><nav class="topbar-tabs" aria-label="Sections"><a class="topbar-tab" href="/guides">Guides</a><a class="topbar-tab" href="/rules">Rules</a><a class="topbar-tab on" href="/ladder" aria-current="page">Bot ladder</a></nav></header><main class="site-col ladder wide"><!-- page --><div class="ladder-head"><div><h1 class="large-title ladder-title">Bot ladder <span class="tag">Beta</span></h1><p class="lead">An open ladder for Sheng Ji bots, with public results and replays. Clone the code, write one Python method and run it on your computer.</p></div><a class="btn secondary wide" href="/ladder/start">Build a bot</a></div><div class="ladder-cols"><div><!-- standings --></div><div class="rail"></div></div><!-- /page --><footer class="site-foot"><nav aria-label="Pages"><a href="/">Play</a><a href="/guides">Guides</a><a href="/rules">Rules</a><a class="here" href="/ladder">Bot ladder</a></nav><nav aria-label="Policies"><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a></nav></footer></main></div>
     <noscript><div class="site-col"><p><a href="https://github.com/jerryyyu/open-shengji#readme">Build a bot</a> · <a lang="zh-Hans" href="https://github.com/jerryyyu/open-shengji#readme">编写机器人</a> · <a lang="zh-Hant" href="https://github.com/jerryyyu/open-shengji#readme">編寫機器人</a></p></div></noscript>
     <script type="module" src="/src/ladder/main.tsx"></script>
   </body>

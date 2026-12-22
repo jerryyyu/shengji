@@ -61,11 +61,12 @@ export interface Still {
  *  the right, the left wall (`slots.ts` holds their places). */
 export type SlotId = "E" | "R" | "F" | "L";
 
-/** A place for a widget: distances in board units from the table's safe edge
- *  and the felt's top. */
+/** A place for a widget, in board units: across from a safe edge or from the
+ *  middle of the trick cross, and down from the felt's top. */
 export interface Spot {
-  /** The side it is measured from, and its middle's distance from that side's safe edge. */
-  side: "left" | "right";
+  /** What its middle's `x` is measured from: in from that side's safe edge, or
+   *  to the right of the cross's middle, which holds it beside the centre art at every width. */
+  side: "left" | "right" | "centre";
   x: number;
   /** Its middle, from the felt's top. */
   y: number;

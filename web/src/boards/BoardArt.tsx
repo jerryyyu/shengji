@@ -3,7 +3,7 @@
 // (the table, the Collection's stage) hears them and tells the runners.
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { CSSProperties, Ref } from "react";
-import { WINDOWS, WINDOW_IDS, ZONE, spotOf } from "./slots";
+import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import { WidgetRunner } from "./runner";
 import type { VarStyle } from "./tokens";
 import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Spot, Still, Widget } from "./types";
@@ -44,10 +44,11 @@ function Parts({ parts, from = ORIGIN, keep }: { parts: readonly Part[]; from?: 
 const idsOf = (parts: readonly Part[]): string[] => parts.flatMap((p) => [p.id, ...idsOf(p.parts ?? [])]);
 
 /** Where a widget's box stands, `u` px to a board unit. */
-function spotStyle({ side, x, y, draw: [w, h] }: Spot, u: number): CSSProperties {
+function spotStyle(spot: Spot, u: number): CSSProperties {
+  const [w, h] = spot.draw;
+  const { edge, at: from } = edgeOf(spot, w, u);
   return {
-    [side]: `calc(var(--safe-${side === "left" ? "l" : "r"}, 0px) + ${(x - w / 2) * u}px)`, top: (y - h / 2) * u,
-    width: w, height: h, transformOrigin: `${side} top`, transform: scaled(u),
+    [edge]: from, top: (spot.y - h / 2) * u, width: w, height: h, transformOrigin: `${edge} top`, transform: scaled(u),
   };
 }
 const scaled = (u: number) => (u === 1 ? undefined : `scale(${u})`);

@@ -31,6 +31,13 @@ export const isPhoneFelt = (height: number): boolean => height <= PHONE_FELT;
 export const boardScale = (height: number): number =>
   isPhoneFelt(height) ? 1 : Math.min(1.6, Math.max(1, height / FRAME.h));
 
+/** The CSS edge a spot is placed by and its distance from it, for a box `w` units wide at `u` px to a unit. */
+export function edgeOf({ side, x }: Spot, w: number, u: number): { edge: "left" | "right"; at: string } {
+  const px = `${(x - w / 2) * u}px`;
+  if (side === "centre") return { edge: "left", at: `calc(50% + ${px})` };
+  return { edge: side, at: `calc(var(--safe-${side === "left" ? "l" : "r"}, 0px) + ${px})` };
+}
+
 /** Where `w` stands. */
 export const spotOf = (w: Widget): Spot => w.spot ?? SLOTS[w.slot];
 

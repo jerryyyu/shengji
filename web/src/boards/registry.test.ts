@@ -1,7 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { BOARDS, BOARD_PRODUCTS, CLASSIC, parseBoard, playable, productOf } from "./registry";
-
-afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
 
 describe("the board registry", () => {
   it("opens on Classic, the table as it is, and names every board once in each language", () => {
@@ -12,23 +10,14 @@ describe("the board registry", () => {
   });
 
   it("a board this client cannot draw, or does not know, is Classic", () => {
-    for (const raw of ["market", "teahouse", "a-later-board", "constructor", "", null, undefined, 3]) {
+    for (const raw of ["moon", "teahouse", "a-later-board", "constructor", "", null, undefined, 3]) {
       expect(parseBoard(raw)).toBe(CLASSIC);
     }
-    expect(parseBoard("newyear").id).toBe("newyear");
+    for (const id of ["newyear", "market", "koi"]) expect(parseBoard(id).id).toBe(id);
   });
 
   it("sells only boards it can draw", () => {
-    expect(BOARD_PRODUCTS).toEqual(["com.jerryyu.shengji.board.newyear"]);
+    expect(BOARD_PRODUCTS).toEqual(["newyear", "market", "koi"].map((id) => `com.jerryyu.shengji.board.${id}`));
     expect(BOARDS.filter((b) => productOf(b)).every(playable)).toBe(true);
-  });
-
-  it("without the test flag no paid board can be drawn, bought or put in use", async () => {
-    vi.stubEnv("VITE_BOARD_STAND_IN", "");
-    vi.resetModules();
-    const served = await import("./registry");
-    expect(served.BOARDS.filter(served.playable).map((b) => b.id)).toEqual(["classic"]);
-    expect(served.BOARD_PRODUCTS).toEqual([]);
-    expect(served.parseBoard("newyear")).toBe(served.CLASSIC);
   });
 });

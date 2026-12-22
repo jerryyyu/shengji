@@ -1,4 +1,4 @@
-// Stand-in art that exercises every part of a board in tests: still art at
+// A small board only the tests draw, with one of every part a board has: still art at
 // the centre, in a corner and across the zone; a lamp that toggles and
 // lights a part in the centre; and a bell that swings once and sets the lamp off.
 import { svg } from "../drawing";

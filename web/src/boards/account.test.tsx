@@ -7,6 +7,7 @@ import { auth } from "../auth";
 import { putBoard, refreshAccount } from "../companion/writes";
 import { useShop } from "../store/shop";
 import { OWN_BOARD_KEY, ownBoard } from "./own";
+import { BOARD_PRODUCTS } from "./registry";
 
 vi.mock("../ws", () => ({ conn: { onlineTransportId: null, reconnect: () => {}, send: () => true } }));
 
@@ -79,6 +80,6 @@ describe("the products StoreKit is asked for", () => {
   it("name no board for an account not shown the boards", async () => {
     const off = await asked({ collection: true, store: true });
     expect(off.some((id) => id.includes(".board."))).toBe(false);
-    expect(await asked({ collection: true, store: true, boards: true })).toEqual([...off, NEWYEAR]);
+    expect(await asked({ collection: true, store: true, boards: true })).toEqual([...off, ...BOARD_PRODUCTS]);
   });
 });

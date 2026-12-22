@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth } from "../auth";
 import type { AuthUser } from "../auth";
+import { BOARDS, BOARD_PRODUCTS, productOf } from "../boards/registry";
 import { forgetDeliveries } from "../store/shop";
 import CollectionPage from "./CollectionPage";
 
@@ -67,6 +68,9 @@ const tiles = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)].m
 const status = () => host.querySelector(".coll-status")?.textContent;
 const button = () => host.querySelector(".coll-use")?.textContent ?? null;
 
+/** The other boards on sale, as their tiles read. */
+const OTHERS = BOARDS.filter((b) => productOf(b) !== null && b.id !== "newyear").map((b) => `${b.names.en}$3.99`);
+
 describe("the Collection's boards", () => {
   it("are not mentioned to an account not shown them", async () => {
     await draw(user({ features: { collection: true, store: true } }));
@@ -78,14 +82,14 @@ describe("the Collection's boards", () => {
     await draw(user());
     await openBoards();
     expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
-    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99"]);
-    expect(tiles(".coll-soon")).toHaveLength(6);
+    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS]);
+    expect(tiles(".coll-soon")).toHaveLength(BOARDS.length - 1 - BOARD_PRODUCTS.length);
     expect([status(), button()]).toEqual(["Classic Felt", "In use"]);
     await press("New Year Courtyard");
     expect([status(), button()]).toEqual(["New Year Courtyard", "Buy $3.99"]);
     await press("Buy");
     expect(tiles(".coll-yours")).toEqual(["Classic Felt", "New Year Courtyard"]);
-    expect(host.querySelector(".coll-more")).toBeNull();
+    expect(tiles(".coll-more")).toEqual(OTHERS);
     await press("Use");
     expect(puts).toEqual([{ board: "newyear" }]);
     expect(button()).toBe("In use");
@@ -109,6 +113,6 @@ describe("the Collection's boards", () => {
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await settle();
     expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
-    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99"]);
+    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS]);
   });
 });

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { BOARDS } from "./registry";
 import { WINDOW_BOX, ZONE, spotOf } from "./slots";
-import type { BoardArt, Part, Row, Widget, Step } from "./types";
+import type { BoardArt, Part, Row, Step, Widget } from "./types";
 
 const PLACE = { felt: [-715, -60, 844, 390], centre: [-293, 90] } as const;
 /** The most parts one widget may move, and the most bytes all of a board's inline drawings may take. */
@@ -27,6 +27,7 @@ function rowProblems(rows: readonly Row[], ms: number): string[] {
 function widgetProblems(w: Widget): string[] {
   const ids = flat(w.parts).map((p) => p.id);
   const acts = Object.entries(w.acts);
+  const hidden = Object.entries(w.states[w.start]?.pose ?? {}).filter(([, p]) => p.opacity === 0).map(([id]) => id);
   const steps = Object.values(w.states).flatMap((s) => Object.values(s.on));
   const named = [...Object.values(w.states).flatMap((s) => Object.keys(s.pose)),
     ...acts.flatMap(([, a]) => [...Object.keys(a.rows), ...Object.keys(a.still?.pose ?? {})])];
@@ -38,6 +39,8 @@ function widgetProblems(w: Widget): string[] {
     ["a state a tap does nothing in", Object.values(w.states).some((s) => !s.on.tap)],
     ["a step to an act or a state it does not have", steps.some((s) => !(s.act in w.acts) || !(s.to in w.states))],
     ["a pose or act of a part it does not have", named.some((id) => !ids.includes(id))],
+    // held still, an act must say how each part stands that rests hidden: one it leaves out is shown
+    ["a hidden part a still act does not place", acts.some(([, a]) => a.still && hidden.some((id) => !(id in a.still!.pose)))],
     ["an act too long", acts.some(([, a]) => !(a.ms > 0 && a.ms <= MAX_MS))],
   ];
   return [...rules.filter(([, bad]) => bad).map(([why]) => why),
@@ -90,9 +93,10 @@ describe.each(BOARDS.filter((b) => b.drawn.kind === "art"))("$id's art", ({ draw
   });
 
   it("its centre art stays in the centre art zone", async () => {
+    const EDGE = 1; // half an outline
     for (const s of (await load()).still.filter((p) => p.at === "centre")) {
       const [x, y, w, h] = s.box;
-      expect(x >= -ZONE.w / 2 && x + w <= ZONE.w / 2 && y >= -ZONE.up && y + h <= ZONE.down).toBe(true);
+      expect(x >= -ZONE.w / 2 && x + w <= ZONE.w / 2 && y >= -ZONE.up - EDGE && y + h <= ZONE.down).toBe(true);
     }
   });
 });

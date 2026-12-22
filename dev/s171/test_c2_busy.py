@@ -394,6 +394,8 @@ def test_reserved_clock_and_report_consumer(tmp_path):
         path.mkdir()
         report = _busy_report(name.startswith("pooled-"))
         report.update(run_id=name, clock_offset=0.001)
+        for room in report["per_room"]:
+            room.update(publication_gaps=[[0.2] * 99], last_card_to_trump_s=[3.5 if report["pooled"] else 2.0])
         clock = {"run_id": name, "start_ns": [[0, 2000000]] * 3, "end_ns": [[500000, 1500000]] * 3}
         (path / "report.json").write_text(json.dumps(report))
         (path / "clock.json").write_text(json.dumps(clock))
@@ -402,7 +404,12 @@ def test_reserved_clock_and_report_consumer(tmp_path):
     def read():
         return transfer.compare(tmp_path, pins, token="fixture1", pairs=2, policies=("served", "pooled"))
 
-    assert read()["tails"]["candidate"]["mid"]["n"] == 2000
+    result = read()
+    assert result["tails"]["candidate"]["mid"]["n"] == 2000
+    pace = result["pace_at_trump"]
+    assert pace["baseline"]["last_card_to_trump_p99_s"] == 2.0
+    assert pace["candidate"]["last_card_to_trump_n"] == 6
+    assert pace["candidate"]["last_card_to_trump_max_s"] == 3.5
     original = pins.copy()
     for key in tuple(pins)[2:]:
         pins.pop(key)

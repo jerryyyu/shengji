@@ -46,6 +46,8 @@ class Pace:
             if kind == "trump" and room.code in self.frames:
                 rnd, frames = self.frames.pop(room.code)
                 if rnd is room.round and len(frames) == 100 and "deal_seconds" in fields:
+                    # Includes final replies and the normal grace window up to trump selection.
+                    fields["last_card_to_trump_s"] = time.monotonic() - frames[-1]
                     fields["publication_gaps"] = [b - a for a, b in pairwise(frames)]
             return log(room, kind, **fields)
 
@@ -60,6 +62,9 @@ def collect(room: dict[str, Any], row: dict[str, Any]) -> None:
         and all(type(g) in (int, float) and math.isfinite(g) and g >= 0 for g in gaps)
     ):
         room["publication_gaps"].append(gaps)
+        wait = row.get("last_card_to_trump_s")
+        if type(wait) in (int, float) and math.isfinite(wait) and wait >= 0:
+            room["last_card_to_trump_s"].append(wait)
     else:
         room["missing_deals"] += 1
 
@@ -68,10 +73,14 @@ def summary(reports: list[dict[str, Any]]) -> dict[str, Any]:
     rooms = [room for report in reports for room in report["per_room"]]
     deals = [deal for room in rooms for deal in room.get("publication_gaps", [])]
     gaps = [gap for deal in deals for gap in deal]
+    waits = [wait for room in rooms for wait in room.get("last_card_to_trump_s", [])]
     return {
         "deals": len(deals),
         "missing_deals": sum(room.get("missing_deals", 0) for room in rooms),
         "card_gaps": len(gaps),
+        "last_card_to_trump_n": len(waits),
+        "last_card_to_trump_p99_s": float(np.percentile(waits, 99)) if waits else None,
+        "last_card_to_trump_max_s": max(waits, default=None),
         "card_gap_p99_s": float(np.percentile(gaps, 99)) if gaps else None,
         "longest_card_gap_p99_s": float(np.percentile([max(deal) for deal in deals], 99)) if deals else None,
         "first_to_last_card_p99_s": float(np.percentile([sum(deal) for deal in deals], 99)) if deals else None,

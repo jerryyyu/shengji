@@ -146,7 +146,7 @@ def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float
     report["play_counts"] = _turn_counts()
     statuses = []
     for room in rooms:
-        room.update(publication_gaps=[], missing_deals=0)
+        room.update(publication_gaps=[], missing_deals=0, last_card_to_trump_s=[])
         calls = []
         name = room["room"]
         if not name or not name.isalnum() or not room["timings"] or not room["declarations"]:

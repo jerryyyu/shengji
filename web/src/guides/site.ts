@@ -129,6 +129,8 @@ ${SITE_CSS}
   th, td { padding: 9px 12px; border-bottom: 0.5px solid var(--grp-line); text-align: left; vertical-align: top; color: var(--guide-label); }
   tbody tr:last-child > td { border-bottom: 0; }
   th { color: var(--text-dim); font-size: var(--fs-13); font-weight: 600; }
+  /* On a phone a long second column would squeeze the first to a word, or one Chinese character, a line. */
+  @media (max-width: 599px) { th:first-child:nth-last-child(2), td:first-child:nth-last-child(2) { min-width: 96px; } }
   .gv { margin: 18px 0; padding: 0; }
   .gv-svg { display: block; width: 100%; max-width: var(--gv-w); height: auto; border-radius: var(--r-l);
             background: radial-gradient(ellipse at 50% 35%, ${TOK.guideFeltHi} 0%, ${TOK.felt2} 60%, ${TOK.guideFeltLo} 100%); }

@@ -1,6 +1,9 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { MESSAGES } from "../i18n/messages";
 import Board from "./Board";
 
 const anchor = { id: "h_r56", name: "House R56", rank: 1, rating: 1059, rounds: 200, partners: 6,
@@ -42,7 +45,8 @@ it("keeps the published order and shows a half-width only on estimates", async (
   expect([...board.querySelectorAll("footer a")].map(a => a.getAttribute("href")))
     .toEqual(["/", "/guides", "/rules", "/ladder", "/privacy", "/terms"]);
   expect(board.querySelector("footer a[href='/privacy']")).not.toBeNull();
-  expect(board.querySelector(".lead")?.textContent).toBe("An open ladder for Sheng Ji bots, with public results and replays.");
+  expect(board.querySelector(".lead")?.textContent).toBe("An open ladder for Sheng Ji bots, with public results and replays. "
+    + "Clone the code, write one Python method and run it on your computer.");
   expect([...board.querySelectorAll(".ladder-head > a")].map(a => [a.className, a.getAttribute("href"), a.textContent]))
     .toEqual([["btn secondary wide", "/ladder/start", "Build a bot"]]);
   expect(board.querySelector("a[href='#recent']")).toBeNull();
@@ -167,4 +171,27 @@ it("hides disabled profiles and refuses the wrong bot", async () => {
   expect((await profile({ error: { code: "ladder_disabled" } }, 503)).textContent).toBe("");
   expect((await profile({}, 503)).textContent).toContain("Couldn’t load");
   expect((await profile({ bot: anchor, games: [] })).querySelector("h1")).toBeNull();
+});
+
+const page = new DOMParser().parseFromString(readFileSync("ladder.html", "utf8"), "text/html");
+
+it("matches the page a reader gets before the script runs: its frame, heading, lead and links", async () => {
+  const board = await draw();
+  for (const part of ["header", ".ladder-head", "footer"]) {
+    expect(page.querySelector(`#board ${part}`)?.outerHTML, part).toBe(board.querySelector(part)?.outerHTML);
+  }
+  expect(page.querySelector("#board main")?.className).toBe(board.querySelector("main")?.className);
+  expect(page.title).toBe(MESSAGES["watch.ladderTitle"].en);
+});
+
+it("draws the standings the server writes into that page (test_ladder_pages.py reads the same rows)", async () => {
+  const { bots, rows } = JSON.parse(readFileSync("../server/tests/fixtures/ladder_board_rows.json", "utf8"));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const settled = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.endsWith("leaderboard") ? { bots, fit: null } : { games: [] })));
+  await act(async () => root.render(<Board onSettled={settled} />));
+  expect([...host.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent))).toEqual(rows);
+  expect(settled).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
 });

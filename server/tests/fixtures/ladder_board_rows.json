@@ -1,0 +1,14 @@
+{
+  "bots": [
+    {"rank": 1, "id": "b_0123456789ab", "name": "<script>alert(\"x\")</script> & \\1 '>", "rating": 1101.5, "se": 21.0, "ci95": [1060.3, 1142.7], "rounds": 140, "partners": 5, "provisional": false, "house": false, "pinned": false},
+    {"rank": 2, "id": "h_r56", "name": "House R56", "rating": 1059.0, "se": 0.0, "ci95": [1059.0, 1059.0], "rounds": 15, "partners": 5, "provisional": false, "house": true, "pinned": true},
+    {"rank": null, "id": "b_abcdef012345", "name": "Sample Greedy", "rating": 1020.4, "se": 119.2, "ci95": [786.8, 1254.0], "rounds": 4, "partners": 2, "provisional": true, "house": false, "pinned": false},
+    {"rank": null, "id": "h_heuristic", "name": "House Heuristic", "rating": null, "se": null, "ci95": null, "rounds": 2, "partners": 1, "provisional": true, "house": true, "pinned": false}
+  ],
+  "rows": [
+    ["1", "<script>alert(\"x\")</script> & \\1 '>", "1102 ± 41", "5", "140"],
+    ["2", "House R56The app’s Advanced level · Fixed rating", "1059", "5", "15"],
+    ["—", "Sample GreedyNew", "1020 ± 234", "2", "4"],
+    ["—", "House HeuristicNewA hand-written rules bot.", "—", "1", "2"]
+  ]
+}

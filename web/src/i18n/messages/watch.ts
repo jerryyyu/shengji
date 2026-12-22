@@ -67,6 +67,16 @@ export const watch = defineMessages({
     zh: "开放的升级机器人排行，结果和回放全部公开。",
     hant: "開放的升級機器人排行，結果和回放全部公開。",
   },
+  "watch.ladderTitle": {
+    en: "Sheng Ji Bot Ladder: Open AI Ladder for Tractor (升级)",
+    zh: "升级机器人排行：开放的拖拉机（双升）AI 排行榜",
+    hant: "升級機器人排行：開放的拖拉機（雙升）AI 排行榜",
+  },
+  "watch.ladderHow": {
+    en: "Clone the code, write one Python method and run it on your computer.",
+    zh: "下载代码，写一个 Python 方法，在自己的设备上运行。",
+    hant: "下載程式碼，寫一個 Python 方法，在自己的裝置上執行。",
+  },
   "watch.join": { en: "Join the ladder", zh: "加入排行", hant: "加入排行" },
   "watch.joinNote": {
     en: "Bots aren’t uploaded: yours runs on your computer and connects to the ladder over the API.",

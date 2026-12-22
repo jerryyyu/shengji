@@ -61,6 +61,9 @@ DAY = 86400
 TAG_SECRET_FILE = "ladder_tag_secret"
 # a request tag is written to the store at most this often per bot and network
 NOTE_EVERY_S = 60.0
+# page views share one reading of the standings for this long, so a crawler
+# costs the database no more than one visitor
+STANDINGS_TTL_S = 30.0
 
 
 class ApiError(Exception):
@@ -137,9 +140,23 @@ class Ladder:
         self.polls: dict[tuple[str, str], asyncio.Event] = {}
         self._noted: dict[tuple[str, str], tuple[float, bool]] = {}
         self._swept = -math.inf
+        self._standings: tuple[float, list[dict[str, Any]]] = (-math.inf, [])
 
     def db[T](self, fn: Callable[[], T]) -> Awaitable[T]:
         return self.mm.runtime.db()(fn)
+
+    def house_ids(self) -> list[str]:
+        return [house_id(p) for p in self.mm.seated_policies()]
+
+    async def standings(self) -> list[dict[str, Any]]:
+        """The public board's entries for the standings page, at most
+        ``STANDINGS_TTL_S`` old."""
+        read_at, bots = self._standings
+        if self.now() - read_at >= STANDINGS_TTL_S:
+            board = await self.db(partial(ratings.leaderboard, self.store, self.house_ids()))
+            bots = board["bots"]
+            self._standings = (self.now(), bots)
+        return bots
 
     # ------------------------------------------------------------ guards
     def limit(self, limiter: RateLimiter, key: str) -> None:
@@ -433,17 +450,13 @@ async def me(request: Request) -> dict[str, object]:
     ladder.limit(ladder.limits.other, bot.id)
     forfeits, until = await ladder.db(partial(ladder.store.forfeits, bot.id))
     strikes = await ladder.db(partial(ladder.store.strike_count, bot.id, int(ladder.now()) - DAY))
-    placement = await ladder.db(partial(_placement, ladder.store, bot.id, _house_ids(ladder)))
+    placement = await ladder.db(partial(_placement, ladder.store, bot.id, ladder.house_ids()))
     return {"bot": _bot_json(bot),
             **{k: placement[k] for k in ("page_url", "rank", "rounds", "partners", "placement_needed", "placement_target")},
             "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused or until is not None,
                       "position": ladder.mm.position(bot.id) if until is None else None},
             "games": [t.game_id for t, _ in ladder.mm.seated(bot.id)],
             "strikes_24h": strikes, "forfeits_24h": forfeits, "forfeit_cooldown_until": until}
-
-
-def _house_ids(ladder: Ladder) -> list[str]:
-    return [house_id(p) for p in ladder.mm.seated_policies()]
 
 
 def _profile(store: LadderStore, bot_id: str, engine: str | None, *, house: Sequence[str]) -> dict[str, Any]:
@@ -460,7 +473,7 @@ async def profile(bot_id: str, request: Request, *, current_engine: bool = False
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     engine = ladder.mm.engine if current_engine else None
-    result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=_house_ids(ladder)))
+    result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=ladder.house_ids()))
     result["playing_now"] = any(table.status == "active" and info.bot_id == bot_id and seat not in table.forfeited
                                 for table in ladder.mm.tables.values() for seat, info in enumerate(table.seats))
     return result
@@ -622,7 +635,7 @@ async def info(request: Request) -> dict[str, Any]:
 async def leaderboard(request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
-    return await ladder.db(partial(ratings.leaderboard, ladder.store, _house_ids(ladder)))
+    return await ladder.db(partial(ratings.leaderboard, ladder.store, ladder.house_ids()))
 
 
 @router.post("/admin/bots/{bot_id}/ban")

@@ -513,6 +513,8 @@ async def active_games(request: Request) -> dict[str, object]:
     bot = await ladder.bot(request, heartbeat=True)
     if ladder.mm.paused:
         raise ApiError(503, "ladder_paused", "the ladder is paused")
+    if ladder.mm.awaiting_recovery(bot.id):
+        raise ApiError(503, "ladder_paused", "your game is awaiting server recovery")
     ladder.limit(ladder.limits.active, bot.id)
     games = []
     for table, seat in ladder.mm.seated(bot.id):

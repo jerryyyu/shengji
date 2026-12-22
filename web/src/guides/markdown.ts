@@ -74,13 +74,14 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
   if (raw.toc !== undefined && raw.toc !== "yes") throw new GuideError(`${where}: toc may only be yes`);
   if (raw.langs !== undefined && raw.langs !== "en") throw new GuideError(`${where}: langs may only be en`);
   if (raw.langs === "en" && raw.lang !== "en") throw new GuideError(`${where}: an English-only guide has lang en`);
-  if (!(SECTIONS as readonly string[]).includes(raw.section)) throw new GuideError(`${where}: section must be one of ${SECTIONS.join(", ")}`);
+  const section = SECTIONS.find((s) => s === raw.section);
+  if (!section) throw new GuideError(`${where}: section must be one of ${SECTIONS.join(", ")}`);
   const langs: Lang[] = raw.langs === "en" ? ["en"] : ["en", "zh", "hant"];
   return {
     meta: {
       title: raw.title, seotitle: raw.seotitle, description: raw.description, slug: raw.slug, order, related,
       updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang as Lang, schema: raw.schema, answer: raw.answer,
-      langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes", section: raw.section as Section, short: raw.short,
+      langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes", section, short: raw.short,
     },
     body: src.slice(m[0].length),
   };

@@ -1,6 +1,7 @@
 """The polish's throughput options leave every saved byte, status line and selection of the plain loop."""
 import json
 import re
+from hashlib import sha256
 
 import numpy as np
 import pytest
@@ -68,6 +69,25 @@ def _polish(fixture, out, device, extra=()):
     return lines, result
 
 
+def _same_polish(name, actual, expected):
+    # Avoid asking pytest to format a sequence diff of entire binary checkpoints.
+    lines, files = actual
+    reference, plain = expected
+    assert files.keys() == plain.keys(), name
+    for path, data in files.items():
+        if data != plain[path]:
+            pytest.fail(f"{name}: {path} differs, sha256 {sha256(data).hexdigest()} "
+                        f"expected {sha256(plain[path]).hexdigest()}")
+    assert lines == reference, name
+
+
+def test_checkpoint_difference_names_the_variant_and_file():
+    payload = bytes(100_000)
+    with pytest.raises(pytest.fail.Exception, match=r"defer: best\.pt differs") as error:
+        _same_polish("defer", ([], {"best.pt": payload}), ([], {"best.pt": payload[:-1] + b"x"}))
+    assert len(str(error.value)) < 256
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_speed_options_write_the_plain_loops_bytes(fixture, tmp_path, device):
     out = tmp_path / "run"
@@ -75,7 +95,7 @@ def test_speed_options_write_the_plain_loops_bytes(fixture, tmp_path, device):
     assert len([line for line in lines if line.startswith("POLISH EPOCH ")]) == 3
     assert int(re.search(r"best_epoch=(\d+)", lines[-1])[1]) > 0       # a polish epoch was selected
     for name, extra in VARIANTS.items():
-        assert _polish(fixture, out, device, extra) == (lines, plain), name
+        _same_polish(name, _polish(fixture, out, device, extra), (lines, plain))
     saved = torch.load(tmp_path / "run.0" / "best.pt", weights_only=False)
     assert not set(saved["run"]["polish"]) & set(ur.POLISH_SPEED_OPTIONS)
 
@@ -86,7 +106,7 @@ def test_speed_options_keep_the_value_only_and_widened_polish(fixture, tmp_path,
     options = ["--end-of-trick-value-only", "--double-readout-width"]
     plain = _polish(fixture, out, device, options)
     for name, extra in VARIANTS.items():
-        assert _polish(fixture, out, device, options + extra) == plain, name
+        _same_polish(name, _polish(fixture, out, device, options + extra), plain)
 
 
 def test_deferred_stats_add_the_same_floats_in_the_same_order():

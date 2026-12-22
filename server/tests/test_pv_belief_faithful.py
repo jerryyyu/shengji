@@ -179,14 +179,16 @@ def test_compiled_batches_give_the_python_worlds():
         or pv_native._pv_fast is not None
 
 
-def test_the_faithful_proposal_never_deals_a_forbidden_twin(package):
+def test_the_faithful_proposal_never_deals_a_forbidden_twin(package, monkeypatch):
+    # Always exercise the slow-preparation path without letting host load censor legality.
+    monkeypatch.setattr(bn, "PREP_SECONDS", 0.0)
     from test_world_history_draw import breaks_constraints, states
     model = bn.load_belief_numpy(package["path"], package["sha256"])
     checked = constrained = 0
     for rnd, seat in states(n_games=4):
         constraints = HL.draw_constraints(rnd, seat)
         propose = bn.BeliefProposal(model, rnd, seat, (), seed=3, batch=16, forbidden=constraints,
-                                    faithful=True)
+                                    faithful=True, prep_telemetry=True)
         mem = Memory(rnd, seat, own_kitty=True)
         for _ in range(16):
             hands, _ = propose(rnd, seat, mem)

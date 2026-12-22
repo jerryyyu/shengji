@@ -8,7 +8,7 @@ import c2_pace
 import pytest
 from shengji.api.server import Room
 from shengji.engine.round import Round
-from test_c2_busy import _busy_report, _play, _timed
+from test_c2_busy import _bury, _busy_report, _play, _timed
 
 
 @pytest.mark.parametrize("stall", [0.0, 0.6])
@@ -46,8 +46,7 @@ def test_publications_to_three_room_report(tmp_path, monkeypatch, stall):
                 "acted": True,
                 "t": 105,
                 "compute_seconds": 0.4,
-                "bury_search_status": "complete",
-                "bury_belief_fallbacks": 0,
+                **_bury(),
             }
         )
 
@@ -93,3 +92,16 @@ def test_publications_to_three_room_report(tmp_path, monkeypatch, stall):
     assert pace["candidate"]["card_gap_p99_s"] == pytest.approx(0.2)
     assert pace["candidate"]["longest_card_gap_p99_s"] == pytest.approx(0.2 + 0.98 * stall)
     assert pace["candidate"]["first_to_last_card_p99_s"] == pytest.approx(19.8 + 0.98 * stall)
+
+
+def test_bury_projection_only_uses_committed_search_and_omits_private_fields():
+    ids = _bury()["bury_model_ids"]
+    record = {"model_ids": ids, "wide_value": {"k": 64, "worlds": 32, "chosen_index": 7}, "candidates": [[1]]}
+    room = SimpleNamespace(bot=SimpleNamespace(last_bury_record=record), closing=False)
+    emit = c2_pace.Pace().attach(lambda room, kind, **fields: fields)
+    timing = {"phase": "bury", "acted": True}
+    assert emit(room, "bot_timing", **timing) == dict(timing, bury_model_ids=ids, bury_wide_k=64, bury_worlds=32)
+    stale = dict(timing, acted=False)
+    assert emit(room, "bot_timing", **stale) == stale
+    room.closing = True
+    assert emit(room, "bot_timing", **timing) == timing

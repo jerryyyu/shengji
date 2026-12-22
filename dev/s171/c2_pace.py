@@ -34,6 +34,15 @@ class Pace:
 
     def attach(self, log: Callable) -> Callable:
         def emit(room: "Room", kind: str, **fields: object) -> object:
+            if kind == "bot_timing" and fields.get("phase") == "bury" and fields.get("acted") and not room.closing:
+                # Commit installs the deciding copy under the room lock before timing is logged.
+                record = getattr(room.bot, "last_bury_record", None)
+                if isinstance(record, dict):
+                    fields["bury_model_ids"] = record.get("model_ids")
+                    wide = record.get("wide_value")
+                    if isinstance(wide, dict):
+                        fields["bury_wide_k"] = wide.get("k")
+                        fields["bury_worlds"] = wide.get("worlds")
             if kind == "trump" and room.code in self.frames:
                 rnd, frames = self.frames.pop(room.code)
                 if rnd is room.round and len(frames) == 100 and "deal_seconds" in fields:

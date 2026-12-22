@@ -74,9 +74,14 @@ def _work_status(work: dict[str, Any], *, pooled: bool) -> str:
 
 
 def _bury_status(row: dict[str, Any]) -> str:
+    expected = {"value": "d87eed7e", "prior": None, "belief": "1885595c"}
+    if row.get("bury_requested_arm") != "hybrid" or row.get("bury_model_ids") != expected:
+        raise ValueError("wrong bury binding")
     status, reason = row.get("bury_search_status"), row.get("bury_fallback_reason")
     if status == "fallback" and reason in ("budget", "search-error"):
         return reason
+    if row.get("bury_wide_k") != 64 or row.get("bury_worlds") != 32:
+        raise ValueError("wrong bury work")
     recoveries = row.get("bury_belief_fallbacks")
     if status != "complete" or reason is not None or type(recoveries) is not int or recoveries < 0:
         raise ValueError("missing or inconsistent bury evidence")

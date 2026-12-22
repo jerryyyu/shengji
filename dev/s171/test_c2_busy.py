@@ -131,6 +131,17 @@ def test_three_clients_share_one_drain_and_verified_clock(monkeypatch, tmp_path,
         assert calls == ["stop", "ABCD", "DEFG", "HIJK"]
 
 
+def _bury():
+    return {
+        "bury_search_status": "complete",
+        "bury_belief_fallbacks": 0,
+        "bury_requested_arm": "hybrid",
+        "bury_model_ids": {"value": "d87eed7e", "prior": None, "belief": "1885595c"},
+        "bury_wide_k": 64,
+        "bury_worlds": 32,
+    }
+
+
 def _play(name):
     return {
         "e": "play",
@@ -367,7 +378,7 @@ def _room_events(room, pooled, *, timeout=True):
             },
         }
     for phase, seconds in zip(room["timing_phases"], room["timings"], strict=True):
-        work = {"bury_search_status": "complete", "bury_belief_fallbacks": 0} if phase == "bury" else {}
+        work = _bury() if phase == "bury" else {}
         if phase == "play":
             yield _play(room["room"])
             work = _timed(room["room"])

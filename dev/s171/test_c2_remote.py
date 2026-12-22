@@ -261,6 +261,14 @@ def inspect_guest(app, **kwargs):
             await pending[seat]
         else:
             await server._bot_declares(room, [seat])
+        from shengji.train.cwv_bury_diagnostic import capture_state, reopen_state
+        game.round = rnd = reopen_state(capture_state(65))
+        room.ids = [dict(enumerate(hand)) for hand in rnd.hands]
+        room._kitty_given = True
+        prepared = await server._paced_bot_step(room, rnd.banker, minimum_turn_seconds=0)
+        assert server._commit_bot_turn(room, prepared)
+        server._log_bot_timing(room, prepared, acted=True)
+
         from test_pv_search_serving import _play_state
         game.round = rnd = _play_state()
         room.ids = [dict(enumerate(hand)) for hand in rnd.hands]
@@ -315,6 +323,7 @@ with patch.object(c2_busy.uvicorn, "run", side_effect=inspect_guest) as run:
                 measurements = bench.room_timings(home, code, since, elapsed=60)
                 report["per_room"].append({"room": code, **measurements})
             c2_busy.check_work(home, report, pooled=arm == "pooled", since=since)
+            assert report["bury_counts"]["complete"] == 3
             assert report["play_counts"]["complete"] == 3
             assert report["declare_counts"] == {"budget": 0, "short": 0, "complete": 3}
             with pytest.raises(ValueError, match="wrong declaration work binding"):

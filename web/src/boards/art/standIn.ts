@@ -2,14 +2,15 @@
 // the centre, in a corner and across the zone; a lamp that toggles and
 // lights a part in the centre; and a bell that swings once.
 import { svg } from "../drawing";
+import { WINDOW_R } from "../slots";
 import type { BoardArt, Box, Part } from "../types";
 
 const LAMP: Box = [0, 0, 52, 52];
 const BELL: Box = [0, 0, 40, 44];
 const DISC: Box = [-97, -97, 194, 194];
 const MARK: Box = [6, 6, 38, 38];
-const PROP: Box = [-22, -22, 44, 44];
-const prop = svg(PROP, `<circle r="22" fill="#8a1a22"/>`);
+const PROP: Box = [-24, -24, 48, 48];
+const prop = svg(PROP, `<circle r="${WINDOW_R}" fill="#8a1a22"/>`);
 const ZONE: Box = [0, 0, 518, 218];
 
 const lit: Part = { id: "lit", box: LAMP, src: svg(LAMP, `<circle cx="26" cy="24" r="14" fill="#ffd9a0"/>`) };

@@ -27,12 +27,14 @@ export const SLOTS: Record<SlotId, Slot> = {
 export const FRAME = { w: 844, h: 390 } as const;
 /** The centre art zone round the middle of the trick cross: its width, and how far it reaches above and below. */
 export const ZONE = { w: 518, up: 106, down: 112 } as const;
-/** The free windows' middles from the middle of the trick cross, and how far a prop may reach round one. */
+/** The free windows' middles, from the middle of the trick cross. A prop is a
+ *  picture `WINDOW_BOX` square about one, everything in it within `WINDOW_R`. */
 export const WINDOWS: Record<WindowId, readonly [number, number]> = {
   "window-tl": [-128, -84], "window-tr": [128, -84], "window-bl": [-128, 90], "window-br": [128, 90],
 };
 export const WINDOW_IDS = ["window-tl", "window-tr", "window-bl", "window-br"] as const satisfies readonly WindowId[];
 export const WINDOW_R = 22;
+export const WINDOW_BOX = 48;
 /** A felt this tall or shorter is a phone's, where a board is drawn at its own size. */
 const PHONE_FELT = 500;
 

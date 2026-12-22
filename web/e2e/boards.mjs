@@ -110,13 +110,13 @@ async function table(browser, device) {
 const nearest = (page) => page.evaluate(() => {
   const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
   const near = ([x0, y0, x1, y1], [a0, b0, a1, b1]) => {
-    const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 44];
+    const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 48];
     return Math.hypot(Math.max(a0 - x, 0, x - a1), Math.max(b0 - y, 0, y - b1)) / k;
   };
   const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")]
     .map((e) => ({ name: e.classList[0], at: box(e) })).filter(({ at }) => at[2] > at[0]);
-  // the props are the 44 x 44 pictures round the cross
-  const props = [...document.querySelectorAll(".board-centre img")].filter((i) => i.style.width === "44px").map(box);
+  // the props are the 48 x 48 pictures round the cross
+  const props = [...document.querySelectorAll(".board-centre img")].filter((i) => i.style.width === "48px").map(box);
   return props.map((p) => things.map(({ name, at }) => ({ name, d: near(p, at) })).sort((a, b) => a.d - b.d)[0]);
 });
 

@@ -2,7 +2,7 @@
 // art module is held to all of this as soon as the registry names it.
 import { describe, expect, it } from "vitest";
 import { BOARDS } from "./registry";
-import { SLOTS, WINDOW_R, ZONE } from "./slots";
+import { SLOTS, WINDOW_BOX, ZONE } from "./slots";
 import type { BoardArt, Part, Row, Widget } from "./types";
 
 const PLACE = { felt: [-715, -60, 844, 390], centre: [-293, 90] } as const;
@@ -69,9 +69,10 @@ describe.each(BOARDS.filter((b) => b.drawn.kind === "art"))("$id's art", ({ draw
     }
   });
 
-  it("each window prop is drawn about its own middle, within the window's reach", async () => {
-    for (const { box: [x, y, w, h], at } of (await load()).still.filter((p) => p.at.startsWith("window-"))) {
-      expect([at, Math.min(x, y) >= -WINDOW_R, Math.max(x + w, y + h) <= WINDOW_R]).toEqual([at, true, true]);
+  it("each window prop is a picture of the one size about its own middle", async () => {
+    const half = WINDOW_BOX / 2;
+    for (const { box, at } of (await load()).still.filter((p) => p.at.startsWith("window-"))) {
+      expect([at, ...box]).toEqual([at, -half, -half, WINDOW_BOX, WINDOW_BOX]);
     }
   });
 

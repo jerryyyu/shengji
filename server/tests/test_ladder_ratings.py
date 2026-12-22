@@ -126,6 +126,7 @@ def test_first_round_forfeit_has_no_rating_effect(tmp_path):
     assert table.forfeited == {2}
     card, = store.recent_games()
     assert not card["rated"] and card["rated_rounds"] == 0
+    assert "house_fallbacks" not in card
     assert store.rated_rounds() == []
     assert store.rated_exposure("b_r2") == (0, 0)
     assert ratings.refit(store) is None

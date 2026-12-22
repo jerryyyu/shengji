@@ -136,6 +136,8 @@ it("separates live placement progress from published estimates and never links a
   const excluded = await profile({ ...data, games: [{ ...game, rated_rounds: 0 }] });
   expect(excluded.querySelector("ul a")?.textContent).toContain("Rounds counted: 0");
   expect(excluded.querySelector("ul .excluded")?.textContent).toBe("Excluded from ratings");
+  const fallback = await profile({ ...data, games: [{ ...game, house_fallbacks: 2 }] });
+  expect(fallback.querySelector("ul .excluded")?.textContent).toBe("Excluded · House bot fallback");
   const older = await profile({ ...data, placement_target: undefined });
   expect(older.querySelector("progress")).toBeNull();
   const pending = await profile({ ...data, partners: 2, placement_needed: { rounds: 0, partners: 0 } });

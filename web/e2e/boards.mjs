@@ -129,7 +129,7 @@ async function windows(browser, device) {
     const all = Object.values(least);
     console.log(`     ${device} least clearance ${all.map(([d, w]) => `${d.toFixed(1)} (${w})`).join(", ")}`);
     await rep.check(`${device} no play, tag or seat reaches a window prop`,
-      all.length === 4 && all.every(([d]) => d >= 21.5) ? null : JSON.stringify(all), page);
+      all.length === 4 && all.every(([d]) => d >= 22) ? null : JSON.stringify(all), page);
   });
   await page.context().close();
 }

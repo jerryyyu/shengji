@@ -29,7 +29,7 @@ export const FRAME = { w: 844, h: 390 } as const;
 export const ZONE = { w: 518, up: 106, down: 112 } as const;
 /** The free windows' middles from the middle of the trick cross, and how far a prop may reach round one. */
 export const WINDOWS: Record<WindowId, readonly [number, number]> = {
-  "window-tl": [-128, -84], "window-tr": [128, -84], "window-bl": [-128, 91], "window-br": [128, 91],
+  "window-tl": [-128, -84], "window-tr": [128, -84], "window-bl": [-128, 90], "window-br": [128, 90],
 };
 export const WINDOW_R = 22;
 /** A felt this tall or shorter is a phone's, where a board is drawn at its own size. */

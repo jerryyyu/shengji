@@ -68,6 +68,13 @@ export function useMediaQuery(query: string): boolean {
   );
 }
 
+/** Whether a table drawn now is the phone table. */
+export function usePhoneTable(): boolean {
+  const short = useMediaQuery(SHORT_VIEWPORT);
+  const portrait = useMediaQuery(PORTRAIT_PHONE);
+  return phoneLayout(short, portrait, true).phone;
+}
+
 /** Follows the viewport and keeps the root's table classes in step with it,
  *  before the frame is painted. */
 export function usePhoneLayout(atTable: boolean): PhoneLayout {

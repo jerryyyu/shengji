@@ -167,6 +167,13 @@ export const queue = defineMessages({
     hant: "你坐了 {took} 的位置 · 本局不計排位",
   },
   "queue.first.tookSeatCasual": { en: "You took {took}'s seat", zh: "你坐了 {took} 的位置", hant: "你坐了 {took} 的位置" },
+  // the phone table's, where a long name would lay the line over the cards
+  "queue.first.tookSeatShort": {
+    en: "You took a seat · unranked this round",
+    zh: "你已入座 · 本局不计排位",
+    hant: "你已入座 · 本局不計排位",
+  },
+  "queue.first.tookSeatShortCasual": { en: "You took a seat", zh: "你已入座", hant: "你已入座" },
   "queue.first.joinsNextTimed": {
     en: "{name} joins your table from next round. Moves are timed from next round, {seconds} s each.",
     zh: "{name} 下一局起加入牌桌。下一局起出牌限时，每步 {seconds} 秒。",

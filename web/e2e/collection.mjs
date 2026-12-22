@@ -501,11 +501,16 @@ try {
         look: s === 0 ? "tractor/red" : null, is_bot: s !== 0, controller: s === 0 ? "human" : "bot" })) })]),
         storage: { "shengji.coach": "off", "shengji.muted": "1", "shengji.companions": "individual" } });
       await until(table, () => document.querySelector('.tc-seat[data-pos="bottom"] .tc-move svg.cmp') !== null, { timeout: 8000 });
+      // it grows into its seat as it arrives, so its size is read once nothing moves it
+      const settled = await until(table, () => {
+        const move = document.querySelector('.tc-seat[data-pos="bottom"] .tc-move');
+        return move !== null && move.getAnimations().length === 0;
+      }, { timeout: 8000, every: 100 });
       const seat = await table.evaluate(() => { const b = document.querySelector('.tc-seat[data-pos="bottom"] .tc-move svg.cmp').getBoundingClientRect();
         return Math.max(b.width, b.height); });
       await table.context().close();
       await rep.check(`${device} the figure is the table's bottom seat's size (${seat} px) within 1 px`,
-        Math.abs(Math.max(on.w, on.h) - seat) <= 1 ? null : `stage ${Math.max(on.w, on.h)} vs table ${seat}`, page);
+        !settled ? "the table's figure never came to rest" : Math.abs(Math.max(on.w, on.h) - seat) <= 1 ? null : `stage ${Math.max(on.w, on.h)} vs table ${seat}`, page);
       await press(page.locator(".char-view .segmented-btn", { hasText: "Stage" }));
       await sleep(300);
       await rep.check(`${device} Stage brings the stage back`, (await rect(".char-figures svg.cmp")) && !(await rect(".char-table")) ? null : "still the table", page);

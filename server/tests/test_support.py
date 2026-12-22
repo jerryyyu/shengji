@@ -231,6 +231,8 @@ def _public_client(tmp_path):
     ("/rules/", "text/html", "<!doctype html>"),
     ("/rules/zh", "text/html", "<!doctype html>"),
     ("/rules/zh/", "text/html", "<!doctype html>"),
+    ("/rules/zh-hant", "text/html", "<!doctype html>"),
+    ("/rules/zh-hant/", "text/html", "<!doctype html>"),
 ])
 def test_crawler_files_and_rules_pages_are_served(tmp_path, path, content_type, first):
     r = _public_client(tmp_path).get(path, follow_redirects=False)
@@ -259,7 +261,7 @@ def test_the_sitemap_lists_every_public_page(tmp_path):
     root = ET.fromstring(_public_client(tmp_path).get("/sitemap.xml").content)
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [e.text for e in root.findall("s:url/s:loc", ns)]
-    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "privacy", "terms")]
+    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "rules/zh-hant", "privacy", "terms")]
     guides = [f"https://playshengji.com{path}" for path in _guide_routes()]
     assert locs[:len(base)] == base
     assert sorted(locs[len(base):]) == sorted(guides)
@@ -268,7 +270,8 @@ def test_the_sitemap_lists_every_public_page(tmp_path):
 def test_llms_txt_states_the_automated_play_clause(tmp_path):
     text = _public_client(tmp_path).get("/llms.txt").text
     assert AGENT_CLAUSE in text
-    assert "https://playshengji.com/rules" in text and "https://playshengji.com/rules/zh" in text
+    assert "https://playshengji.com/rules" in text and "https://playshengji.com/rules/zh)" in text
+    assert "https://playshengji.com/rules/zh-hant)" in text
     assert "https://playshengji.com/guides" in text and "https://playshengji.com/zh/guides" in text
     assert "https://playshengji.com/zh-hant/guides" in text
 
@@ -300,6 +303,7 @@ def test_the_ladder_stays_unindexed_until_it_is_announced(tmp_path):
 @pytest.mark.parametrize("page, lang, other", [
     ("rules/index.html", "en", "/rules/zh"),
     ("rules/zh/index.html", "zh-Hans", "/rules"),
+    ("rules/zh-hant/index.html", "zh-Hant", "/rules/zh"),
 ])
 def test_rules_pages_carry_canonical_hreflang_and_valid_json_ld(page, lang, other):
     import re
@@ -310,26 +314,42 @@ def test_rules_pages_carry_canonical_hreflang_and_valid_json_ld(page, lang, othe
     assert f'<link rel="canonical" href="{url}" />' in html
     assert 'hreflang="en" href="https://playshengji.com/rules"' in html
     assert 'hreflang="zh-Hans" href="https://playshengji.com/rules/zh"' in html
+    for region in ("zh-Hant", "zh-TW", "zh-HK"):
+        assert f'hreflang="{region}" href="https://playshengji.com/rules/zh-hant"' in html
     assert f'href="{other}"' in html and 'href="/"' in html
     [block] = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
     graph = json.loads(block)["@graph"]
     assert [node["@type"] for node in graph] == ["Article", "FAQPage"]
-    assert 4 <= len(graph[1]["mainEntity"]) <= 6
+    questions = [re.sub(r"<[^>]+>", "", q) for q in re.findall(r'<h3 id="[^"]+">(.*?)</h3>', html)]
+    assert [q["name"] for q in graph[1]["mainEntity"]] == questions and len(questions) >= 4
     assert "<script src" not in html and 'type="module"' not in html
 
 
-@pytest.mark.parametrize("page, badge, alt, ct", [
-    ("rules/index.html", "/badges/app-store-en.svg", "Download on the App Store", "rules-en"),
-    ("rules/zh/index.html", "/badges/app-store-zh.svg", "在 App Store 下载", "rules-zh"),
+@pytest.mark.parametrize("old, new", [
+    ("/guides/cheat-sheet", "/rules"),
+    ("/zh/guides/cheat-sheet", "/rules/zh"),
+    ("/zh-hant/guides/cheat-sheet", "/rules/zh-hant"),
 ])
-def test_rules_pages_end_with_apples_app_store_badge(page, badge, alt, ct):
-    import re
+def test_the_retired_cheat_sheet_moves_to_the_rules_in_its_language(tmp_path, old, new):
+    c = _public_client(tmp_path)
+    for method in ("GET", "HEAD"):
+        for variant in (old, old + "/"):
+            r = c.request(method, variant, follow_redirects=False)
+            assert (r.status_code, r.headers["location"]) == (301, new), (method, variant)
+    r = c.get(old + "?utm_source=x&next=//evil.example", follow_redirects=False)
+    assert r.headers["location"] == new + "?utm_source=x&next=//evil.example"
+    assert c.get(old).status_code == 200
 
-    html = (PUBLIC / page).read_text(encoding="utf-8")
-    [link] = re.findall(r'<a class="app-store" href="([^"]+)"><img\s+src="([^"]+)" alt="([^"]+)"', html)
-    assert link == (f"https://apps.apple.com/app/id6833598710?pt=129785150&amp;ct={ct}", badge, alt)
-    svg = (PUBLIC / badge.lstrip("/")).read_text(encoding="utf-8")
-    assert svg.startswith("<svg") and "Download_on_the_App_Store_Badge" in svg
+
+def test_no_public_page_names_a_moved_address():
+    from shengji.api import support
+
+    files = [p for p in PUBLIC.rglob("*") if p.suffix in (".html", ".txt", ".xml")]
+    assert len(files) > 50
+    for file in [*files, PUBLIC.parent / "index.html", PUBLIC.parent / "ladder.html"]:
+        text = file.read_text(encoding="utf-8")
+        for old in support.MOVED_PAGES:
+            assert old not in text, file
 
 
 def test_the_app_page_json_ld_parses():
@@ -446,7 +466,7 @@ def _html_pages():
     yield "/?code=ABCD", "/"
     for name in ("privacy", "terms", "support"):
         yield f"/{name}", f"/{name}"
-    for path in ("/rules", "/rules/zh", *_guide_routes()):
+    for path in ("/rules", "/rules/zh", "/rules/zh-hant", *_guide_routes()):
         yield path, path
 
 
@@ -473,17 +493,13 @@ def test_the_sitemap_gives_each_language_pair_an_x_default(tmp_path):
     root = ET.fromstring(_public_client(tmp_path).get("/sitemap.xml").content)
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "x": "http://www.w3.org/1999/xhtml"}
     paired = [u for u in root.findall("s:url", ns) if u.findall("x:link", ns)]
-    assert len(paired) == 2 + 3 + len(_guide_slugs()) + 2 * len(_translated_slugs())
+    assert len(paired) == 3 + 3 + len(_guide_slugs()) + 2 * len(_translated_slugs())
     english_only = {f"https://playshengji.com/guides/{s}" for s in _english_only_slugs()}
     for url in paired:
         loc = url.find("s:loc", ns).text
         alts = {a.get("hreflang"): a.get("href") for a in url.findall("x:link", ns)}
         if loc in english_only:
             assert alts == {"en": loc, "x-default": loc}, loc
-            continue
-        if "/rules" in loc:
-            assert set(alts) == {"en", "zh-Hans", "x-default"}, loc
-            assert alts["x-default"] == alts["en"] and loc in (alts["en"], alts["zh-Hans"])
             continue
         assert set(alts) == {"en", "zh-Hans", "zh-Hant", "zh-TW", "zh-HK", "x-default"}, loc
         assert alts["x-default"] == alts["en"] and loc in (alts["en"], alts["zh-Hans"], alts["zh-Hant"])
@@ -502,7 +518,7 @@ def test_llms_txt_lists_every_guide_in_its_languages(tmp_path):
         assert f"https://playshengji.com/zh-hant/guides/{slug})" not in text
 
 
-@pytest.mark.parametrize("page", ["rules/index.html", "rules/zh/index.html"])
+@pytest.mark.parametrize("page", ["rules/index.html", "rules/zh/index.html", "rules/zh-hant/index.html"])
 def test_rules_articles_name_an_author(page):
     import re
 

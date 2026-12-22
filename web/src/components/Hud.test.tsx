@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DUR } from "../motion";
+import { SHORT_VIEWPORT } from "../phoneLayout";
 import type { GameState, Notice, StatePlayer } from "../protocol";
 import Hud from "./Hud";
 import { TOAST_MS, clearToast, currentToast, heldToastKey, releaseHeldToast, showToast } from "../toast";
@@ -345,6 +346,47 @@ describe("a seat taken mid-round: one held toast and the menu's word", () => {
     const view = render(joined({ matched: false, joined_round: false, took_seat: { name: "Mei", is_bot: false } }));
     expect(toast()?.text).toBe("You took Mei's seat");
     view.unmount();
+  });
+
+  describe("on a phone", () => {
+    const mm = window.matchMedia;
+    let phone = true;
+    let told: (() => void)[] = [];
+    beforeEach(() => {
+      phone = true;
+      told = [];
+      window.matchMedia = ((q: string) => ({
+        get matches() { return phone && q === SHORT_VIEWPORT; }, media: q,
+        addEventListener: (_: string, f: () => void) => { told.push(f); }, removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia;
+    });
+    afterEach(() => { window.matchMedia = mm; });
+
+    it.each([
+      ["en", "You took a seat · unranked this round", "You took a seat"],
+      ["zh-Hans", "你已入座 · 本局不计排位", "你已入座"],
+      ["zh-Hant", "你已入座 · 本局不計排位", "你已入座"],
+    ] as const)("%s: the line leaves the name out", (lang, ranked, casual) => {
+      setLanguageChoice(lang);
+      const view = render(joined());
+      expect(toast()?.text).toBe(ranked);
+      expect(toast()?.held).toBe(true);
+      view.unmount();
+      releaseHeldToast();
+      const other = render(joined({ room: `K${n}`, matched: false, joined_round: false }));
+      expect(toast()?.text).toBe(casual);
+      other.unmount();
+    });
+
+    it("a window that grows out of the phone table gets the name, and the line is told no more than once", () => {
+      const view = render(joined());
+      act(() => { phone = false; for (const f of told) f(); });
+      expect(toast()?.text).toBe("You took Bot 2's seat · unranked this round");
+      act(() => { showToast("Kim is back"); });
+      act(() => { phone = true; for (const f of told) f(); });
+      expect(toast()?.text).toBe("Kim is back");
+      view.unmount();
+    });
   });
 
   it("keeps the copy rule: one line with no sub-line, and the menu's word a label only", () => {

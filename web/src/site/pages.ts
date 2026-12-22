@@ -1,8 +1,7 @@
 /// <reference types="node" />
 // The static site pages' frame, as strings: the stylesheet the guides and the
 // rules inline (the app's tokens, chrome.css and site.css), and the header and
-// footer every site page shares. scripts/build_guides.ts writes it into the
-// guides and between the rules pages' site markers.
+// footer every site page shares. guides/site.ts builds the pages with it.
 import { readFileSync } from "node:fs";
 import type { Lang } from "../guides/cards.ts";
 
@@ -36,9 +35,12 @@ const L = {
 /** Each language's name, written in that language, for the footer's switch. */
 export const LANG_NAMES: Record<Lang, string> = { en: "English", zh: "简体中文", hant: "繁體中文" };
 
+/** The rules page in each language. */
+export const RULES_PATHS: Record<Lang, string> = { en: "/rules", zh: "/rules/zh", hant: "/rules/zh-hant" };
+
 const TAB_PATHS: Record<SiteTab, Record<Lang, string>> = {
   guides: { en: "/guides", zh: "/zh/guides", hant: "/zh-hant/guides" },
-  rules: { en: "/rules", zh: "/rules/zh", hant: "/rules/zh" },
+  rules: RULES_PATHS,
   ladder: { en: "/ladder", zh: "/ladder", hant: "/ladder" },
 };
 const TABS: readonly SiteTab[] = ["guides", "rules", "ladder"];
@@ -87,32 +89,4 @@ export function siteFooter(lang: Lang, tab: SiteTab, langs: ReadonlyArray<readon
 <nav aria-label="${t.languages}">${switcher.join("")}</nav>
 <p>${inlineLinks(t.note)}</p>
 </footer>`;
-}
-
-/** A hand-written page with its frame regions (between `<!-- site:NAME -->`
- *  and `<!-- /site:NAME -->`) replaced: the stylesheet, the header, the contents list and the footer. */
-export function withSiteFrame(html: string, where: string, parts: { style: string; header: string; side: string; footer: string }): string {
-  let out = html;
-  for (const [name, body] of Object.entries(parts)) {
-    const open = `<!-- site:${name} -->`;
-    const close = `<!-- /site:${name} -->`;
-    const start = out.indexOf(open);
-    const end = out.indexOf(close);
-    if (start < 0 || end < start) throw new Error(`${where} has no ${open} … ${close} region`);
-    out = `${out.slice(0, start + open.length)}\n${body}\n${out.slice(end)}`;
-  }
-  return out;
-}
-
-/** The two rules pages, framed: English at /rules, Chinese at /rules/zh. */
-export const RULES_PAGES: ReadonlyArray<readonly [string, Lang]> = [["rules/index.html", "en"], ["rules/zh/index.html", "zh"]];
-const RULES_LANGS: ReadonlyArray<readonly [Lang, string]> = [["en", "/rules"], ["zh", "/rules/zh"]];
-
-export function frameRulesPage(html: string, path: string, lang: Lang): string {
-  return withSiteFrame(html, path, {
-    style: `<style>${SITE_CSS}</style>`,
-    header: siteHeader(lang, "rules", true),
-    side: sideToc(lang, [...html.matchAll(/<h2 id="([^"]+)">([^<]+)<\/h2>/g)].map((m) => [m[1], m[2]] as const)),
-    footer: siteFooter(lang, "rules", RULES_LANGS),
-  });
 }

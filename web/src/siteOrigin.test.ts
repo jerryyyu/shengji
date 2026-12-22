@@ -11,7 +11,7 @@ const WEB = new URL("..", import.meta.url).pathname;
 const read = (rel: string) => readFileSync(join(WEB, rel), "utf8");
 
 const SEO_FILES = ["index.html", "public/sitemap.xml", "public/robots.txt", "public/llms.txt",
-  "public/rules/index.html", "public/rules/zh/index.html"];
+  "public/rules/index.html", "public/rules/zh/index.html", "public/rules/zh-hant/index.html"];
 
 // The places that still name shengji.fly.dev: the app's associated domains
 // list it beside playshengji.com, so invite links older builds share still

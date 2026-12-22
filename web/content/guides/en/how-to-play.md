@@ -6,8 +6,8 @@ slug: how-to-play
 order: 1
 section: learn
 short: "How to play"
-related: [cheat-sheet, pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
-updated: 2026-12-03
+related: [pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
+updated: 2026-12-22
 published: 2026-11-23
 author: Jerry Yu
 lang: en
@@ -32,7 +32,7 @@ kind: seats
 caption: Partners sit opposite. On this site play runs clockwise: North, East, South, West.
 ```
 
-The rest of this page is one real hand, dealt and played by this site's engine. Tap ▶ to play a trick card by card, or step through it. The [cheat sheet](/guides/cheat-sheet) has the rules on one page.
+The rest of this page is one real hand, dealt and played by this site's engine. Tap ▶ to play a trick card by card, or step through it. To look up a rule, go to the [rules](/rules).
 
 ## Deal and call trump
 
@@ -367,4 +367,4 @@ caption: 21 tricks: some leads were pairs or throws, so the 25 cards ran out soo
 | 上台 | shàng tái | take the deal |
 | 光头 | guāngtóu | held to 0 points |
 
-Next: the [cheat sheet](/guides/cheat-sheet) for the rules on one page, [pairs, tractors and throws](/guides/pairs-tractors-throws) for every follow rule, and the [toughest decisions](/guides/toughest-decisions) to test yourself on real hands.
+Next: the [rules](/rules) to look something up mid-game, [pairs, tractors and throws](/guides/pairs-tractors-throws) for every follow rule, and the [toughest decisions](/guides/toughest-decisions) to test yourself on real hands.

@@ -12,8 +12,9 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 
 ## Pages
 
-- [Rules (English)](https://playshengji.com/rules): how to play, scoring and an FAQ
-- [规则（中文）](https://playshengji.com/rules/zh): the same rules in Chinese
+- [Rules (English)](https://playshengji.com/rules): card order, points, scoring and what beats what, then the full rules and an FAQ
+- [规则（简体中文）](https://playshengji.com/rules/zh): the same rules in Simplified Chinese
+- [規則（繁體中文）](https://playshengji.com/rules/zh-hant): the same rules in Traditional Chinese
 - [Guides](https://playshengji.com/guides): how to play a hand, declare trump, bury the kitty, follow pairs and tractors, and score
 - [攻略（简体中文）](https://playshengji.com/zh/guides): the same guides in Simplified Chinese
 - [攻略（繁體中文）](https://playshengji.com/zh-hant/guides): the same guides in Traditional Chinese
@@ -29,7 +30,6 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 ## Guides (English)
 
 - [How to play Tractor (Sheng Ji): rules and one full hand](https://playshengji.com/guides/how-to-play): Tractor (Sheng Ji) rules in 60 seconds, then one real hand from deal to score: trump, pairs and tractors, burying the kitty, throws and moving up levels.
-- [Sheng Ji (Tractor) cheat sheet: card order, points and scoring](https://playshengji.com/guides/cheat-sheet): Sheng Ji (升级, Tractor) rules on one page: trump order, the plays, how to follow, points, the level table, declaring, burying, and ten beginner tips.
 - [Sheng Ji, Tractor, 80 Points, Finding Friends: one game, four names](https://playshengji.com/guides/names-and-variants): What 升级, 拖拉机, 八十分 and 找朋友 mean, which parts of the game each name points at, and the house rules that differ from table to table.
 - [Declaring trump in Sheng Ji (Tractor): what beats what](https://playshengji.com/guides/declaring-trump): Show a level card to name trump. A pair beats a single and joker pairs beat both. When to call, when to wait, when to overcall, from real deals.
 - [Burying the kitty in Sheng Ji: what to put down and why](https://playshengji.com/guides/burying-the-kitty): How the banker should choose the 8 cards to bury, with a real 33-card hand, the point risk of the last trick, and the choices that make a void.
@@ -56,7 +56,6 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 ## 攻略（简体中文）
 
 - [升级（拖拉机、八十分）规则：怎么打，一局牌讲清楚](https://playshengji.com/zh/guides/how-to-play): 升级（拖拉机、80分）规则：先用一分钟看懂玩法，再用一局真实的牌，从发牌、亮主、埋底，一直讲到最后一轮抠底和算分升级。
-- [升级（拖拉机）速查表：牌的大小、分牌和计分规则](https://playshengji.com/zh/guides/cheat-sheet): 一页看完升级（拖拉机）规则：主牌从大到小的顺序、对子拖拉机和甩牌、跟牌规矩、分牌、升级计分表、亮主和埋底，外加十条新手要点。
 - [升级、拖拉机、八十分有什么区别？叫法和规矩对照](https://playshengji.com/zh/guides/names-and-variants): 升级、拖拉机、双升、八十分（80分）是同一种四人两副牌的游戏，找朋友是五人以上的变体。一张表对照各地规矩：抠底翻倍、甩牌罚分、打A，附英文叫法和掼蛋的区别。
 - [亮主怎么亮：什么时候亮、怎么反、亮哪门](https://playshengji.com/zh/guides/declaring-trump): 摸牌时怎么亮主、什么能反什么，怎么数一门值不值得亮，以及什么时候别反对家。
 - [扣底（埋底）怎么埋：该埋什么、为什么](https://playshengji.com/zh/guides/burying-the-kitty): 庄家拿底后怎么扣底、挑哪 8 张埋下去：用一手真实的 33 张牌，讲抠底的风险、做绝门和该留的牌。
@@ -79,7 +78,6 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 ## 攻略（繁體中文）
 
 - [升級（拖拉機、八十分）規則：怎麼打，一局牌講清楚](https://playshengji.com/zh-hant/guides/how-to-play): 升級（拖拉機、80分）規則：先用一分鐘看懂玩法，再用一局真實的牌，從發牌、亮主、埋底，一直講到最後一輪摳底和算分升級。
-- [升級（拖拉機）速查表：牌的大小、分牌和計分規則](https://playshengji.com/zh-hant/guides/cheat-sheet): 一頁看完升級（拖拉機）規則：主牌從大到小的順序、對子拖拉機和甩牌、跟牌規矩、分牌、升級計分表、亮主和埋底，外加十條新手要點。
 - [升級、拖拉機、八十分有什麼區別？叫法和規矩對照](https://playshengji.com/zh-hant/guides/names-and-variants): 升級、拖拉機、雙升、八十分（80分）是同一種四人兩副牌的遊戲，找朋友是五人以上的變體。一張表對照各地規矩：摳底翻倍、甩牌罰分、打A，附英文叫法和摜蛋的區別。
 - [亮主怎麼亮：什麼時候亮、怎麼反、亮哪門](https://playshengji.com/zh-hant/guides/declaring-trump): 摸牌時怎麼亮主、什麼能反什麼，怎麼數一門值不值得亮，以及什麼時候別反對家。
 - [扣底（埋底）怎麼埋：該埋什麼、為什麼](https://playshengji.com/zh-hant/guides/burying-the-kitty): 莊家拿底後怎麼扣底、挑哪 8 張埋下去：用一手真實的 33 張牌，講摳底的風險、做絕門和該留的牌。

@@ -6,8 +6,8 @@ slug: how-to-play
 order: 1
 section: learn
 short: "怎么打"
-related: [cheat-sheet, pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
-updated: 2026-12-03
+related: [pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
+updated: 2026-12-22
 published: 2026-11-23
 author: Jerry Yu
 lang: zh
@@ -32,7 +32,7 @@ kind: seats
 caption: 对家坐对面。本站顺时针出牌：北、东、南、西。
 ```
 
-下面这局不是编的：电脑随机发牌，机器人从头打到尾，新手容易卡住的地方都停下来讲。出牌可以点 ▶ 自动播放，也可以一步一步点。只想查规则，看[速查表](/zh/guides/cheat-sheet)。
+下面这局不是编的：电脑随机发牌，机器人从头打到尾，新手容易卡住的地方都停下来讲。出牌可以点 ▶ 自动播放，也可以一步一步点。只想查规则，看[规则页](/rules/zh)。
 
 ## 发牌、亮主
 
@@ -347,4 +347,4 @@ caption: 一共 21 轮：有几轮首家出的是对子或甩牌，25 张牌就�
 - 底里有分时，庄家要给最后一轮留一张大牌。北家提前一轮把大王打了出去，最后只剩 ♣5。
 - 第四轮北家那一毙，就保住了 10 分。哪门出完了（绝门），别人被迫跟出来的 10 和 K，你用主就能收走。
 
-接着看：[速查表](/zh/guides/cheat-sheet)，[对子、拖拉机和甩牌](/zh/guides/pairs-tractors-throws)里的全部跟牌规矩，还有拿真实牌局出题的[难题精选](/zh/guides/toughest-decisions)。
+接着看：打牌时查规则用的[规则页](/rules/zh)，[对子、拖拉机和甩牌](/zh/guides/pairs-tractors-throws)里的全部跟牌规矩，还有拿真实牌局出题的[难题精选](/zh/guides/toughest-decisions)。

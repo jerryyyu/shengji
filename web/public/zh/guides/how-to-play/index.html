@@ -44,7 +44,7 @@
    "url": "https://playshengji.com/zh/guides/how-to-play",
    "mainEntityOfPage": "https://playshengji.com/zh/guides/how-to-play",
    "image": "https://playshengji.com/og/preview.jpg",
-   "dateModified": "2026-12-03",
+   "dateModified": "2026-12-22",
    "datePublished": "2026-11-23",
    "author": {
     "@type": "Person",
@@ -700,6 +700,8 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
   th, td { padding: 9px 12px; border-bottom: 0.5px solid var(--grp-line); text-align: left; vertical-align: top; color: var(--guide-label); }
   tbody tr:last-child > td { border-bottom: 0; }
   th { color: var(--text-dim); font-size: var(--fs-13); font-weight: 600; }
+  /* On a phone a long second column would squeeze the first to a word, or one Chinese character, a line. */
+  @media (max-width: 599px) { th:first-child:nth-last-child(2), td:first-child:nth-last-child(2) { min-width: 96px; } }
   .gv { margin: 18px 0; padding: 0; }
   .gv-svg { display: block; width: 100%; max-width: var(--gv-w); height: auto; border-radius: var(--r-l);
             background: radial-gradient(ellipse at 50% 35%, #2a7049 0%, #1d5638 60%, #164530 100%); }
@@ -767,7 +769,7 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <article class="prose">
 <h1 class="large-title long">升级（拖拉机、八十分）规则：怎么打，一局牌讲清楚</h1>
 <p class="lead">升级（拖拉机、80分）规则：先用一分钟看懂玩法，再用一局真实的牌，从发牌、亮主、埋底，一直讲到最后一轮抠底和算分升级。</p>
-<p class="byline">作者：Jerry Yu · 更新于 2026-12-03</p>
+<p class="byline">作者：Jerry Yu · 更新于 2026-12-22</p>
 <style>
   .gi { margin: 20px 0; padding: 12px; border-radius: 14px; background: #242a35; }
   .gi figcaption { margin-top: 8px; font-size: 14px; color: #9aa3b2; }
@@ -906,7 +908,7 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <li>闲家不到 80 分，庄家方升级；到了 80 分，闲家上台坐庄。先打到 A 并且守住一局的一方赢。</li>
 </ol>
 <figure class="gi hw-seatfig"><svg class="hw-seats" viewBox="0 0 340 300" role="img" aria-label="从上往下看牌桌：南北是对家，是庄家方；东西是对家，是闲家。每人 25 张，中间扣着 8 张底牌。本站顺时针出牌：北、东、南、西。" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><defs><marker id="hw-ar" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#9aa3b2"/></marker></defs><rect width="340" height="300" rx="14" fill="#1d5638"/><path d="M198.9 66.7 A92 92 0 0 1 257.3 125.1" fill="none" stroke="#9aa3b2" stroke-width="2" marker-end="url(#hw-ar)"/><path d="M257.3 182.9 A92 92 0 0 1 198.9 241.3" fill="none" stroke="#9aa3b2" stroke-width="2" marker-end="url(#hw-ar)"/><path d="M141.1 241.3 A92 92 0 0 1 82.7 182.9" fill="none" stroke="#9aa3b2" stroke-width="2" marker-end="url(#hw-ar)"/><path d="M82.7 125.1 A92 92 0 0 1 141.1 66.7" fill="none" stroke="#9aa3b2" stroke-width="2" marker-end="url(#hw-ar)"/><g transform="translate(138 112)"><rect width="50" height="70" rx="5.5" fill="#2c4877" stroke="#4a679c"/><rect x="4" y="4" width="42" height="62" rx="3" fill="none" stroke="#6f8cc0" stroke-opacity=".6"/><path d="M4 18 L18 4 M4 32 L32 4 M4 46 L46 4 M4 60 L46 18 M8 66 L46 30 M22 66 L46 42 M36 66 L46 56" stroke="#ffffff" stroke-opacity=".12" stroke-width="2"/></g><g transform="translate(145 114)"><rect width="50" height="70" rx="5.5" fill="#2c4877" stroke="#4a679c"/><rect x="4" y="4" width="42" height="62" rx="3" fill="none" stroke="#6f8cc0" stroke-opacity=".6"/><path d="M4 18 L18 4 M4 32 L32 4 M4 46 L46 4 M4 60 L46 18 M8 66 L46 30 M22 66 L46 42 M36 66 L46 56" stroke="#ffffff" stroke-opacity=".12" stroke-width="2"/></g><g transform="translate(152 116)"><rect width="50" height="70" rx="5.5" fill="#2c4877" stroke="#4a679c"/><rect x="4" y="4" width="42" height="62" rx="3" fill="none" stroke="#6f8cc0" stroke-opacity=".6"/><path d="M4 18 L18 4 M4 32 L32 4 M4 46 L46 4 M4 60 L46 18 M8 66 L46 30 M22 66 L46 42 M36 66 L46 56" stroke="#ffffff" stroke-opacity=".12" stroke-width="2"/></g><text x="170" y="202" fill="#c3cad6" font-size="11" text-anchor="middle">底牌 8 张</text><g><rect x="120" y="10" width="100" height="44" rx="10" fill="#14171e" fill-opacity=".8" stroke="#f2c14e" stroke-width="2"/><text x="170" y="28" fill="#f2c14e" font-size="13" font-weight="800" text-anchor="middle">北家</text><text x="170" y="45" fill="#c3cad6" font-size="11" text-anchor="middle">庄家方 · 25 张</text></g><g><rect x="120" y="248" width="100" height="44" rx="10" fill="#14171e" fill-opacity=".8" stroke="#f2c14e" stroke-width="2"/><text x="170" y="266" fill="#f2c14e" font-size="13" font-weight="800" text-anchor="middle">南家</text><text x="170" y="283" fill="#c3cad6" font-size="11" text-anchor="middle">庄家方 · 25 张</text></g><g><rect x="8" y="132" width="100" height="44" rx="10" fill="#14171e" fill-opacity=".8" stroke="#5b9dff" stroke-width="2"/><text x="58" y="150" fill="#5b9dff" font-size="13" font-weight="800" text-anchor="middle">西家</text><text x="58" y="167" fill="#c3cad6" font-size="11" text-anchor="middle">闲家 · 25 张</text></g><g><rect x="232" y="132" width="100" height="44" rx="10" fill="#14171e" fill-opacity=".8" stroke="#5b9dff" stroke-width="2"/><text x="282" y="150" fill="#5b9dff" font-size="13" font-weight="800" text-anchor="middle">东家</text><text x="282" y="167" fill="#c3cad6" font-size="11" text-anchor="middle">闲家 · 25 张</text></g></svg><figcaption>对家坐对面。本站顺时针出牌：北、东、南、西。</figcaption></figure>
-<p>下面这局不是编的：电脑随机发牌，机器人从头打到尾，新手容易卡住的地方都停下来讲。出牌可以点 ▶ 自动播放，也可以一步一步点。只想查规则，看<a href="/zh/guides/cheat-sheet">速查表</a>。</p>
+<p>下面这局不是编的：电脑随机发牌，机器人从头打到尾，新手容易卡住的地方都停下来讲。出牌可以点 ▶ 自动播放，也可以一步一步点。只想查规则，看<a href="/rules/zh">规则页</a>。</p>
 <nav class="toc" aria-labelledby="toc"><details><summary class="toc-h" id="toc">目录</summary><ol>
 <li><a href="#s1">发牌、亮主</a></li>
 <li><a href="#s2">先弄清哪些牌是主</a></li>
@@ -1009,8 +1011,8 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <li>底里有分时，庄家要给最后一轮留一张大牌。北家提前一轮把大王打了出去，最后只剩 ♣5。</li>
 <li>第四轮北家那一毙，就保住了 10 分。哪门出完了（绝门），别人被迫跟出来的 10 和 K，你用主就能收走。</li>
 </ul>
-<p>接着看：<a href="/zh/guides/cheat-sheet">速查表</a>，<a href="/zh/guides/pairs-tractors-throws">对子、拖拉机和甩牌</a>里的全部跟牌规矩，还有拿真实牌局出题的<a href="/zh/guides/toughest-decisions">难题精选</a>。</p>
-<aside class="trust" aria-label="关于本页"><p>作者 Jerry Yu，《Sheng Ji – Play Tractor》开发者。本页所有牌例都经过游戏规则引擎校验。</p><p>最后更新：<time datetime="2026-12-03">2026-12-03</time> · <a href="/support">发现错误？告诉我们</a></p></aside>
+<p>接着看：打牌时查规则用的<a href="/rules/zh">规则页</a>，<a href="/zh/guides/pairs-tractors-throws">对子、拖拉机和甩牌</a>里的全部跟牌规矩，还有拿真实牌局出题的<a href="/zh/guides/toughest-decisions">难题精选</a>。</p>
+<aside class="trust" aria-label="关于本页"><p>作者 Jerry Yu，《Sheng Ji – Play Tractor》开发者。本页所有牌例都经过游戏规则引擎校验。</p><p>最后更新：<time datetime="2026-12-22">2026-12-22</time> · <a href="/support">发现错误？告诉我们</a></p></aside>
 <script>
 (function () {
   var C = {"sep":"；","step":"第 {n}/{t} 步","play":"播放","pause":"暂停","g":{"bj":"大王","lj":"小王","main":"{c}","other":"副 {r}，一样大","all":"所有 {r}，一样大","run":"其余{s}，从 {top} 往下"},"suitName":{"S":"黑桃","H":"红桃","D":"方块","C":"梅花"},"sign":{"S":"♠","H":"♥","D":"♦","C":"♣"},"sidesLevel":"然后是各门副牌，{r} 已经算主，不在里面。","status":{"ok":"可以。","win":"可以，而且能管上首家。","suit":"你手里还有这门，得跟这门。","pair":"你有这门的对子，得出对子。","tractor":"你有这门的拖拉机，得出拖拉机。","all":"这门的牌得先全部跟出。","count":"选 {n} 张。"},"statusNt":"无主，打 {r}：108 张里有 {n} 张主。","outcome":{"d3":"庄家方升 3 级","d2":"庄家方升 2 级","d1":"庄家方升 1 级","a0":"闲家上台","a":"闲家上台，升 {n} 级"}};
@@ -1236,7 +1238,6 @@ each(document.querySelectorAll("[data-gi-verdicts]"), function (fig) {
 </article>
 <h2 class="grp-head">相关攻略</h2>
 <ul class="grp">
-<li><a class="grp-row" href="/zh/guides/cheat-sheet"><span class="grp-label">速查表</span><span class="grp-value chev"></span></a></li>
 <li><a class="grp-row" href="/zh/guides/pairs-tractors-throws"><span class="grp-label">对子、拖拉机和甩牌</span><span class="grp-value chev"></span></a></li>
 <li><a class="grp-row" href="/zh/guides/scoring-and-levels"><span class="grp-label">算分和升级</span><span class="grp-value chev"></span></a></li>
 <li><a class="grp-row" href="/zh/guides/declaring-trump"><span class="grp-label">亮主</span><span class="grp-value chev"></span></a></li>

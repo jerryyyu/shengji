@@ -59,114 +59,108 @@
      {
       "@type": "ListItem",
       "position": 2,
-      "name": "升级（拖拉机）速查表：牌的大小、分牌和计分规则",
-      "url": "https://playshengji.com/zh/guides/cheat-sheet"
-     },
-     {
-      "@type": "ListItem",
-      "position": 3,
       "name": "升级、拖拉机、八十分有什么区别？叫法和规矩对照",
       "url": "https://playshengji.com/zh/guides/names-and-variants"
      },
      {
       "@type": "ListItem",
-      "position": 4,
+      "position": 3,
       "name": "亮主怎么亮：什么时候亮、怎么反、亮哪门",
       "url": "https://playshengji.com/zh/guides/declaring-trump"
      },
      {
       "@type": "ListItem",
-      "position": 5,
+      "position": 4,
       "name": "扣底（埋底）怎么埋：该埋什么、为什么",
       "url": "https://playshengji.com/zh/guides/burying-the-kitty"
      },
      {
       "@type": "ListItem",
-      "position": 6,
+      "position": 5,
       "name": "对子、拖拉机和甩牌：怎么出、怎么跟、甩失败怎么办",
       "url": "https://playshengji.com/zh/guides/pairs-tractors-throws"
      },
      {
       "@type": "ListItem",
-      "position": 7,
+      "position": 6,
       "name": "升级怎么算分：分牌、扣底抠底翻倍和升几级",
       "url": "https://playshengji.com/zh/guides/scoring-and-levels"
      },
      {
       "@type": "ListItem",
-      "position": 8,
+      "position": 7,
       "name": "升级算分器：谁升级、升几级、下局谁坐庄",
       "url": "https://playshengji.com/zh/guides/score-calculator"
      },
      {
       "@type": "ListItem",
-      "position": 9,
+      "position": 8,
       "name": "升级的数字：对子、拖拉机、大小王和底牌的概率",
       "url": "https://playshengji.com/zh/guides/sheng-ji-by-the-numbers"
      },
      {
       "@type": "ListItem",
-      "position": 10,
+      "position": 9,
       "name": "记牌与算分：数主、算分、记绝门、看底牌",
       "url": "https://playshengji.com/zh/guides/counting-cards"
      },
      {
       "@type": "ListItem",
-      "position": 11,
+      "position": 10,
       "name": "升级怎么赢？老手的 6 个习惯",
       "url": "https://playshengji.com/zh/guides/how-to-win"
      },
      {
       "@type": "ListItem",
-      "position": 12,
+      "position": 11,
       "name": "牌烂怎么打？升级烂牌5招",
       "url": "https://playshengji.com/zh/guides/bad-hand"
      },
      {
       "@type": "ListItem",
-      "position": 13,
+      "position": 12,
       "name": "难题精选：五个升级实战局面，逐一模拟检验",
       "url": "https://playshengji.com/zh/guides/toughest-decisions"
      },
      {
       "@type": "ListItem",
-      "position": 14,
+      "position": 13,
       "name": "难题精选 1：短门宁可带分也要埋绝",
       "url": "https://playshengji.com/zh/guides/tough-bury-short-suits"
      },
      {
       "@type": "ListItem",
-      "position": 15,
+      "position": 14,
       "name": "难题精选 2：对家的甩牌稳了，把分垫上去",
       "url": "https://playshengji.com/zh/guides/tough-feed-partners-throw"
      },
      {
       "@type": "ListItem",
-      "position": 16,
+      "position": 15,
       "name": "难题精选 3：最后一家还管得上，就别送分",
       "url": "https://playshengji.com/zh/guides/tough-dont-feed-the-trick"
      },
      {
       "@type": "ListItem",
-      "position": 17,
+      "position": 16,
       "name": "难题精选 4：大王留着守最后一轮",
       "url": "https://playshengji.com/zh/guides/tough-keep-the-big-jokers"
      },
      {
       "@type": "ListItem",
-      "position": 18,
+      "position": 17,
       "name": "难题精选 5：最后六张、三对方块，全甩",
       "url": "https://playshengji.com/zh/guides/tough-last-trick-throw"
      },
      {
       "@type": "ListItem",
-      "position": 19,
+      "position": 18,
       "name": "100种纸牌游戏排行榜：从 S 级排到 D 级",
       "url": "https://playshengji.com/zh/guides/card-game-tier-list"
      },
      {
       "@type": "ListItem",
-      "position": 20,
+      "position": 19,
       "name": "4人局除了麻将还能玩什么？8种四人纸牌",
       "url": "https://playshengji.com/zh/guides/card-games-for-4-players"
      }
@@ -696,6 +690,8 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
   th, td { padding: 9px 12px; border-bottom: 0.5px solid var(--grp-line); text-align: left; vertical-align: top; color: var(--guide-label); }
   tbody tr:last-child > td { border-bottom: 0; }
   th { color: var(--text-dim); font-size: var(--fs-13); font-weight: 600; }
+  /* On a phone a long second column would squeeze the first to a word, or one Chinese character, a line. */
+  @media (max-width: 599px) { th:first-child:nth-last-child(2), td:first-child:nth-last-child(2) { min-width: 96px; } }
   .gv { margin: 18px 0; padding: 0; }
   .gv-svg { display: block; width: 100%; max-width: var(--gv-w); height: auto; border-radius: var(--r-l);
             background: radial-gradient(ellipse at 50% 35%, #2a7049 0%, #1d5638 60%, #164530 100%); }
@@ -750,7 +746,6 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <h2 class="grp-head">学会规则</h2>
 <ul class="grp">
 <li><a class="grp-row two" href="/zh/guides/how-to-play"><span class="grp-label">怎么打<small>升级（拖拉机、80分）规则：先用一分钟看懂玩法，再用一局真实的牌，从发牌、亮主、埋底，一直讲到最后一轮抠底和算分升级。</small></span><span class="grp-value chev"></span></a></li>
-<li><a class="grp-row two" href="/zh/guides/cheat-sheet"><span class="grp-label">速查表<small>一页看完升级（拖拉机）规则：主牌从大到小的顺序、对子拖拉机和甩牌、跟牌规矩、分牌、升级计分表、亮主和埋底，外加十条新手要点。</small></span><span class="grp-value chev"></span></a></li>
 <li><a class="grp-row two" href="/zh/guides/names-and-variants"><span class="grp-label">叫法和规矩<small>升级、拖拉机、双升、八十分（80分）是同一种四人两副牌的游戏，找朋友是五人以上的变体。一张表对照各地规矩：抠底翻倍、甩牌罚分、打A，附英文叫法和掼蛋的区别。</small></span><span class="grp-value chev"></span></a></li>
 <li><a class="grp-row two" href="/zh/guides/pairs-tractors-throws"><span class="grp-label">对子、拖拉机和甩牌<small>什么算对子、什么算拖拉机、什么算甩牌，跟牌时必须怎么跟，甩牌失败会怎样。</small></span><span class="grp-value chev"></span></a></li>
 <li><a class="grp-row two" href="/zh/guides/scoring-and-levels"><span class="grp-label">算分和升级<small>分怎么数，扣底的分怎么算、抠底怎么翻倍，闲家多少分对应升降几级，用实际的数一步步算给你看。</small></span><span class="grp-value chev"></span></a></li>

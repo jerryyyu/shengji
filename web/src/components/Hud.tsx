@@ -11,6 +11,7 @@ import { OFFLINE, useNearbySession } from "../offlineMode";
 import { useAuth } from "../auth";
 import { attackingTeam, myTeam } from "../tableCopy";
 import { clearToast, currentToast, heldToastKey, hideHeldToast, holdToast, releaseHeldToast, showToast } from "../toast";
+import { usePhoneTable } from "../phoneLayout";
 import { tookSeatText } from "../queue/tableText";
 import { useNearbyUi } from "../nearbyGate";
 import { receiptOf } from "../stateReceipt";
@@ -84,13 +85,14 @@ let toldSeat: ({ key: string } & PlayMark) | null = null;
 
 /** A seat taken mid-round is told once, as the one toast, held (in the
  *  toast store, so How to play and back keeps it) until this seat plays its
- *  first card, the round ends or the table is left: whose seat it was and,
- *  at a ranked table, that the round is unranked for them. A seat held from
+ *  first card, the round ends or the table is left: whose seat it was (on a
+ *  phone only that one was taken) and, at a ranked table, that the round is unranked for them. A seat held from
  *  the round's start, or taken at a round end, has no `took_seat` and hears
  *  nothing. */
 function useTookSeatToast(state: GameState, guest: boolean) {
   const took = state.phase !== "round_end" ? state.took_seat : undefined;
   const key = took ? `${state.room}:${took.name}` : "";
+  const phone = usePhoneTable();
   useEffect(() => {
     if (!took) {
       releaseHeldToast();
@@ -102,10 +104,12 @@ function useTookSeatToast(state: GameState, guest: boolean) {
     if (told && heldToastKey() !== key) return;
     if (!told) toldSeat = { key, ...playMark(state) };
     const ranked = state.joined_round === true && !guest;
-    holdToast(key, tookSeatText(took, ranked), { info: true, dot: myTeam(state) });
+    // a table that turned into the other kind words it again
+    hideHeldToast();
+    holdToast(key, tookSeatText(took, ranked, phone), { info: true, dot: myTeam(state) });
     // told on a new seat, or shown again on a remount; the rest is read with it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, phone]);
   const played = toldSeat !== null && toldSeat.key === key && playedSince(toldSeat, state);
   useEffect(() => {
     if (played) releaseHeldToast(key);

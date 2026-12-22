@@ -600,6 +600,8 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
   th, td { padding: 9px 12px; border-bottom: 0.5px solid var(--grp-line); text-align: left; vertical-align: top; color: var(--guide-label); }
   tbody tr:last-child > td { border-bottom: 0; }
   th { color: var(--text-dim); font-size: var(--fs-13); font-weight: 600; }
+  /* On a phone a long second column would squeeze the first to a word, or one Chinese character, a line. */
+  @media (max-width: 599px) { th:first-child:nth-last-child(2), td:first-child:nth-last-child(2) { min-width: 96px; } }
   .gv { margin: 18px 0; padding: 0; }
   .gv-svg { display: block; width: 100%; max-width: var(--gv-w); height: auto; border-radius: var(--r-l);
             background: radial-gradient(ellipse at 50% 35%, #2a7049 0%, #1d5638 60%, #164530 100%); }
@@ -646,7 +648,7 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <header class="site-top">
 <a class="site-mark" href="/"><b lang="zh-Hant">升級</b><span>SHENG JI</span></a>
 <a class="btn gold" href="/">打牌</a>
-<nav class="topbar-tabs" aria-label="欄目"><a class="topbar-tab on" href="/zh-hant/guides">攻略</a><a class="topbar-tab" href="/rules/zh">規則</a><a class="topbar-tab" href="/ladder">機器人排行</a></nav>
+<nav class="topbar-tabs" aria-label="欄目"><a class="topbar-tab on" href="/zh-hant/guides">攻略</a><a class="topbar-tab" href="/rules/zh-hant">規則</a><a class="topbar-tab" href="/ladder">機器人排行</a></nav>
 </header>
 <main class="site-col wide read">
 <nav class="site-side" aria-label="目錄"><b>目錄</b><ol>
@@ -707,7 +709,7 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <li><a class="grp-row" href="/zh-hant/guides/burying-the-kitty"><span class="grp-label">埋底</span><span class="grp-value chev"></span></a></li>
 <li><a class="grp-row" href="/zh-hant/guides/pairs-tractors-throws"><span class="grp-label">對子、拖拉機和甩牌</span><span class="grp-value chev"></span></a></li>
 <li><a class="grp-row" href="/zh-hant/guides/sheng-ji-by-the-numbers"><span class="grp-label">升級的數字</span><span class="grp-value chev"></span></a></li>
-<li><a class="grp-row" href="/rules/zh"><span class="grp-label">完整規則</span><span class="grp-value chev"></span></a></li>
+<li><a class="grp-row" href="/rules/zh-hant"><span class="grp-label">完整規則</span><span class="grp-value chev"></span></a></li>
 <li><a class="grp-row" href="/ladder"><span class="grp-label">機器人排行</span><span class="grp-value chev"></span></a></li>
 </ul>
 <aside class="app-card" data-cta="app">
@@ -715,7 +717,7 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <p>約朋友打，或者跟機器人練；三缺一，機器人補位。</p>
 </aside>
 <footer class="site-foot">
-<nav aria-label="頁面"><a href="/">打牌</a><a class="here" href="/zh-hant/guides">攻略</a><a href="/rules/zh">規則</a><a href="/ladder">機器人排行</a></nav>
+<nav aria-label="頁面"><a href="/">打牌</a><a class="here" href="/zh-hant/guides">攻略</a><a href="/rules/zh-hant">規則</a><a href="/ladder">機器人排行</a></nav>
 <nav aria-label="政策"><a href="/privacy">隱私政策</a><a href="/terms">使用條款</a></nav>
 <nav aria-label="語言"><a href="/guides/declaring-trump" hreflang="en" lang="en">English</a><a href="/zh/guides/declaring-trump" hreflang="zh-Hans" lang="zh-Hans">简体中文</a><a class="here" href="/zh-hant/guides/declaring-trump" aria-current="page">繁體中文</a></nav>
 <p>人類牌桌禁止自動化對局：AI 代理和其他自動化程式不得加入、排隊或進行遊戲。機器人請到<a href="/ladder">機器人排行</a>對局。閱讀這些頁面不受限制。詳見 <a href="/llms.txt">llms.txt</a>。</p>

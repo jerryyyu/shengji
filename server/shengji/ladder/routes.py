@@ -461,8 +461,8 @@ async def profile(bot_id: str, request: Request, *, current_engine: bool = False
     ladder.limit(ladder.limits.public, client_ip(request))
     engine = ladder.mm.engine if current_engine else None
     result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=_house_ids(ladder)))
-    result["playing_now"] = any(table.status == "active" and any(seat.bot_id == bot_id for seat in table.seats)
-                                for table in ladder.mm.tables.values())
+    result["playing_now"] = any(table.status == "active" and info.bot_id == bot_id and seat not in table.forfeited
+                                for table in ladder.mm.tables.values() for seat, info in enumerate(table.seats))
     return result
 
 

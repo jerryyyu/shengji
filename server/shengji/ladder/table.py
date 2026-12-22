@@ -1,8 +1,10 @@
 """One asyncio task runs a ladder match to A (``games_to_win``). Each deck
 is reproducible from ``HMAC(seed_secret, "game_id:round_no")``.
 
-Each card raises ``rev``. Until all remote seats forfeit, cards arrive every
-``deal_card_s`` seconds. Any seat may declare during the deal. Afterward,
+Each card raises ``rev``. Cards arrive every ``deal_card_s`` seconds, to the
+end of the game even once every remote seat has forfeited: the pace is what
+bounds the house bots' work on the core the human rooms share. Any seat may
+declare during the deal. Afterward,
 seats starting at 0 take turns passing or making a stronger declaration.
 Each declaration resets the pass count. Four consecutive passes fix trump.
 
@@ -418,10 +420,6 @@ class LadderTable:
         self._drain()
         if self._replay:
             return
-        # With no remote left to act, yield for cancellation and other tables
-        # but keep every card, declaration opportunity and revision in order.
-        if self._forfeit and all(info.house or seat in self._forfeit for seat, info in enumerate(self.seats)):
-            seconds = 0.0
         await self._rt.clock.sleep(seconds)
 
     async def _final_window(self) -> None:

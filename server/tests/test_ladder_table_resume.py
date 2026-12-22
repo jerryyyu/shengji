@@ -275,7 +275,7 @@ def test_resume_refuses_a_log_that_does_not_fit(tmp_path):
     assert row is not None and row.status == "void" and not row.rated
 
 
-def test_resumed_forfeit_keeps_autoplay_without_live_deal_waits(tmp_path):
+def test_a_resumed_forfeit_keeps_autoplay_and_the_deal_pace(tmp_path):
     async def main() -> None:
         whole, clock = _new(tmp_path / "whole", remote=(1, 2), config=TableConfig(start_level="Q"))
         await _play_out(whole, clock, lambda _s, _v: None)
@@ -286,6 +286,7 @@ def test_resumed_forfeit_keeps_autoplay_without_live_deal_waits(tmp_path):
         await _play_out(again, rest)
         assert _state(again) == _state(whole)
         assert _log(again) == _log(whole)
-        assert rest.t == 0
+        # the second round restarted from its log, then paid every wait
+        assert start.t + rest.t >= clock.t
 
     asyncio.run(main())

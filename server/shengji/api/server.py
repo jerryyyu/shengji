@@ -4981,6 +4981,8 @@ nearby_logs.register_nearby_logs(app)
 # ------------------------------------------------------------------ static
 # a registered bot's page, or a house bot's for any policy the ladder can seat
 _LADDER_BOT_PAGE = re.compile(r"ladder/bots/(?:b_[0-9a-f]{12}|h_(?:" + "|".join(sorted(HOUSE_POLICIES)) + "))")
+_LADDER_TITLES = (("ladder/start", "Build a bot"), ("ladder/bots/", "Bot"), ("ladder/games/", "Replay"),
+                  ("ladder", "Bot ladder"))
 
 
 class WebFiles(StaticFiles):
@@ -5006,10 +5008,7 @@ class WebFiles(StaticFiles):
         if board or re.fullmatch(r"ladder/games/g_[0-9a-f]{16}(?:/[1-9][0-9]{0,8})?", path):
             if ladder_routes.LADDER is None:
                 return Response(status_code=404, headers={"Cache-Control": "no-store"})
-            page = await super().get_response("ladder.html" if board else "index.html", scope)
-            page.headers["Cache-Control"] = "no-store"
-            page.headers["X-Robots-Tag"] = "noindex"
-            return page
+            return self._ladder_page(path.rstrip("/"), "ladder.html" if board else "index.html")
         if path.startswith("assets/"):
             response = await self._precompressed(path, scope)
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -5027,6 +5026,20 @@ class WebFiles(StaticFiles):
         else:
             response.headers["Cache-Control"] = "no-cache"
         return response
+
+    def _ladder_page(self, path: str, shell: str) -> Response:
+        """A ladder page under its own title and address: the replay player
+        runs in index.html, whose tags name the home page. The page puts the
+        bot's or the teams' names in the title once it has them."""
+        try:
+            page = (Path(self.directory) / shell).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return Response(status_code=404, headers={"Cache-Control": "no-store"})
+        title = next(name for start, name in _LADDER_TITLES if path.startswith(start))
+        page = re.sub(r"<title>[^<]*</title>", f"<title>{title} · Sheng Ji</title>", page, count=1)
+        page = re.sub(r'(<link rel="canonical" href="|<meta property="og:url" content=")[^"]*',
+                      rf"\g<1>{support.SITE_ORIGIN}/{path}", page)
+        return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
     def _invite_page(self, scope) -> HTMLResponse | None:
         """The page for an invite link ``/?code=<code>`` (or the older

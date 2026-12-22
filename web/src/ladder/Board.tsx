@@ -192,6 +192,7 @@ function BotPage({ profile }: { profile: Profile }) {
   const { bot, standing, history } = profile;
   const note = houseNote(bot.id);
   const isNew = !standing || standing.provisional;
+  useEffect(() => { document.title = `${bot.name} · ${t("watch.ladder")} · Sheng Ji`; }, [bot.name, t]);
   return <>
     <h1 className="large-title ladder-title"><bdi>{bot.name}</bdi>
       {isNew && <span className="lb-new">{t("watch.newBot")}</span>}

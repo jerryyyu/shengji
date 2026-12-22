@@ -117,6 +117,7 @@ it("separates live placement progress from published estimates and never links a
   const data = { bot: fresh, standing: null, games: [], rounds: 31, partners: 1,
     playing_now: true, placement_target: { rounds: 30, partners: 2 }, placement_needed: { rounds: 0, partners: 1 } };
   const page = await profile(data);
+  expect(document.title).toBe("<Bot> · Bot ladder · Sheng Ji");
   expect(page.textContent).toContain("Playing now");
   expect(page.textContent).toContain("30 / 30");
   expect(page.textContent).toContain("New");

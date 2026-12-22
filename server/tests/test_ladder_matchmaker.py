@@ -20,9 +20,11 @@ import pytest
 
 from shengji.ladder import TABLES, ratings
 from shengji.ladder.config import R56_BOT, LadderSettings
+from shengji.ladder.house import RandomBot
 from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, QueuePaused, engine_digest
 from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, ActionRow, LadderStore
 from shengji.ladder.table import LadderTable, LoopClock, Runtime
+from shengji.ladder.view import DEAL_CARDS
 from tests.ladder_routes_helpers import ADMIN, SETTINGS, Env, answer_until
 from tests.test_ladder_routes import _req
 from tests.ladder_table_helpers import VirtualClock, inline_db, settle
@@ -674,7 +676,7 @@ def test_an_expired_shared_tag_renewed_before_admission_keeps_the_bots_apart(tmp
     asyncio.run(main())
 
 
-def test_last_forfeit_frees_the_slot_after_committing_the_full_replay(tmp_path):
+def test_a_forfeited_game_frees_the_slot_after_committing_the_full_replay(tmp_path):
     async def main() -> None:
         env = await Env(tmp_path).start()
         try:
@@ -682,9 +684,7 @@ def test_last_forfeit_frees_the_slot_after_committing_the_full_replay(tmp_path):
             mm = env.ladder.mm
             [table] = await mm.tick()
             await env.drive(lambda: bool(table.forfeited))
-            at = env.clock.now()
             await env.drive(lambda: table.game_id not in mm.tables)
-            assert env.clock.now() == at
             assert table.status == "finished" and mm.health()["tables"] == 0
             replay = await env.call("GET", f"/games/{table.game_id}/replay")
             assert replay.status_code == 200
@@ -692,6 +692,34 @@ def test_last_forfeit_frees_the_slot_after_committing_the_full_replay(tmp_path):
             await env.queued("Bob", "203.0.113.1")
             [other] = await mm.tick()
             assert other.game_id != table.game_id
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_tables_forfeited_together_ask_the_house_bots_no_faster_than_live_games(tmp_path, monkeypatch):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        asked: list[float] = []
+        play = RandomBot.play
+
+        async def counted(self, view, rng):
+            asked.append(env.clock.now())
+            return await play(self, view, rng)
+
+        monkeypatch.setattr(RandomBot, "play", counted)
+        try:
+            for name in ("Ann", "Bob", "Cat"):
+                await env.queued(name, "198.51.100.1")
+            tables = await env.ladder.mm.tick()
+            assert len(tables) == 3
+            await env.drive(lambda: all(t.forfeited for t in tables))
+            await env.drive(lambda: all(t.game.round_no >= 4 or t.status != "active" for t in tables))
+            # a table plays at most one round per deal: 25 plays for each of 3 house seats
+            deal = DEAL_CARDS * SETTINGS.deal_card_s
+            busiest = max(sum(at <= t < at + deal for t in asked) for at in asked)
+            assert 0 < busiest <= len(tables) * 25 * 3
         finally:
             await env.close()
 

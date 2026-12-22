@@ -3,6 +3,7 @@ import { SUIT_SYMBOL } from "../components/Card";
 import { useT } from "../i18n";
 import SiteFrame from "../ladder/SiteFrame";
 import { usePhoneLayout } from "../phoneLayout";
+import { syncCanonical } from "../siteOrigin";
 import WatchScreen, { load, type Loaded } from "./WatchScreen";
 import type { WatchDoc } from "./api";
 import "../site/site.css";
@@ -40,6 +41,14 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
     });
     return () => controller.abort();
   }, [game, round]);
+
+  const teams = typeof page !== "string" && "list" in page ? page.list.players : undefined;
+  useEffect(() => {
+    const named = teams && `${t("watch.partnership", { a: teams[0], b: teams[2] })} ${t("me.games.vs")} ${t("watch.partnership", { a: teams[1], b: teams[3] })}`;
+    const part = round ? t("me.games.round", { n: round }) : named;
+    document.title = [part, t("watch.replay"), "Sheng Ji"].filter(Boolean).join(" · ");
+    syncCanonical(round ? `${base}/${round}` : base);
+  }, [base, round, teams, t]);
 
   const leave = () => location.replace(base);
   const advance = () => {

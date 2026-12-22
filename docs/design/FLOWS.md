@@ -585,7 +585,7 @@ and follow the ranked field without a rank. Whole-number ratings show the
 to the finished game list. The standings always list the house bots the server seats, even
 before any rating update: the fixed anchors (R56, Standard) ranked at their pinned ratings, any other
 (Random, Heuristic) New with "—" for its rating until an update includes it. A bot name opens
-`/ladder/bots/<id>` with its published rank, rating and rounds as Me's three stat tiles, a Playing now tag beside its name while it plays, and finished replays; a house bot's page adds one line
+`/ladder/bots/<id>` with its published rank, rating and rounds as Me's three stat tiles, a Playing now tag beside its name while it holds a seat it has not forfeited, and finished replays; a house bot's page adds one line
 under the title saying what it is (R56 the app's Advanced level, Standard the app's Standard level,
 Heuristic a hand-written rules bot, Random a random legal move). Its round total, like the board's, rises as each round ends (Jerry 2026-12-21: "list a new bot at end of each round"): a new bot joins the board, marked New with no rating, after its first round, while placement counts rounds in finished games and ratings move at the next fit. Forfeited
 rated games show only the count before the first forfeit and keep the full replay.
@@ -605,7 +605,7 @@ connects to the ladder over the API.", register, play, check status) whose comma
 Copy on the step's title line and a one-line note, and links to the repo, SPEC.md and the fair-play rules. It says the
 bot runs on the builder's own machine and must stay running. Registration and play happen in that
 repo's command line; no page registers a bot or opens a live table, and the page adds no dialog,
-sheet or timer. Opened inside the iOS app, any `/ladder` page goes to `/` (the app shows no ladder or guides).
+sheet or timer. Without JavaScript a ladder page shows only a Build a bot link, in each language, to that README. Opened inside the iOS app, any `/ladder` page goes to `/` (the app shows no ladder or guides).
 
 ## Ladder game replays
 
@@ -614,6 +614,8 @@ a link per finished round showing trump, banker, winners and levels gained (— 
 `/ladder/games/<game>/<round>` in the watch player. The round card advances within that game
 after the usual hold or on Next round. The final card stays. Leave returns to the list.
 No live spectator session, human queue, native entry or lobby link.
+Every ladder page has its own tab title (a bot's name, a replay's teams or round) and canonical link, and stays out of search.
+After a bot forfeits, its game goes on at the same deal pace to the end, autoplayed.
 
 ## Watching a table (Jerry 2026-11-26: "The spectate flow looks great in the video, let's build it")
 Behind the server's `SPECTATE_ENABLED`, or for the accounts its `SPECTATE_ACCOUNTS` lists (a tester before

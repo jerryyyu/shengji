@@ -10,6 +10,8 @@ browser that accepts the coding.
 from __future__ import annotations
 
 import gzip
+import re
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -118,14 +120,14 @@ def test_ladder_game_links_serve_the_shell_only_when_enabled(tmp_path, monkeypat
     monkeypatch.setattr(routes, "LADDER", object())
     for url in (path, path + "/1"):
         response = client.get(url)
-        assert response.status_code == 200 and "<title>t</title>" in response.text
+        assert response.status_code == 200 and "<title>Replay · Sheng Ji</title>" in response.text
         assert response.headers["cache-control"] == "no-store"
     assert client.get(path + "/0").status_code == 404
 
 
 def test_ladder_board_only_at_the_enabled_entry(tmp_path, monkeypatch):
     client = _client(tmp_path)
-    (tmp_path / "ladder.html").write_text("<title>ladder</title>")
+    (tmp_path / "ladder.html").write_text("<title>ladder</title><p>page</p>")
     monkeypatch.setattr(routes, "LADDER", None)
     entries = ("/ladder", "/ladder/", "/ladder/start", "/ladder/start/", "/ladder/bots/b_abcdef012345", "/ladder/bots/h_random",
                "/ladder/bots/h_standard", "/ladder/bots/h_r56", "/ladder/bots/h_heuristic")
@@ -138,6 +140,25 @@ def test_ladder_board_only_at_the_enabled_entry(tmp_path, monkeypatch):
         assert client.get(path).status_code == 404
     for path in entries:
         response = client.get(path)
-        assert response.status_code == 200 and response.text == "<title>ladder</title>"
+        assert response.status_code == 200 and response.text.endswith("</title><p>page</p>")
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["x-robots-tag"] == "noindex"
+
+
+def test_each_ladder_page_has_its_own_title_and_canonical_link(tmp_path, monkeypatch):
+    client = _client(tmp_path)
+    web = Path(__file__).resolve().parents[2] / "web"
+    for shell in ("index.html", "ladder.html"):
+        (tmp_path / shell).write_text((web / shell).read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(routes, "LADDER", object())
+    game = "/ladder/games/g_0123456789abcdef"
+    for path, title in (("/ladder", "Bot ladder"), ("/ladder/start", "Build a bot"), ("/ladder/bots/h_r56", "Bot"),
+                        (game, "Replay"), (game + "/2", "Replay")):
+        response = client.get(path)
+        assert re.findall(r"<title>([^<]*)</title>", response.text) == [f"{title} · Sheng Ji"], path
+        links = re.findall(r'<link rel="canonical" href="([^"]*)"', response.text)
+        assert links == [f"https://playshengji.com{path}"], path
+        assert set(re.findall(r'<meta property="og:url" content="([^"]*)"', response.text)) <= set(links)
+        assert response.headers["x-robots-tag"] == "noindex"
+    start = client.get("/ladder/start").text
+    assert "https://github.com/jerryyyu/open-shengji#readme" in start.partition("<noscript>")[2].partition("</noscript>")[0]

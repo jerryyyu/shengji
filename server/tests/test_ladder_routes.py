@@ -370,6 +370,8 @@ def test_a_forfeited_seat_is_refused_as_not_its_turn(tmp_path, monkeypatch):
             active = (await env.call("GET", "/games/active", bot="Ann")).json()
             assert view["rev"] == table.rev and view["decision"] is None
             assert active["games"][0]["to_act"] is False
+            assert (await env.call("GET", f"/bots/{env.ids['Ann']}")).json()["playing_now"] is False
+            assert (await env.call("GET", "/bots/h_random")).json()["playing_now"] is True
             r = await env.call("POST", f"/games/{table.game_id}/action", bot="Ann",
                                json={"rev": table.rev, "action": {"type": "pass"}})
             assert (r.status_code, code(r), r.json()["error"]["reason"]) == (409, "not_your_turn", "forfeited")

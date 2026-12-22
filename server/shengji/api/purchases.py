@@ -351,7 +351,7 @@ async def notify(body: NotifyBody) -> dict:
         companion = companion_of(txn["product_id"])
         when = txn["revoked_at"] if txn["revoked_at"] is not None else time.time()
         user_id, removed = await store.run(store.revoke_entitlement, txn, when, signed_at, companion,
-                                           board=boards.board_of(txn["product_id"]))
+                                           boards.board_of(txn["product_id"]))
         if removed:
             _forget_look(user_id, companion)
         log.info("store purchase revoked: %s %s", kind, txn["product_id"])

@@ -1596,7 +1596,7 @@ class Store:
         return "granted" if row["user_id"] == user_id else "held_by_other"
 
     def revoke_entitlement(self, txn: Mapping[str, Any], revoked_at: float, signed_at: float,
-                           companion: str | None, *, board: str | None = None) -> tuple[int | None, bool]:
+                           companion: str | None, board: str | None = None) -> tuple[int | None, bool]:
         """Apply a refund or revocation Apple signed at ``signed_at``: mark
         the purchase ``txn`` revoked at ``revoked_at`` (recording it unheld if
         no account has presented it). A notification signed no later than the

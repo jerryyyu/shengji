@@ -2748,6 +2748,9 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     purchase so Apple signs which account paid."""
     user_id = int(row["id"]) if row.get("id") is not None else None
     shop = store_for(user_id)
+    if not boards_for(user_id):
+        # a board bought while the switch covered the account stays its own, unsaid until it does again
+        owned = frozenset(owned).difference(boards.BOARD_PRODUCTS.values())
     look = shown_look(row, owned)
     if user_id is not None:
         STORE.seen_looks[user_id] = look

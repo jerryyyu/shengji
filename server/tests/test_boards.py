@@ -58,6 +58,25 @@ def test_with_the_switch_off_nothing_says_boards_exist(accounts_on, client, shop
     assert accounts_on.STORE.owned_products(1) == frozenset()
 
 
+def test_turning_the_switch_off_hides_a_bought_board_and_on_again_brings_it_back(
+        accounts_on, client, shop, chain, on, monkeypatch):  # noqa: F811
+    assert _buy(client, shop, chain).status_code == 200
+    assert client.post("/api/store/verify", json={"jws": chain.sign(_txn(
+        transactionId="7", originalTransactionId="7"))}, headers=shop).status_code == 200      # and a companion
+    shown = _put(client, shop, board="newyear").json()
+    assert shown["board"] == "newyear" and NEWYEAR in shown["purchased_on"]
+    monkeypatch.delenv("BOARDS_ACCESS")
+    hidden = client.get("/api/me", headers=shop)
+    assert "board" not in hidden.text and NEWYEAR not in hidden.text
+    assert hidden.json()["products"] == list(hidden.json()["purchased_on"]) == ["com.jerryyu.shengji.companion.lamb"]
+    # any other answer that carries the account says as little
+    assert "board" not in client.put("/api/me/look", json={"companions": "off"}, headers=shop).text
+    assert NEWYEAR in accounts_on.STORE.owned_products(1) and accounts_on.STORE.user(1)["board"] == "newyear"
+    monkeypatch.setenv("BOARDS_ACCESS", "1")
+    back = client.get("/api/me", headers=shop).json()
+    assert (back["board"], back["purchased_on"]) == ("newyear", shown["purchased_on"])
+
+
 def test_the_switch_lists_accounts_or_turns_on_for_all(accounts_on, monkeypatch):  # noqa: F811
     a = accounts_on
     monkeypatch.setenv("COLLECTION_ENABLED", "1")

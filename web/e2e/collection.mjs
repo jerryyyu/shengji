@@ -543,20 +543,23 @@ try {
       await ctx.close();
     }
     // the Table view in the iOS app's engine, with an iPhone's safe areas (the probe the table reads them by is
-    // given the status bar's and the home indicator's): each store character, the Lucky Cat and the Dancing Lion
-    // for sale and the Spring Lamb and Baby Panda owned, and a free one, tapped from far down the page with
+    // given the status bar's and the home indicator's): each store character (Spring Lamb and Baby Panda
+    // owned, the rest for sale) and a free one, tapped from far down the page with
     // Table already on, stands wholly on the felt, centred; its special, at the table and on the stage, draws
     // inside the room its move box gives it, so nothing of it is cut at the box; and a tap on the felt walks it
     // there and back to the centre
     if (!only || only.test("webkit store table")) {
-      const ids = ["lamb", "panda", "cat", "lion"].map((k) => `com.jerryyu.shengji.companion.${k}`);
+      const product = (k) => `com.jerryyu.shengji.companion.${k}`;
       const COLOURS = { tractor: ["red"], lamb: ["newyear", "jade", "ink", "lacquer"], panda: ["classic", "russet", "ink", "gilded"],
-        cat: ["white", "black", "gold", "calico"], lion: ["red", "yellow", "black", "green"] };
+        cat: ["white", "black", "gold", "calico"], lion: ["red", "yellow", "black", "green"],
+        rabbit: ["moon", "osmanthus", "jade", "lotus"], fox: ["orange", "snow", "silver", "black"],
+        dragon: ["red", "jade", "indigo", "lacquer"] };
+      const ids = Object.keys(COLOURS).filter((k) => k !== "tractor").map(product);
       const owned = new Set(["lamb", "panda"]);
       const me = { name: "J", email: "j@x", picture: null, display_name: null, name_shown: "J", rounds_played: 1200, ranked_wins: 2000,
-        ranked_games: 300, look: "tractor/red", companions: "individual", products: ids, features: { collection: true, store: true },
+        ranked_games: 300, look: "tractor/red", companions: "individual", products: [...owned].map(product), features: { collection: true, store: true },
         purchased_on: {}, gifts: [], looks: Object.entries(COLOURS).flatMap(([k, cs]) => cs.map((c) => ({ id: `${k}/${c}`,
-          unlocked: k === "tractor" || owned.has(k), needs: null, product: k === "tractor" ? null : `com.jerryyu.shengji.companion.${k}` }))) };
+          unlocked: k === "tractor" || owned.has(k), needs: null, product: k === "tractor" ? null : product(k) }))) };
       const ctx = await wk.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 });
       const page = await ctx.newPage();
       await page.addInitScript(() => { try { localStorage.setItem("shengji.coach", "off"); localStorage.setItem("shengji.muted", "1"); localStorage.setItem("shengji.automated", "1"); } catch {} });
@@ -602,7 +605,7 @@ try {
         }, sel);
         await view("Table");
         const bad = [];
-        for (const name of ["Dancing Lion", "Lucky Cat", "Spring Lamb", "Baby Panda", "Tractor"]) {
+        for (const name of ["Little Dragon", "Fortune Fox", "Jade Rabbit", "Dancing Lion", "Lucky Cat", "Spring Lamb", "Baby Panda", "Tractor"]) {
           await page.evaluate(() => { document.querySelector(".coll-page").scrollTop = 0; });
           await view("Table");
           await page.locator(".coll-tile", { hasText: name }).first().scrollIntoViewIfNeeded();

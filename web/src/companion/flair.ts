@@ -3,7 +3,8 @@
 // habit at rest and a way in. Each is a transform of a box the figure
 // already has, in the beats' grammar, so the table fits it to the room.
 // Material is a store character's only: pieces of its own (petals, bamboo
-// leaves, playing cards, embroidered balls), one mark and one cue, painted on the table's two canvases
+// leaves, playing cards, embroidered balls, florets, maple leaves, cloud scrolls),
+// one mark and one cue, painted on the table's two canvases
 // (`flairLayer.ts`). Here are the tables and the pure builders that turn a
 // moment into pieces; nothing here touches the page.
 import type { Beat } from "./beats";
@@ -32,6 +33,12 @@ export const GAITS: Record<CompanionKind, Gait> = {
   panda: { step: 1040, steps: [[0, 0, 1, 1], [-4, -5, 1, 1, 0.25], [0, 0, 1, 1, 0.5], [-4, 5, 1, 1, 0.75], [0, 0, 1, 1]] },
   cat: { step: 520, steps: [[0, 0, 1, 1], [-6, -2, 1.02, 0.98, 0.4], [-3, 2, 1, 1, 0.7], [0, 0, 1, 1]] },
   lion: { step: 520, steps: [[0, 0, 1, 1], [-8, -4, 1.02, 0.98, 0.3], [0, 0, 1, 1, 0.5], [-8, 4, 1.02, 0.98, 0.8], [0, 0, 1, 1]] },
+  // a rabbit's hop: gathered at each landing, long in the air, a half beat before it comes down
+  rabbit: { step: 520, steps: [[0, 0, 1.06, 0.92], [-12, -3, 0.96, 1.05, 0.4], [-4, 2, 1, 1, 0.75], [0, 0, 1.06, 0.92]] },
+  // a fox's trot: two light, uneven steps to a beat
+  fox: { step: 520, steps: [[0, 0, 1, 1], [-5, -3, 1.01, 0.99, 0.22], [0, 0, 1, 1, 0.45], [-7, 3, 1.02, 0.98, 0.72], [0, 0, 1, 1]] },
+  // a dragon's glide: one slow wave, aloft through the middle of it
+  dragon: { step: 1040, steps: [[0, 0, 1, 1], [-6, -4, 1.03, 0.98, 0.25], [-9, 0, 1, 1, 0.5], [-6, 4, 0.98, 1.03, 0.75], [0, 0, 1, 1]] },
 };
 /** A gait's keyframes for the face box, facing `dir`. */
 export const gaitFrames = (gait: Gait, dir: 1 | -1): Keyframe[] => gait.steps.map(([y, r, sx, sy, offset]) =>
@@ -39,7 +46,7 @@ export const gaitFrames = (gait: Gait, dir: 1 | -1): Keyframe[] => gait.steps.ma
 
 /** Each companion's habit at rest, one of its fidgets: an engine rumble, a
  *  deep breath, a peck, a head tilt, a wool shake, a slow rock, a beckoning
- *  nod, a mane toss. */
+ *  nod, a mane toss, a sniff, a listen and a stretch. */
 export const QUIRKS: Record<CompanionKind, Beat> = {
   tractor: { name: "rumble", ms: 700, easing: "linear", frames: [f(0, 0, 1, 1), f(-1.5, -1.5, 1.01, 0.99, 0.15), f(0, 1.5, 1, 1, 0.3), f(-1.5, -1, 1.01, 0.99, 0.45), f(0, 1, 1, 1, 0.6), f(-1, 0, 1, 1, 0.8), f(0, 0, 1, 1)] },
   bun: { name: "breath", ms: 1100, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, 0, 1.1, 0.88, 0.3), f(0, 0, 0.96, 1.06, 0.6), f(0, 0, 1.03, 0.98, 0.8), f(0, 0, 1, 1)] },
@@ -49,6 +56,9 @@ export const QUIRKS: Record<CompanionKind, Beat> = {
   panda: { name: "rock", ms: 1600, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, -6, 1, 1, 0.25), f(0, 6, 1, 1, 0.6), f(0, -3, 1, 1, 0.85), f(0, 0, 1, 1)] },
   cat: { name: "beckon", ms: 900, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, 4, 1, 1, 0.2), f(0, -2, 1, 1, 0.4), f(0, 4, 1, 1, 0.6), f(0, 0, 1, 1)] },
   lion: { name: "toss", ms: 900, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(-2, -8, 1.02, 1.02, 0.2), f(0, 8, 1, 1, 0.4), f(-2, -6, 1.02, 1.02, 0.6), f(0, 4, 1, 1, 0.8), f(0, 0, 1, 1)] },
+  rabbit: { name: "sniff", ms: 800, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(-3, 0, 0.98, 1.03, 0.15), f(0, 0, 1.02, 0.98, 0.3), f(-3, 0, 0.98, 1.03, 0.45), f(0, 0, 1.02, 0.98, 0.6), f(0, -3, 1, 1, 0.8), f(0, 0, 1, 1)] },
+  fox: { name: "listen", ms: 1200, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(-2, 7, 1, 1.02, 0.18), f(-2, 7, 1, 1.02, 0.5), f(0, -4, 1.02, 0.99, 0.68), f(0, 1, 1, 1, 0.85), f(0, 0, 1, 1)] },
+  dragon: { name: "stretch", ms: 1400, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, 0, 1.05, 0.93, 0.18), f(-5, -3, 0.95, 1.08, 0.42), f(-5, 3, 0.95, 1.08, 0.6), f(0, 0, 1.03, 0.97, 0.82), f(0, 0, 1, 1)] },
 };
 
 /** Each companion's way in, the fullest first: the table plays the first
@@ -64,12 +74,18 @@ export const ARRIVES: Record<CompanionKind, readonly Beat[]> = {
   panda: [{ name: "waddle", ms: 900, easing: "ease-out", frames: [f(0, -5, 0.9, 0.9, 0, 0), f(0, 5, 1, 1, 0.3, 1), f(0, -4, 1, 1, 0.62), f(0, 0, 1, 1)] }, FADE],
   cat: [{ name: "pounce", ms: 620, easing: SPRING, frames: [f(0, 0, 0.9, 0.9, 0, 0), f(-16, 0, 1.02, 0.97, 0.4, 1), f(0, 0, 1.06, 0.94, 0.7), f(0, 0, 1, 1)] }, FADE],
   lion: [...[[-40, -10], [-20, -6]].map(([y, r]): Beat => ({ name: `leap${-y}`, ms: 760, easing: "ease-out", frames: [f(y, r, 0.9, 0.9, 0, 0), f(0, -r / 2, 1.08, 0.92, 0.55, 1), f(-4, 0, 0.98, 1.03, 0.78), f(0, 0, 1, 1)] })), FADE],
+  rabbit: [...[[-30, -12], [-16, -7]].map(([a, b]): Beat => ({ name: `bound${-a}`, ms: 760, easing: "ease-out", frames: [f(a, 0, 0.9, 1.1, 0, 0), f(0, 0, 1.12, 0.86, 0.38, 1), f(b, 0, 0.97, 1.05, 0.62), f(0, 0, 1.05, 0.95, 0.84), f(0, 0, 1, 1)] })), FADE],
+  fox: [{ name: "flicker", ms: 700, easing: SPRING, frames: [f(0, 0, 0.2, 1, 0, 0), f(-6, -6, 1.06, 0.98, 0.45, 1), f(0, 3, 0.98, 1.02, 0.75), f(0, 0, 1, 1)] }, FADE],
+  dragon: [...[[-60, 12], [-30, 7]].map(([y, r]): Beat => ({ name: `descend${-y}`, ms: 860, easing: "ease-out", frames: [f(y, r, 0.85, 0.85, 0, 0), f(y * 0.45, -r, 0.95, 0.95, 0.35, 1), f(0, r / 3, 1.05, 0.94, 0.72), f(-3, 0, 0.99, 1.02, 0.88), f(0, 0, 1, 1)] })), FADE],
 };
 
 // Material: a store character's own.
 
 /** What a piece is drawn as. */
-export type Shape = "petal" | "leaf" | "card" | "ball" | "spark" | "blossom" | "ripple" | "fan" | "mane" | "ink";
+type MaterialShape = "petal" | "leaf" | "card" | "ball" | "osmanthus" | "maple" | "cloud";
+type SkyMark = "moon" | "foxfire" | "pearl";
+type MarkShape = "blossom" | "ripple" | "fan" | "mane" | SkyMark;
+export type Shape = MaterialShape | MarkShape | "spark" | "ink";
 /** Which canvas a piece is painted on: `back` under the figures, `front` over them. */
 export type Depth = "back" | "front";
 /** One state of a piece: where its middle is, its turn, its size and how solid it is, at `t` of its life (0 to 1). */
@@ -79,12 +95,12 @@ export interface Key { t: number; x: number; y: number; r: number; sx: number; s
 export interface Piece { shape: Shape; depth: Depth; w: number; h: number; c1: string; c2: string; ms: number; delay: number; keys: readonly Key[]; face?: number }
 
 export interface Material {
-  shape: "petal" | "leaf" | "card" | "ball";
+  shape: MaterialShape;
   /** A piece's size at a phone's table figure, in px. */
   size: readonly [number, number];
   /** Each colourway's two tints; the first is drawn for a colour not listed. */
   tints: Record<string, readonly [string, string]>;
-  mark: "blossom" | "ripple" | "fan" | "mane";
+  mark: MarkShape;
   /** The mark's ink for a colour not listed in `markInks`. */
   markInk: string;
   /** Each colourway's mark ink, so the mark follows the colourway as the trail does. */
@@ -113,6 +129,21 @@ export const MATERIALS: Partial<Record<CompanionKind, Material>> = {
   lion: { shape: "ball", size: [9, 14], mark: "mane", markInk: "#f2c25a", markInks: { red: "#f2c25a", yellow: "#da3e43", black: "#da3e43", green: "#f2c25a" }, cue: { type: "mark" },
     tints: { red: ["#e2474a", "#f2c25a"], yellow: ["#f9d150", "#da3e43"], black: ["#da3e43", "#fff6e6"], green: ["#38a973", "#f2c25a"] },
     accent: { at: [1, 0.88], deg: -20, spread: 50, n: 2, times: [825, 950], both: true } },
+  // a floret's tints are its front petals, and its back petals and heart
+  rabbit: { shape: "osmanthus", size: [9, 9], mark: "moon", markInk: "#f2c25a", markInks: { moon: "#f2c25a", osmanthus: "#fff3c0", jade: "#f2c25a", lotus: "#f2c25a" },
+    cue: { type: "flick", at: [0.27, 0.28], ink: "#fff3c0" },
+    tints: { moon: ["#ffe2b8", "#c2571a"], osmanthus: ["#fff6e0", "#a8541a"], jade: ["#f1fbf3", "#2f7d70"], lotus: ["#ffdbde", "#963750"] },
+    accent: { at: [0.95, 0.16], deg: -35, spread: 40, n: 2, times: [1060, 1580], both: true } },
+  // a maple leaf's tints are its lit half, and its shade half and stem
+  fox: { shape: "maple", size: [12, 12], mark: "foxfire", markInk: "#bfe0ff", markInks: { orange: "#bfe0ff", snow: "#bfe0ff", silver: "#d9caff", black: "#ffc56a" },
+    cue: { type: "mark" },
+    tints: { orange: ["#ffcfa6", "#b8301e"], snow: ["#ffd9c9", "#c2302f"], silver: ["#ffe0b0", "#b0561a"], black: ["#ffc9bd", "#a31f2b"] },
+    accent: { at: [0.95, 0.14], deg: -30, spread: 40, n: 2, times: [640, 960], both: true } },
+  // a cloud scroll's tints are its top, and its underside and curl
+  dragon: { shape: "cloud", size: [15, 9], mark: "pearl", markInk: "#f2c25a", markInks: { red: "#f2c25a", jade: "#f2c25a", indigo: "#dfe6f6", lacquer: "#f2c25a" },
+    cue: { type: "mark" },
+    tints: { red: ["#fff6e6", "#b3212b"], jade: ["#f1fbf3", "#1b6b5c"], indigo: ["#eef2fc", "#2a3580"], lacquer: ["#f6e2a8", "#8a5516"] },
+    accent: { at: [1, 0.46], deg: -15, spread: 70, n: 3, times: [1440] } },
 };
 export const materialOf = (kind: string): Material | null => (MATERIALS as Record<string, Material | undefined>)[kind] ?? null;
 /** The store characters whose special charges: the table lunges the figure (`lungeFor`). */
@@ -161,11 +192,35 @@ export function trailPieces(m: Material, s: Stance, u: Spot, n: number, first: n
   });
 }
 
+function skyMarkPieces(mark: SkyMark, s: Stance, paint: { w: number; ink: string; delay: number }, twice: boolean): Piece[] {
+  const { w, ink, delay } = paint;
+  if (mark === "moon") {
+    // the moon rises behind its head, straightening as it comes, holds and goes; a second, larger, after it
+    const y = s.y - s.px * 0.6, up = s.px * 0.22;
+    const rise = (d: number, to: number): Piece => ({ shape: "moon", depth: "back", w, h: w, c1: ink, c2: ink, ms: 900, delay: d,
+      keys: [key(0, s.x, y + up, -24, 0.5, 0), key(0.25, s.x, y + up * 0.4, -10, 0.5 + (to - 0.5) * 0.6, 0.9), key(0.7, s.x, y, 0, to, 0.8), key(1, s.x, y, 0, to, 0)] });
+    return twice ? [rise(delay, 1.05), rise(delay + 200, 1.3)] : [rise(delay, 1.25)];
+  }
+  if (mark === "foxfire") {
+    // three foxfires light round it, drift up a little and go out; a second, wider, after them
+    const y = s.y - s.px * 0.5;
+    const drift = (d: number, to: number): Piece => ({ shape: "foxfire", depth: "back", w, h: w, c1: ink, c2: ink, ms: 820, delay: d,
+      keys: [key(0, s.x, y, 0, 0.6, 0), key(0.2, s.x, y - s.px * 0.02, 0, 0.6 + (to - 0.6) * 0.5, 0.95), key(1, s.x, y - s.px * 0.1, 0, to, 0)] });
+    return twice ? [drift(delay, 1.1), drift(delay + 190, 1.3)] : [drift(delay, 1.25)];
+  }
+  // the flaming pearl flares out from behind it, turning; a second flare, turned on, after it
+  const y = s.y - s.px * 0.5;
+  const flare = (d: number, r: number, to: number): Piece => ({ shape: "pearl", depth: "back", w, h: w, c1: ink, c2: ink, ms: 700, delay: d,
+    keys: [key(0, s.x, y, r, 0.5, 0.95), key(0.35, s.x, y, r + 14, 0.5 + (to - 0.5) * 0.65, 0.85), key(1, s.x, y, r + 40, to, 0)] });
+  return twice ? [flare(delay, 0, 1.15), flare(delay + 220, 60, 1.4)] : [flare(delay, 0, 1.35)];
+}
+
 /** The character's mark, in its own motion, round the figure: the Lamb's
  *  blossom ring opens and turns behind it; the Lucky Cat's hand of five cards
  *  fans open behind it, holds and goes; the Dancing Lion's mane ring pulses out
  *  from behind its head, twice, on the drum's two beats; the Panda's ink
- *  ripple spreads flat under its feet, twice. */
+ *  ripple spreads flat under its feet, twice. The Rabbit's moon rises behind
+ *  its head, the Fox's fires drift up, and the Dragon's pearl turns as it flares. */
 export function markPieces(m: Material, s: Stance, delay: number, scale = 1, twice = true): Piece[] {
   const w = s.px * 1.2 * scale, ink = markInkOf(m, s.colour);
   if (m.mark === "blossom") {
@@ -185,13 +240,15 @@ export function markPieces(m: Material, s: Stance, delay: number, scale = 1, twi
       keys: [key(0, s.x, y, r, 0.55, 0.95), key(0.3, s.x, y, r, 0.55 + (to - 0.55) * 0.6, 0.85), key(1, s.x, y, r, to, 0)] });
     return twice ? [beat(delay, 0, 1.2), beat(delay + 190, 18, 1.45)] : [beat(delay, 0, 1.4)];
   }
+  if (m.mark !== "ripple") return skyMarkPieces(m.mark, s, { w, ink, delay }, twice);
   const ring = (d: number): Piece => ({ shape: "ripple", depth: "back", w, h: w, c1: ink, c2: ink, ms: 900, delay: d,
     keys: [key(0, s.x, s.y - 2, 0, 0.3, 0.6, 0.11), key(1, s.x, s.y - 2, 0, 1.7, 0, 0.62)] });
   return twice ? [ring(delay), ring(delay + 220)] : [ring(delay)];
 }
 
 /** The idle cue: the Lamb's gold glint on its horn; the Panda's ink ripple under its feet; a card flicked up off
- *  the Lucky Cat's beckoning paw, which turns over and glints; the Dancing Lion's mane ring pulsing behind its head. */
+ *  the Lucky Cat's beckoning paw or a floret off the Rabbit's sprig, each turning over and glinting; the Dancing
+ *  Lion's mane pulsing, the Fox's fires drifting, and the Dragon's pearl flaring behind their heads. */
 export function cuePieces(m: Material, s: Stance): Piece[] {
   if (m.cue.type === "mark") return markPieces(m, s, 0, 0.75, true);
   const { at, ink } = m.cue;
@@ -201,10 +258,10 @@ export function cuePieces(m: Material, s: Stance): Piece[] {
   if (m.cue.type === "flick") {
     // up and a little outward from the point, turning over once on its long axis
     const k = grow(s.px), [c1, c2] = tintOf(m, s, 0), up = s.px * 0.36, out = s.dir * s.px * 0.2, lean = s.dir * 12;
-    const card: Piece = { shape: m.shape, depth: "front", w: m.size[0] * 1.4 * k, h: m.size[1] * 1.4 * k, c1, c2, face: 0, ms: 1100, delay: 0, keys: [
+    const flick: Piece = { shape: m.shape, depth: "front", w: m.size[0] * 1.4 * k, h: m.size[1] * 1.4 * k, c1, c2, face: 0, ms: 1100, delay: 0, keys: [
       key(0, x, y, -lean, 0.4, 0), key(0.18, x + out * 0.4, y - up * 0.5, 0, 1, 1), key(0.36, x + out * 0.7, y - up * 0.85, lean * 0.5, 0.08, 1, 1),
       key(0.54, x + out, y - up, lean, 1, 1), key(0.82, x + out, y - up, lean, 1, 1), key(1, x + out, y - up * 0.9, lean, 1, 0)] };
-    return [card, spark(x + out + s.dir * s.px * 0.16, y - up - s.px * 0.2, s.px * 0.24, 560)];
+    return [flick, spark(x + out + s.dir * s.px * 0.16, y - up - s.px * 0.2, s.px * 0.24, 560)];
   }
   return [spark(x, y, s.px * 0.3, 0), spark(x + s.dir * s.px * 0.16, y - s.px * 0.12, s.px * 0.16, 180)];
 }
@@ -311,18 +368,23 @@ export function reachOfPiece(p: Piece): number {
   const box = p.shape === "petal" || p.shape === "leaf" ? Math.hypot(p.w / 2, p.h) : p.shape === "spark" ? p.w / 2 : Math.hypot(p.w / 2, p.h / 2);
   return box * most + 1;
 }
-const MARKS: ReadonlySet<string> = new Set(["blossom", "ripple", "fan", "mane", "ink"]);
-/** How far to either side of its middle a mark is ever painted: its ring or blot at its widest, with the
- *  line it is drawn in (`flairLayer.ts` draws a blossom to 0.9 of its half-width in a line 0.06 of it wide, a
- *  ripple's ring at 0.9 in a line 0.12 wide, the fan's outer cards' corners to 0.94 in a line 0.05 wide, the
- *  mane's scallops to 0.84 in a line 0.1 wide, an ink blot to 0.8), at its largest scale. A blossom and the mane
- *  turn, so their taller scale counts too. */
+/** The painters' horizontal reach as a share of their half-width, plus half the stroke.
+ *  For marks that turn, this is a radius and the larger of the two scales applies. */
+interface MarkReach { share: number; stroke: number; min: number; turns?: boolean }
+const INK_REACH: MarkReach = { share: 0.8, stroke: 0, min: 0 };
+const MARK_REACH: Partial<Record<Shape, MarkReach>> = {
+  blossom: { share: 0.9, stroke: 0.06, min: 1, turns: true },
+  ripple: { share: 0.9, stroke: 0.12, min: 1.5 },
+  fan: { share: 0.94, stroke: 0.05, min: 1 },
+  mane: { share: 0.84, stroke: 0.1, min: 1.5, turns: true },
+  moon: { share: 0.86, stroke: 0.07, min: 1, turns: true },
+  foxfire: { share: 0.9, stroke: 0.06, min: 1.25 },
+  pearl: { share: 0.9, stroke: 0.08, min: 1.25, turns: true },
+  ink: INK_REACH,
+};
 export function reachOfMark(p: Piece): number {
-  const half = p.w / 2;
-  const drawn = p.shape === "blossom" ? half * 0.9 + Math.max(1, half * 0.06) / 2
-    : p.shape === "ripple" ? half * 0.9 + Math.max(1.5, half * 0.12) / 2 : p.shape === "fan" ? half * 0.94 + Math.max(1, half * 0.05) / 2
-    : p.shape === "mane" ? half * 0.84 + Math.max(1.5, half * 0.1) / 2 : half * 0.8;
-  const turns = p.shape === "blossom" || p.shape === "mane";
+  const half = p.w / 2, { share, stroke, min, turns } = MARK_REACH[p.shape] ?? INK_REACH;
+  const drawn = half * share + Math.max(min, half * stroke) / 2;
   return drawn * Math.max(...p.keys.map((k) => (turns ? Math.max(Math.abs(k.sx), Math.abs(k.sy)) : Math.abs(k.sx)))) + 1;
 }
 
@@ -334,7 +396,7 @@ export function reachOfMark(p: Piece): number {
  *  with room is drawn as it is. The Collection's stage uses it, where the figure may stand by the felt's edge. */
 export function fitted(pieces: readonly Piece[], x0: number, x1: number): Piece[] {
   return pieces.map((p) => {
-    if (MARKS.has(p.shape)) {
+    if (MARK_REACH[p.shape]) {
       const room = Math.max(0, Math.min(...p.keys.map((k) => Math.min(k.x - x0, x1 - k.x)))), reach = reachOfMark(p);
       if (reach <= room) return p;
       const less = room / reach;

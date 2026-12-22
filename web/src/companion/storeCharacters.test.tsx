@@ -1,7 +1,4 @@
-// The store's characters drawn in their own art: the four on sale and the
-// three coming. Every colour draws every pose with one body, the signature
-// reaction carries its own moment, a team marks its figures, the coming
-// ones have no look id, and the Lucky Cat's card turns up a suit per play.
+// Every store colour draws the full pose set and its signature reaction.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,16 +6,14 @@ import { Stage } from "../components/CharacterPage";
 import { Companion, pickSuit } from "./Companion";
 import { DRAWINGS } from "./kinds";
 import type { DrawnKind } from "./kinds";
-import { SOLD_COLOURS, SOLD_PRODUCTS, SOON, SOON_COLOURS, soonColour } from "./characters";
-import { COMPANIONS, isKind, lookCatalogue, parseLook } from "./look";
+import { SOLD_COLOURS, SOLD_PRODUCTS } from "./characters";
+import { COMPANIONS, isKind, parseLook } from "./look";
 import { parseArt } from "./Tractor";
 import { readFileSync } from "node:fs";
 
-const STORE: Record<string, readonly string[]> = {
-  lamb: Object.keys(SOLD_COLOURS.lamb), panda: Object.keys(SOLD_COLOURS.panda),
-  cat: Object.keys(SOLD_COLOURS.cat), lion: Object.keys(SOLD_COLOURS.lion),
-  ...Object.fromEntries(SOON.map((k) => [k, Object.keys(SOON_COLOURS[k])])),
-};
+const STORE: Record<string, readonly string[]> = Object.fromEntries(
+  Object.entries(SOLD_COLOURS).map(([kind, colours]) => [kind, Object.keys(colours)]),
+);
 const KINDS = Object.keys(STORE) as DrawnKind[];
 type Node = ReturnType<typeof parseArt>[number];
 const flat = (nodes: Node[]): Node[] => nodes.flatMap((n) => [n, ...flat(n[2])]);
@@ -53,9 +48,9 @@ describe("the store characters' drawings", () => {
       panda: ["cmp-crumbs"],
       rabbit: ["cmp-half-l", "cmp-half-r", "cmp-reach", "cmp-crumbs"],
       cat: ["cmp-card", "cmp-suit-s", "cmp-suit-h", "cmp-suit-c", "cmp-suit-d", "cmp-suit-j"],
-      fox: ["cmp-coin"],
+      fox: ["cmp-wisp"],
       lion: ["cmp-costume", "cmp-pop"],
-      dragon: ["cmp-flame"],
+      dragon: ["cmp-flare"],
     };
     for (const kind of KINDS) {
       const colour = STORE[kind][0] as never;
@@ -77,23 +72,19 @@ describe("the store characters' drawings", () => {
     }
   });
 
-  it("the sold four are looks with every colour; the coming three are not looks at all", () => {
+  it("each product has four wearable colours", () => {
     expect(COMPANIONS.lamb).toEqual(["newyear", "jade", "ink", "lacquer"]);
     expect(COMPANIONS.panda).toEqual(["classic", "russet", "ink", "gilded"]);
     expect(COMPANIONS.cat).toEqual(["white", "black", "gold", "calico"]);
     expect(COMPANIONS.lion).toEqual(["red", "yellow", "black", "green"]);
-    expect(SOLD_PRODUCTS).toEqual({
-      lamb: "com.jerryyu.shengji.companion.lamb", panda: "com.jerryyu.shengji.companion.panda",
-      cat: "com.jerryyu.shengji.companion.cat", lion: "com.jerryyu.shengji.companion.lion",
-    });
-    expect([...SOON]).toEqual(["rabbit", "fox", "dragon"]);
-    for (const kind of SOON) {
-      expect(isKind(kind)).toBe(false);
-      expect(parseLook(`${kind}/${soonColour(kind)}`)).toEqual({ kind: "tractor", colour: "red" });
+    expect(COMPANIONS.rabbit).toEqual(["moon", "osmanthus", "jade", "lotus"]);
+    expect(COMPANIONS.fox).toEqual(["orange", "snow", "silver", "black"]);
+    expect(COMPANIONS.dragon).toEqual(["red", "jade", "indigo", "lacquer"]);
+    for (const [kind, colours] of Object.entries(STORE)) {
+      expect(isKind(kind)).toBe(true);
+      expect(SOLD_PRODUCTS).toHaveProperty(kind, `com.jerryyu.shengji.companion.${kind}`);
+      for (const colour of colours) expect(parseLook(`${kind}/${colour}`)).toEqual({ kind, colour });
     }
-    // even a server that listed one would not make it a look here
-    const listed = lookCatalogue({}, "tractor/red", [{ id: "rabbit/moon", unlocked: true, needs: null, product: null }]);
-    expect(listed.some((e) => e.id.startsWith("rabbit/"))).toBe(false);
   });
 
   it("every animation shorthand names its keyframes, which the minifier would otherwise drop", () => {
@@ -183,7 +174,7 @@ describe("the figure", () => {
       .flatMap((m) => m[1].split(",")).map((sel) => sel.trim())
       .filter((sel) => sel && !sel.startsWith("@") && !sel.includes(" ") && !/^[\d.]+%|^from$|^to$/.test(sel));
     expect(svgLevel).toEqual([".cmp-grow"]);
-    const colours: Record<string, readonly string[]> = { ...COMPANIONS, ...Object.fromEntries(SOON.map((k) => [k, Object.keys(SOON_COLOURS[k])])) };
+    const colours: Record<string, readonly string[]> = COMPANIONS;
     for (const kind of Object.keys(DRAWINGS) as DrawnKind[]) {
       for (const colour of colours[kind]) {
         for (const state of ["idle", "hop", "cheer", "sleep", "react"] as const) {

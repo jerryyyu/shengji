@@ -30,6 +30,19 @@ const LAMB = "com.jerryyu.shengji.companion.lamb";
 const PANDA = "com.jerryyu.shengji.companion.panda";
 const CAT = "com.jerryyu.shengji.companion.cat";
 const LION = "com.jerryyu.shengji.companion.lion";
+const RABBIT = "com.jerryyu.shengji.companion.rabbit";
+const FOX = "com.jerryyu.shengji.companion.fox";
+const DRAGON = "com.jerryyu.shengji.companion.dragon";
+const STORE_IDS = [LAMB, PANDA, CAT, LION, RABBIT, FOX, DRAGON];
+const STORE_NAMES = ["Spring Lamb", "Baby Panda", "Lucky Cat", "Dancing Lion", "Jade Rabbit", "Fortune Fox", "Little Dragon"];
+const STORE_TILES = STORE_NAMES.map((name) => `${name}$3.99`);
+const newCompanions = [
+  { kind: "rabbit", product: RABBIT, name: "Jade Rabbit", special: "Mooncake", colours: ["moon", "osmanthus", "jade", "lotus"] },
+  { kind: "fox", product: FOX, name: "Fortune Fox", special: "Foxfire", colours: ["orange", "snow", "silver", "black"] },
+  { kind: "dragon", product: DRAGON, name: "Little Dragon", special: "Pearl chase", colours: ["red", "jade", "indigo", "lacquer"] },
+];
+const newLooks = newCompanions.flatMap(({ kind, product, colours }) => colours.map((c) => (
+  { id: `${kind}/${c}`, unlocked: false, needs: null, product })));
 const lambLooks = (unlocked: boolean) => ["newyear", "jade", "ink", "lacquer"].map((c) => (
   { id: `lamb/${c}`, unlocked, needs: null, product: LAMB }));
 const pandaLooks = ["classic", "russet", "ink", "gilded"].map((c) => (
@@ -39,12 +52,13 @@ const catLooks = ["white", "black", "gold", "calico"].map((c) => (
 const lionLooks = ["red", "yellow", "black", "green"].map((c) => (
   { id: `lion/${c}`, unlocked: false, needs: null, product: LION }));
 const tractorLooks = lookCatalogue({ rounds: 0, ranked_wins: 0 }, "tractor/red");
+const storeLooks = [...tractorLooks, ...lambLooks(false), ...pandaLooks, ...catLooks, ...lionLooks, ...newLooks];
 
 const user: AuthUser = {
   name: "Jerry Yu", email: "j@x", picture: null, display_name: null, name_shown: "Jerry",
   rounds_played: 0, ranked_wins: 0, look: "tractor/red", companions: "team", products: [],
   store_token: "11111111-1111-4111-8111-111111111111",
-  looks: [...tractorLooks, ...lambLooks(false), ...pandaLooks, ...catLooks, ...lionLooks],
+  looks: storeLooks,
   features: { collection: true, store: true },
 };
 
@@ -52,11 +66,7 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const fetches: { url: string; init?: RequestInit | undefined }[] = [];
 const plugin = {
-  products: vi.fn(async () => ({ products: [
-    { id: LAMB, displayName: "Goat", displayPrice: "$3.99" },
-    { id: PANDA, displayName: "Panda", displayPrice: "$3.99" },
-    { id: CAT, displayName: "Lucky Cat", displayPrice: "$3.99" },
-    { id: LION, displayName: "Dancing Lion", displayPrice: "$3.99" }] })),
+  products: vi.fn(async () => ({ products: STORE_IDS.map((id, i) => ({ id, displayName: STORE_NAMES[i], displayPrice: "$3.99" })) })),
   purchase: vi.fn(async () => ({ status: "purchased", jws: "header.payload.sig", productId: LAMB })),
   restore: vi.fn(async () => ({ transactions: [{ jws: "restored.jws.sig", productId: LAMB }] })),
   entitlements: vi.fn(async () => ({ transactions: [] })),
@@ -74,7 +84,7 @@ function nativeShell(withPlugin = true) {
   };
 }
 
-const ownedUser: AuthUser = { ...user, products: [LAMB], looks: [...tractorLooks, ...lambLooks(true), ...pandaLooks, ...catLooks, ...lionLooks] };
+const ownedUser: AuthUser = { ...user, products: [LAMB], looks: [...tractorLooks, ...lambLooks(true), ...pandaLooks, ...catLooks, ...lionLooks, ...newLooks] };
 // what the server holds: a verify grants the Goat, and /api/me then says so
 const server = { granted: false };
 
@@ -124,41 +134,34 @@ const RECEIVED = "Purchase received — it'll appear in a moment.";
 
 const names = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)].map((b) => b.textContent);
 const FREE_TILES = ["Tractor", "Bun", "Chick", "Sparrow"];
-const SOON_TILES = ["Jade RabbitSoon", "Fortune FoxSoon", "Little DragonSoon"];
 const openTile = async (sel: string, i = 0) => {
   await act(async () => { host.querySelectorAll<HTMLButtonElement>(`${sel} .coll-tile`)[i].click(); });
   await settle();
 };
-/** The character on the stage, by the status line under it ("Kind · Colour", or a Soon one's name). */
+/** The character on the stage, by the status line under it ("Kind · Colour" or "Coming soon"). */
 const onStage = () => (host.querySelector(".char-page .coll-status")?.textContent ?? "").split(" · ")[0];
 
 describe("the grid's sections", () => {
-  it("More companions lists the store's characters with StoreKit's price, then Soon, and Restore purchases last", async () => {
+  it("More companions lists the store's characters with StoreKit's price and Restore purchases last", async () => {
     nativeShell();
     authState.current = { status: "in", clientId: "cid", user };
     await draw();
     expect([...host.querySelectorAll(".coll-section")].map((h) => h.textContent)).toEqual(["Yours", "More companions"]);
     expect(names(".coll-yours")).toEqual(FREE_TILES);
-    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", "Lucky Cat$3.99", "Dancing Lion$3.99", ...SOON_TILES]);
-    // only the sold ones are asked of StoreKit; free and Soon characters never
-    expect(plugin.products).toHaveBeenCalledWith({ ids: [LAMB, PANDA, CAT, LION] });
+    expect(names(".coll-more")).toEqual(STORE_TILES);
+    expect(plugin.products).toHaveBeenCalledWith({ ids: STORE_IDS });
     expect(host.querySelector(".coll-restore")?.textContent).toBe("Restore purchases");
     // no Shop segment, button or page
     expect(host.querySelector(".coll-shop, .shop-row")).toBeNull();
   });
 
-  it("every store tile draws its own character, and a Soon page shows its art with no Buy", async () => {
+  it("every store tile draws its own character", async () => {
     nativeShell();
     authState.current = { status: "in", clientId: "cid", user };
     await draw();
     const kinds = [...host.querySelectorAll(".coll-more .coll-tile svg.cmp")]
       .map((svg) => [...svg.classList].find((c) => /^cmp-(lamb|panda|rabbit|cat|fox|lion|dragon|tractor)$/.test(c)));
     expect(kinds).toEqual(["cmp-lamb", "cmp-panda", "cmp-cat", "cmp-lion", "cmp-rabbit", "cmp-fox", "cmp-dragon"]);
-    await openTile(".coll-more", 4);
-    expect(host.querySelector(".char-stage svg.cmp")?.classList.contains("cmp-rabbit")).toBe(true);
-    expect(host.querySelector(".coll-use")?.textContent).toBe("Soon");
-    expect(host.querySelectorAll(".coll-use")).toHaveLength(1);
-    expect(host.querySelector(".store-price, .char-swatches")).toBeNull();
   });
 
   it("is hidden on the China storefront: Yours alone, no Restore purchases", async () => {
@@ -200,24 +203,50 @@ describe("the grid's sections", () => {
   it("an owned character sits in Yours, not in More companions", async () => {
     nativeShell();
     authState.current = { status: "in", clientId: "cid", user: {
-      ...user, products: [LAMB], looks: [...tractorLooks, ...lambLooks(true), ...pandaLooks, ...catLooks, ...lionLooks] } };
+      ...user, products: [LAMB], looks: [...tractorLooks, ...lambLooks(true), ...pandaLooks, ...catLooks, ...lionLooks, ...newLooks] } };
     await draw();
     expect(names(".coll-yours")).toEqual([...FREE_TILES, "Spring Lamb"]);
-    expect(names(".coll-more")).toEqual(["Baby Panda$3.99", "Lucky Cat$3.99", "Dancing Lion$3.99", ...SOON_TILES]);
+    expect(names(".coll-more")).toEqual(STORE_TILES.slice(1));
     await openTile(".coll-yours", 4);
     expect(host.querySelector(".coll-use")?.textContent).toBe("Use");
   });
 
-  it("a Soon tile selects a stage that says Soon and sells nothing", async () => {
+  it.each(newCompanions)("shows $name with its colours and special and buys its product", async ({ kind, product, name, special }) => {
     nativeShell();
     authState.current = { status: "in", clientId: "cid", user };
+    plugin.purchase.mockImplementationOnce(async () => ({ status: "purchased", jws: "header.payload.sig", productId: product }));
+    const owner = { ...user, products: [product], looks: storeLooks.map((look) => look.product === product
+      ? { ...look, unlocked: true } : look) };
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (input === "/api/store/verify") server.granted = true;
+      return { status: 200, json: async () => server.granted ? owner : user } as Response;
+    });
     await draw();
-    await openTile(".coll-more", 4);
-    expect(onStage()).toBe("Jade Rabbit");
-    const foot = host.querySelector<HTMLButtonElement>(".coll-use")!;
-    expect(foot.textContent).toBe("Soon");
-    expect(foot.disabled).toBe(true);
-    expect(plugin.purchase).not.toHaveBeenCalled();
+    await openTile(".coll-more", STORE_IDS.indexOf(product));
+    expect(onStage()).toBe(name);
+    expect(host.querySelector(`.char-stage svg.cmp-${kind}`)).not.toBeNull();
+    expect(host.querySelectorAll(".coll-swatch")).toHaveLength(4);
+    expect(host.querySelector(".char-poses .char-move:last-child")?.textContent).toBe(special);
+    const foot = host.querySelector<HTMLButtonElement>(".coll-use.gold")!;
+    expect(foot.textContent).toBe("Buy $3.99");
+    await act(async () => { foot.click(); });
+    await settle();
+    expect(plugin.purchase).toHaveBeenCalledWith({ id: product, appAccountToken: user.store_token });
+    expect(updated).toHaveBeenCalledWith(owner);
+    await draw();
+    expect(host.querySelector(".coll-use")?.textContent).toBe("Use");
+    expect(names(".coll-yours")).toContain(name);
+  });
+
+  it("an account with every character still has Restore purchases", async () => {
+    nativeShell();
+    authState.current = { status: "in", clientId: "cid", user: {
+      ...user, products: STORE_IDS, looks: storeLooks.map((look) => look.product ? { ...look, unlocked: true } : look),
+    } };
+    await draw();
+    expect([...host.querySelectorAll(".coll-section")].map((h) => h.textContent)).toEqual(["Yours"]);
+    expect(names(".coll-yours")).toEqual([...FREE_TILES, ...STORE_NAMES]);
+    expect(host.querySelector(".coll-restore")?.textContent).toBe("Restore purchases");
   });
 
   it("buys the store character selected on the stage: Apple's sheet, the server's verification, Use and the cheer, its tile up into Yours", async () => {
@@ -664,7 +693,7 @@ describe("a selected character that goes away", () => {
     expect(title()).toBe("Coming soon");
     expect(host.querySelector(".char-stage svg.cmp-panda")).not.toBeNull();
     expect(host.querySelector(".coll-more, .coll-use, .store-price")).toBeNull();
-    // and a Soon page turns Coming soon with the store too
+    // the Rabbit also stays on its selected stage
     authState.current = { status: "in", clientId: "cid", user };
     await draw();
     await openTile(".coll-more", 4);
@@ -794,7 +823,6 @@ describe("each store answer on its own line", () => {
 });
 
 describe("Coming soon, where the store cannot sell", () => {
-  const STORE_SEVEN = ["Spring Lamb", "Baby Panda", "Lucky Cat", "Dancing Lion", "Jade Rabbit", "Fortune Fox", "Little Dragon"];
   const noStore: AuthUser = { ...user, features: { collection: true } };
   const sections = () => [...host.querySelectorAll(".coll-section")].map((h) => h.textContent);
   const stageKind = () => [...(host.querySelector(".char-stage svg.cmp")?.classList ?? [])]
@@ -811,22 +839,22 @@ describe("Coming soon, where the store cannot sell", () => {
     await draw();
     expect(sections()).toEqual(["Yours", "Coming soon"]);
     expect(names(".coll-yours")).toEqual(FREE_TILES);
-    expect(names(".coll-soon")).toEqual(STORE_SEVEN);
+    expect(names(".coll-soon")).toEqual(STORE_NAMES);
     expect([...host.querySelectorAll(".coll-soon .coll-tile")].every((b) => b.classList.contains("dim"))).toBe(true);
     sellsNothing();
   });
 
   it("so do a website guest (with Get the app), a guest in the app, and the China mainland storefront", async () => {
     await draw();
-    expect(names(".coll-soon")).toEqual(STORE_SEVEN);
+    expect(names(".coll-soon")).toEqual(STORE_NAMES);
     expect(host.querySelector(".coll-get-app")).not.toBeNull();
     nativeShell();
     await draw();
-    expect(names(".coll-soon")).toEqual(STORE_SEVEN);
+    expect(names(".coll-soon")).toEqual(STORE_NAMES);
     plugin.storefront.mockImplementation(async () => ({ countryCode: "CHN" }));
     authState.current = { status: "in", clientId: "cid", user };
     await draw();
-    expect(names(".coll-soon")).toEqual(STORE_SEVEN);
+    expect(names(".coll-soon")).toEqual(STORE_NAMES);
     sellsNothing();
   });
 
@@ -846,7 +874,7 @@ describe("Coming soon, where the store cannot sell", () => {
       looks: [...tractorLooks, ...lambLooks(true)] } };
     await draw();
     expect(names(".coll-yours")).toEqual([...FREE_TILES, "Spring Lamb"]);
-    expect(names(".coll-soon")).toEqual(STORE_SEVEN.slice(1));
+    expect(names(".coll-soon")).toEqual(STORE_NAMES.slice(1));
   });
 
   it("a Coming soon tile puts the character live on the stage with the one status line Coming soon and no button", async () => {
@@ -1369,9 +1397,10 @@ describe("no Buy without StoreKit's price", () => {
     authState.current = { status: "in", clientId: "cid", user };
     await draw();
     expect(sections()).toEqual(["Yours", "Coming soon", "More companions"]);
-    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", ...SOON_TILES]);
-    expect(names(".coll-soon")).toEqual(["Baby Panda", "Lucky Cat", "Dancing Lion"]);
-    await openTile(".coll-soon", 0);
+    expect(names(".coll-more")).toEqual(STORE_TILES.slice(0, 1));
+    expect(names(".coll-soon")).toEqual(STORE_NAMES.slice(1));
+    await openTile(".coll-soon", 3);
+    expect(host.querySelector(".char-stage svg.cmp-rabbit")).not.toBeNull();
     expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Coming soon");
     expect(host.querySelector(".char-page .coll-use")).toBeNull();
     expect(blankBuy()).toEqual([]);
@@ -1389,7 +1418,7 @@ describe("no Buy without StoreKit's price", () => {
     await act(async () => { reloadShopPrices(); });
     await settle();
     expect(sections()).toEqual(["Yours", "More companions"]);
-    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", "Lucky Cat$3.99", "Dancing Lion$3.99", ...SOON_TILES]);
+    expect(names(".coll-more")).toEqual(STORE_TILES);
   });
 
   it("an empty product list keeps Restore purchases, which hands the owned transaction to the server", async () => {
@@ -1420,8 +1449,8 @@ describe("no Buy without StoreKit's price", () => {
     const { reloadShopPrices } = await import("./shop");
     await act(async () => { reloadShopPrices(); });
     await settle();
-    expect(plugin.products).toHaveBeenLastCalledWith({ ids: [LAMB, PANDA, CAT, LION] });
-    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", "Lucky Cat$3.99", "Dancing Lion$3.99", ...SOON_TILES]);
+    expect(plugin.products).toHaveBeenLastCalledWith({ ids: STORE_IDS });
+    expect(names(".coll-more")).toEqual(STORE_TILES);
     // every product priced: a refresh asks nothing more
     const n = plugin.products.mock.calls.length;
     await act(async () => { reloadShopPrices(); });
@@ -1440,7 +1469,7 @@ describe("no Buy without StoreKit's price", () => {
     await act(async () => { answer({ products: [{ id: LAMB, displayName: "Goat", displayPrice: "$3.99" },
       { id: PANDA, displayName: "Panda", displayPrice: "$3.99" }] }); });
     await settle();
-    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", ...SOON_TILES]);
+    expect(names(".coll-more")).toEqual(STORE_TILES.slice(0, 2));
   });
 
   it("a Buy foot with no price yet says Loading, never a blank button", async () => {

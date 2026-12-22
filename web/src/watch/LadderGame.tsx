@@ -29,8 +29,9 @@ async function read(game: string, round: number, signal: AbortSignal): Promise<P
 }
 
 /** The tab's title and canonical link: a round by its number, the list by its teams. */
-function usePageName(base: string, round: number, players?: string[]) {
+function usePageName(base: string, round: number, page: Page) {
   const t = useT();
+  const players = typeof page !== "string" && "list" in page ? page.list.players : undefined;
   useEffect(() => {
     const pair = (a: number) => players ? t("watch.partnership", { a: players[a], b: players[a + 2] }) : "";
     const teams = players && `${pair(0)} ${t("me.games.vs")} ${pair(1)}`;
@@ -54,7 +55,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
     return () => controller.abort();
   }, [game, round]);
 
-  usePageName(base, round, typeof page !== "string" && "list" in page ? page.list.players : undefined);
+  usePageName(base, round, page);
 
   const leave = () => location.replace(base);
   const advance = () => {

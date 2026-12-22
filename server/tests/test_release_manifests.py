@@ -562,3 +562,47 @@ def test_rollback_to_release55_restores_the_rt4_pair(
     assert bot.unified_sha256 == RT4_SHA
     assert bot.model_ids("play")["belief"] == RT4_BELIEF_SHA[:8]
     assert bot.bury_serving_budget_seconds == 3.0
+
+
+@pytest.mark.usefixtures("served_functions")
+def test_declare_pool_from_registry_matches_prepared_worlds(release50_packages, release56_pair,
+                                                           monkeypatch):
+    from release_fixtures import r53_local_env, served_bot
+    from test_unified_serving import _timeless, declare_chance
+
+    base = r53_local_env(release50_packages, release56_pair, release_env(57))
+    plain = served_config.served_env(base_env=base, overrides=("udv",))
+    pooled = served_config.served_env(base_env=base, overrides=("udv-pool",))
+    assert pooled["SHENGJI_BOT"] == plain["SHENGJI_BOT"] + "-declare-pool"
+    _, reference = served_bot(plain, monkeypatch)
+    assert not getattr(reference, "unified_declare_reuse_world_pool", False)
+    reference.unified_declare_reuse_world_pool = True
+    name, candidate = served_bot(pooled, monkeypatch)
+    assert candidate.policy_name == name == reference.policy_name + "-declare-pool"
+    assert candidate.unified_declare_reuse_world_pool is True
+    assert candidate.model_ids("declare")["value"] == RT5_SHA[:8]
+    # The asynchronous server hands a deep copy to the worker. Check the configured
+    # budget, then compare completed searches independently of host load.
+    candidate = copy.deepcopy(candidate)
+    assert candidate.serving_budget_seconds == reference.serving_budget_seconds == 3
+    candidate.serving_budget_seconds = reference.serving_budget_seconds = None
+    rnd, seat = declare_chance(reference, 3)
+    assert candidate.decide_declare(copy.deepcopy(rnd), seat) == reference.decide_declare(rnd, seat)
+    record = candidate.last_declare_record
+    assert record["world_pool_reused"] and record["worlds_completed"] == 64
+    assert record["fallback_reason"] is None
+    assert _timeless(record) == _timeless(reference.last_declare_record)
+
+
+@pytest.mark.parametrize("flags", [
+    {"UNIFIED_DECLARE_POOL": "yes"},
+    {"UNIFIED_DECLARE_POOL": "1"},
+    {"UNIFIED_DECLARE_POOL": "1", "UNIFIED_DECLARE_VALUE": "1", "VALUE_DECLARE_PASS_WORLDS": "1"},
+])
+def test_declare_pool_refuses_ignored_or_incompatible_flags(flags):
+    from shengji.train.pv_search_policy import PVSearchPolicyError, pv_env_recipe
+
+    env = release_env(57)
+    env.update({"SHENGJI_PV_" + k: v for k, v in flags.items()})
+    with pytest.raises(PVSearchPolicyError, match="UNIFIED_DECLARE_POOL"):
+        pv_env_recipe(env)

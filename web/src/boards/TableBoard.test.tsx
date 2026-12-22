@@ -94,6 +94,14 @@ describe("a tap on the felt", () => {
     expect(taken(".over", 741, 86)).toBe(false);         // a control over it wins
   });
 
+  it("one widget sets off another: the bell lights the lamp", async () => {
+    await draw(game());
+    const lit = () => host.querySelector<HTMLElement>('[data-slot="R"] .board-part')!.style.opacity;
+    expect(lit()).toBe("0");
+    expect(taken(".felt", 650, 20)).toBe(true);
+    await vi.waitFor(() => expect(lit()).toBe(""), { timeout: 2000 });
+  });
+
   it("is the felt's on your turn", async () => {
     await draw(game({ turn: 0 }));
     expect(taken(".felt", 741, 86)).toBe(false);

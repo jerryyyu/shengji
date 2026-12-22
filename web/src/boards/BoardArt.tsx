@@ -3,10 +3,10 @@
 // (the table, the Collection's stage) hears them and tells the runners.
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { CSSProperties, Ref } from "react";
-import { SLOTS, WINDOWS, WINDOW_IDS, ZONE } from "./slots";
+import { WINDOWS, WINDOW_IDS, ZONE, spotOf } from "./slots";
 import { WidgetRunner } from "./runner";
 import type { VarStyle } from "./tokens";
-import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Still, Widget } from "./types";
+import type { BoardArt as Art, Box, Cue, Part, Place, SlotId, Spot, Still, Widget } from "./types";
 import "./boards.css";
 
 type Point = readonly [number, number];
@@ -43,9 +43,8 @@ function Parts({ parts, from = ORIGIN, keep }: { parts: readonly Part[]; from?: 
 
 const idsOf = (parts: readonly Part[]): string[] => parts.flatMap((p) => [p.id, ...idsOf(p.parts ?? [])]);
 
-/** Where `slot`'s box stands, `u` px to a board unit. */
-function slotStyle(slot: SlotId, u: number): CSSProperties {
-  const { side, x, y, draw: [w, h] } = SLOTS[slot];
+/** Where a widget's box stands, `u` px to a board unit. */
+function spotStyle({ side, x, y, draw: [w, h] }: Spot, u: number): CSSProperties {
   return {
     [side]: `calc(var(--safe-${side === "left" ? "l" : "r"}, 0px) + ${(x - w / 2) * u}px)`, top: (y - h / 2) * u,
     width: w, height: h, transformOrigin: `${side} top`, transform: scaled(u),
@@ -53,11 +52,13 @@ function slotStyle(slot: SlotId, u: number): CSSProperties {
 }
 const scaled = (u: number) => (u === 1 ? undefined : `scale(${u})`);
 
-function Slot({ widget: { slot, still, parts }, u, hidden, keep }: { widget: Widget; u: number; hidden: boolean; keep: Keep }) {
+function Slot({ widget, u, hidden, keep }: { widget: Widget; u: number; hidden: boolean; keep: Keep }) {
+  const { slot, still, parts } = widget;
+  const spot = spotOf(widget);
   return (
-    <div className="board-slot" data-slot={slot} data-solid={SLOTS[slot].solid && !hidden ? "" : undefined}
-         style={{ ...slotStyle(slot, u), visibility: hidden ? "hidden" : undefined }} ref={(el) => keep("slot", el)}>
-      {still ? <Picture src={still} style={at([0, 0, ...SLOTS[slot].draw])} /> : null}
+    <div className="board-slot" data-slot={slot} data-solid={spot.solid && !hidden ? "" : undefined}
+         style={{ ...spotStyle(spot, u), visibility: hidden ? "hidden" : undefined }} ref={(el) => keep("slot", el)}>
+      {still ? <Picture src={still} style={at([0, 0, ...spot.draw])} /> : null}
       <Parts parts={parts.filter((p) => p.at !== "centre")} keep={keep} />
     </div>
   );
@@ -96,7 +97,8 @@ export function BoardArt({ art, u, boxOf, hidden = "", handle }: {
         const [cx, cy] = box(centre.current);
         return { felt: [(fx - sx) / k, (fy - sy) / k, fw / k, fh / k], centre: [(cx - sx) / k, (cy - sy) / k] };
       };
-      own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), part, place));
+      const spark = (slot: SlotId) => own.get(slot)?.cue("sparked");
+      own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, spark }));
     }
     const settle = () => { for (const r of own.values()) r.settle(); };
     // a page no longer shown holds nothing mid-act

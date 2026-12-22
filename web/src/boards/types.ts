@@ -61,6 +61,21 @@ export interface Still {
  *  the right, the left wall (`slots.ts` holds their places). */
 export type SlotId = "E" | "R" | "F" | "L";
 
+/** A place for a widget: distances in board units from the table's safe edge
+ *  and the felt's top. */
+export interface Spot {
+  /** The side it is measured from, and its middle's distance from that side's safe edge. */
+  side: "left" | "right";
+  x: number;
+  /** Its middle, from the felt's top. */
+  y: number;
+  /** The drawing's width and height, and the area a tap may land in, about the same middle. */
+  draw: readonly [number, number];
+  hit: readonly [number, number];
+  /** Companions walk round it; the others are low or on the wall, and one may stand before them. */
+  solid: boolean;
+}
+
 /** The table as drawn, in board units, measured from the widget's slot box. */
 export interface Place {
   /** The felt's top left corner and size. */
@@ -103,17 +118,25 @@ export interface Act {
 
 /** What a widget answers. `won`: your team won the round, once its result
  *  has closed; `trick20`: your team took a trick worth 20 or more; `deal`: a
- *  new hand is being dealt. */
-export type Cue = "tap" | "won" | "trick20" | "deal";
+ *  new hand is being dealt; `sparked`: another widget of the board set it off
+ *  (`Step.sparks`). */
+export type Cue = "tap" | "won" | "trick20" | "deal" | "sparked";
 
-/** A still state and, for each cue it answers, the act played and the state after it. */
+/** The act played, the state after it and, `at` ms into the act, another
+ *  slot's widget it sets off, which answers in the state it is in (one with
+ *  nothing to answer stays as it is). */
+export interface Step { act: string; to: string; sparks?: { slot: SlotId; at: number } }
+
+/** A still state and what it answers each cue with. */
 export interface WidgetState {
   pose: Pose;
-  on: Partial<Record<Cue, { act: string; to: string }>>;
+  on: Partial<Record<Cue, Step>>;
 }
 
 export interface Widget {
   slot: SlotId;
+  /** Where this board's drawing needs a place or size of its own; the slot's otherwise. */
+  spot?: Spot;
   /** Spoken in the Collection; never drawn. */
   names: Names;
   still?: string;

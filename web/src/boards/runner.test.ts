@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import art from "./art/standIn";
 import { WidgetRunner, keyframes } from "./runner";
-import type { Place, Widget } from "./types";
+import type { Place, SlotId, Widget } from "./types";
 
 const [LAMP, BELL] = art.widgets;
 const PLACE: Place = { felt: [0, 0, 844, 390], centre: [-293, 90] };
 let els: Map<string, HTMLElement>;
 let animate: ReturnType<typeof vi.fn>;
 let cancel: ReturnType<typeof vi.fn>;
+let spark: ReturnType<typeof vi.fn<(slot: SlotId) => void>>;
 
 function runner(widget: Widget, ids: string[]): WidgetRunner {
   els = new Map(ids.map((id) => {
@@ -15,7 +16,7 @@ function runner(widget: Widget, ids: string[]): WidgetRunner {
     el.animate = animate as unknown as typeof el.animate;
     return [id, el];
   }));
-  return new WidgetRunner(widget, ids, (id) => els.get(id) ?? null, () => PLACE);
+  return new WidgetRunner(widget, ids, { part: (id) => els.get(id) ?? null, place: () => PLACE, spark });
 }
 const reduce = (on: boolean) => { window.matchMedia = ((q: string) => ({ matches: on && q.includes("reduce") })) as typeof window.matchMedia; };
 const opacity = (id: string) => els.get(id)!.style.opacity;
@@ -23,6 +24,7 @@ const opacity = (id: string) => els.get(id)!.style.opacity;
 beforeEach(() => {
   vi.useFakeTimers();
   cancel = vi.fn();
+  spark = vi.fn<(slot: SlotId) => void>();
   animate = vi.fn(() => ({ cancel }));
   reduce(false);
 });
@@ -84,6 +86,32 @@ describe("a widget's acts", () => {
     expect(cancel).toHaveBeenCalledTimes(2);
     expect(opacity("lit")).toBe("");
     vi.advanceTimersByTime(5000);
+    expect(animate).toHaveBeenCalledTimes(2);
+  });
+
+  it("sets another widget off once, partway through its act; at once when cut short or under Reduce Motion", () => {
+    const r = runner(BELL, ["bell"]);
+    r.tap();
+    vi.advanceTimersByTime(399);
+    expect(spark).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(5000);
+    expect(spark.mock.calls).toEqual([["R"]]);
+    r.tap();
+    r.settle();
+    expect(spark).toHaveBeenCalledTimes(2);
+    reduce(true);
+    vi.advanceTimersByTime(5000);
+    r.tap();
+    vi.advanceTimersByTime(0);
+    expect(spark).toHaveBeenCalledTimes(3);
+  });
+
+  it("a widget set off answers in the state it is in: dark it lights, lit it stays", () => {
+    const lamp = runner(LAMP, ["glow", "lit"]);
+    lamp.cue("sparked");
+    vi.advanceTimersByTime(600);
+    expect(opacity("lit")).toBe("");
+    lamp.cue("sparked");
     expect(animate).toHaveBeenCalledTimes(2);
   });
 

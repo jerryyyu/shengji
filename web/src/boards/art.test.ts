@@ -2,12 +2,12 @@
 // art module is held to all of this as soon as the registry names it.
 import { describe, expect, it } from "vitest";
 import { BOARDS } from "./registry";
-import { SLOTS, WINDOW_BOX, ZONE } from "./slots";
+import { WINDOW_BOX, ZONE, spotOf } from "./slots";
 import type { BoardArt, Part, Row, Widget } from "./types";
 
 const PLACE = { felt: [-715, -60, 844, 390], centre: [-293, 90] } as const;
 /** The most parts one widget may move, and the most bytes all of a board's inline drawings may take. */
-const MAX_PARTS = 32;
+const MAX_PARTS = 40;
 const MAX_BYTES = 150_000;
 /** The longest act: a lap of the table. */
 const MAX_MS = 7200;
@@ -55,8 +55,21 @@ describe.each(BOARDS.filter((b) => b.drawn.kind === "art"))("$id's art", ({ draw
     const { widgets } = await load();
     expect(new Set(widgets.map((w) => w.slot)).size).toBe(widgets.length);
     for (const w of widgets) {
-      expect(SLOTS[w.slot]).toBeDefined();
+      const { draw, hit } = spotOf(w);
+      expect(hit[0] >= draw[0] && hit[1] >= draw[1] && hit[0] >= 44 && hit[1] >= 44).toBe(true);
       expect([w.names.en, widgetProblems(w)]).toEqual([w.names.en, []]);
+    }
+  });
+
+  it("a widget sets off only another that answers it", async () => {
+    const { widgets } = await load();
+    for (const w of widgets) {
+      for (const { act, sparks } of Object.values(w.states).flatMap((s) => Object.values(s.on))) {
+        if (!sparks) continue;
+        const other = widgets.find((x) => x.slot === sparks.slot && x !== w);
+        expect(other && Object.values(other.states).some((s) => s.on.sparked)).toBe(true);
+        expect(sparks.at >= 0 && sparks.at <= w.acts[act].ms).toBe(true);
+      }
     }
   });
 

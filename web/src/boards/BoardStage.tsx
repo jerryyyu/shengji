@@ -7,7 +7,7 @@ import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 import { nameOf } from "./names";
 import type { TableBoard } from "./registry";
-import { FRAME, SLOTS } from "./slots";
+import { FRAME, spotOf } from "./slots";
 import { boardProps } from "./tokens";
 import type { VarStyle } from "./tokens";
 import type { Box, Widget } from "./types";
@@ -53,12 +53,12 @@ export function BoardStrip({ board }: { board: TableBoard }) {
 }
 
 /** A widget's button on the stage, `k` px to a unit: its touch area, and never under a finger's. */
-function WidgetTap({ widget: { slot, names }, k, onTap }: { widget: Widget; k: number; onTap: () => void }) {
-  const { side, x, y, hit: [hw, hh] } = SLOTS[slot];
+function WidgetTap({ widget, k, onTap }: { widget: Widget; k: number; onTap: () => void }) {
+  const { side, x, y, hit: [hw, hh] } = spotOf(widget);
   const width = Math.max(hw, TOUCH / k);
   const height = Math.max(hh, TOUCH / k);
   return (
-    <button type="button" className="board-tap" aria-label={nameOf(names)} onClick={onTap}
+    <button type="button" className="board-tap" aria-label={nameOf(widget.names)} onClick={onTap}
             style={{ [side]: SAFE + x - width / 2, top: Math.max(0, y - height / 2), width, height }} />
   );
 }

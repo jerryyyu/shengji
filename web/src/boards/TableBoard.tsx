@@ -8,7 +8,7 @@ import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 import { cueOf, widgetsOn } from "./moments";
 import type { TableBoard as Board } from "./registry";
-import { boardScale, hitArea, isPhoneFelt, isSlot, meets } from "./slots";
+import { boardScale, hitArea, isPhoneFelt, meets, spotOf } from "./slots";
 import type { BoardArt as Art, Box, SlotId } from "./types";
 import { useArt } from "./useArt";
 import { boardUsage } from "./usage";
@@ -23,18 +23,18 @@ function boxIn(felt: Element, el: Element): Box {
   return [b.x - f.x, b.y - f.y, b.w, b.h];
 }
 
-/** Each slot drawn on `felt` and where a tap on it may land. */
-const areasIn = (felt: Element, u: number): { slot: SlotId; area: Box }[] =>
-  [...felt.querySelectorAll<HTMLElement>(".board-slot")].flatMap((el) => {
-    const { slot } = el.dataset;
-    return isSlot(slot) ? [{ slot, area: hitArea(slot, boxIn(felt, el), u) }] : [];
+/** Each of `art`'s widgets drawn on `felt` and where a tap on it may land. */
+const areasIn = (felt: Element, art: Art, u: number): { slot: SlotId; area: Box }[] =>
+  art.widgets.flatMap((w) => {
+    const el = felt.querySelector(`.board-slot[data-slot="${w.slot}"]`);
+    return el ? [{ slot: w.slot, area: hitArea(spotOf(w), boxIn(felt, el), u) }] : [];
   });
 
 /** The slots with no room here: another control stands where the widget's tap would land. */
-function crowded(felt: Element, u: number): string {
+function crowded(felt: Element, art: Art, u: number): string {
   const controls = [...(felt.closest(".table-screen") ?? felt).querySelectorAll(CONTROLS)]
     .map((c) => boxIn(felt, c)).filter((b) => b[2] > 0 && b[3] > 0);
-  return areasIn(felt, u).filter(({ area }) => controls.some((c) => meets(area, c))).map((s) => s.slot).join("");
+  return areasIn(felt, art, u).filter(({ area }) => controls.some((c) => meets(area, c))).map((s) => s.slot).join("");
 }
 
 /** On a phone the left wall is behind the left seat's companion, and the
@@ -110,7 +110,7 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
   // the seats and the header settle with the phase, the players and who watches
   const around = JSON.stringify([state.phase, state.watchers, state.players.map((p) => [p.name, p.is_bot, p.left])]);
   useLayoutEffect(() => {
-    if (felt) setHidden(crowded(felt, u));
+    if (felt) setHidden(crowded(felt, art, u));
   }, [around, u, size, art, felt]);
 
   const hasWidgets = art.widgets.length > 0;
@@ -130,7 +130,7 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
   const off = hidden + blockedOn(state, size.h);
   useFeltTap(felt, (at) => {
     if (!felt || !widgetsOn(state, watching)) return false;
-    const hit = areasIn(felt, u).find(({ slot, area }) => !off.includes(slot) && meets(at, area));
+    const hit = areasIn(felt, art, u).find(({ slot, area }) => !off.includes(slot) && meets(at, area));
     if (hit && widgets.current?.tap(hit.slot)) boardUsage.count(hit.slot);
     return hit !== undefined;
   });

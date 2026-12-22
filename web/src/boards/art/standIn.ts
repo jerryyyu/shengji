@@ -1,6 +1,6 @@
 // Stand-in art that exercises every part of a board in tests: still art at
 // the centre, in a corner and across the zone; a lamp that toggles and
-// lights a part in the centre; and a bell that swings once.
+// lights a part in the centre; and a bell that swings once and sets the lamp off.
 import { svg } from "../drawing";
 import { WINDOW_R } from "../slots";
 import type { BoardArt, Box, Part } from "../types";
@@ -30,7 +30,7 @@ const art: BoardArt = {
     parts: [glow, lit],
     start: "off",
     states: {
-      off: { pose: { lit: { opacity: 0 }, glow: { opacity: 0 } }, on: { tap: { act: "light", to: "lit" }, won: { act: "light", to: "lit" } } },
+      off: { pose: { lit: { opacity: 0 }, glow: { opacity: 0 } }, on: { tap: { act: "light", to: "lit" }, won: { act: "light", to: "lit" }, sparked: { act: "light", to: "lit" } } },
       lit: { pose: {}, on: { tap: { act: "out", to: "off" }, deal: { act: "out", to: "off" } } },
     },
     acts: {
@@ -42,7 +42,7 @@ const art: BoardArt = {
     slot: "E", names: { en: "Bell", zh: "铃", hant: "鈴" },
     parts: [{ id: "bell", box: BELL, origin: [20, 0], src: svg(BELL, `<path d="M20 0V12M10 32L14 14H26L30 32Z" fill="#c9a04a" stroke="#c9a04a"/>`) }],
     start: "rest",
-    states: { rest: { pose: {}, on: { tap: { act: "ring", to: "rest" }, trick20: { act: "ring", to: "rest" } } } },
+    states: { rest: { pose: {}, on: { tap: { act: "ring", to: "rest", sparks: { slot: "R", at: 400 } }, trick20: { act: "ring", to: "rest" } } } },
     acts: {
       ring: {
         ms: 800, still: { pose: { bell: { transform: "rotate(9deg)" } }, ms: 1000 },

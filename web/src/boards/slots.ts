@@ -1,22 +1,9 @@
 // The four places a widget can sit, the same on every board: distances are
 // in board units from the table's safe edge and the felt's top, scaled
 // together with the board (`boardScale`).
-import type { Box, SlotId, WindowId } from "./types";
+import type { Box, SlotId, Spot, Widget, WindowId } from "./types";
 
-export interface Slot {
-  /** The side it is measured from, and its middle's distance from that side's safe edge. */
-  side: "left" | "right";
-  x: number;
-  /** Its middle, from the felt's top. */
-  y: number;
-  /** The drawing's width and height, and the area a tap may land in. */
-  draw: readonly [number, number];
-  hit: readonly [number, number];
-  /** Companions walk round it; the others are low or on the wall, and one may stand before them. */
-  solid: boolean;
-}
-
-export const SLOTS: Record<SlotId, Slot> = {
+export const SLOTS: Record<SlotId, Spot> = {
   E: { side: "right", x: 147, y: 22, draw: [40, 44], hit: [56, 44], solid: true },
   R: { side: "right", x: 56, y: 86, draw: [52, 52], hit: [60, 60], solid: true },
   F: { side: "right", x: 77, y: 244, draw: [44, 36], hit: [56, 44], solid: false },
@@ -44,11 +31,11 @@ export const isPhoneFelt = (height: number): boolean => height <= PHONE_FELT;
 export const boardScale = (height: number): number =>
   isPhoneFelt(height) ? 1 : Math.min(1.6, Math.max(1, height / FRAME.h));
 
-export const isSlot = (raw: string | undefined): raw is SlotId => raw !== undefined && raw in SLOTS;
+/** Where `w` stands. */
+export const spotOf = (w: Widget): Spot => w.spot ?? SLOTS[w.slot];
 
-/** The area of the felt a tap may land in for the widget in `slot` drawn at `drawn`, `u` px to a unit. */
-export function hitArea(slot: SlotId, [x, y, w, h]: Box, u: number): Box {
-  const [hw, hh] = SLOTS[slot].hit;
+/** The area of the felt a tap may land in for a widget at `spot` drawn at `drawn`, `u` px to a unit. */
+export function hitArea({ hit: [hw, hh] }: Spot, [x, y, w, h]: Box, u: number): Box {
   return [x + w / 2 - (hw * u) / 2, y + h / 2 - (hh * u) / 2, hw * u, hh * u];
 }
 

@@ -126,7 +126,7 @@ def _check_scorer_drift(root, pin, policies, monkeypatch):
             scoped.setattr(Path, "read_bytes", changed)
             scoped.setattr(fly, "compare", lambda *_a, **_kw: pytest.fail("opened arm"))
             with pytest.raises(ValueError, match="scoring"):
-                fly.read_timing(root, PLAN, pin, policies=policies)
+                fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies)
         assert not (root / "readout").exists()
 
 
@@ -159,15 +159,20 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
     monkeypatch.setattr(fly.Transfer, "clock", lambda self: [(-100, 100)] * 3)
     monkeypatch.setattr(c2_busy, "drive", drive)
     policies = ("served", "pooled")
-    pin = fly.Session(PLAN, root, fake).measure(connect, policies)
+    session = fly.Session(PLAN, root, fake)
+    session.reservation_pin = "a" * 64
+    pin = session.measure(connect, policies)
+    with pytest.raises(ValueError, match="reviewed reservation"):
+        fly.read_timing(root, PLAN, pin, reservation_pin="b" * 64, policies=policies)
+    assert not (root / "readout").exists()
     marker = root / "READOUT.HOLD"
     marker.touch()
     with pytest.raises(ValueError, match="HOLD"):
-        fly.read_timing(root, PLAN, pin, policies=policies)
+        fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies)
     assert not (root / "readout").exists()
     marker.rename(root / "lifted")
     with pytest.raises(ValueError, match="binding"):
-        fly.read_timing(root, PLAN, pin, policies=policies[::-1])
+        fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies[::-1])
     assert not (root / "readout").exists()
     _check_scorer_drift(root, pin, policies, monkeypatch)
     if interrupt:
@@ -182,15 +187,15 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
 
         monkeypatch.setattr(c2_transfer, "_read_arm", stop_after_first)
         with pytest.raises(ValueError, match="HOLD"):
-            fly.read_timing(root, PLAN, pin, policies=policies)
+            fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies)
         marker.rename(root / "released")
         with pytest.raises(ValueError, match="incomplete timing claim"):
-            fly.read_timing(root, PLAN, pin, policies=policies)
+            fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies)
         assert calls == ["baseline-fixture10000"]
         assert (root / "readout/refusal.json").is_file()
         assert not (root / "readout/result.json").exists()
         return
-    result = fly.read_timing(root, PLAN, pin, policies=policies)
+    result = fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies)
     assert result["timing_bars_met"]
     assert result["guest"] == {
         "machine": fake.machine["id"],
@@ -201,17 +206,17 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
     }
     monkeypatch.setattr(fly, "compare", lambda *_a, **_kw: pytest.fail("reopened arm"))
     monkeypatch.setattr(fly, "_scoring_sources", lambda: pytest.fail("reloaded scoring code"))
-    assert fly.read_timing(root, PLAN, pin, policies=policies) == result
+    assert fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies) == result
     saved = root / "readout/result.json"
     saved.rename(root / "original")
     saved.write_text("{}")
     with pytest.raises(ValueError, match="saved"):
-        fly.read_timing(root, PLAN, pin, policies=policies)
+        fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies)
     with pytest.raises(ValueError, match="terminal seal"):
-        fly.read_timing(root, PLAN, "0" * 64, policies=policies)
+        fly.read_timing(root, PLAN, "0" * 64, reservation_pin="a" * 64, policies=policies)
     (root / "teardown.json").write_text("{}")
     with pytest.raises(ValueError, match="teardown"):
-        fly.read_timing(root, PLAN, pin, policies=policies)
+        fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies)
 
 
 @pytest.mark.parametrize("phase", ["create", "destroy", "ambiguous"])
@@ -302,7 +307,9 @@ def test_cost_checked_before_reading_arms(tmp_path, monkeypatch, field, value):
     monkeypatch.setattr(fly, "PAIRS", 1)
     fake = Fake()
     root = tmp_path / "run"
-    fly.Session(PLAN, root, fake).run(fake.collect)
+    session = fly.Session(PLAN, root, fake)
+    session.reservation_pin = "a" * 64
+    session.run(fake.collect)
     proof = root / "teardown.json"
     data = json.loads(proof.read_text())
     data[field] = value
@@ -313,7 +320,7 @@ def test_cost_checked_before_reading_arms(tmp_path, monkeypatch, field, value):
     terminal.write_text(json.dumps(record))
     pin = sha256(terminal.read_bytes()).hexdigest()
     with pytest.raises(ValueError, match=r"compute cost|machine seconds"):
-        fly.read_timing(root, PLAN, pin, policies=("served", "pooled"))
+        fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=("served", "pooled"))
 
 
 def test_launcher_hold_after_collection_stops_before_second_arm(tmp_path):
@@ -362,6 +369,7 @@ def test_machine_observations_required_before_any_arm_read(tmp_path, monkeypatch
     fake = Fake()
     session = fly.Session(PLAN, root, fake)
     policies = ("served", "pooled")
+    session.reservation_pin = "a" * 64
     session.binding = {**fly._binding(root, policies), "scoring": fly._scoring_sources()}
     session.run(fake.collect)
     path = root / "terminal.json"
@@ -378,7 +386,7 @@ def test_machine_observations_required_before_any_arm_read(tmp_path, monkeypatch
     pin = sha256(path.read_bytes()).hexdigest()
     monkeypatch.setattr(fly, "compare", lambda *_a, **_kw: pytest.fail("opened arm"))
     with pytest.raises(ValueError, match="machine evidence"):
-        fly.read_timing(root, PLAN, pin, policies=policies)
+        fly.read_timing(root, PLAN, pin, reservation_pin="a" * 64, policies=policies)
     assert not (root / "readout").exists()
 
 

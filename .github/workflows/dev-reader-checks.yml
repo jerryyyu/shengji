@@ -15,8 +15,35 @@ on:
 permissions:
   contents: read
 
+# Keep every manual and deploy run independent, including pending runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ ((github.event_name == 'pull_request' && !contains(github.head_ref, 'deploy') && !contains(github.base_ref, 'deploy')) || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !contains(github.head_ref, 'deploy') && !contains(github.base_ref, 'deploy')) || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      exclude: ${{ steps.select.outputs.exclude }}
+      skip: ${{ steps.select.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Missing outputs default to the full matrix if selection fails.
+      - id: select
+        continue-on-error: true
+        if: github.event_name == 'pull_request' && !contains(github.head_ref, 'deploy') && !contains(github.base_ref, 'deploy')
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 server/scripts/ci/select_tests.py --readers --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
+
   readers:
+    needs: changes
+    if: needs.changes.outputs.skip != 'true'
     name: Readers (${{ matrix.suite }}, ${{ matrix.engine }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -25,6 +52,7 @@ jobs:
       matrix:
         suite: [adaptive_refinement, alphamu_endgame, bd_declare_speed, r55stack, rl_targets_belief, s156/fly_timing, s158b, s165, s167, s169, s170, s171, s175, s176, s177, s178, s188, s190, s192, s197, s198, s201, s204, s210, s211, s212]
         engine: [pure, compiled]
+        exclude: ${{ fromJSON(needs.changes.outputs.exclude || '[]') }}
     env:
       OMP_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"

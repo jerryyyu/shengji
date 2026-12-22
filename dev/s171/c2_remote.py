@@ -13,12 +13,12 @@ from http.client import HTTPConnection
 from pathlib import Path
 from uuid import uuid4
 
+from c2_busy import timing_env
 from c2_cli import READ_ERRORS, UPLOAD_SECONDS, elapsed, retry_read
 from c2_fly import Session
 from c2_image import R57
 from c2_transfer import ROOT, Transfer, directory
 from shengji import releases
-from shengji.eval import served_config
 
 PYTHON = "/app/server/.venv/bin/python"
 GUEST = "/app/dev/s171/c2_transfer.py"
@@ -35,8 +35,7 @@ def arm_inputs(models: Path) -> tuple[dict[Path, str], tuple[str, str]]:
         raise ValueError("incomplete or linked R57 packages")
     env = releases.local_env(manifest, paths)
     pins = {Path(path): manifest["packages"][name]["sha256"] for name, path in paths.items()}
-    env["SHENGJI_ASYNC_DEAL_DECLARES"] = "1"
-    pooled = served_config.served_env(base_env=env, overrides=("udv",))
+    pooled = timing_env(env, pooled=True)
     policies = env["SHENGJI_BOT"], pooled["SHENGJI_BOT"]
     if policies[0] == policies[1]:
         raise ValueError("indistinguishable policy names")

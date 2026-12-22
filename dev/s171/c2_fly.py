@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from c2_cleanup import arm_cleanup
-from c2_cli import READ_ATTEMPTS, UPLOAD_SECONDS, FlyCLI, elapsed, retry_read
+from c2_cli import READ_ATTEMPTS, READ_DELAY_SECONDS, UPLOAD_SECONDS, FlyCLI, elapsed, retry_read
 from c2_image import R57, check_guest_inputs, verify_guest
 from c2_phase import DRAWS, SEED
 from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
@@ -151,6 +151,7 @@ class Session:
             "revision": revision,
             "r57_manifest": R57,
             "guest_source": "main with timing instrumentation and R57 settings, distinct from production df5d2973",
+            "scope": "Relative timing on matched IAD guests only. Production latency in EWR remains unmeasured.",
             "cli": [str(self.transport.binary), self.transport.pin],
             "compute": compute_cost(GUEST_SECONDS),
             "work_seconds": WORK_SECONDS,
@@ -158,6 +159,7 @@ class Session:
             "workload": {
                 "order": arm_ids(self.plan.token, PAIRS),
                 "read_attempts_max": READ_ATTEMPTS,
+                "read_retry_delay_s": READ_DELAY_SECONDS,
                 "upload_before_arms_s": UPLOAD_SECONDS,
                 "rooms": 3,
                 "seconds": 600,
@@ -176,6 +178,11 @@ class Session:
                 "candidate_mid_min": 1000,
                 "mid_and_all_max_s": 0.150,
                 "play_and_bury_max_s": "max(1.1 * baseline, baseline + 0.005)",
+                "bury_power": (
+                    "A PASS cannot exclude a 1.5x bury slowdown. In 800 trials on 12 control windows "
+                    "at 1.5x, 25% passed, 52% were inconclusive and 23% failed. "
+                    "Report the bury mean ratio and paired 95% interval with the verdict."
+                ),
                 "phase_rule": "PASS at or below limit. Above limit FAIL only for positive lower excess bound, else INCONCLUSIVE.",
                 "bootstrap": {
                     "unit": "whole pair",

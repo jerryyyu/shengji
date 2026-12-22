@@ -104,7 +104,7 @@ def test_relative_models_survive_isolated_cli_directory(cli, tmp_path, monkeypat
         return dict(m["env"])
 
     monkeypatch.setattr(c2_remote.releases, "local_env", local_env)
-    monkeypatch.setattr(c2_remote.served_config, "registry_name", lambda env: "candidate")
+    monkeypatch.setattr("shengji.eval.served_config.registry_name", lambda env: "candidate")
     session = Session(PLAN, tmp_path / "work", cli)
     session.machine = "abcdef123456"
     link = c2_remote.PrivateLink(session, models)
@@ -126,3 +126,17 @@ def test_only_machine_bound_put_accepts_upload_timeout(cli, tmp_path):
     ):
         with pytest.raises(ValueError, match="bounded"):
             cli(*args, timeout=UPLOAD_SECONDS + int(args == (*put, "abcdef123456")))
+
+
+def test_read_waits_only_between_attempts(monkeypatch):
+    import c2_cli
+
+    waits = []
+    monkeypatch.setattr(c2_cli.time, "sleep", waits.append)
+
+    def fail():
+        raise subprocess.TimeoutExpired("read", 1)
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        c2_cli.retry_read("inventory", fail)
+    assert waits == [3, 3]

@@ -469,3 +469,22 @@ def test_mixed_bury_slowdown_does_not_clear_or_fail():
     reports[2:] = reports[2:][::-1]
     with pytest.raises(ValueError, match="arm order"):
         c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+
+
+@pytest.mark.parametrize("phase", ["play", "bury"])
+def test_positive_aggregate_cannot_override_uncertain_phase(monkeypatch, phase):
+    import c2_phase
+
+    original = c2_phase.phase
+    scores = iter(("play", "bury"))
+
+    def score(pairs):
+        result = original(pairs)
+        if next(scores) == phase:
+            result["verdict"] = "INCONCLUSIVE"
+        return result
+
+    monkeypatch.setattr(c2_phase, "phase", score)
+    result = c2_busy.busy_tails([_busy_report(False), _busy_report(True)], baseline="served", candidate="pooled")
+    assert result["timing_bars_met"]
+    assert result["timing_verdict"] == "INCONCLUSIVE"

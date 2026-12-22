@@ -99,3 +99,47 @@ def test_reserved_limits_match_scoring(link):
     assert result["phase_limits_s"] == pytest.approx({"play": 0.11, "bury": 0.015})
     samples["mid"].pop()
     assert not c2_busy._evaluate(arms, {})["sufficient_sample"]
+
+
+@pytest.mark.parametrize("fault", ["none", "dirty", "head", "cli", "budget", "packet", "directory", "occupied", "hold"])
+def test_offline_stage_to_dispatch(link, tmp_path, monkeypatch, fault):
+    session = link.session
+    cli = session.transport
+    archive, revision = session.guest
+    head = "d" * 40
+    stage = remote.TimingStage(
+        PLAN, session.root, Path(os.environ.get("S217_PACKAGES", ".")), cli.binary,
+        "0" * 64 if fault == "cli" else cli.pin, archive, revision, head,
+    )
+
+    def git(args, **kwargs):
+        if args[1] == "status":
+            return b" M file" if fault == "dirty" else b""
+        assert args[1:] == ["rev-parse", "HEAD"]
+        return "e" * 40 if fault == "head" else head
+
+    monkeypatch.setattr(remote.subprocess, "check_output", git)
+    monkeypatch.setattr(fly, "verify_guest", lambda *_: None)
+    monkeypatch.setattr(fly, "check_guest_inputs", lambda *_: None)
+    if fault == "budget":
+        monkeypatch.setattr(fly, "CAP_NANO_USD", 1)
+    if fault == "hold":
+        (tmp_path / "READOUT.HOLD").touch()
+    packet = stage.root if fault == "packet" else tmp_path / "review.json"
+    directory = stage.root if fault == "directory" else tmp_path / "review-cli"
+    if fault == "occupied":
+        packet.write_bytes(b"original")
+    if fault != "none":
+        with pytest.raises(FileExistsError if fault == "occupied" else ValueError):
+            stage.freeze(directory, packet)
+        assert not stage.root.exists()
+        assert packet.read_bytes() == b"original" if fault == "occupied" else not packet.exists()
+        return
+
+    reservation = stage.freeze(directory, packet)
+    assert json.loads(packet.read_bytes())["controller_revision"] == head
+    assert not stage.root.exists()
+    fresh = stage.bind(tmp_path / "dispatch-cli")
+    assert fresh.session.transport.directory != directory
+    assert fresh.session.proposal(fresh.policies) == packet.read_bytes()
+    assert reservation == (packet, sha256(packet.read_bytes()).hexdigest())

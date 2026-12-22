@@ -8,14 +8,15 @@ import subprocess
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
 from http.client import HTTPConnection
 from pathlib import Path
 from uuid import uuid4
 
 from c2_busy import timing_env
-from c2_cli import READ_ERRORS, UPLOAD_SECONDS, elapsed, retry_read
-from c2_fly import Session
+from c2_cli import READ_ERRORS, UPLOAD_SECONDS, FlyCLI, elapsed, retry_read
+from c2_fly import Plan, Session
 from c2_image import R57
 from c2_transfer import ROOT, Transfer, directory
 from shengji import releases
@@ -56,6 +57,44 @@ def check_health(port: int, policy: str) -> None:
         raise ValueError("guest not clean and native")
     if info["bot"] != policy or info["ladder"]["enabled"] is not False:
         raise ValueError("unexpected guest policy or ladder")
+
+
+@dataclass(frozen=True)
+class TimingStage:
+    """Build independent review and dispatch links without claiming the run root."""
+
+    plan: Plan
+    root: Path
+    models: Path
+    binary: Path
+    cli_pin: str
+    archive: Path
+    guest_revision: str
+    controller_revision: str
+
+    def bind(self, directory: Path) -> "PrivateLink":
+        repo = Path(__file__).resolve().parents[2]
+        if directory.resolve() == self.root.resolve():
+            raise ValueError("CLI directory would claim timing root")
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, timeout=10, text=True).strip()
+        if head != self.controller_revision or subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=all"], cwd=repo, timeout=30
+        ):
+            raise ValueError("expected clean pinned timing controller")
+        cli = FlyCLI.bind(self.binary, directory, "shengji-c2-load-" + self.plan.token, pin=self.cli_pin)
+        guest = (self.archive.resolve(strict=True), self.guest_revision)
+        return PrivateLink(Session(self.plan, self.root, cli, guest=guest), self.models)
+
+    def freeze(self, directory: Path, packet: Path) -> tuple[Path, str]:
+        """Write the reservation outside the one-shot root without executing the CLI."""
+        if packet.resolve() == self.root.resolve():
+            raise ValueError("packet would claim timing root")
+        link = self.bind(directory)
+        link.session.check_inputs()
+        raw = link.session.proposal(link.policies)
+        with packet.open("xb") as stream:
+            stream.write(raw)
+        return packet, sha256(raw).hexdigest()
 
 
 class PrivateLink:

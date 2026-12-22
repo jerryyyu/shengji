@@ -150,7 +150,10 @@ class Session:
             "archive": str(archive.resolve(strict=True)),
             "revision": revision,
             "r57_manifest": R57,
-            "guest_source": "main with timing instrumentation and R57 settings, distinct from production df5d2973",
+            "controller_revision": subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, timeout=10, text=True
+            ).strip(),
+            "guest_source": "Pinned timing instrumentation and R57 settings, distinct from production df5d2973",
             "scope": "Relative timing on matched IAD guests only. Production latency in EWR remains unmeasured.",
             "cli": [str(self.transport.binary), self.transport.pin],
             "compute": compute_cost(GUEST_SECONDS),
@@ -404,7 +407,8 @@ class Session:
                 handlers.callback(signal.signal, sig, old)
             return self._run(collect, prepare=prepare)
 
-    def _preflight(self) -> None:
+    def check_inputs(self) -> None:
+        """Run the same offline image and budget checks at freeze and before provisioning."""
         self.remaining()
         if isinstance(self.transport, FlyCLI) or self.guest is not None:
             if self.guest is None:
@@ -414,9 +418,12 @@ class Session:
             check_guest_inputs(Path(__file__).resolve().parents[2], revision)
         if GUEST_SECONDS * NANO_USD_SECOND > CAP_NANO_USD:
             raise ValueError("guest lifetime exceeds compute cap")
+        check_readout(self.root)
+
+    def _preflight(self) -> None:
+        self.check_inputs()
         if isinstance(self.transport, FlyCLI) and not self.reservation_pin:
             raise ValueError("missing reviewed reservation")
-        check_readout(self.root)
 
     def _run(self, collect: Callable[[str, str, float], str], *, prepare: Callable[[], None] | None) -> str:
         self._preflight()

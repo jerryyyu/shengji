@@ -76,7 +76,12 @@ export function intend(field: Field): number {
 }
 
 const valueOf = (user: AuthUser, field: Field): Value =>
-  field === "look" ? user.look ?? "" : field === "board" ? user.board ?? "" : user.companions ?? "team";
+  field === "companions" ? user.companions ?? "team" : user[field] ?? "";
+
+/** `field` set to `value`, as the account holds it and as a write sends it. */
+function fieldOf(field: Field, value: Value): { look?: string; board?: string; companions?: CompanionMode } {
+  return field === "companions" ? { companions: value as CompanionMode } : { [field]: value };
+}
 
 /** `user`'s value of `field` as confirmed at `gen`: the look keeps its order of use with it. */
 const confirmedOf = (user: AuthUser, field: Field, gen: number): Confirmed =>
@@ -86,9 +91,13 @@ const confirmedOf = (user: AuthUser, field: Field, gen: number): Confirmed =>
 function show(field: Field, value: Value, recent?: string[]): void {
   const now = signedInUser();
   if (!now) return;
-  auth.updated(field === "look" ? { ...now, look: value, ...(recent ? { recent_looks: recent } : {}) }
-    : field === "board" ? { ...now, board: value } : { ...now, companions: value as CompanionMode });
+  auth.updated({ ...now, ...fieldOf(field, value), ...(field === "look" && recent ? { recent_looks: recent } : {}) });
 }
+
+/** What a read that `field` outran leaves as it was: its value, and with the
+ *  look its order of use. */
+const heldOf = (now: AuthUser, field: Field): Partial<AuthUser> =>
+  field === "look" ? { look: now.look, recent_looks: now.recent_looks } : { [field]: now[field] };
 
 /** Read the account again: its counts and what they unlock. A read answers
  *  only if no later read has answered first. A field (the look with its
@@ -111,13 +120,7 @@ export async function refreshAccount(): Promise<AuthUser | null> {
   const next = { ...user };
   for (const field of FIELDS) {
     if (f[field].gen !== started[field] || busyAtStart[field] || busy(f[field])) {
-      // the order of use belongs to the look: a read the look outran keeps both
-      if (field === "look") {
-        next.look = now.look;
-        next.recent_looks = now.recent_looks;
-      } else if (field === "board") {
-        if (now.board !== undefined) next.board = now.board;
-      } else next.companions = now.companions;
+      Object.assign(next, heldOf(now, field));
     } else if (f[field].confirmed === null || f[field].confirmed.gen <= f[field].gen) {
       f[field].confirmed = confirmedOf(user, field, f[field].gen);
     }
@@ -134,9 +137,7 @@ function send(field: Field, gen: number, value: Value, scope: string, settle: Se
     const now = signedInUser();
     if (now) f[field].confirmed = confirmedOf(now, field, 0);
   }
-  const change = field === "look" ? { look: value } : field === "board" ? { board: value }
-    : { companions: value as CompanionMode };
-  putLook(change).then(
+  putLook(fieldOf(field, value)).then(
     (user) => {
       if (scopeNow() !== scope) return finish(false, null);
       const st = fields()[field];

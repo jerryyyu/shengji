@@ -86,7 +86,7 @@ export function keptChoice(key: string, clean: (raw: string) => string): Kept {
       const done = read({ key }).then((r) => {
         if (identity !== at) return;
         reading = false;
-        const stored = (r as { value?: unknown } | undefined)?.value;
+        const stored = typeof r === "object" && r !== null && "value" in r ? r.value : undefined;
         if (typeof stored === "string") {
           keepLocal(stored ? clean(stored) : null);
           return;

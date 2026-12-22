@@ -15,8 +15,8 @@ import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import { failed } from "./refusal";
 import { COMPANION_MODES } from "./companion/look";
-import { forgetOwnLook, rememberOwnLook } from "./companion/own";
-import { forgetOwnBoard, rememberOwnBoard } from "./boards/own";
+import { featuresOf } from "./features";
+import { forgetOwn, rememberOwn } from "./ownKept";
 import type { CompanionMode, LookEntry } from "./companion/look";
 
 export interface AuthUser {
@@ -86,11 +86,7 @@ function toUser(body: Partial<AuthUser> & { name: string; email: string }): Auth
     ...(Array.isArray(body.gifts) ? { gifts: body.gifts.filter((p) => typeof p === "string") } : {}),
     ...(typeof body.store_token === "string" && body.store_token ? { store_token: body.store_token } : {}),
     ...(typeof body.board === "string" ? { board: body.board } : {}),
-    ...(body.features?.collection === true || body.features?.store === true || body.features?.boards === true
-      ? { features: { ...(body.features.collection === true ? { collection: true } : {}),
-                      ...(body.features.store === true ? { store: true } : {}),
-                      ...(body.features.boards === true ? { boards: true } : {}) } }
-      : {}),
+    ...featuresOf(body.features),
   };
 }
 
@@ -667,16 +663,6 @@ export function loadGis(): Promise<GoogleAccountsId> {
 }
 
 type Listener = (state: AuthState) => void;
-
-/** What the device's own tables keep of an account: its look and its board. */
-function rememberOwn(user: AuthUser): void {
-  rememberOwnLook(user);
-  rememberOwnBoard(user);
-}
-function forgetOwn(): void {
-  forgetOwnLook();
-  forgetOwnBoard();
-}
 
 class AuthStore {
   state: AuthState = { status: "loading", clientId: null, user: null };

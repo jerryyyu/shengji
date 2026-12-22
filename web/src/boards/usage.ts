@@ -37,22 +37,22 @@ export class BoardUsage {
 
   /** Each game state the page receives (null off the table). */
   observe(state: GameState | null): void {
-    try {
-      if (state?.room !== this.room) {
-        this.counts = zero();
-        this.room = state?.room ?? null;
-        this.atEnd = state?.phase === "round_end";
-      }
-      if (!state || state.joining_you === true) return;
-      if (state.phase === "round_end" && state.round_result != null && !this.atEnd) {
-        const counts = this.counts;
-        this.counts = zero();
-        if (this.board !== null) this.send({ board: this.board, ...counts });
-      }
-      this.atEnd = state.phase === "round_end";
-    } catch {
-      /* telemetry never breaks the table */
+    const room = state?.room ?? null;
+    const ended = state?.phase === "round_end";
+    if (room !== this.room) {
+      this.counts = zero();
+      this.room = room;
+      this.atEnd = ended;
     }
+    if (state?.joining_you === true) return;
+    if (ended && !this.atEnd) this.report();
+    this.atEnd = ended;
+  }
+
+  private report(): void {
+    const counts = this.counts;
+    this.counts = zero();
+    if (this.board !== null) this.send({ board: this.board, ...counts });
   }
 
   sessionChanged(): void {

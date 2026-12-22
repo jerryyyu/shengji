@@ -15,6 +15,8 @@ from __future__ import annotations
 import os
 from collections.abc import Collection
 
+from .looks import STORE_BUNDLE_ID
+
 DEFAULT_BOARD = "classic"
 # Each board's sale state, in Collection order: ``free``, ``sold`` (one
 # non-consumable App Store product) or ``soon`` (listed, never put in use).
@@ -28,7 +30,7 @@ BOARDS: dict[str, str] = {
     "inkwash": "soon",
     "parlour": "soon",
 }
-PRODUCT_PREFIX = "com.jerryyu.shengji.board."
+PRODUCT_PREFIX = f"{STORE_BUNDLE_ID}.board."
 BOARD_PRODUCTS: dict[str, str] = {b: PRODUCT_PREFIX + b for b, sale in BOARDS.items() if sale == "sold"}
 ACCESS_ENV = "BOARDS_ACCESS"
 

@@ -12,7 +12,12 @@ def _events(room, pooled, fault):
     rows = list(_room_events(room, pooled, timeout=False))
     i = next(index for index, row in enumerate(rows) if row["e"] == "play")
     if fault in ("budget", "search-error"):
-        rows[i]["decision"] = {"schema": "pv-search-fallback-v1", "work_complete": False, "reason": fault}
+        rows[i]["decision"] = {
+            "model_ids": rows[i]["decision"]["model_ids"],
+            "schema": "pv-search-fallback-v1",
+            "work_complete": False,
+            "reason": fault,
+        }
         rows[i + 1].update(t=105, compute_seconds=3.1)
     if fault == "belief":
         rows[i]["decision"]["belief_fallback_any"] = 1
@@ -62,3 +67,22 @@ def test_reader_reconciles_play_counts():
     reports[0]["play_counts"]["complete"] -= 1
     with pytest.raises(ValueError, match="counts"):
         c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+
+
+@pytest.mark.parametrize("pooled", [False, True])
+@pytest.mark.parametrize("fault", [None, "budget", "search-error"])
+@pytest.mark.parametrize("role", ["value", "prior", "belief", None])
+def test_refuse_wrong_play_models_even_on_fallback(tmp_path, pooled, fault, role):
+    report = _busy_report(pooled)
+    for room in report["per_room"]:
+        rows = _events(room, pooled, fault if room["room"] == "DEFG" else None)
+        if room["room"] == "DEFG":
+            decision = next(row["decision"] for row in rows if row["e"] == "play")
+            if role is None:
+                del decision["model_ids"]
+            else:
+                decision["model_ids"][role] = "f4f4127e"
+        (tmp_path / (room["room"] + ".jsonl")).write_text("".join(json.dumps(r) + "\n" for r in rows))
+        room.update(bench.room_timings(tmp_path, room["room"], 100, elapsed=600))
+    with pytest.raises(ValueError, match="play model"):
+        c2_busy.check_work(tmp_path, report, pooled=pooled, since=100)

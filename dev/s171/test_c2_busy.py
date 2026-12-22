@@ -138,7 +138,13 @@ def _play(name):
         "room": name,
         "round": 1,
         "seat": 2,
-        "decision": {"schema": "pv-search-decision-v1", "work_complete": True, "worlds": 64, "belief_fallback": 0},
+        "decision": {
+            "model_ids": {"value": "d87eed7e", "prior": "d87eed7e", "belief": "1885595c"},
+            "schema": "pv-search-decision-v1",
+            "work_complete": True,
+            "worlds": 64,
+            "belief_fallback": 0,
+        },
     }
 
 

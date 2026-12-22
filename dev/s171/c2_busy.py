@@ -95,6 +95,9 @@ def _play_status(play: dict[str, Any], timing: dict[str, Any], room: str) -> str
     decision = play.get("decision")
     if not isinstance(decision, dict):
         raise ValueError("missing play decision")
+    # Both arms vary declaration only. Even a fallback records the bound play packages.
+    if decision.get("model_ids") != {"value": "d87eed7e", "prior": "d87eed7e", "belief": "1885595c"}:
+        raise ValueError("wrong play model binding")
     schema, complete = decision.get("schema"), decision.get("work_complete")
     reason = decision.get("reason")
     if schema == policy.FALLBACK_SCHEMA and complete is False and reason in ("budget", "search-error"):

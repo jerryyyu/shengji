@@ -61,11 +61,14 @@ class FlyCLI:
         directory.mkdir(mode=0o700)
         return cls(binary, directory.resolve(), app, identity, pin)
 
-    def _command(self, args: tuple[str, ...]) -> list[str]:
+    def check_identity(self) -> None:
         if _identity(self.binary) != self.identity or self.directory.resolve() != self.directory:
             raise RuntimeError("CLI or directory changed")
         if os.path.lexists(self.directory / "fly.toml"):
             raise RuntimeError("unexpected app config")
+
+    def _command(self, args: tuple[str, ...]) -> list[str]:
+        self.check_identity()
         if args[:1] == ("apps",):
             if args not in (
                 ("apps", "list", "--org", "personal", "--json"),

@@ -86,7 +86,9 @@ def test_no_terminal_after_crash_or_timeout(tmp_path, source, error):
 
 
 def test_refuse_ambiguous_or_changed_guest_clock():
-    for bounds in ([(0, 200_000_001)], [(0, 1), (2, 3)]):
+    assert transfer.Transfer.estimate([(0, 0), (100_000_000, 100_000_000)]) == (0.05, -100_000_000)
+    assert transfer.Transfer.estimate([(0, 200_000_000)]) == (0.1, 200_000_000)
+    for bounds in ([(0, 200_000_001)], [(0, 1), (100_000_002, 100_000_003)]):
         with pytest.raises(ValueError, match="clock offset"):
             transfer.Transfer.offset(bounds)
 

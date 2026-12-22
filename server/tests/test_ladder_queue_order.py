@@ -3,7 +3,7 @@ end, and what lets it keep its place."""
 from __future__ import annotations
 
 from shengji.ladder.matchmaker import KEEP_PLACE_S
-from tests.ladder_routes_helpers import ONE_TABLE, Env, answer_until
+from tests.ladder_routes_helpers import ONE_TABLE, TWO_TABLES, Env, answer_until
 from tests.ladder_table_helpers import settle
 from tests.test_ladder_matchmaker import _mm, _queue
 from tests.test_ladder_routes import run
@@ -99,3 +99,30 @@ def test_a_place_in_line_survives_a_restart_and_a_short_absence_only(tmp_path):
         assert mm.position(env.ids["Cat"]) is None
 
     run(tmp_path, body, ONE_TABLE)
+
+
+def test_a_failed_table_still_counts_as_taken(tmp_path, monkeypatch):
+    async def body(env: Env) -> None:
+        def refuse(_row):
+            raise OSError("round write failed")
+
+        mm = env.ladder.mm
+        await env.queued("Ann", IPS["Ann"])
+        [failed] = await mm.tick()
+        with monkeypatch.context() as patch:
+            patch.setattr(env.store, "record_round", refuse)
+            await answer_until(env, failed, lambda: False)
+        assert failed.status == "failed" and failed._task is not None and failed._task.exception() is not None
+        for name in ("Ann", "Bob", "Cat", "Dan"):
+            await env.queued(name, IPS[name])
+        # one of the two tables is held, and Ann with it, so the other three share the one left
+        assert await _line(env) == {"Ann": None, "Bob": 1, "Cat": 2, "Dan": 3}
+        [table] = await mm.tick()
+        assert sorted(s.name for s in table.seats if not s.house) == ["Bob", "Cat", "Dan"]
+        # the stored game turns out to have ended: Ann is seated again
+        env.store.finish_game(failed.game_id, status="void", result=None, rated=False)
+        await env.call("GET", "/games/active", bot="Ann", ip=IPS["Ann"])
+        [again] = await mm.tick()
+        assert "Ann" in {s.name for s in again.seats} and not mm._failed
+
+    run(tmp_path, body, TWO_TABLES)

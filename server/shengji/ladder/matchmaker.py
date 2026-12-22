@@ -578,19 +578,23 @@ class Matchmaker:
                                          house=True)
         return Plan(seats=tuple(s for s in seats if s is not None), house=tuple(house))
 
+    async def _release_ended(self) -> None:
+        """A failed write may have committed. Release only the games known to
+        be terminal, preserving failures that arrive during the read."""
+        async with self.gate:
+            pending = set(self._failed)
+            active = await self.runtime.db()(self.store.active_game_ids)
+            for game_id in pending.difference(active):
+                table = self._failed.pop(game_id, None)
+                if table is not None:
+                    self._line_up(table)
+
     async def tick(self) -> list[LadderTable]:
         """Settle any activation left unknown, then form and start this
         tick's tables: each row is written ``pending``, then admitted or
         voided under ``gate`` (``_admit``)."""
         if self._failed:
-            # A failed write may have committed. Release only the games known
-            # to be terminal, preserving failures that arrive during the read.
-            async with self.gate:
-                pending = set(self._failed)
-                active = await self.runtime.db()(self.store.active_game_ids)
-                for game_id in pending.difference(active):
-                    if (table := self._failed.pop(game_id, None)) is not None:
-                        self._line_up(table)
+            await self._release_ended()
         started = await self._settle()
         for plan in self.plan():
             table = await self._form(plan)

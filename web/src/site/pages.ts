@@ -67,11 +67,16 @@ export function siteHeader(lang: Lang, tab: SiteTab, atTab: boolean): string {
 </header>`;
 }
 
+/** One line of a contents list; without an id, a heading over the lines after it. */
+export function contentsLine([id, title]: readonly [id: string, title: string]): string {
+  return id ? `<li><a href="#${id}">${title}</a></li>` : `<li class="hp-grp">${title}</li>`;
+}
+
 /** The contents list a desktop shows beside an article (site.css), from its
  *  sections' ids and escaped titles; none where there are too few to list. */
 export function sideToc(lang: Lang, items: readonly (readonly [id: string, title: string])[]): string {
   if (items.length < 3) return "";
-  const links = items.map(([id, title]) => `<li><a href="#${id}">${title}</a></li>`);
+  const links = items.map(contentsLine);
   return `<nav class="site-side" aria-label="${L[lang].toc}"><b>${L[lang].toc}</b><ol>\n${links.join("\n")}\n</ol></nav>`;
 }
 

@@ -28,13 +28,15 @@ export function screenshotScreen(v: View): ScreenshotScreen {
   if (v.info) return "other";
   if (v.howto) return "howto";
   if (v.games) return v.games.page === "replay" ? "replay" : "games";
-  if (v.home) {
-    if (v.home.tab !== "me") return v.home.tab;
-    return v.home.section === "games" ? "games" : "me";
-  }
+  if (v.home) return tabScreen(v.home);
   if (v.watching) return "spectating";
   if (v.game) return tableScreen(v.game);
   return v.waiting ? "waiting_table" : "home";
+}
+
+function tabScreen(home: HomeRoute): ScreenshotScreen {
+  if (home.tab !== "me") return home.tab;
+  return home.section === "games" ? "games" : "me";
 }
 
 function tableScreen(game: Pick<GameState, "phase" | "round_result">): ScreenshotScreen {

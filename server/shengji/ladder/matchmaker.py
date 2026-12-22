@@ -176,6 +176,7 @@ class Matchmaker:
         self.paused = False
         self._stopping = False
         self._reserved: set[str] = set()
+        self._failed: dict[str, LadderTable] = {}
         self._forming = 0
         self._task: asyncio.Task[None] | None = None
         self._house_names: dict[str, str] = {}
@@ -479,8 +480,11 @@ class Matchmaker:
     def table(self, game_id: str) -> LadderTable | None:
         return self.tables.get(game_id) or self.recent.get(game_id)
 
+    def awaiting_recovery(self, bot_id: str) -> bool:
+        return any(not seat.house and seat.bot_id == bot_id for t in self._failed.values() for seat in t.seats)
+
     def _busy(self, bot_id: str) -> bool:
-        return bot_id in self._reserved or bool(self.seated(bot_id))
+        return bot_id in self._reserved or bool(self.seated(bot_id)) or self.awaiting_recovery(bot_id)
 
     # ------------------------------------------------------------ seats
     def house_policies(self) -> list[str]:
@@ -497,9 +501,9 @@ class Matchmaker:
         return list(dict.fromkeys([*self.house_policies(), "random"]))
 
     def _model_tables(self) -> int:
-        """Running tables with a model seat, and planned ones whose row may
+        """Running or recoverable model tables and planned ones whose row may
         yet start (``_unsettled``)."""
-        return (sum(1 for t in self.tables.values() if _is_model(t))
+        return (sum(1 for t in itertools.chain(self.tables.values(), self._failed.values()) if _is_model(t))
                 + sum(1 for plan, _ in self._unsettled.values() if any(p in MODEL_POLICIES for _, p in plan.house)))
 
     def plan(self) -> list[Plan]:
@@ -507,7 +511,7 @@ class Matchmaker:
         nothing can seat a bot between the check and the reservation."""
         if self.paused:
             return []
-        free = self.settings.max_tables - len(self.tables) - self._forming
+        free = self.settings.max_tables - len(self.tables) - len(self._failed) - self._forming
         now, today = self.now(), self._today()
         ready = [e for e in self.queue.values()
                  if e.cooldown_until <= now and now - e.seen <= self.settings.seen_window_s and not self._busy(e.bot_id)]
@@ -550,6 +554,14 @@ class Matchmaker:
         """Settle any activation left unknown, then form and start this
         tick's tables: each row is written ``pending``, then admitted or
         voided under ``gate`` (``_admit``)."""
+        if self._failed:
+            # A failed write may have committed. Release only the games known
+            # to be terminal, preserving failures that arrive during the read.
+            async with self.gate:
+                pending = set(self._failed)
+                active = await self.runtime.db()(self.store.active_game_ids)
+                for game_id in pending.difference(active):
+                    self._failed.pop(game_id, None)
         started = await self._settle()
         for plan in self.plan():
             table = await self._form(plan)
@@ -664,6 +676,7 @@ class Matchmaker:
         return None
 
     def _launch(self, table: LadderTable) -> None:
+        self._failed.pop(table.game_id, None)
         self.tables[table.game_id] = table
         table.start().add_done_callback(lambda _t: self._ended(table))
         log.info("ladder game started game=%s", table.game_id)
@@ -675,6 +688,8 @@ class Matchmaker:
             del self.tables[table.game_id]
             # moved from the running sum in the same step: the total never falls
             self._ended_fallbacks += table.house_fallbacks
+            if table.status == "failed":
+                self._failed[table.game_id] = table
             if table.status == "finished":
                 self._finished_since_fit += 1
         self.recent[table.game_id] = table
@@ -685,7 +700,8 @@ class Matchmaker:
     def health(self) -> dict[str, object]:
         """Counts only, never an id."""
         now = self.now()
-        return {"paused": self.paused, "tables": len(self.tables), "model_tables": self._model_tables(),
+        return {"paused": self.paused, "tables": len(self.tables), "awaiting_recovery": len(self._failed),
+                "model_tables": self._model_tables(),
                 "queued": len(self.queue),
                 "ready": sum(1 for e in self.queue.values() if now - e.seen <= self.settings.seen_window_s),
                 "max_tables": self.settings.max_tables,

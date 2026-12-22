@@ -3,7 +3,7 @@ the games several of them abandon must not crowd the server."""
 
 from shengji.ladder.house import RandomBot
 from shengji.ladder.view import DEAL_CARDS
-from tests.ladder_routes_helpers import Env
+from tests.ladder_routes_helpers import Env, answer_until
 from tests.test_ladder_routes import run
 
 
@@ -50,5 +50,61 @@ def test_games_abandoned_together_ask_the_house_bots_no_faster_than_live_games(t
         deal = DEAL_CARDS * env.settings.deal_card_s
         busiest = max(sum(at <= t < at + deal for t in asked) for at in asked)
         assert 0 < busiest <= len(tables) * 25 * 3
+
+    run(tmp_path, body)
+
+
+def test_failed_round_keeps_its_seat_until_recovery(tmp_path, monkeypatch):
+    async def body(env: Env) -> None:
+        mm = env.ladder.mm
+        await env.queued("Ann", "198.51.100.7")
+        [table] = await mm.tick()
+
+        def fail(row):
+            raise OSError("round write failed")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(env.store, "record_round", fail)
+            await answer_until(env, table, lambda: False)
+        assert table.status == "failed"
+        assert table._task is not None and isinstance(table._task.exception(), OSError)
+        assert env.store.active_game_ids() == [table.game_id]
+        response = await env.call("GET", "/games/active", bot="Ann")
+        await env.queued("Bob", "198.51.100.8")
+        await mm.tick()
+        assert not mm.seated(env.ids["Ann"])
+        assert response.status_code == 503 and response.json()["error"]["code"] == "ladder_paused"
+        other, _ = env.table_of("Bob")
+        assert all(info.bot_id != env.ids["Ann"] for info in other.seats)
+        await mm.set_paused(paused=True)
+        await mm.set_paused(paused=False)
+        assert env.table_of("Ann")[0].game_id == table.game_id
+        assert (await env.call("GET", "/games/active", bot="Ann")).status_code == 200
+        await env.stop()
+        await env.start()
+        assert env.table_of("Ann")[0].game_id == table.game_id
+
+    run(tmp_path, body)
+
+
+def test_terminal_write_with_lost_reply_releases_the_seat(tmp_path, monkeypatch):
+    async def body(env: Env) -> None:
+        mm = env.ladder.mm
+        await env.queued("Ann", "198.51.100.7")
+        [table] = await mm.tick()
+
+        def terminal(row):
+            env.store.finish_game(row.game_id, status="void", result=None, rated=False)
+            raise OSError("reply lost")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(env.store, "record_round", terminal)
+            await answer_until(env, table, lambda: False)
+        assert table.status == "failed"
+        assert table._task is not None and isinstance(table._task.exception(), OSError)
+        await env.call("GET", "/games/active", bot="Ann")
+        await mm.tick()
+        assert mm.health()["awaiting_recovery"] == 0
+        assert env.table_of("Ann")[0].game_id != table.game_id
 
     run(tmp_path, body)

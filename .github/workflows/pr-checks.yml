@@ -14,12 +14,10 @@ on:
 permissions:
   contents: read
 
-# A newer PR push cancels that PR's older run. Each push branch has its own
-# group, so a deploy branch cannot displace pending checks on main. Manual
-# dispatches run in their own groups.
+# Keep every manual and deploy run independent, including pending runs.
 concurrency:
-  group: pr-checks-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ ((github.event_name == 'pull_request' && !contains(github.head_ref, 'deploy') && !contains(github.base_ref, 'deploy')) || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !contains(github.head_ref, 'deploy') && !contains(github.base_ref, 'deploy')) || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   # Test selection for the heavy jobs. A push to main or a deploy branch (or a manual dispatch)
@@ -56,10 +54,11 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
+          DEPLOY: ${{ contains(github.head_ref, 'deploy') || contains(github.base_ref, 'deploy') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$DEPLOY" != "true" ]; then
             python3 server/scripts/ci/select_tests.py --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
           else
             python3 server/scripts/ci/select_tests.py --all --github-output "$GITHUB_OUTPUT"
@@ -133,6 +132,7 @@ jobs:
         run: python -m pip install ruff==0.17.6
       - name: Check Python lint debt against the baseline
         env:
+          DEPLOY: ${{ contains(github.head_ref, 'deploy') || contains(github.base_ref, 'deploy') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python server/scripts/check_lint_ratchet.py ${BASE_SHA:+--base "$BASE_SHA"}
       # Tensor.norm(dtype=) raises on MPS and passes on CPU, so CPU tests miss it; training, AI and
@@ -151,6 +151,7 @@ jobs:
         run: python -m pip install uv==0.10.4 basedpyright==1.40.2 && uv sync --frozen --group dev
       - name: Check type errors against the baseline
         env:
+          DEPLOY: ${{ contains(github.head_ref, 'deploy') || contains(github.base_ref, 'deploy') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python server/scripts/check_lint_ratchet.py --tool basedpyright ${BASE_SHA:+--base "$BASE_SHA"}
 

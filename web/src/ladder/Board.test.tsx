@@ -51,7 +51,7 @@ it("keeps the published order and shows a half-width only on estimates", async (
   expect(board.querySelector("h2#recent")).not.toBeNull();
   expect(rows[1].querySelector(".lb-new")?.textContent).toBe("New");
   expect(board.querySelector("bot")).toBeNull();
-  expect(fetch).toHaveBeenCalledWith("/api/ladder/games/recent?current_engine=true", expect.anything());
+  expect(fetch).toHaveBeenCalledWith("/api/ladder/games/recent", expect.anything());
   expect(rows[1].querySelector("a")?.getAttribute("href")).toBe("/ladder/bots/" + fresh.id);
   const replay = board.querySelector("ul a");
   expect(replay?.getAttribute("href")).toBe("/ladder/games/" + game.id);
@@ -106,7 +106,7 @@ async function profile(body: object, status = 200) {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
   await act(async () => root.render(<Board botId={fresh.id} />));
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(fetch).toHaveBeenCalledWith(`/api/ladder/bots/${fresh.id}?current_engine=true`, expect.anything());
+  expect(fetch).toHaveBeenCalledWith(`/api/ladder/bots/${fresh.id}`, expect.anything());
   const result = host.cloneNode(true);
   act(() => root.unmount());
   if (!(result instanceof HTMLElement)) throw new Error("missing profile");

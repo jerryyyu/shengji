@@ -19,7 +19,7 @@ class InvalidReplay(ValueError):
 
 def _start(row: GameRow, rounds: list[RoundRow], number: int) -> Game:
     """Restore levels and the next banker without replaying earlier hands."""
-    config = TableConfig(**row.config)
+    config = TableConfig.from_json(row.config)
     game = Game(random.Random(round_seed(row.seed_secret, row.id, number)),
                 start_level=config.start_level, games_to_win=config.games_to_win)
     for prior in rounds[:number - 1]:
@@ -80,9 +80,11 @@ def _apply(rnd: Round, action: ActionRow, events: list[dict[str, Any]]) -> None:
     events.append({"e": action.kind, "seat": seat, "cards": cards})
 
 
-def watch_round(store: LadderStore, game_id: str, number: int, *, engine: str) -> dict[str, Any] | None:
+def watch_round(store: LadderStore, game_id: str, number: int) -> dict[str, Any] | None:
+    """A round of a finished game, whichever engine it was played on: it is
+    shown only if playing its log again gives the recorded result."""
     row = store.game(game_id)
-    if row is None or row.status != "finished" or row.engine_digest != engine:
+    if row is None or row.status != "finished":
         return None
     rounds = store.rounds(game_id)
     if not 1 <= number <= len(rounds) or any(r.round_no != i for i, r in enumerate(rounds, 1)):

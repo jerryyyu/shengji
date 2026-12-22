@@ -581,7 +581,7 @@ switch between accounts included, and goes once as whoever that leaves signed in
 When enabled, the standalone web page at `/ladder` shows Beta (a gold-wash tag beside the title) and the latest public
 standings. The standings, profile and Build a bot pages share the site frame the guides and rules draw (Jerry 2026-12-21, approving Fable's site nav): the 升级 mark home, the tabs Guides · Rules · Bot ladder with Bot ladder lit, Play as the page's one gold, and a footer of Play · Guides · Rules · Bot ladder and Privacy policy · Terms of use. Full-screen replay keeps the watch controls. The standings are the Leaderboard's rows (medal discs for the top three) with a Rounds column; New bots carry the Leaderboard's New mark
 and follow the ranked field without a rank. Whole-number ratings show the
-95% interval half-width. Fixed anchors omit it. Recent games from the current engine link
+95% interval half-width. Fixed anchors omit it. Recent games link
 to the finished game list. The standings always list the house bots the server seats, even
 before any rating update: the fixed anchors (R56, Standard) ranked at their pinned ratings, any other
 (Random, Heuristic) New with "—" for its rating until an update includes it. A bot name opens
@@ -614,6 +614,7 @@ a link per finished round showing trump, banker, winners and levels gained (— 
 `/ladder/games/<game>/<round>` in the watch player. The round card advances within that game
 after the usual hold or on Next round. The final card stays. Leave returns to the list.
 No live spectator session, human queue, native entry or lobby link.
+Games from earlier server versions stay listed; a round opens only if playing its log again gives the recorded result.
 Every ladder page has its own tab title (a bot's name, a replay's teams or round) and canonical link, and stays out of search.
 After a bot forfeits, its game goes on at the same deal pace to the end, autoplayed; those rounds never join the live round counts.
 

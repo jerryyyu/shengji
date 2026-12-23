@@ -3,7 +3,10 @@
 // table at rest animates nothing of the board's, and the Collection's
 // Boards. SHOTS=1 keeps a picture of each.
 //   node e2e/boards.mjs [device-regex]
-import { Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { BASE, DEVICES, Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
 import { HAND25, LONG_NAMES, base, fakeSocketScript, hand, plays, push } from "./fake.mjs";
 
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
@@ -622,8 +625,68 @@ async function seated(browser, device, board) {
   await page.context().close();
 }
 
+/** A touch window held upright that is too short for the upright tablet's table (phoneLayout.ts TABLET_UPRIGHT): the wide cross. */
+DEVICES["touch-820x850"] = { w: 820, h: 850, touch: true, kb: 400 };
+/** The boards' own styles as text: a dev server hands the file over, a build keeps it among its assets. */
+async function boardStyles() {
+  const direct = await fetch(`${BASE}src/boards/boards.css?direct`).catch(() => null);
+  if (direct?.ok && (direct.headers.get("content-type") ?? "").includes("css")) return direct.text();
+  const assets = path.join(path.dirname(fileURLToPath(import.meta.url)), "../dist/assets");
+  return fs.readdirSync(assets).filter((f) => f.endsWith(".css")).map((f) => fs.readFileSync(path.join(assets, f), "utf8")).filter((css) => css.includes(".board-host")).join("\n");
+}
+/** Classic Felt's mark as the page draws it: the painted one's box and its middle from the board's centre, how bright
+ *  its warm copy is, whether the plain mark a table with no board draws shows, and the tags' ground. */
+const markSeen = (page) => page.evaluate(() => {
+  const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 10) / 10); };
+  const [painted, warm] = [...document.querySelectorAll(".board-words")];
+  const plain = document.querySelector(".table-emblem");
+  const centre = document.querySelectorAll(".board-centre")[1]?.getBoundingClientRect();
+  const ground = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).backgroundColor.replace(/\s/g, "") : null; };
+  const at = painted ? box(painted) : null;
+  return { hosts: document.querySelectorAll(".board-host").length, at, off: at && centre ? [at[0] + at[2] / 2 - centre.left, at[1] + at[3] / 2 - centre.top].map(Math.round) : null,
+    warm: warm ? Number(getComputedStyle(warm.parentElement).opacity) : null, words: painted?.textContent ?? null,
+    plain: plain ? getComputedStyle(plain).display !== "none" && Number(getComputedStyle(plain).opacity) > 0 : false,
+    lead: ground(".trick-play .lead-tag"), declared: ground(".trick-play .declare-tag") };
+});
+const [SOLID, CLEAR] = ["rgba(8,20,14,0.78)", "rgba(255,255,255,0.14)"];
+/** Classic Felt's mark is its board's centre art: in one place and at one size from the deal to the play, on every
+ *  table, the layouts' edges among them; and a table with no lamp has none of it, the boards' styles loaded or not. */
+async function mark(browser) {
+  const dressed = (yes) => async (page) => {
+    await page.route("**/api/**", (r) => r.fulfill({ status: 404, json: { detail: "none" } }));
+    await page.route("**/api/auth/config", (r) => r.fulfill({ json: { google_client_id: "cid", collection: true, classic: yes } }));
+  };
+  const { deal, declare, theirs } = phases(TABLES_OF.bots);
+  const frames = [["deal", deal], ["declaring", { ...declare, current_declaration: { seat: 2, cards: ["H2", "H2"] } }], ["play", theirs]];
+  const css = await boardStyles();
+  for (const device of ["phone-land", "phone-land-se", "ipad11-land", "touch-820x850", "ipad-mini-port", "desktop", "desktop-1280x700"]) {
+    for (const lamp of [true, false]) {
+      const page = await open(browser, device, { ...OPTIONS, setup: dressed(lamp), fakeSocket: fakeSocketScript([deal]) });
+      await scenario(rep, `${device} Classic's mark, ${lamp ? "with the lamp" : "with no lamp"}`, page, async () => {
+        // with the lamp, the samples wait for the painted words: the board's art loads after the table
+        await until(page, (lit) => document.querySelector(".hand .card") && (lit ? document.querySelectorAll(".board-words").length === 2 : !document.querySelector(".board-host")), { arg: lamp });
+        if (lamp) await sleep(500);
+        // a table with no lamp, in a page that drew a board before: its styles stay
+        if (!lamp) await page.addStyleTag({ content: css });
+        const seen = {};
+        for (const [name, frame] of frames) { await push(page, frame); await sleep(700); seen[name] = await markSeen(page); }
+        const all = Object.values(seen);
+        const still = all.every((s) => JSON.stringify(s.at) === JSON.stringify(all[0].at));
+        const ok = lamp
+          ? all.every((s) => s.hosts === 1 && s.words === "升级" && s.warm === 0.7 && !s.plain && s.off[0] === 0 && s.off[1] === 0) && still
+            && seen.play.lead === SOLID && seen.declaring.declared === SOLID
+          : css.includes(".board-host") && all.every((s) => s.hosts === 0 && s.at === null) && seen.play.plain
+            && (seen.play.lead === CLEAR) === !/^phone/.test(device);
+        await rep.check(`${device} Classic's mark, ${lamp ? "with the lamp: painted at the board's centre, in one place and at one size from the deal to the play, lit as far as the lamp's one strength, its tags solid" : "with no lamp: none is painted, the plain mark and the tags are the table's own, the boards' styles loaded or not"}`, ok ? null : JSON.stringify(seen), page);
+      });
+      await page.context().close();
+    }
+  }
+}
+
 const browser = await launch();
 try {
+  if (!only || only.test("mark")) await mark(browser);
   for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of ALL) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
   for (const d of SEATED) for (const board of ALL) await seated(browser, d, board);
   for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);

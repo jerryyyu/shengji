@@ -52,7 +52,6 @@ function Frame({ board, k, h = FRAME.h, x = 0, y = 0, sparks = "", handle, onTap
   return (
     <div className="board-frame" {...props} style={framed}>
       <div className="felt" ref={felt}>
-        {board.drawn.kind === "undrawn" ? null : <div className="table-emblem" aria-hidden="true">升级</div>}
         {art ? <BoardArt art={art} u={1} sparks={sparks} handle={handle ?? null} boxOf={boxOf} onTapped={onTapped} /> : null}
         {children}
       </div>

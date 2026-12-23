@@ -62,6 +62,21 @@ describe("the koi's lap", () => {
   });
 });
 
+describe("the lotus", () => {
+  it.each(["pull", "light", "douse"])("turns as one flower as the willow is pulled (%s): both rings the same way, once about, resting as they began", (act) => {
+    const { rows } = art.widgets[1].acts[act];
+    const turns = ["outer", "inner"].map((id) => {
+      const r = rows[id];
+      if (typeof r === "function") throw new Error(`${id} turns the same way on every table`);
+      return r.map(([ms, how]) => [ms, Number(/-?[\d.]+/.exec(how ?? "")?.[0])]);
+    });
+    for (const ring of turns) expect([ring[0][1], ring[ring.length - 1][1]]).toEqual([0, -360]);
+    expect(turns[0].map(([ms]) => ms)).toEqual(turns[1].map(([ms]) => ms));
+    // the heart stays with the ring round it
+    for (const [n, [, deg]] of turns[0].entries()) expect(Math.abs(deg - turns[1][n][1])).toBeLessThan(10);
+  });
+});
+
 describe("the lilies", () => {
   let host: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;

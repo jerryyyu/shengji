@@ -864,8 +864,10 @@ keeps the table on screen.
     round the two at the top right, and may pass a prop but do not stop on one. Reduce Motion changes a widget's state
     with no motion.
   - **Classic Felt** is today's table, with the approved mock's two things: a lamp at the top edge, lit, that a tap turns
-    off and on, and by the upper right corner a deck that a tap shuffles and fans. Colours, cards and layout are as they
-    are without them. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    off and on, and by the upper right corner a deck that a tap shuffles and fans. Lit, the lamp lights the middle of
+    the table and the 升级 mark there glows warm; off, the middle is in shade and the mark is as faint as it was (Jerry
+    2026-12-23: "can we make light brighter or cause the middle shengji text to glow"; "Yes I love look 2"). Only the
+    tap moves it. Cards, pills and layout are as they are without them. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
   - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi

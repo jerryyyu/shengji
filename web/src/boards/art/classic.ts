@@ -1,36 +1,59 @@
 // Classic Felt's two things: a lamp over the table's edge, lit, and a deck
-// that shuffles. The table under them is as it is without them. Every player
+// that shuffles. The lamp lights the middle of the table and its mark; the
+// rest of the table is as it is without them. Every player
 // has this board, so nothing here moves unless it is tapped: neither answers
 // anything the game does.
 import { ball, drawn, radial } from "../drawing";
 import { fade, fadeOut, heldAt, move } from "../moves";
-import type { Act, BoardArt, Box, Part, Pose, Row, Widget } from "../types";
+import type { Act, BoardArt, Box, Live, Part, Pose, Row, Widget } from "../types";
 
 // the lamp
 
 const LAMP: Box = [0, 0, 40, 14];
 const shade = `<linearGradient id="sh" x2="0" y2="1"><stop stop-color="#3f8f63"/><stop offset="1" stop-color="#1f4a33"/></linearGradient><path d="M0 0H40V6Q40 12 32 12H8Q0 12 0 6Z" fill="url(#sh)"/><path d="M2 1.5H38" stroke="#fff" stroke-opacity=".16"/><ellipse cx="20" cy="11.2" rx="12" ry="1.4" fill="#0e2a1c"/>`
   + `<path d="M3 1.6Q3 9 9.5 10.6H15Q8.5 8.4 7.5 1.6Z" fill="#fff" fill-opacity=".13"/><path d="M37.4 1.6Q37.4 9 30.5 10.6H25.5Q32 8.4 33.4 1.6Z" fill="#000" fill-opacity=".18"/>`;
-const POOL = `${radial("pool", [[0, "#ffecc8", 0.14], [0.5, "#ffecc8", 0.06], [1, "#ffecc8", 0]])}<ellipse cx="20" cy="10" rx="150" ry="110" fill="url(#pool)"/>`;
+const WARM = "#ffe6b8";
+/** A soft ellipse over the middle of the table, `rx` by `ry` about a point `dy` under the mark, fading out from `stops`. */
+const over = (id: string, [rx, ry, dy]: readonly [number, number, number], color: string, stops: readonly (readonly [number, number])[]): Part => ({
+  id, at: "centre", ...drawn([-rx, dy - ry, 2 * rx, 2 * ry],
+    `${radial(id, stops.map(([at, a]) => [at, color, a] as const))}<rect x="${-rx}" y="${dy - ry}" width="${2 * rx}" height="${2 * ry}" fill="url(#${id})"/>`) });
+/** How bright the table is at the heart of the lamp's light. */
+const PEAK = 0.17;
+/** The light on the table, and the shade that takes its place with the lamp off. */
+const TABLE = over("light", [360, 200, -12], WARM, [[0, PEAK], [0.3, PEAK * 0.7], [0.62, PEAK * 0.26], [1, 0]]);
+const NIGHT = over("night", [420, 240, 0], "#04140c", [[0, 0.26], [0.55, 0.17], [1, 0]]);
+const HALO = `${radial("halo", [[0, "#fff0cf", 0.42], [0.4, WARM, 0.16], [1, WARM, 0]])}<ellipse cx="20" cy="12" rx="62" ry="50" fill="url(#halo)"/>`;
+const BULB = `${radial("bloom", [[0, "#fff4d8", 0.8], [1, WARM, 0]])}<ellipse cx="20" cy="12.4" rx="17" ry="4.6" fill="url(#bloom)"/><ellipse cx="20" cy="11.2" rx="12" ry="1.5" fill="#fff6de"/>`;
+/** The table's mark (boards.css) is told whether the lamp is lit, on the board's own element: it
+ *  goes with the board, and the mark fades as the light does. */
+const marks: Live = ({ part }) => {
+  const say = (lit: boolean) => part("shade")?.closest(".board-host")?.setAttribute("data-lamp", lit ? "lit" : "dark");
+  return { play: (act) => say(act === "on"), rest: (state) => say(state === "lit") };
+};
+/** The bulb catches: bright, a dip, then steady. */
+const catches: Row[] = [[0, null, 0], [70, null, 0.85], [150, null, 0.55], [400, null, 1]];
 const CORD = `${ball("bead", ["#d9b47a", "#a3824e", "#6a4f2a", "#4a361c"])}${Array.from({ length: 9 }, (_, n) => `<circle cx="30" cy="${13 + n * 3}" r=".9" fill="#8a6a3a"/>`).join("")}<circle cx="30" cy="41" r="3" fill="url(#bead)"/>`;
 const pull: Row[] = [[0, "translateY(0px)"], [100, "translateY(7px)"], [240, "translateY(-2px)"], [400, "translateY(0px)"]];
 const lamp: Widget = {
   slot: "E", names: { en: "Lamp", zh: "吊灯", hant: "吊燈" },
   parts: [
-    { id: "light", ...drawn([-130, -100, 300, 220], POOL) },
+    NIGHT,
+    TABLE,
+    { id: "halo", ...drawn([-42, -38, 124, 100], HALO) },
     { id: "shade", ...drawn(LAMP, shade) },
-    { id: "bulb", ...drawn(LAMP, `<ellipse cx="20" cy="11.2" rx="12" ry="1.4" fill="#ffecc8"/>`) },
+    { id: "bulb", ...drawn([0, 6, 40, 12], BULB) },
     { id: "cord", ...drawn([26, 11, 8, 34], CORD) },
   ],
   start: "lit",
   states: {
-    lit: { pose: {}, on: { tap: { act: "off", to: "dark" } } },
-    dark: { pose: { light: { opacity: 0 }, bulb: { opacity: 0 } }, on: { tap: { act: "on", to: "lit" } } },
+    lit: { pose: { night: { opacity: 0 } }, on: { tap: { act: "off", to: "dark" } } },
+    dark: { pose: { light: { opacity: 0 }, halo: { opacity: 0 }, bulb: { opacity: 0 } }, on: { tap: { act: "on", to: "lit" } } },
   },
   acts: {
-    on: { ms: 400, rows: { cord: pull, light: fade(0, 200), bulb: fade(0, 200) } },
-    off: { ms: 400, rows: { cord: pull, light: fadeOut(0, 200), bulb: fadeOut(0, 200) } },
+    on: { ms: 400, rows: { cord: pull, light: catches, halo: catches, bulb: catches, night: fadeOut(0, 400) } },
+    off: { ms: 400, rows: { cord: pull, light: fadeOut(60, 180), halo: fadeOut(60, 180), bulb: fadeOut(60, 180), night: fade(60, 240) } },
   },
+  live: marks,
   cooldown: 300,
 };
 

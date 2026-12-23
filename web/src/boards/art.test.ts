@@ -124,10 +124,10 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
       const { act } = hopping(up);
       expect([id, up >= 5 && up <= 8 && act.ms <= MAX_HOP_MS]).toEqual([id, true]);
       expect(Object.values(act.rows).flatMap((rows) => rowProblems(typeof rows === "function" ? rows(PLACE) : rows, act.ms))).toEqual([]);
-      // the snowman's is on the mat with the ground it stands on
-      expect([id, shadow !== undefined || id === "prop-snowman"]).toEqual([id, true]);
+      expect([id, shadow !== undefined]).toEqual([id, true]);
       const [slot, part] = over?.split("/") ?? [];
-      if (over) expect(flat(art.widgets.find((w) => w.slot === slot)?.parts ?? []).some((p) => p.id === part)).toBe(true);
+      // and knows what it lies on, so a table that stands the thing elsewhere takes it along
+      if (over) expect(flat(art.widgets.find((w) => w.slot === slot)?.parts ?? []).find((p) => p.id === part)?.on).toBe(id);
     }
   });
 

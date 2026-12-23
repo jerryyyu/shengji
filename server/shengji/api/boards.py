@@ -125,6 +125,15 @@ def sounds_for(user_id: int | None) -> bool:
     return "all" in listed or (user_id is not None and str(user_id) in listed)
 
 
+def guest_fields(user_agent: str | None, *, store: bool, held: bool) -> dict[str, object]:
+    """What ``/api/auth/config`` says is offered to someone signed out: that the
+    ``store`` is on, and, where the boards are shown to everyone or in the app
+    asking, the boards and those not on sale yet, while ``held``."""
+    shown = boards_enabled() or app_covered(user_agent)
+    return {**({"store": True} if store else {}), **({"boards": True} if shown else {}),
+            **({"boards_soon": list(HELD)} if shown and held else {})}
+
+
 def features(user_id: int | None, *, shown: bool) -> dict[str, bool]:
     """What ``/api/me`` says is on for ``user_id``, who is ``shown`` the boards or not."""
     return {**({"boards": True} if shown else {}), **({"sounds": True} if sounds_for(user_id) else {})}

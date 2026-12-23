@@ -12,7 +12,7 @@ vi.mock("../ws", () => ({ conn: { send: () => {}, reconnect: () => {} } }));
 
 const user = (over: Partial<AuthUser> = {}): AuthUser => ({ name: "Ann", email: "a@x", picture: null, display_name: null, name_shown: "Ann",
   look: "fox/silver", board: "classic", products: [], features: { collection: true, boards: true }, ...over });
-const shop = { shown: false, prices: {} } as unknown as ShopState;
+const shop: ShopState = { shown: false, prices: {}, settled: true, restore: false, inApp: false };
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {

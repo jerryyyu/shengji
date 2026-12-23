@@ -176,6 +176,7 @@
 .coll-tick path { fill: none; stroke: #14171e; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .coll-use-row { display: flex; margin: 12px 0 0; }
 .coll-use { flex: 1; }
+a.coll-use { text-align: center; text-decoration: none; }
 .coll-use.done:disabled { opacity: 1; }
 .coll-mode-line { min-height: 1.4em; margin: 8px 0 0; color: var(--text-dim, #9aa3b2); font-size: var(--fs-13, 13px); text-align: center; }
 

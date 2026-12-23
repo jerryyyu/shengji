@@ -68,9 +68,10 @@ const PETAL_AT = EIGHT.map((n) => [Math.sin((Math.PI / 4) * n), -Math.cos((Math.
 const GILT = [["tl", 0.5, 1, [1, 1]], ["tr", 0.5, 1, [-1, 1]], ["br", 0.28, 0.45, [-1, -1]], ["bl", 0.28, 0.45, [1, -1]]] as const;
 const gilding = GILT.map(([at, dim, , flip]) => ({ at, opacity: dim, src: cornerSrc, flip, box: [flip[0] > 0 ? 0 : -60, flip[1] > 0 ? 0 : -60, 60, 60] as const }));
 const LIT_GILT = GILT.map(([at]) => `gilt-${at}`);
-/** The lattice of light, in the zone's px. A phone's lies all across the table, with gaps where the names and Last trick
- *  stand there and dimmer about the plays; a larger table's keeps inside the zone, between the seats. */
+/** The lattice of light, in the zone's px: wider than the zone, with gaps where the seats' names stand through the deal and in
+ *  play, and dimmer about the plays. A larger table's names are cards, taller and further in, so its gaps are its own. */
 const SHINE: Box = [-163, -44, 844, 300];
+const SHINE_LARGE: Box = [-85, 0, 690, 218];
 
 const isShade = (shape: string) => shape.includes(`fill="#45090f" fill-opacity=".55"`);
 const orange = ([x, y]: readonly number[], r: number, body: string) =>
@@ -128,7 +129,7 @@ const cords = [-10, 66].map((x) => `<path d="M${x} ${EDGE - 4}V-2" stroke="#3a20
 const on = (id: string, src: string, box: Box): Part => ({ id, at: "centre", box, src });
 const centreLights: Part[] = [
   // the window's light lies over the tray and under what stands in it
-  { id: "shine", at: "zone", box: SHINE, src: shineSrc, large: { box: [0, 0, 518, 218], src: shineLargeSrc } },
+  { id: "shine", at: "zone", box: SHINE, src: shineSrc, large: { box: SHINE_LARGE, src: shineLargeSrc } },
   ...gilding.map(({ at, box, src, flip }): Part => ({ id: `gilt-${at}`, at, box, src, flip })),
   { id: "rim", at: "centre", ...drawn(round(106), `${radial("rim", [[0, "#ffc878", 0], [0.815, "#ffc878", 0], [0.905, "#ffc878", 0.22], [1, "#ffc878", 0]])}<circle r="106" fill="url(#rim)"/>`) },
   on("floor", discLitSrc, round(98)),

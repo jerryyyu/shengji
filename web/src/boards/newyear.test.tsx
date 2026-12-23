@@ -75,15 +75,15 @@ it("the lattice lies as faint as its one number says before the lanterns, comes 
   expect([light, douse].map(({ rows }) => { const r = rows["shine"]; return typeof r === "function" ? [] : [r[0][2], r[r.length - 1][2]]; })).toEqual([[LIGHT_AT_REST, 1], [1, LIGHT_AT_REST]]);
 });
 
-it("a phone's table has the lattice across all of it, a larger one's its own inside the centre art zone, and only the one shown is loaded", () => {
+it("a phone's table has its own lattice and a larger one its own, as tall as the centre art zone, and only the one shown is loaded", () => {
   const sources = () => [...host.querySelectorAll("img")].map((i) => i.getAttribute("src"));
   const { src, large } = LANTERNS.parts.find((p) => p.id === "shine")!;
   draw();
   expect([sources().includes(src!), sources().includes(large!.src)]).toEqual([true, false]);
   draw(1.6);
   expect([sources().includes(src!), sources().includes(large!.src)]).toEqual([false, true]);
-  expect(large!.box).toEqual([0, 0, ZONE.w, ZONE.up + ZONE.down]);
-  expect(shine().style.cssText).toMatch(/left: 0%; top: 0%; width: 100%; height: 100%/);
+  const [x, , w] = large!.box;
+  expect([shine().style.left, shine().style.top, shine().style.width, shine().style.height]).toEqual([`${(100 * x) / ZONE.w}%`, "0%", `${(100 * w) / ZONE.w}%`, "100%"]);
 });
 
 it("the silk is laid by the board itself, and a board with nothing by the zone gets no layer for it", () => {

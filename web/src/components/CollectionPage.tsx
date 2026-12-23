@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "../auth";
 import { appStoreUrl } from "../appStore";
 import { COMPANIONS, COMPANION_KINDS, COMPANION_PRODUCTS, FREE_KINDS, isKind, lookCatalogue, lookId, parseLook, yoursOrder } from "../companion/look";
@@ -8,6 +8,7 @@ import { ownLook } from "../companion/own";
 import { lookAccount, markLooksSeen, markSeen, newLooks } from "../companion/seen";
 import { equip, intend, refreshAccount } from "../companion/writes";
 import { boardsShown } from "../boards/own";
+import { optional } from "../optional";
 import { Segmented } from "../home/HomeShell";
 import LargeTitlePage from "../home/LargeTitlePage";
 import { WIDE, settleCollectionItem, useCollectionItem } from "../home/route";
@@ -26,7 +27,7 @@ import { materialOf } from "../companion/flair";
 import "../companion/collection.css";
 
 // loaded only by a viewer shown the boards who opens them
-const BoardsSection = lazy(() => import("./BoardsSection"));
+const BoardsSection = optional(() => import("./BoardsSection"));
 
 /** How long a smooth scroll back to the stage may take before it is finished at once. */
 const SCROLL_UP_MS = 700;

@@ -1,4 +1,4 @@
-import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
@@ -46,12 +46,8 @@ import { useCollection } from "../companion/feature";
 import TableCompanions from "../companion/TableCompanions";
 import { boardProps } from "../boards/tokens";
 import { useBoard, useDressed } from "../boards/use";
+import { TableBoard, XrayPanel } from "./tableParts";
 import type { SharedMoves } from "../companion/TableCompanions";
-
-// the debug overlay loads on its first open, so a player's page never carries it
-const XrayPanel = lazy(() => import("./XrayPanel"));
-// a board's art and widgets load only at a table drawn on one
-const TableBoard = lazy(() => import("../boards/TableBoard"));
 
 /** The declare window's full length, for the countdown ring (server.py DECLARE_GRACE). */
 const DECLARE_WINDOW_SECS = 5;

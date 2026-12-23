@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { GameState, HandCard, LastTrick, RoundResult } from "../protocol";
 import { buildReplay } from "../replay/reducer";
 import type { Replay, RoundEndRecord } from "../replay/reducer";
@@ -29,10 +29,10 @@ import type { WatchBy } from "../telemetry";
 import TableCompanions, { CHEER_POINTS } from "../companion/TableCompanions";
 import { boardProps } from "../boards/tokens";
 import { useBoard, useDressed } from "../boards/use";
+import { TableBoard } from "../components/tableParts";
 import { PopLayer, usePopLayer } from "../popLayer";
 import "./watch.css";
 
-const TableBoard = lazy(() => import("../boards/TableBoard"));
 
 /** How often a caught-up watcher asks whether the round in play finished. */
 export const FOLLOW_MS = 15000;

@@ -169,7 +169,9 @@
   gap: 14px;
   margin: 14px 0 0;
 }
-.coll-profile { display: flex; }
+.coll-profile { display: flex; min-height: 60px; }
+/* with no picture the line stands midway between the chips and the button, which stay where they are */
+.coll-profile:empty + .coll-status { translate: 0 -37px; }
 .coll-profile-picture { display: grid; place-items: center; height: 60px; }
 .char-swatches .coll-swatch { width: 60px; height: 60px; }
 /* the tick on what is in use */

@@ -120,6 +120,7 @@ export default function BoardsSection({ user, shop, start, onPick }: {
   const stage = useRef<StageHandle>(null);
   const [arrived, setArrived] = useState<string | null>(null);
   const board = picked ?? inUse;
+  const ring = ringOf(board.id);
   const account = useAuth();
   const shelf = shelves(inUse, user, shop, (user ?? account).boards_soon);
 
@@ -149,7 +150,7 @@ export default function BoardsSection({ user, shop, start, onPick }: {
         <BoardStage key={board.id} board={board} view={view} ref={stage} />
       </div>
       <BoardPieces board={board} stage={stage} />
-      <ProfileCircle look={ownLook(user)} ring={ringOf(board.id)} />
+      <ProfileCircle look={ring ? ownLook(user) : null} ring={ring} />
       <BoardFoot key={board.id} board={board} shelf={shelf} user={user} shop={shop} inUse={board === inUse}
                  onOwned={() => setArrived(board.id)} onUsed={() => setPicked(null)} />
       {row(t("home.yours"), "coll-yours", shelf.yours)}

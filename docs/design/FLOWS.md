@@ -838,7 +838,9 @@ keeps the table on screen.
       on it does, in the view you are in, on a board not owned or coming too. The small props have none.
     - Where a companion has its colours, a table has your own picture in the ring it comes with (Jerry 2026-12-23: "Profile
       preview should just follow what we do for companion"), a colour's size, in both views, with no words and nothing to
-      tap. Classic Felt has no ring, so the picture is plain, as it is where a ring does not load.
+      tap. Where a ring does not load the picture is plain. Classic Felt has no ring, so it has no picture (Jerry 2026-12-23:
+      "should we hide the profile picture preview in collection? because theres no ring"): its name stands midway in the
+      space, and the chips, the button and the tiles stay where they are.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Coming soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its

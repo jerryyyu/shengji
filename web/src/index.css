@@ -66,6 +66,9 @@ textarea:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 3px;
 }
+/* after a tap focus may still be moved to a button (a menu's first row, the
+   one a sheet gives it back to): it shows once a key is pressed */
+:root[data-input="pointer"] button:focus-visible { outline: none; }
 
 /* ---------- shared chrome ---------- */
 

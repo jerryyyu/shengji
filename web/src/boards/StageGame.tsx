@@ -1,11 +1,15 @@
 // The game drawn over a board on the Collection's stage: a trick just led,
 // the header, the seats and your hand, as a phone's table has them, so a board
-// is seen as it is played on. A picture: nothing in it moves, is read out or
+// is seen as it is played on. You are your own companion, or a guest's Bun,
+// and a player who turned companions off sees none. A picture: nothing in it moves, is read out or
 // takes a tap, which goes through it to the board.
 import type { ReactNode } from "react";
+import { useAuth } from "../auth";
 import { Companion, Portrait } from "../companion/Companion";
-import { COMPANIONS } from "../companion/look";
-import type { CompanionKind } from "../companion/look";
+import { COMPANIONS, lookId, parseLook } from "../companion/look";
+import type { CompanionKind, Look } from "../companion/look";
+import { shownAtTable, useCompanionMode } from "../companion/mode";
+import { ownLook } from "../companion/own";
 import Card from "../components/Card";
 import { useT } from "../i18n";
 import type { VarStyle } from "./tokens";
@@ -18,7 +22,10 @@ const SEATS = [
   { name: "Ana", kind: "fox", team: 1, card: [55, 129], figure: [66, 166], banker: true },
   { name: "Leo", kind: "dragon", team: 1, card: [689, 129], figure: [743, 166] },
 ] as const satisfies readonly { name: string; kind: CompanionKind; team: 0 | 1; card: At; figure: At; banker?: true }[];
-const YOU = { kind: "bun", figure: [50, 226] } as const;
+const YOU: At = [50, 226];
+/** Your companion where you have no account, and the seat's whose own is yours. */
+const SPARE: CompanionKind = "bun";
+const plain = (kind: CompanionKind): Look => ({ kind, colour: COMPANIONS[kind][0] });
 const FIGURE = 44;
 const TRICK: At = [60, 24];
 
@@ -28,13 +35,18 @@ function Cards({ codes, size: [width, lap], at, tag }: { codes: readonly string[
   const style: VarStyle = { ...placed(at), "--cw": `${width}px`, "--lap": `${-lap}px` };
   return <div className="stage-cards" style={style}>{codes.map((c, n) => <Card key={`${c}${n}`} code={c} />)}{tag}</div>;
 }
-function Figure({ kind, at, children }: { kind: CompanionKind; at: At; children?: ReactNode }) {
-  return <span className="stage-figure" style={placed(at)}><Companion kind={kind} colour={COMPANIONS[kind][0]} size={FIGURE} still idle="rest" />{children}</span>;
+function Figure({ look, at, children }: { look: Look; at: At; children?: ReactNode }) {
+  return <span className="stage-figure" style={placed(at)}><Companion {...look} size={FIGURE} still idle="rest" />{children}</span>;
 }
 
 /** A trick just led by you or, close up, won by your side. */
 export function StageGame({ close }: { close: boolean }) {
   const t = useT();
+  const { status, user } = useAuth();
+  const account = status === "in" ? user : null;
+  const mine = account ? parseLook(ownLook(account)) : plain(SPARE);
+  const seats = SEATS.map((s) => ({ ...s, look: plain(s.kind === mine.kind ? SPARE : s.kind) }));
+  const figures = shownAtTable(useCompanionMode(account));
   return (
     <div className="stage-game" aria-hidden="true">
       <div className="stage-pill stage-hud" style={placed([55, 6])}>
@@ -44,13 +56,13 @@ export function StageGame({ close }: { close: boolean }) {
       <div className="stage-pill stage-last" style={placed([55, 44])}>{t("table.lastTrick")}</div>
       <div className="stage-pill stage-round" style={placed([709, 6])}><svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 5.5h16v10H10l-4 3.5v-3.5H4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg></div>
       <div className="stage-pill stage-round" style={placed([757, 6])}>⋯</div>
-      {SEATS.map((s) => (
+      {seats.map((s) => (
         <div key={s.name} className={`stage-pill stage-seat${"banker" in s ? " on" : ""}`} style={placed(s.card)}>
-          {"banker" in s ? <b className="banker-crown">♛</b> : <i className={`seat-dot t${s.team}`} />}<Portrait look={`${s.kind}/${COMPANIONS[s.kind][0]}`} size={22} />{s.name}
+          {"banker" in s ? <b className="banker-crown">♛</b> : <i className={`seat-dot t${s.team}`} />}<Portrait look={lookId(s.look)} size={22} />{s.name}
         </div>
       ))}
-      {SEATS.map((s) => <Figure key={s.name} kind={s.kind} at={s.figure} />)}
-      <Figure kind={YOU.kind} at={YOU.figure}><span className="stage-you">{t("common.you")}</span></Figure>
+      {figures ? seats.map((s) => <Figure key={s.name} look={s.look} at={s.figure} />) : null}
+      {figures ? <Figure look={mine} at={YOU}><span className="stage-you">{t("common.you")}</span></Figure> : null}
       {close ? <Cards codes={["H9", "H9"]} size={TRICK} at={[585, 108]} />
         : <Cards codes={["SQ", "SQ"]} size={TRICK} at={[374, 168]} tag={<span className="lead-tag">{t("table.leadTag")}</span>} />}
       <Cards codes={HAND} size={[65, 23]} at={[158, 294]} />

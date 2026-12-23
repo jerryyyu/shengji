@@ -1,7 +1,7 @@
-// The ring a player's board puts round their picture at the table, drawn on
+// The ring a player's board puts round their picture, drawn on
 // a 40 x 40 square about a picture 22 across, with the origin at its middle.
-// It plays once as its player sits down and once for each round their team
-// wins (rings.css), and rests as drawn; loaded once somebody has one.
+// At a table it plays once as its player sits down and once for each round
+// their team wins (rings.css), and it rests as drawn; loaded once somebody has one.
 import type { CSSProperties, ReactNode } from "react";
 import "./rings.css";
 
@@ -147,7 +147,7 @@ const KOI = (
 const RINGS: ReadonlyMap<string, ReactNode> = new Map([["parlour", WINTER], ["newyear", NEWYEAR], ["market", MARKET], ["koi", KOI]]);
 
 /** The ring of `board` round a picture `size` px across, playing `act` as it is drawn. */
-export function RingArt({ board, size, act }: { board: string; size: number; act: "sit" | "win" }) {
+export function RingArt({ board, size, act }: { board: string; size: number; act: "sit" | "win" | "rest" }) {
   const art = RINGS.get(board);
   const side = (size * 40) / 22;
   return art === undefined ? null : (

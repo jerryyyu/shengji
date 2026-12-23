@@ -94,6 +94,6 @@
   .cmp-sleep .cmp-z { opacity: 1; }
 }
 
-/* the portrait takes an avatar's place: a disc, no ring (the ring is the move clock) */
+/* the portrait takes an avatar's place: a disc */
 .portrait { display: block; flex: none; border-radius: 50%; }
 .portrait-bot { background: #2a303c; color: #8a929f; box-shadow: none; }

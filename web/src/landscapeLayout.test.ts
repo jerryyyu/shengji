@@ -660,6 +660,32 @@ describe("phone controls", () => {
     expect(rule(block, ".phase-play.showing-last .you-row").visibility).toBe("hidden");
   });
 
+  it("keeps the deal's deck and count up whoever declares: in the middle, and aside for the two slots that take it", () => {
+    expect(block).not.toMatch(/:has\(\.declaration\)[^{]*\.deal-deck/);
+    const deck = rule(block, ".deal-deck");
+    const count = rule(block, ".deal-deck-count");
+    const aside = rule(block, ".trick-area:has(.declaration:is(.pos-top, .pos-bottom)) .deal-deck").translate;
+    expect([deck.left, deck.top, deck.translate]).toEqual(["50%", "50%", "-50% calc(-50% + var(--side-dy))"]);
+    expect([count.position, rule(block, ".deal-deck-stack").height]).toEqual(["absolute", "var(--trick-ch)"]);
+    const [, dx, dy] = /^calc\(-50% - (.*)\) calc\(-50% - (.*)\)$/.exec(aside)!;
+    for (const [name, vp] of FRAMES) {
+      const L = (expr: string) => evalLength(expr, vp, tokens);
+      const g = geometry(vp, tokens, "setup");
+      const half = Math.max(L("var(--trick-cw)") / 2 + 3, px(count["min-width"]) / 2);
+      const tall = L("var(--trick-ch)") / 2;
+      const boxAt = (x: number, y: number): Rect => ({ x0: x - half, x1: x + half, y0: y - tall, y1: y + tall + 3 });
+      const middle = boxAt(g.cx, g.cy + g.sideDy);
+      const stepped = boxAt(g.cx - L(dx.replace("+", "-")), g.cy - L(dy));
+      for (const [pos, at] of [["left", middle], ["right", middle], ["top", stepped], ["bottom", stepped]] as const) {
+        expect(gap(at, g.cards[pos]), `${name} ${pos} pair`).toBeGreaterThanOrEqual(4);
+        // over the tag line, so a name of any length clears it
+        expect(at.y1, `${name} ${pos} tag`).toBeLessThanOrEqual(g.tags[pos].y0);
+        expect(at.y0).toBeGreaterThanOrEqual(g.header);
+        expect(at.y1).toBeLessThanOrEqual(g.row.y0);
+      }
+    }
+  });
+
   it("puts felt text on the dark pill", () => {
     for (const sel of [".lead-tag", ".declare-tag", ".deal-deck-count"]) {
       expect(rule(block, sel).background).toMatch(/^rgba\(var\(--felt-ink-rgb\), 0\.7\d\)$/);

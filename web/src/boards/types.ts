@@ -54,29 +54,28 @@ export interface Still {
   box: Box;
   src: string;
   opacity?: number;
-  /** Only for one in a window: what a tap on it does. */
-  poke?: Poke;
+  hop?: Hop;
 }
 
-/** One short move of a window's prop, where it stands, when it is tapped. A
- *  widget or a companion under the same finger is answered first. */
-export interface Poke {
-  /** Spoken in the Collection; never drawn. */
-  names: Names;
-  /** The area a tap may land in, about the window's middle. */
-  hit: readonly [number, number];
-  /** The point the picture turns and scales about, in its box's own frame; its middle by default. */
-  origin?: readonly [number, number];
-  /** Drawn over the picture and moving with it. */
-  parts?: readonly Part[];
-  /** How the parts rest. */
-  pose?: Pose;
-  /** Its rows name `prop`, the whole picture, or one of `parts`. */
-  act: Omit<Act, "rows"> & { rows: Readonly<Record<string, readonly Row[]>> };
+/** One act where a thing stands, as the runner plays it. */
+export interface Poke { act: Act; pose?: Pose }
+
+export type PropId = WindowId | `prop-${string}`;
+/** A small still thing that hops when it is tapped (`props.ts`), once, in place. */
+export interface Hop {
+  id: PropId;
+  /** Where it stands, measured as its drawing is: it squashes about this. */
+  foot: readonly [number, number];
+  /** How high, in px: the heavier the less. */
+  up: number;
+  /** Its shadow, a picture of the same box, which stays on the table. */
+  shadow?: string;
+  /** What else goes up with it, as `slot/part`; one in a window takes all that widgets draw there. */
+  over?: string;
 }
 
-/** A spot on a board that takes a tap: a widget's slot, or a window with a prop to poke. */
-export type TapId = SlotId | WindowId;
+/** A spot on a board that takes a tap: a widget's slot, or a thing that hops. */
+export type TapId = SlotId | PropId;
 
 /** Where a widget sits: the top edge, the upper right corner, the floor at
  *  the right, the left wall (`slots.ts` holds their places). */
@@ -186,9 +185,8 @@ export interface Widget {
   names: Names;
   /** Its state in the picture on its board's tile, where that is not its first. */
   hero?: string;
-  /** What else it sets going: the centre art, or the props standing round it.
-   *  In the Collection, where no game is under the finger, a tap there plays it. */
-  plays?: readonly ("centre" | "props")[];
+  /** What else it sets going: a tap on the centre art plays it. */
+  plays?: readonly ["centre"];
   still?: string;
   parts: readonly Part[];
   /** The state at a new table. */
@@ -220,12 +218,14 @@ export type Live = (host: { part: (id: string) => HTMLElement | null; place: () 
 
 export type FixtureId = `fixture-${string}`;
 /** A small thing on the board with a state of its own that widgets change, as
- *  they play: a lily pad whose flower is open or closed. It takes no tap. It
+ *  they play: a lily pad whose flower is open or closed. A tap on it only
+ *  makes it hop. It
  *  answers being set off; one that comes mid-act waits, one at most. */
 export interface Fixture extends Pick<Widget, "start" | "states" | "acts"> {
   id: FixtureId;
   /** What its parts' boxes are measured from. */
   at: "centre" | "tl" | "tr" | "bl" | "br";
+  hop?: Hop;
   parts: readonly Part[];
 }
 

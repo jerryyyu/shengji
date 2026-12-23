@@ -28,13 +28,7 @@ const art: BoardArt = {
     { at: "tl", box: MARK, src: svg(MARK, `<path d="M6 44V6H44" fill="none" stroke="#ba5a39"/>`) },
     { at: "window-tl", box: PROP, src: prop }, { at: "window-tr", box: PROP, src: prop },
     { at: "window-bl", box: PROP, src: prop },
-    { at: "window-br", box: PROP, src: prop, poke: {
-      names: { en: "Tree", zh: "树", hant: "樹" }, hit: [48, 48], origin: [0, 22],
-      parts: [{ id: "snow", box: [-6, -20, 12, 8], src: svg([-6, -20, 12, 8], `<circle cy="-16" r="3" fill="#fff"/>`) }], pose: { snow: { opacity: 0 } },
-      act: { ms: 700, still: { ms: 600, pose: { prop: { transform: "rotate(6deg)" }, snow: { opacity: 0 } } }, rows: {
-        prop: [[0, "rotate(0deg)"], [200, "rotate(6deg)"], [450, "rotate(-4deg)"], [700, "rotate(0deg)"]],
-        snow: [[0, "translateY(0px)", 1], [700, "translateY(24px)", 0]] } },
-    } },
+    { at: "window-br", box: PROP, src: prop, hop: { id: "window-br", foot: [0, 22], up: 6, shadow: prop } },
   ],
   widgets: [{
     slot: "R", names: { en: "Lamp", zh: "灯", hant: "燈" },

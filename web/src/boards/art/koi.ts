@@ -5,7 +5,7 @@
 // and the willow all four in a wave. What the willow opens lights from
 // within, and the lotus with it; what the koi open does not.
 // The centre is drawn about the middle of the trick cross, (0, 0).
-import { drawn, radial, radialAt, round } from "../drawing";
+import { apart, drawn, radial, radialAt, round } from "../drawing";
 import { fade, fadeOut, heldAt, move, scale, turn } from "../moves";
 import { INNER, LILY_ART, OUTER, SHADE } from "./lotus";
 import type { Act, BoardArt, Box, Fixture, FixtureId, Part, Place, Pose, Row, Spark, Step, Widget } from "../types";
@@ -73,10 +73,12 @@ function lily(id: FixtureId, at: Fixture["at"], { x, y, r, pad, art }: { x: numb
   const { at: [fx, fy], shadow, petals } = LILY_ART[art];
   const flower = (body: string) => drawn(about(15, 15), framed(body, x - fx, y - fy));
   const pose = (turned: string, light: number) => ({ rings: { opacity: 0 }, flower: { transform: turned }, light: { opacity: light } });
+  const [shade, leaf] = apart(pad, (shape) => shape.includes("#083a58"));
   return {
     id, at, start: "closed",
+    hop: { id: `prop-${art}`, foot: [x, y + r], up: 6, shadow: drawn(about(r + 8, r + 8), shade).src },
     parts: [
-      { id: "pad", origin: middle, ...drawn(about(r + 8, r + 8), pad), parts: [{ id: "flower", origin: middle, ...flower(shadow + petals), parts: [{ id: "light", origin: middle, ...flower(relit(petals, CREAM)) }] }] },
+      { id: "pad", origin: middle, ...drawn(about(r + 8, r + 8), leaf), parts: [{ id: "flower", origin: middle, ...flower(shadow + petals), parts: [{ id: "light", origin: middle, ...flower(relit(petals, CREAM)) }] }] },
       { id: "rings", origin: middle, ...drawn(about(r + 8, r + 6), placed(`<g fill="none" stroke="#4998a7"><ellipse rx="${r + 6}" ry="${r + 2}" stroke-width="1.6"/><ellipse rx="${r - 4}" ry="${r - 7}"/></g>`)) },
     ],
     states: {
@@ -297,7 +299,7 @@ const aLap: Step = { act: "lap", to: "home", sparks: [
   ...LILIES.map(({ id }): Spark => ({ to: id, at: (middle, place) => Math.max(0, passes(middle, place) - TOUCH) })),
 ] };
 const koi: Widget = {
-  slot: "R", names: { en: "Koi", zh: "锦鲤", hant: "錦鯉" }, plays: ["props"],
+  slot: "R", names: { en: "Koi", zh: "锦鲤", hant: "錦鯉" },
   parts: [
     { id: "pool", ...drawn([-20, -12, 92, 78], `${radial("pool", [[0, "#0b302c", 0.55], [0.7, "#0b302c", 0.4], [1, "#0b302c", 0]])}<ellipse cx="26" cy="27" rx="46" ry="39" fill="url(#pool)"/>`) },
     ...WAKE.map((_, n): Part => ({ id: `wake${n}`, ...drawn([4, 10, 32, 20], `<g fill="none" stroke="#e9efe6"><ellipse cx="20" cy="20" rx="13" ry="8" stroke-opacity=".8" stroke-width="1.2"/><ellipse cx="20" cy="20" rx="7" ry="4.2" stroke-opacity=".5"/></g>`) })),

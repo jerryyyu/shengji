@@ -263,6 +263,22 @@ describe("a tap on the felt", () => {
     RECTS.splice(-3);
   });
 
+  it("a tap at the foot of a small thing mid-hop is still its own, and starts no second hop", async () => {
+    await act(async () => { root.render(<div className="table-screen"><div className="felt"><TableBoard board={standInBoard} state={game()} /></div></div>); });
+    await vi.waitFor(() => expect(host.querySelector('[data-hop="window-br"]')).not.toBeNull());
+    // what moves takes whatever is inside it along, 6 px up
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.matches(".felt")) return rect(0, 0, 844, 390);
+      return this.closest('[data-at="window-br"]') ? rect(526, this.closest("[data-moving]") ? 210 : 216, 48, 48) : rect(0, 0, 0, 0);
+    });
+    let hops = 0;
+    for (const el of host.querySelectorAll<HTMLElement>(".board *")) {
+      el.animate = (() => { hops++; el.toggleAttribute("data-moving", true); return { cancel: () => {} }; }) as unknown as typeof el.animate;
+    }
+    expect([taken(".felt", 550, 261), hops]).toEqual([true, 2]);
+    expect([taken(".felt", 550, 261), hops]).toEqual([true, 2]);
+  });
+
   it.each([["your turn", { turn: 0 }], ["the deal", { phase: "deal", turn: null }], ["your bury", { phase: "bury", banker: 0 }]])("is the board's on %s", async (_, over) => {
     await draw(game(over));
     expect(taken(".felt", 741, 86)).toBe(true);

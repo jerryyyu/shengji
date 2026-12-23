@@ -25,7 +25,7 @@ const plugin = {
   purchase: vi.fn(), finish: vi.fn(async () => ({ finished: true })),
   storefront: async () => ({ countryCode: "USA" }), pending: async () => ({ transactions: [] }),
   addListener: async () => ({ remove: () => {} }),
-  restore: vi.fn(async (): Promise<{ transactions: SignedTransaction[] }> => ({
+  restore: vi.fn(async (): Promise<unknown> => ({
     transactions: found.map((_, i) => ({ jws: String(i), productId: PRODUCTS[i], transactionId: String(i) })) })),
 };
 let host: HTMLDivElement;
@@ -38,6 +38,7 @@ const restore = async () => {
 };
 
 beforeEach(async () => {
+  plugin.finish.mockClear();
   let owned = user;
   vi.stubGlobal("Capacitor", {
     isNativePlatform: () => true, isPluginAvailable: (n: string) => n === "ShengjiStore", registerPlugin: () => plugin });
@@ -85,6 +86,20 @@ it.each([["zh-Hans", "购买已恢复。", "没有可恢复的购买。"], ["zh-
   found = [];
   await restore();
   expect(line()).toBe(none);
+});
+
+it.each<[string, unknown, string[]]>([
+  ["no list", {}, []],
+  ["no answer", undefined, []],
+  ["a list that is not one", { transactions: "none" }, []],
+  ["one purchase, and one with no signature", { transactions: [{ jws: "0", productId: PRODUCTS[0], transactionId: "0" }, { productId: PRODUCTS[1], transactionId: "1" }] }, ["0"]],
+  ["one that cannot be read, then another account's", { transactions: [null, { jws: "1", productId: PRODUCTS[1], transactionId: "1" }] }, ["1"]],
+])("the App Store answering with %s is a failure, and what can be read is still handed over", async (_what, answer, settled) => {
+  found = ["granted", HELD_BY];
+  plugin.restore.mockResolvedValueOnce(answer);
+  await restore();
+  expect(line()).toBe("Couldn't restore purchases.");
+  expect(plugin.finish.mock.calls).toEqual(settled.map((transactionId) => [{ transactionId }]));
 });
 
 it("the App Store refusing the restore says it failed", async () => {

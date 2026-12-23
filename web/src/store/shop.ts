@@ -269,12 +269,13 @@ export async function buy(product: string): Promise<BuyOutcome> {
 /** Restore purchases: everything the Apple account owns, verified again.
  *  A permanent refusal is settled (acknowledged) and a refusal that may pass
  *  later keeps its transaction. Once every transaction has been tried, it
- *  rejects with the first refusal that may pass later; else with another
+ *  rejects with the first refusal that may pass later; else when the App
+ *  Store's list could not all be read; else with another
  *  account's hold of any of them, though others were restored; else resolves
  *  with what to say: restored when any was, or that nothing was found; else
  *  rejects with the refusal, a refund before any other. */
 export async function restorePurchases(): Promise<MessageKey> {
-  const list = await storeRestore();
+  const { list, whole } = await storeRestore();
   let retry: unknown = null;
   let restored = false;
   const refused: unknown[] = [];
@@ -287,6 +288,7 @@ export async function restorePurchases(): Promise<MessageKey> {
       });
   }
   if (retry !== null) throw retry;
+  if (!whole) throw new Error("restore list unread");
   const kind = (reason: string) => refused.find((e) => (e as { reason?: string }).reason === reason);
   const held = kind("held_by_other");
   if (held) throw held;

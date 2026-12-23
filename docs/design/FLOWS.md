@@ -803,7 +803,7 @@ keeps the table on screen.
   to the account that pays; success is the character's cheer and the success haptic, nothing written, and Use
   takes Buy's place. Waiting for approval (Ask to Buy) and a refused purchase use the stage's one status line, a
   restore the grid's. Restore always answers there (Jerry 2026-12-23, "I didn't get anything - is that expected"): Couldn't
-  restore purchases when any may pass later; else, when another account holds any, where to use them, though others were
+  restore purchases when any may pass later or Apple's list could not all be read; else, when another account holds any, where to use them, though others were
   restored; else Purchases restored, or No purchases to restore. The answer goes when the session changes. A transaction the server has not settled stays with the App Store and is delivered
   again when the Collection opens or the account signs in.
 - **Table boards** (Jerry 2026-12-22: "im good to build them after your changes"; behind the `BOARDS_ACCESS` secret, off,

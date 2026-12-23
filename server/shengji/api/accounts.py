@@ -2928,6 +2928,7 @@ async def put_look(body: LookPut, request: Request) -> dict:
         raise HTTPException(status_code=404, detail="Not found.")
     if body.companions is not None and body.companions not in COMPANION_MODES:
         raise HTTPException(status_code=400, detail="unknown_mode")
+    boards.saw_app(int(user["id"]), request.headers.get("user-agent"))
     await _check_board(int(user["id"]), body.board)
     wanted = None
     if body.look is not None:

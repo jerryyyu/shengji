@@ -26,6 +26,12 @@
   },
   {
     "suite": "boards",
+    "match": "^ipad-mini-land newyear: no play, tag or seat reaches a window prop \\{\"prop\":2,\"n\":[1248],\"name\":\"you-tagline\",\"d\":14\\.[45]\\d*\\}$",
+    "why": "your own name tag comes 8 px inside the margin of New Year's bottom left prop, the blossom, on an iPad mini held sideways, in Linux's wider fonts: the flower stands clear and only its shadow goes behind the tag",
+    "platform": "linux"
+  },
+  {
+    "suite": "boards",
     "match": "^phone-land-safari-short \\w+: with four seated every main object is drawn and nothing stands on another \\[\"long\",\"deal\",\"prop [13] on control 2 opponent\\.pos-top\"\\]$",
     "why": "the longest top name touches a small prop during the deal, in Safari sideways with its toolbar, in Linux's wider fonts",
     "platform": "linux"

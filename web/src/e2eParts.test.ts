@@ -30,6 +30,24 @@ it("a known finding is excused alone, and never excuses a new one beside it", as
   expect(rep.rows.map((r: { known?: string }) => !!r.known)).toEqual([true, false, false, true, false, false]);
 });
 
+it("your name tag beside New Year's blossom is known on an iPad mini in Linux's fonts, at one distance and nowhere else", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const tag = { prop: 2, n: 1, name: "you-tagline", d: 14.488128860839863 };
+  const known = async (platform: string, changes: object[], screen = "ipad-mini-land") => {
+    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...real, value: platform });
+    try {
+      const rep = new Report("boards", { partial: true });
+      await rep.check(PROPS.replace("phone-land-max", screen), changes.map((c) => JSON.stringify({ ...tag, ...c })));
+      return !!rep.rows[0].known;
+    } finally { Object.defineProperty(process, "platform", real); }
+  };
+  expect(await known("linux", [1, 2, 4, 8].map((n) => ({ n })))).toBe(true);
+  for (const change of [{ d: 14.3 }, { d: 14.6 }, { prop: 3 }, { name: "win-tag" }]) expect(await known("linux", [{}, change])).toBe(false);
+  expect(await known("linux", [{}], "ipad11-land")).toBe(false);
+  expect(await known("darwin", [{}])).toBe(false);
+});
+
 it("every play too near a prop is reported, not only its nearest: a known one hides neither a later play nor a tag beside it", async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   const cards = (d: number) => ({ prop: 0, name: "trick-cards", d });

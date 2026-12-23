@@ -97,6 +97,8 @@ export interface RoomPlayer {
   connected: boolean;
   /** A person's companion, `"<companion>/<colour>"`; null for a bot, absent from older servers. */
   look?: string | null;
+  /** The board whose ring their picture wears (`StatePlayer.ring`). */
+  ring?: string;
 }
 
 /** The room you sit in, sent once as its game starts (a room has no lobby),

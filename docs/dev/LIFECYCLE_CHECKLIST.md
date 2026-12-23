@@ -61,6 +61,8 @@ still behaves correctly without it.
   "an older host" cases (#1769).
 - `test_rings.py`: `test_with_the_switch_off_or_not_covering_the_viewer_no_byte_changes`; in the
   app, `web/src/boards/Rings.test.tsx`, a seat with a field this build has never heard of.
+- `web/src/offline/server/nearby/nearby.test.ts`: a joiner of an older build, which sends no ring, and a newer one's
+  unknown board, in "the ring of each player's board".
 
 ## 5. Crash or retry before confirmation
 

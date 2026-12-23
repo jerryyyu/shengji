@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { bundledPage } from "./bundledPage";
 
 /**
  * Offline mode: the page plays against the in-page server (src/offline/server)
@@ -11,7 +12,7 @@ import { useSyncExternalStore } from "react";
  */
 function detectOffline(): boolean {
   if (typeof location === "undefined") return false;
-  if (location.protocol === "capacitor:") return true;
+  if (bundledPage()) return true;
   return new URLSearchParams(location.search).get("offline") === "1";
 }
 

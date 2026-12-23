@@ -13,7 +13,7 @@ const { Report } = await import(/* @vite-ignore */ at("lib"));
 const { SCRIPTED, gaps } = await import(/* @vite-ignore */ at("parts"));
 const { clearances } = await import(/* @vite-ignore */ at("clearance"));
 interface Part { suite: string; checks: number; failed: number; asked: string[]; ran: string[]; hits: [string, number][] }
-const PROPS = "phone-land-max no play, tag or seat reaches a window prop";
+const PROPS = "phone-land-max newyear: no play, tag or seat reaches a window prop";
 const prop = (n: number, d: number) => JSON.stringify({ prop: 0, n, name: "trick-cards", d });
 const whole = (): Part[] => SCRIPTED.map((suite: string) => ({ suite, checks: 1, failed: 0, asked: ["a", "b"], ran: ["a", "b"], hits: [["old", 1]] }));
 
@@ -23,7 +23,11 @@ it("a known finding is excused alone, and never excuses a new one beside it", as
   await rep.check(PROPS, [prop(4, 19.1), prop(4, 20.9)]);
   await rep.check(PROPS, [prop(4, 19.2), prop(8, 0)]);
   await rep.check(PROPS, [prop(4, 12)]);
-  expect(rep.rows.map((r: { known?: string }) => !!r.known)).toEqual([true, false, false]);
+  // eight cards at a top prop are known at one distance, and at no other prop
+  await rep.check(PROPS, [prop(4, 19.1), prop(8, 19.078125)]);
+  await rep.check(PROPS, [prop(8, 18.9)]);
+  await rep.check(PROPS, [prop(8, 19.078125).replace('"prop":0', '"prop":2')]);
+  expect(rep.rows.map((r: { known?: string }) => !!r.known)).toEqual([true, false, false, true, false, false]);
 });
 
 it("every play too near a prop is reported, not only its nearest: a known one hides neither a later play nor a tag beside it", async () => {

@@ -16,8 +16,13 @@
   },
   {
     "suite": "boards",
-    "match": "^phone-land-max no play, tag or seat reaches a window prop \\{\"prop\":\\d,\"n\":4,\"name\":\"trick-cards\",\"d\":(19|2[01])(\\.\\d+)?\\}$",
+    "match": "^phone-land-max newyear: no play, tag or seat reaches a window prop \\{\"prop\":[01],\"n\":4,\"name\":\"trick-cards\",\"d\":(19|2[01])(\\.\\d+)?\\}$",
     "why": "four cards played at once come up to 3 px inside the margin of a board's small props on the largest iPhones"
+  },
+  {
+    "suite": "boards",
+    "match": "^phone-land-max newyear: no play, tag or seat reaches a window prop \\{\"prop\":[01],\"n\":8,\"name\":\"trick-cards\",\"d\":19\\.[01]\\d*\\}$",
+    "why": "eight cards played at once come 3 px inside the margin of New Year's top two props, the oranges and the red envelope, on the largest iPhones: nothing overlaps, and the spacing that clears four cards clears these"
   },
   {
     "suite": "boards",

@@ -461,8 +461,8 @@ const distances = (page, fixed) => page.evaluate((f) => {
   };
   const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")]
     .map((e) => ({ name: e.classList[0], at: box(e) })).filter(({ at }) => at[2] > at[0]);
-  // the props are the 48 x 48 pictures round the cross
-  const props = [...document.querySelectorAll(f ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map(box);
+  // the props are the 48 x 48 pictures round the cross, each drawn twice in one place (unlit and lit): top left, top right, bottom left, bottom right
+  const props = [...new Set([...document.querySelectorAll(f ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map((i) => box(i).join()))].map((b) => b.split(",").map(Number));
   return props.flatMap((p, prop) => things.map(({ name, at }) => ({ prop, name, d: near(p, at) })));
 }, fixed);
 

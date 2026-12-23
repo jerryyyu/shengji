@@ -20,12 +20,12 @@
 // call fails or answers something illegal, and when a decision runs past its
 // time limit. A late answer is dropped, and until it arrives the bot is
 // treated as busy so no decision queues behind it. The game never waits on
-// the plugin longer than the limit.
+// the plugin longer than the limit while the page is awake.
 import type { Card } from "../engine/cards";
 import type { BotLevel } from "../../queue/messages";
 import type { RoundState } from "../engine/round";
 import { nativeBot } from "../../native";
-import type { Clock } from "./clock";
+import { type Clock, pauseWatch } from "./clock";
 import { randomToken } from "./rng";
 
 export type DecisionKind = "declare" | "bury" | "play";
@@ -58,7 +58,7 @@ export interface DecisionRequest {
   settle?: [string, boolean][];
 }
 
-/** Seconds a decision may take before SmartBot plays it instead. */
+/** Awake seconds a decision may take before SmartBot plays it instead. */
 export const DECISION_LIMIT: Record<DecisionKind, number> = { declare: 6, bury: 6, play: 4 };
 /** Failed calls in a row after which the bot is not asked again. */
 export const MAX_FAILURES = 3;
@@ -157,13 +157,18 @@ export class BotGate {
       call = Promise.reject(e);
     }
     return new Promise<AskResult>((resolve) => {
+      // On wake the timeout can run before the native reply queued during
+      // suspension. Count only awake time against the bot's failure budget.
+      const pauses = pauseWatch(this.clock);
+      const release = pauses.hold();
       let settled = false;
       const finish = (r: AskResult) => {
         if (settled) return;
         settled = true;
+        release();
         resolve(r);
       };
-      this.clock.setTimeout(() => {
+      pauses.after(() => {
         if (settled) return;
         this.stats.timeout += 1;
         this.failures += 1;

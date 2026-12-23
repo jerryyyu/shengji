@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
-import { BotGate, type DecisionRequest } from "./pybot";
+import { DeviceClock, Rng } from "../../../scripts/nearby-chaos/radio";
+import { BotGate, DECISION_LIMIT, MAX_FAILURES, type DecisionRequest } from "./pybot";
 import { VirtualClock } from "./clock";
 
 for (const failure of ["reject", "throw", "late-reject"] as const) {
@@ -59,4 +60,43 @@ it("keeps verdicts distinct when the page reloads into a different bot level", a
   expect(sent[1].settle).toEqual([]);
   expect(sent[2].settle).toEqual([[live.token, true]]);
   expect(live.token).not.toBe(old.token);
+});
+
+it("keeps the native seat through repeated freezes when overdue timers run before replies", async () => {
+  const clock = new VirtualClock();
+  const phone = new DeviceClock(clock);
+  const requests: DecisionRequest[] = [];
+  const gate = new BotGate({ ready: () => true, decide: req => {
+    requests.push(req);
+    return new Promise(resolve => clock.setTimeout(() => phone.post(() => resolve(null)), 1));
+  } }, phone);
+  const req: DecisionRequest = { v: 1, kind: "declare", seat: 1, deck: [], trump_rank: "2", banker: null, log: [] };
+  const timersFirst = new Rng(1);
+  timersFirst.chance = () => true;
+  for (let i = 0; i < MAX_FAILURES; i++) {
+    const answer = gate.ask(req);
+    phone.suspend();
+    clock.setTimeout(() => phone.resume(timersFirst), 30);
+    await clock.run(() => false);
+    const result = await answer;
+    if (result.ok) gate.commit(result.token);
+  }
+  expect(gate.usable()).toBe(true);
+  expect(gate.stats.timeout).toBe(0);
+  expect(gate.stats.answered).toBe(MAX_FAILURES);
+  expect([...requests.flatMap(r => r.settle ?? []), ...gate.unsent()]).toEqual(requests.map(r => [r.token, true]));
+});
+
+it("a stalled native call still times out after its remaining awake budget", async () => {
+  const clock = new VirtualClock();
+  const phone = new DeviceClock(clock);
+  const gate = new BotGate({ ready: () => true, decide: () => new Promise(() => {}) }, phone);
+  const answer = gate.ask({ v: 1, kind: "play", seat: 1, deck: [], trump_rank: "2", banker: null, log: [] });
+  // The last heartbeat was at 1 s, so three seconds of play time remain on wake.
+  clock.setTimeout(() => phone.suspend(), 1.5);
+  clock.setTimeout(() => phone.resume(), 31);
+  await clock.run(() => gate.stats.timeout > 0);
+  expect(await answer).toMatchObject({ ok: false, reason: "timeout", seconds: 30 + DECISION_LIMIT.play });
+  expect(gate.usable()).toBe(false);
+  expect(gate.unsent()).toHaveLength(1);
 });

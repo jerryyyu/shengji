@@ -860,7 +860,7 @@ keeps the table on screen.
   Spring Lamb 小羊 (the horn butt: it crouches and backs off, charges and butts head-down in one big star, its spring petals fanning out ahead of its horns, and bounces back, 1.5 s) and the Baby Panda 熊猫宝宝 / 熊貓寶寶
   (the bamboo bite), the Lucky Cat 招财猫 / 招財貓 (beckons
   and holds a big card up over its head that turns to a suit in a flash, a new suit each time and the joker about one
-  time in twelve) and the Dancing Lion 醒狮 / 醒獅 (its dance costume appears only for the dance). In 1.0.6 the Jade Rabbit 玉兔 shares a mooncake and keeps Lotus pink as its fourth colour,
+  time in twelve) and the Dancing Lion 醒狮 / 醒獅 (its dance costume appears only for the dance). In 1.0.7 the Jade Rabbit 玉兔 shares a mooncake and keeps Lotus pink as its fourth colour,
   the Spirit Fox 灵狐 / 靈狐 tosses a maple leaf to light Foxfire 狐火, and the Little Dragon 小龙 / 小龍 loops above a cloud for Pearl chase 戏珠 / 戲珠. Jerry 2026-11-27 approved reworking the five that were faint or painted outside a special's room
   at the table: all seven now paint inside it, and the Lion's dance runs 2.5 s. The stage plays each reaction to its end. At the
   table they are drawn as the free companions are: still drawings on their team's pads that walk, hop, cheer and

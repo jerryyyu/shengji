@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { lastInputModality, trackInputModality } from "../inputModality";
+import { closeModal, openModal } from "../modalDialog";
 import { tapHandlers } from "../tap";
 import { useModalHost } from "../modalHosts";
 
@@ -52,13 +53,11 @@ export default function ConfirmSheet({
   useEffect(() => {
     const dialog = ref.current!;
     const previous = document.activeElement;
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
+    openModal(dialog);
     // Browsers that ignore focusVisible fall back to the data-pointer-open CSS.
     cancelRef.current?.focus({ focusVisible: lastInputModality() === "keyboard" });
     return () => {
-      if (typeof dialog.close === "function") dialog.close();
-      else dialog.removeAttribute("open");
+      closeModal(dialog);
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);

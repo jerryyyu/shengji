@@ -417,6 +417,7 @@ def test_a_v15_database_gains_the_board_and_loses_nothing(accounts_on, v15):  # 
     assert store.schema_version() == len(a.SCHEMA) > V15
     after = _rows(v15, "users", *kept)
     assert after["users"] == [(*row, None, None) for row in before["users"]]       # empty columns, at the end
+    after["entitlements"] = [row[:-1] for row in after["entitlements"] if row[-1] is None]       # one more, there too
     assert {t: after[t] for t in kept} == {t: before[t] for t in kept}
     # the copy taken first is the database as it stood
     backup = store.backup_path(V15)

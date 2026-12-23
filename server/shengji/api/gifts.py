@@ -6,7 +6,8 @@ an account made before it is given the board the first time what it owns is
 read or changed (``settle``), in one ``given_products`` row. From then on the
 row alone is what it owns the board by: a setting later unset or moved takes
 nothing back. An account that another was linked into counts from the older
-of the two (``users.oldest_created_at``). Nothing sweeps the accounts, so
+of the two (``users.oldest_created_at``), and one whose gift went with a
+restored purchase from the moment it went (``carry``). Nothing sweeps the accounts, so
 none can be passed over: one that comes back late is given it then.
 
 A gift is no purchase: it has no ``entitlements`` row, so no sale, refund or
@@ -151,6 +152,21 @@ def merge(conn: sqlite3.Connection, device_id: int, target_id: int, *, environme
                SELECT MIN(COALESCE(oldest_created_at, created_at)) FROM users WHERE id IN (?, ?))
            WHERE id = ?""", (device_id, target_id, target_id))
     settle(conn, (target_id,), environments)
+
+
+def carry(conn: sqlite3.Connection, old_id: int, new_id: int, *, now: float, environments: Collection[str]) -> list[str]:
+    """Move ``old_id``'s gifts to ``new_id`` by the rule of ``merge``, when a
+    purchase is restored off ``old_id``, which lives on: from now on it counts
+    as made now, so it is never given again what it gave away. Moving back
+    returns the gift and its date the same way, so one gift stays one. The
+    products moved; none, and no date changed, for an account with no gift."""
+    settle(conn, (old_id, new_id), environments)
+    products = [r["product_id"] for r in conn.execute("SELECT product_id FROM given_products WHERE user_id = ?", (old_id,))]
+    if products:
+        merge(conn, old_id, new_id, environments=environments)
+        conn.execute("DELETE FROM given_products WHERE user_id = ?", (old_id,))
+        conn.execute("UPDATE users SET oldest_created_at = ? WHERE id = ?", (int(now), old_id))
+    return products
 
 
 def waiting(row: Mapping[str, Any], held: Mapping[str, float | None], untold: Collection[str]) -> dict[str, str | None]:

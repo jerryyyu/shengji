@@ -1040,6 +1040,8 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     _migrate_v16,
     # version 17: the products given to an account (``gifts``).
     gifts.migrate,
+    # version 18: when a purchase last moved off a device account (``claims``).
+    claims.migrate,
 ]
 
 # Saved games: kept for twelve months; the history list shows the latest
@@ -1456,17 +1458,24 @@ class Store:
                 raise
         return token
 
-    def claim_entitlement(self, user_id: int, txn: Mapping[str, Any], now: float | None = None) -> str:
+    def claim_entitlement(self, user_id: int, txn: Mapping[str, Any], now: float | None = None, *,
+                          asked: claims.Asked = claims.PLAINLY) -> str:
         """Settle a verified purchase (``purchases.transaction`` fields)
-        ``user_id`` presents, by the rules of ``claims.claim``; its outcome."""
+        ``user_id`` presents, by the rules of ``claims.claim``; its outcome.
+        An account it was moved off is shown nothing it no longer has."""
         with closing(self._open()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
-                claim = claims.claim(conn, claims.Shown(user_id, txn, time.time() if now is None else now))
+                claim = claims.claim(conn, claims.Shown(user_id, txn, time.time() if now is None else now,
+                                                        store_environments(), asked, comp_products))
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
+        if claim.moved_from is not None:
+            row = self.user(claim.moved_from)
+            if row is not None:
+                remember_look(row, self.owned_products(claim.moved_from))
         return claim.outcome
 
     def revoke_entitlement(self, txn: Mapping[str, Any], revoked_at: float, signed_at: float,

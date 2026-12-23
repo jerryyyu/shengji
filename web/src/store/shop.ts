@@ -83,15 +83,25 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
 
 type Asked = { by: "buy" | "restore"; hold: AccountHold };
 
+/** Hands `t` to the server for the account of `as`. Where the server takes
+ *  purchases off a device account (`device_buy`) it is told which account this
+ *  is, by its payer token, and settles nothing under another session, whose
+ *  cookie can be here before this page knows of it. Null, and nothing sent,
+ *  while that token is not here yet: it is never handed over unnamed. */
+function present(as: Moment, t: SignedTransaction, restore: boolean): Promise<AuthUser> | null {
+  if (!auth.state.device_buy) return verifyPurchase(as, t.jws, storefront);
+  const account = payerOf(as.user);
+  return account ? verifyPurchase(as, t.jws, storefront, { account, ...(restore ? { restore } : {}) }) : null;
+}
+
 /** Sends `t` for the account that `asked`, else for the one signed in now.
  *  Null when nothing is to be sent, for the rest of a Restore whose player has
  *  gone; throws when it is not known yet whose it would be. */
 function send(t: SignedTransaction, asked: Asked | undefined): Promise<AuthUser> | null {
-  const verify = (as: Moment) => verifyPurchase(as, t.jws, storefront);
-  const mine = asked?.hold.now(verify);
+  const mine = asked?.hold.now((as) => present(as, t, true));
   if (asked?.by === "restore" && !mine?.sent) return null;
-  const sent = mine?.sent ? mine : holdAccount().now(verify);
-  if (!sent.sent) throw new Error("somebody is signing in");
+  const sent = mine?.sent ? mine : holdAccount().now((as) => present(as, t, false));
+  if (!sent.sent || !sent.value) throw new Error("not known yet whose it would be");
   return sent.value;
 }
 
@@ -100,10 +110,12 @@ function send(t: SignedTransaction, asked: Asked | undefined): Promise<AuthUser>
  *  Resolves with the products the server confirmed for the presenting
  *  session, or null when there is no session to present it; rejects with
  *  the refusal (`reason`, `status`). The granted account is shown at once,
- *  and read again afterwards. `asked`: the player's own Buy or Restore. Once
+ *  and read again afterwards. `asked`: the player's own Buy or Restore, which
+ *  alone may take it off another phone's own account. Once
  *  somebody else is signed in the rest of a Restore is not sent (null), and a
  *  purchase just paid for is handed over as any other, for the server to give
- *  to its payer. While somebody is signing in nothing is: it is tried again. */
+ *  to its payer. While somebody is signing in, or the account's payer token is
+ *  not here, nothing is: it is tried again. */
 function deliver(t: SignedTransaction, asked?: Asked): Promise<string[] | null> {
   return serial(async () => {
     if (!signedIn()) return null;
@@ -131,10 +143,11 @@ function deliver(t: SignedTransaction, asked?: Asked): Promise<string[] | null> 
 }
 
 /** A refusal the same hand-over may pass in a moment: no answer (no
- *  network), too many requests, or a 5xx. */
+ *  network), too many requests, a 5xx, or one that reached the server as
+ *  somebody else was signing in. */
 function isTransient(err: unknown): boolean {
   const s = (err as { status?: unknown })?.status;
-  return typeof s !== "number" || s === 0 || s === 429 || s >= 500;
+  return typeof s !== "number" || s === 0 || s === 429 || s >= 500 || (err as { reason?: unknown }).reason === "other_account";
 }
 
 /** What became of a purchase Apple charged for while the server could not

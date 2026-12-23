@@ -450,7 +450,8 @@ def test_the_entitlements_migration_snapshots_first(accounts_on, tmp_path):
     with accounts_sqlite(path) as db:
         cols = [r[1] for r in db.execute("PRAGMA table_info(entitlements)")]
     assert cols == ["id", "user_id", "product_id", "original_transaction_id", "transaction_id",
-                    "environment", "storefront", "purchased_at", "verified_at", "revoked_at", "state_at"]
+                    "environment", "storefront", "purchased_at", "verified_at", "revoked_at", "state_at",
+                    "moved_at"]
     assert store.backup_path(1).exists()
 
 

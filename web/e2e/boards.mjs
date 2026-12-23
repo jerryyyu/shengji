@@ -529,6 +529,13 @@ async function stage(page, device, press) {
     const named = taps.length === 2 && taps.every(([n, w, h]) => n && w >= 44 && h >= 44);
     await rep.check(`${device} ${name}, ${view}: each widget is a named button of 44px or more, and its mark shows`,
       named && (await marks(page)) === 2 ? null : JSON.stringify([taps, await marks(page)]), page);
+    // a chip is tapped over 44 px, by its middle and near both ends, and stands clear of the switch and the picture
+    const short = await page.evaluate(() => [...document.querySelectorAll(".board-pieces .char-move")].flatMap((b) => {
+      const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
+      return [r.left + 10, r.left + r.width / 2, r.right - 10].flatMap((x) => [-21.5, 0, 21.5].filter((dy) => document.elementFromPoint(x, y + dy)?.closest("button") !== b)
+        .map((dy) => `${b.textContent} at ${Math.round(x - r.left)}, ${dy}`));
+    }));
+    await rep.check(`${device} ${name}, ${view}: each chip is hit-testable over 44 px`, short.length ? short.join("; ") : null, page);
   }
   if (page.qa.d.touch) await rep.check(`${device} a drag that starts on the stage scrolls the page`, (await dragged(page)) ? null : "it stayed", page);
 }

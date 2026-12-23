@@ -124,6 +124,7 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
   box-shadow: none;
 }
 .board-pieces { min-height: 36px; }
+.board-pieces .char-move { min-width: 44px; }
 .board-stage .board-spark { scale: var(--board-mark); }
 .board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .board-tap:focus-visible { outline: 2px solid var(--gold); border-radius: var(--r-s); }

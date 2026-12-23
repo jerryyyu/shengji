@@ -120,6 +120,7 @@
 }
 .char-move {
   appearance: none;
+  position: relative;
   flex: 0 1 auto;
   min-width: 0;
   white-space: nowrap;
@@ -135,6 +136,8 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+/* a chip's tap area is 44px high, clear of the switch's above it */
+.char-move::before { content: ""; position: absolute; inset: -5px 0; }
 /* the switch, centred under a stage's height of space (24px segments), each tap area stretched to 44px;
    the chips' margin leaves its place */
 .coll-stage-host { position: relative; }

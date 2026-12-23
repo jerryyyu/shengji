@@ -452,16 +452,16 @@ try {
         return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest(".segmented-btn")?.textContent ?? null; });
       await rep.check(`${device} In game is the topmost thing under its own centre`, hit === "In game" ? null : `hit ${hit}`, page);
       // each segment answers a tap over its full 44 px of height, nothing of it clipped by the stage
-      const reach = () => page.evaluate(() => [...document.querySelectorAll(".char-view .segmented-btn")].map((b) => {
+      const reach = () => page.evaluate(() => [...document.querySelectorAll(".char-view .segmented-btn, .char-move")].map((b) => {
         const r = b.getBoundingClientRect(), x = r.left + r.width / 2, mid = r.top + r.height / 2;
         const miss = [];
         for (let dy = -21.5; dy <= 21.5; dy += 1) {
-          if (document.elementFromPoint(x, mid + dy)?.closest(".segmented-btn") !== b) miss.push(dy);
+          if (document.elementFromPoint(x, mid + dy)?.closest("button") !== b) miss.push(dy);
         }
         return miss.length ? `${b.textContent}: missed at ${miss.join(",")}` : null;
       }).filter(Boolean));
       const missed = await reach();
-      await rep.check(`${device} each segment is hit-testable over 44 px`, missed.length ? missed.join("; ") : null, page);
+      await rep.check(`${device} each segment and each chip is hit-testable over 44 px`, missed.length ? missed.join("; ") : null, page);
       await press(page.locator(".char-view .segmented-btn", { hasText: "In game" }));
       await until(page, () => document.querySelector(".char-seat .tc-move svg.cmp") !== null, { timeout: 6000 });
       await sleep(600);

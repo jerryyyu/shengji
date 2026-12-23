@@ -557,6 +557,9 @@ def view_to_round(view: Mapping[str, Any], rng: random.Random) -> Round:
     fits."""
     rv = view["round"]
     rnd = Round(rv["trump_rank"], rv["banker"], rng)
+    # Keep the exact Round type for search while identifying the same public
+    # history across fresh draws of the unseen cards.
+    vars(rnd)["refusal_round_key"] = (view["game_id"], view["match"]["round_no"], view["you"])
     _restore_public(rnd, view)
     _deal_hidden(rnd, view, rng)
     return rnd

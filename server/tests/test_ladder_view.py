@@ -21,7 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from shengji.ai.refusal import observe_refusal, refusal_consistent
+from shengji.ai.belief_numpy import decision_inputs
+from shengji.ai.refusal import RefusalLedger, observe_refusal, refusal_consistent
 from shengji.engine.legal import validate_lead
 
 from shengji.ai.history_legality import (first_throw_violation, first_violation, follow_events,
@@ -32,8 +33,10 @@ from shengji.engine.round import Round, actual_play_after
 from shengji.harvest.legal import enumerate_legal
 from shengji.ladder import view as ladder_view
 from shengji.ladder.actions import autoplay
+from shengji.ladder.model_worker import rebuild
 from shengji.ladder.view import (DEAL_CARDS, LadderSeat, Strikes, Unreconstructable, seat_view,
                                  view_to_round)
+from shengji.rl.encode import CARD_INDEX
 
 REDEALS = 200
 DEAL_POINTS = frozenset({3, 22, 47, 71, 99})
@@ -487,6 +490,34 @@ def _lead_check(rnd: Round, hands: list[list[str]]) -> tuple[list[str], str | No
     seat = rnd.notice["seat"]
     return validate_lead(list(rnd.notice["attempted"]), then[seat],
                          [then[s] for s in range(4) if s != seat], rnd.ordering)
+
+
+def test_house_belief_keeps_seen_throw_when_hidden_cards_are_redrawn():
+    table = _state("101/r1/play1")
+    rnd = table.game.round
+    seat = rnd.turn
+    ledger = RefusalLedger()
+    first = rebuild(seat_view(table, seat), 3)
+    refusal, = ledger.observe(first)
+    while rnd.notice is not None or rnd.turn != seat:
+        rnd.play(rnd.turn, list(autoplay(rnd, rnd.turn, "play").cards))
+        table.rev += 1
+    view = seat_view(table, seat)
+    later = rebuild(view, 12)
+    assert first.deck != later.deck and later.notice is None
+    assert type(later) is Round
+    pins = decision_inputs(later, seat, ledger.observe(later))["K"]
+    unseen = decision_inputs(later, seat, [])["K"]
+    holder = (refusal.seat - seat) % 4 - 1
+    for card in ("D8", "DK"):
+        assert pins[CARD_INDEX[card], holder] == 1
+        assert unseen[CARD_INDEX[card], holder] == 0
+    assert ledger.refusals == [refusal]
+
+    # Keep the identical history so on_record alone cannot mask a missing reset.
+    for other in (dict(view, game_id="another"), dict(view, match={**view["match"], "round_no": 2}),
+                  seat_view(table, (seat + 1) % 4)):
+        assert copy.deepcopy(ledger).observe(rebuild(other, 12)) == []
 
 
 def test_a_posted_failed_throw_still_fails_in_the_rebuilt_world():

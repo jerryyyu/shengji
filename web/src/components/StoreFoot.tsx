@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useAuth } from "../auth";
+import { auth, useAuth } from "../auth";
 import { refreshAccount } from "../companion/writes";
 import { guestName } from "../guestName";
+import { viewerScope } from "../home/session";
 import { useT } from "../i18n";
 import { buy, isPayerToken, refusalMessage, restorePurchases, useSignInFirst } from "../store/shop";
 import type { ShopState } from "../store/shop";
@@ -26,8 +27,10 @@ export function RestoreRow({ onStatus }: { onStatus: (s: string) => void }) {
               running.current = true;
               setBusy(true);
               onStatus("");
+              const session = viewerScope(auth.state);
               restorePurchases()
                 .catch((err: unknown) => {
+                  if (viewerScope(auth.state) !== session) return;
                   const key = refusalMessage(err, "restore");
                   if (key) onStatus(t(key));
                   else guestName.open("shop");

@@ -47,6 +47,7 @@ const plugin = {
   purchase, finish,
   products: async ({ ids }: { ids: string[] }) => ({ products: ids.map((id) => ({ id, displayName: id, displayPrice: "$3.99" })) }),
   storefront: async () => ({ countryCode: "USA" }),
+  restore: async () => ({ transactions: [approved] }),
   pending: vi.fn(async () => ({ transactions: unfinished })),
   addListener: async (_event: string, cb: typeof deliver) => { deliver = cb; return { remove: () => {} }; },
 };
@@ -119,16 +120,53 @@ it("an approval the server could not be asked about takes Buy away and is handed
   expect(foot()).toBe("Use");
 });
 
-it("an approval that fails after another account signed in says nothing to that account", async () => {
+const refused = (detail: string) => Response.json({ detail }, { status: 409 });
+const lines = () => [...host.querySelectorAll(".coll-status")].map((p) => p.textContent);
+const UNTOUCHED = ["Spring Lamb · New Year", ""];
+
+// each verification is held, the session changes, then it fails: the page says nothing of it
+it.each([
+  ["an approval", "another account", other, () => approve()],
+  ["an approval", "the same account", payer, () => approve()],
+  ["a direct purchase", "another account", other, () => press(".coll-use")],
+  ["a direct purchase", "the same account", payer, () => press(".coll-use")],
+  ["a restore", "another account", other, () => press(".coll-restore")],
+  ["a restore", "the same account", payer, () => press(".coll-restore")],
+])("%s that fails after %s signed in says nothing to that session", async (_what, _who, next, start) => {
+  purchase.mockResolvedValue({ status: "purchased", ...approved });
   const asked = held();
   verify = () => asked.promise;
-  await approve();
+  await start();
   unfinished = [];
-  await act(async () => { auth.signedIn(other); });
+  await signIn(next);
   await act(async () => { asked.reject(new TypeError("network")); });
   await settle();
-  expect(status()).not.toBe(RECEIVED);
+  expect(lines()).toEqual(UNTOUCHED);
   expect(foot()).toBe("Buy $3.99");
+});
+
+it("a received purchase refused after its payer signed in again says nothing to the new session", async () => {
+  verify = offline;
+  await approve();
+  expect(status()).toBe(RECEIVED);
+  const asked = held();
+  verify = () => asked.promise;
+  await wait(RETRY_FIRST_MS);
+  unfinished = [];
+  await signIn(payer);
+  expect(lines()).toEqual(UNTOUCHED);
+  await act(async () => { asked.resolve(refused("revoked")); });
+  await settle();
+  expect(lines()).toEqual(UNTOUCHED);
+  expect(foot()).toBe("Buy $3.99");
+});
+
+it("Waiting for approval is not said to the next session", async () => {
+  purchase.mockResolvedValue({ status: "pending" });
+  await press(".coll-use");
+  expect(status()).toBe("Waiting for approval");
+  await signIn(other);
+  expect(lines()).toEqual(UNTOUCHED);
 });
 
 it("another account's approval says nothing here, is still handed over, and its payer gets it on signing back in", async () => {
@@ -181,7 +219,7 @@ it("an approval only the App Store's list holds when the page opens is handed ov
 it.each(["held_by_other", "unknown_token"])("a refusal (%s) ends the hand-over", async (detail) => {
   verify = offline;
   await approve();
-  const refuse = vi.fn(async () => Response.json({ detail }, { status: 409 }));
+  const refuse = vi.fn(async () => refused(detail));
   verify = refuse;
   await wait(10 * RETRY_MAX_MS);
   expect(refuse).toHaveBeenCalledOnce();

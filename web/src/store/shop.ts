@@ -212,12 +212,14 @@ function paidBy(t: SignedTransaction, payer: string): boolean {
 }
 
 /** Deliver a transaction that arrived outside a purchase. One an outage kept
- *  from the server is said to be received only to the account that paid. */
+ *  from the server is said to be received only to the account that paid, in
+ *  the session it was handed over in. */
 async function handOver(t: SignedTransaction): Promise<void> {
+  const scope = viewerScope(auth.state);
   await deliver(t).catch((err: unknown) => {
     const user = signedIn();
     const payer = payerOf(user);
-    if (!isTransient(err) || !payer || !paidBy(t, payer) || user?.products?.includes(t.productId)) return;
+    if (viewerScope(auth.state) !== scope || !isTransient(err) || !payer || !paidBy(t, payer) || user?.products?.includes(t.productId)) return;
     if (deliveries.get(deliveryKey(payer, t.productId))?.delivery.state !== "received") awaitDelivery(payer, t.productId, t);
   });
 }
@@ -379,15 +381,15 @@ export function useShop(): ShopState {
   // opening, and in place when a device account signs in (same store access,
   // new identity and token), so an approved purchase lands without leaving
   // the page.
-  // received purchases belong to the account that bought them: another
-  // account signed in starts over
-  const who = user ? `${user.email ?? ""}|${user.store_token ?? ""}` : null;
+  // received purchases belong to the session they were made in: a sign-in,
+  // the same account's too, starts over
+  const who = user ? `${viewerScope(account)}|${user.store_token ?? ""}` : null;
   useEffect(() => {
     if (deliveriesFor !== undefined && deliveriesFor !== who) forgetDeliveries();
     deliveriesFor = who;
   }, [who]);
   const eligible = selling && !!user && user.linked !== false;
-  const payer = eligible ? `${user?.email ?? ""}|${user?.store_token ?? ""}` : null;
+  const payer = eligible ? who : null;
   // One the server could not be asked about is handed over again on a doubling
   // wait while the store is shown, and at once when the network comes back.
   useEffect(() => {

@@ -160,18 +160,22 @@ export class BotGate {
         settled = true;
         resolve(r);
       };
-      this.clock.setTimeout(() => {
+      const limit = DECISION_LIMIT[req.kind];
+      const timeout = () => {
         if (settled) return;
         this.stats.timeout += 1;
         this.failures += 1;
         this.verdict(token, false);
         finish({ ok: false, reason: "timeout", seconds: elapsed() });
-      }, DECISION_LIMIT[req.kind]);
+      };
+      this.clock.setTimeout(timeout, Math.max(0, limit - elapsed()));
       call.then(
         (cards) => {
           this.inFlight = false;
           if (settled) return;
           const s = elapsed();
+          // A suspended WebView can deliver the reply before its overdue timer.
+          if (s >= limit) return timeout();
           const k = this.stats.seconds[req.kind];
           k.n += 1;
           k.total += s;

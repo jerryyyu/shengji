@@ -1,5 +1,4 @@
 import type { RoomMsg } from "../protocol";
-import { openHowto } from "../howto/route";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ConnStatus } from "../ws";
 import { effectiveName, useAuth } from "../auth";
@@ -7,6 +6,7 @@ import { randomName } from "../randomName";
 import AccountChip from "./AccountChip";
 import GuestChip from "./GuestChip";
 import LobbyPreview from "./LobbyPreview";
+import PlayFoot from "./PlayFoot";
 import { RankedSection, TrophyIcon } from "../queue/Ranked";
 import { JoinCodePanel } from "../queue/TablePanel";
 import { useQueue } from "../queue/store";
@@ -19,14 +19,13 @@ import { useNearbyJoinView, useNearbyUi, type NearbyUi } from "../nearbyGate";
 import { codeFromLink, normalizeCode } from "../codes";
 import { WIDE } from "../home/route";
 import { useMediaQuery } from "../phoneLayout";
-import { offlineGame, offlineOffered, useOfflineTable } from "./offlineGame";
+import { offlineOffered, useOfflineTable } from "./offlineGame";
 import { isNative } from "../native";
 import { telemetry, type Screen } from "../telemetry";
 import { rounds } from "../roundTelemetry";
 import { panelKind } from "../queue/tableText";
 import { APP_STORE_BADGE, appStoreUrl } from "../appStore";
 import { isZh, locale, useT } from "../i18n";
-import SiteLinks from "../site/SiteLinks";
 
 /** Apple's zh-cn badge, beside the English one under public/badges/; a
  *  Traditional Chinese reader gets the English one until the zh-tw artwork
@@ -291,22 +290,13 @@ export default function Lobby({ status, room = null }: LobbyProps) {
           </>
         )}
 
-        <p className="howto-entry">
-          <button className="howto-link" onClick={() => { telemetry.tap("howto_open"); openHowto(); }}>{t("home.howto")}</button>
-          {/* the bots on this device, on purpose: a game started here stays
-              offline when the network comes back */}
-          {stalled || offline || seated || joinUp || !offlineOffered() ? null : (
-            <>
-              <span className="howto-sep" aria-hidden="true">·</span>
-              <button className="howto-link" onClick={() => { telemetry.tap("play_bots"); offlineGame.startFromPlay(); }}>{t("home.playOffline")}</button>
-            </>
-          )}
-          {/* each leaves the page, so they wait while a table, a queue or a join is the page */}
-          {panelUp || seated || joinUp || offline ? null : <SiteLinks />}
-        </p>
-        {/* the website's way to the iOS app: Apple's badge as Apple draws it,
-            under the controls and gone while a table panel is the page */}
-        {isNative() || panelUp ? null : <AppStoreBadge />}
+        {/* the links that leave the page wait while a table, a queue or a join is the page */}
+        <PlayFoot site={!(panelUp || seated || joinUp || offline)}
+                  offline={!stalled && !offline && !seated && !joinUp && offlineOffered()}>
+          {/* the website's way to the iOS app: Apple's badge as Apple draws it,
+              under the controls and gone while a table panel is the page */}
+          {isNative() || panelUp ? null : <AppStoreBadge />}
+        </PlayFoot>
         </div>
       </div>
     </div>

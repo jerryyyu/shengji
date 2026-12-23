@@ -131,19 +131,24 @@ def seg(mode, offline=False):
     return '<div style="display:flex;padding:3px;border-radius:12px;background:#11141a;border:1px solid #333b49">' + "".join(out) + '</div>'
 
 
+REPLAY = "Watch a replay"
+
+
 def presence(text, grey=False):
-    dot = "#6b7484" if grey else G
-    glow = "" if grey else ";box-shadow:0 0 0 3px rgba(79,178,122,.25)"
-    return (f'<div style="display:flex;align-items:center;gap:8px;padding:2px 4px;font-size:13px;color:{"#9aa3b2" if grey else "#c3cad6"}">'
-            f'<span style="width:8px;height:8px;border-radius:4px;background:{dot}{glow};flex-shrink:0"></span><span>{text}</span></div>')
+    """The one line under Play: white and tapped when it opens watching, grey when it is a status."""
+    look = "#6b7484" if grey else f"{G};box-shadow:0 0 0 3px rgba(79,178,122,.25)"
+    mark = f'<span style="width:8px;height:8px;border-radius:4px;background:{look}"></span>' if text != REPLAY else ""
+    return (f'<div style="display:flex;align-items:center;justify-content:center;gap:8px;padding-top:4px;font-size:15px;font-weight:600;'
+            f'color:{"#9aa3b2" if grey else "#fff"}">{mark}<span>{text}{"" if grey else " ›"}</span></div>')
 
 
-def hl(t):
-    return f'<b style="color:#fff;background:rgba(242,193,78,.18);padding:0 4px;border-radius:4px">{t}</b>'
+def foot(*links: str):
+    return ('<div style="text-align:center;padding:12px 0;font-size:15px;font-weight:600;color:#fff">'
+            + '<span style="color:#6c7585;margin:0 10px">·</span>'.join(links) + '</div>')
 
 
 ART = '<div style="height:130px;border-radius:14px;background:radial-gradient(ellipse at 50% 45%,#35845a,#1d5638 62%,#123a26)"></div>'
-GUEST = ("Gentle Tractor", "Guest", "G")
+GUEST, GUEST_CASUAL = (("Gentle Tractor", s, "G") for s in ("Guest · unranked", "Guest"))
 SIGNED = ("Cheerful Tractor", "1,042", "CT")
 
 
@@ -157,8 +162,7 @@ def code_row(dim=False):
             + btn("Join", "ghost", grow=False, h=42) + '</div>')
 
 
-PRES = f"2 tables · {hl('1 ranked')}, 1 casual · 3 playing"
-PRES_C = f"2 tables · 1 ranked, {hl('1 casual')} · 3 playing"
+PRES, PRES_C = "3 playing ranked", "3 playing casual"
 
 
 def play_tab(u=GUEST, mode="Ranked", pres=PRES, panel=None, offline=False, overlay="", web=False):
@@ -170,7 +174,9 @@ def play_tab(u=GUEST, mode="Ranked", pres=PRES, panel=None, offline=False, overl
         duo = btn("Duo", "off" if offline else "ghost", grow=False, h=52)
         body += f'<div style="display:flex;gap:8px">{btn("Play", h=52)}{duo}</div>' + presence(pres, grey=offline) + code_row(dim=offline)
         if web:
-            body += f'<div style="text-align:center;color:{GOLD}">How to play · Guides</div>' + app_store_badge()
+            body += foot(*(["Sign in"] if u[1].startswith("Guest") else []), "How to play", "Guides") + app_store_badge()
+        elif not offline:
+            body += foot("How to play", "Play offline")
     return phone(body, user=u[2], overlay=overlay)
 
 
@@ -230,19 +236,19 @@ def wide_play(right, u=SIGNED, w=1280, h=800):
 # ---------- flows ----------
 
 def f1_first_open():
-    guest = play_tab(GUEST)
-    signed = play_tab(SIGNED)
-    casual = play_tab(SIGNED, "Casual", PRES_C)
-    none = play_tab(GUEST, pres="Nobody is playing right now")
+    guest = play_tab(GUEST, web=True)
+    signed = play_tab(SIGNED, web=True)
+    casual = play_tab(GUEST_CASUAL, "Casual", PRES_C, web=True)
+    none = play_tab(GUEST, pres=REPLAY, web=True)
     desk = wide_play(seg("Ranked") + f'<div style="display:flex;gap:8px">{btn("Play", h=52)}{btn("Duo", "ghost", grow=False, h=52)}</div>' + presence(PRES) + code_row())
     return [
         ("Guest and signed-in, side by side", [
-            shot(guest, 390, 844, "First open, guest", "Name chip with 'Guest' (tap to edit). Ranked / Casual, Play + Duo, the presence line, a code box. No Create room row: every table has a code."),
-            shot(signed, 390, 844, "First open, signed in", "The same page; the chip shows the rating."),
-            shot(casual, 390, 844, "Tap Casual", "Remembered on this device; the casual count lights up."),
-            shot(none, 390, 844, "Nobody online", "One short line."),
-            shot(play_tab(GUEST, web=True), 390, 844, "On the website",
-                 "How to play · Guides, then Apple's App Store badge linking to the app's page; the app shows neither Guides nor the badge."),
+            shot(guest, 390, 844, "First open, guest", "The website's guest: 'Guest · unranked' on the name chip (tap to edit). Ranked / Casual, Play + Duo, the one line that opens watching, a code box. White text can be tapped, grey cannot."),
+            shot(signed, 390, 844, "First open, signed in", "The same page; the chip shows the rating and Sign in leaves the foot row."),
+            shot(casual, 390, 844, "Tap Casual", "Remembered on this device; the line counts casual, and the chip says 'Guest'."),
+            shot(none, 390, 844, "Nobody online", "The line is Watch a replay."),
+            shot(play_tab(PENDING), 390, 844, "In the app, before the first Play",
+                 "The name alone: the app never says Guest or unranked, and its foot is How to play · Play offline, with no Sign in and no badge."),
             shot(desk, 1280, 800, "Desktop / iPad", "Three tabs in the top bar; the phone's one column, centred, with a small preview."),
         ]),
     ]
@@ -260,7 +266,7 @@ def f2_join():
     turn = felt(top=pill("Mei", B), left=pill("Sam", O), right=pill("Bot 3", O), actions=ring(57, .95, 34) + btn("Play", grow=False, h=40, extra="padding:0 26px"))
     return [
         ("Play → a table in progress → in the game", [
-            shot(play_tab(GUEST), 390, 844, "Start", "A ranked table has a seat (the presence line says so)."),
+            shot(play_tab(GUEST), 390, 844, "Start", "The line counts who is playing ranked."),
             shot(p, 390, 844, "Tap Play", "The panel takes Play's place: title, seats, Join with its 20 s ring. You are seated as Mei's partner."),
             shot(moved, 390, 844, "Tap another seat", "You are now Sam&rsquo;s partner (Us). The dashed seat is the affordance; no hint line."),
             shot(watch, 844, 390, "Tap Join", "In the game: a bot finishes this trick."),
@@ -327,7 +333,7 @@ def f3_own_table():
                                   "Start with bots", "Leave", extra=table_rows() + chat_row()))
     return [
         ("Play → your own table → someone joins → ready → game", [
-            shot(play_tab(SIGNED, pres="Nobody is playing right now"), 390, 844, "Start", "Nobody to join."),
+            shot(play_tab(SIGNED, pres=REPLAY), 390, 844, "Start", "Nobody to join."),
             shot(alone, 390, 844, "Tap Play", "Your table, with its code as its Invite and one Table settings row holding Allow joiners (on) and Wait for people (off). No Starting level: ranked starts at 2. Open seats are a bare '+'. The ring is the bots' timer."),
             shot(joined, 390, 844, "Alice presses Play", "She sits as your partner. One status: '0 of 1 ready'. You own the table and have no Ready: Start with bots is live at once, with the same timer, and starts everyone seated (Jerry 11-26: Ready is a signal)."),
             shot(ready, 390, 844, "Alice taps Ready", "Her tick and '1 of 1 ready'. Nothing starts by itself: you start."),
@@ -338,7 +344,7 @@ def f3_own_table():
 
 
 def f4_room():
-    pc = play_tab(SIGNED, "Casual", pres="Nobody is playing right now")
+    pc = play_tab(SIGNED, "Casual", pres=REPLAY)
     own = play_tab(SIGNED, "Casual", panel=tpanel("", "Your table", [], [opn(), you()], [opn(O), opn(O)],
                                                    LEAVE + rbtn("Start with bots", 59, 1),
                                                    extra=table_rows("Casual", wait=False) + chat_row()))
@@ -366,7 +372,7 @@ def f4_room():
     game = felt(mode="Casual", top=pill("Jerry", B), left=pill("Bot 1", O), right=pill("Bot 3", O))
     return [
         ("Play (here Casual) → your table, which has a code → Invite → the friend opens the link → Ready → game", [
-            shot(pc, 390, 844, "Start (Casual)", "No casual table has a seat."),
+            shot(pc, 390, 844, "Start (Casual)", "Nobody is playing casual or ranked."),
             shot(own, 390, 844, "Tap Play", "The same table as flow 3, no Create room step: the code as its Invite, one Table settings row with its values (every switch inside it). No CASUAL tag: the switch above says it. Labels only."),
             shot(own_open, 390, 844, "Tap Table settings", "It opens in place (no sheet): Starting level and Bots (the opener's selects), then Allow joiners (on) and Wait for people (off). Tap again to close."),
             shot(shared, 390, 844, "Tap Invite", "The system share sheet."),
@@ -554,7 +560,7 @@ def f8_offline():
                  overlay=card_box("Leave the game?", "This offline game ends.", STAYLEAVE))
     return [
         ("Offline: a state of the Play tab, and an offline game stays offline", [
-            shot(off_tab, 390, 844, "No network", "Ranked struck through, Duo and the code box greyed, the presence line grey: 'Offline'."),
+            shot(off_tab, 390, 844, "No network", "Ranked struck through, Duo and the code box greyed, the line under Play grey: 'Offline'."),
             shot(offline_panel(), 390, 844, "Tap Play", "The same panel: 'Offline', you and 3 bots on the device. Chat greyed."),
             shot(game, 844, 390, "Tap Start", "The same table; 'Offline' where 'Ranked' or 'Casual' goes."),
             shot(back, 844, 390, "The network returns", "No switch, no prompt."),
@@ -729,7 +735,7 @@ NOTES = [
 SUMMARY = ("What changed from today: one green table panel on the Play tab replaces the full-screen Room lobby, the 'Searching' and offer sheets and the "
            "seat-number join picker. Every table Play opens, ranked or casual, has a code with an Invite link and Allow joiners (on), so there is no separate "
            "Create room step: you invite a friend from the table you are at. A Ranked / Casual switch on the Play tab replaces the Play bots and Create room rows and sets "
-           "the table's mode; the presence line counts both modes; anyone moves seats and everyone readies; every table has a chat row; every Leave, the back swipe "
+           "the table's mode; the line under Play counts the people playing in the chosen mode; anyone moves seats and everyone readies; every table has a chat row; every Leave, the back swipe "
            "included, opens one sheet with one line of cost, and the join-leave wait is 1 minute; connection trouble is one Reconnecting pill and one full-screen state; "
            "phone, iPad and desktop share Play / Leaderboard / Me, with Stats and Games inside Me; Coach, Sound, Haptics and How to play are one list in Me and in ⋯; a "
            "guest's name is one control; every timer is one ring with the seconds left; offline is a state of the Play tab, and an offline game stays offline. "
@@ -780,17 +786,11 @@ MEI = ("Mei", "1,042", "M")
 LOST = ("Quiet Ace", "1,000", "Q")
 
 
-def guest_line():
-    """Today's line under a guest's Play (queue/Ranked.tsx GuestLine)."""
-    return ('<p style="margin:0;text-align:center;color:#9aa3b2;font-size:13px">Playing as a guest · '
-            '<span style="color:#7fb0ff;font-weight:600">Sign in</span> to be ranked</p>')
-
-
 def play_tab_today(u=GUEST):
-    body = ART + who_chip(u) + seg("Ranked")
-    body += f'<div style="display:flex;gap:8px">{btn("Play", h=52)}{btn("Duo", "ghost", grow=False, h=52)}</div>'
-    body += guest_line() + presence(PRES) + code_row()
-    return phone(body, user=u[2])
+    """The app's guest before its own accounts, for the 'today' frames."""
+    body = ART + who_chip(u) + seg("Ranked") + f'<div style="display:flex;gap:8px">{btn("Play", h=52)}{btn("Duo", "ghost", grow=False, h=52)}</div>'
+    line = '<p style="margin:0;text-align:center;color:#9aa3b2;font-size:13px">Playing as a guest · <b style="color:#7fb0ff">Sign in</b> to be ranked</p>'
+    return phone(body + line + presence(PRES) + code_row(), user=u[2])
 
 
 def streak_chip(n, size=13):
@@ -965,8 +965,8 @@ def account_frames():
          None, play_tab(MEI), 390, 844, IOS),
         ("11a", "Reinstall", "After a delete and reinstall, the same name and rating come back from the iPhone's keychain. No message needed.",
          None, play_tab(DEVICE_BACK), 390, 844, IOS),
-        ("11b", "Same player on the website", "Today's web guest Play tab, unchanged. To carry the account to the web, sign in with Apple or Google in the app first, then on the web.",
-         None, play_tab_today(GUEST), 390, 844, WEB),
+        ("11b", "Same player on the website", "The web guest's Play tab. To carry the account to the web, sign in with Apple or Google in the app first, then on the web.",
+         None, play_tab(GUEST, web=True), 390, 844, WEB),
         (12, "Delete account", "The sheet a signed-in player gets today; new for a non-signed-in player. After: frame 1 with no account until the next Play.",
          None, phone(me_head(DEVICE_BACK, "On this iPhone only") + stats_block() + SETTINGS
                      + grp([chev(DEVICE_BACK[0]), chev("Sign in"), sw("Show me on the leaderboard", True)]) + DELETE,

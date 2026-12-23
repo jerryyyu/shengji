@@ -54,10 +54,19 @@ this spec wins.
 - Play joins a table of the chosen mode first, else opens your own table in that mode.
 - Casual Play never seats you at a ranked table.
 - A casual room with Allow joiners on and a person present is an open table.
-- **Presence line:** keep today's metadata (tables with a seat, people playing, people waiting / "players
-  online"). Split by mode only when both have tables: "3 tables have a seat · 2 ranked, 1 casual · 5 playing",
-  with the selected mode highlighted. Otherwise "2 ranked tables have a seat · 3 playing", or "Nobody is
-  playing right now…".
+- **The line under Play** (Jerry 2026-12-23, "Home, tidier" option A: "cool the tidy home looks great"; it replaces
+  the presence line's counts of open tables, seats and people waiting): one centred line in white that is itself the
+  way in to watching, "3 playing ranked ›" or "3 playing casual ›" (排位 3 人在玩 / 休闲 3 人在玩, Traditional 休閒)
+  behind the green dot. It follows the Ranked / Casual switch; when only the other mode has people it names that
+  mode and the switch does not move; with nobody it is "Watch a replay ›". A tap opens a table of the mode it names.
+  A person counts while connected in a seat of a table a tap can open: full tables too, never a bot, a friends'
+  table with Allow joiners off or a table still in its first round (`spectate.py` `_counts`). With nothing to watch at
+  all, or live tables from an older server that does not count their people, the line is empty. Every state has one height, so the page never moves (`queue/watchLine.ts`,
+  `queue/PresenceLine.tsx`).
+- **White, grey, gold** (same mock): on the Play tab text that can be tapped is solid white, text that cannot is
+  grey, and gold is Play, the title and the active tab only.
+- **The foot row** (same mock; `components/PlayFoot.tsx`): on the website "Sign in · How to play · Guides" for a guest
+  and "How to play · Guides" signed in, over the App Store badge; in the app "How to play · Play offline".
 - The "Play bots" row is replaced by Casual Play. Create room stays the way to get a code for friends.
 
 **Section 3, one Leave sheet everywhere.** It has a one-line consequence per context and the same buttons.
@@ -94,7 +103,7 @@ sees a silent drop within one missed pong (`TABLE_PING_MS` + `TABLE_PONG_MS`, 14
 comes 30 to 44 s after the network goes. One wording. The same pill, in the same place, says "A bot holds your
 seat · I'm back" once the socket is open again while a bot still plays your seat (simplification 4, below).
 The pill shows at a table or in a game. On the Play tab with no table the presence line is the one status:
-"Connecting…" until the socket opens, then the counts, or "Offline" once the app's Play plays on this device
+"Connecting…" until the socket opens, then the line under Play, or "Offline" once the app's Play plays on this device
 (a browser stays on "Connecting…"); the 30 s full screen still comes (Jerry 11-15).
 Leave game while the socket is down, or one whose socket closes before the server's answer, goes to Play at once;
 the next socket takes this page's own seat back by its token and leaves it (`ws.ts`, no new send site, up to three
@@ -152,9 +161,9 @@ pill shows the bots' countdown, not elapsed time (the queue strip until 2026-11-
 - Section 8, game over / Next game.
 
 ## Offline (Jerry 2026-11-14: "we should just keep offline, dont go online")
-- **App only** (Jerry 2026-11-16: "Let's remove it from web"). Every offline entry below shows only in the iOS app, detected by `isNative()` in `native.ts` through `offlineOffered()` in `components/offlineGame.ts`. A browser has no service worker, so its offline play worked only on a page already open, and against SmartBot rather than the app's release bot. In a browser the Play tab's line reads "How to play · Guides" (Guides since 2026-12-21, Jerry approving Fable's site nav: it opens the guides hub in the reader's language and hides while a table, a queue or a code join is the page; a Bot ladder link joins it once the ladder is announced, behind `LADDER_ON_HOME` in `web/src/site/links.ts`), the full screen offers Retry alone, Play with no connection keeps its own controls disabled under "Connecting…", and the on-device server chunk is never fetched. `?offline=1` still opens a page offline (tests and development).
-- With no connection, Play opens your table with 3 bots on the device: the same panel, "Offline · not rated", Casual only (Ranked disabled with "Ranked needs a connection"). Duo, rooms and chat are disabled with a one-line reason. The offline table is the panel's `offline` kind (`offlineModel` in `queue/tableModel.ts`, drawn by `TablePanel.tsx`), and the offline Play block draws the online Play controls (`ModeSwitch`, `PlayRow`, `PresenceLine` in `queue/Ranked.tsx`, `CodeRow` in `Lobby.tsx`) disabled.
-- The presence line becomes a grey "Offline · you'll play the bots on this device".
+- **App only** (Jerry 2026-11-16: "Let's remove it from web"). Every offline entry below shows only in the iOS app, detected by `isNative()` in `native.ts` through `offlineOffered()` in `components/offlineGame.ts`. A browser has no service worker, so its offline play worked only on a page already open, and against SmartBot rather than the app's release bot. In a browser the Play tab's foot row reads "How to play · Guides", after a guest's "Sign in" (Guides since 2026-12-21, Jerry approving Fable's site nav: it opens the guides hub in the reader's language and hides while a table, a queue or a code join is the page; a Bot ladder link joins it once the ladder is announced, behind `LADDER_ON_HOME` in `web/src/site/links.ts`), the full screen offers Retry alone, Play with no connection keeps its own controls disabled under "Connecting…", and the on-device server chunk is never fetched. `?offline=1` still opens a page offline (tests and development).
+- With no connection, Play opens your table with 3 bots on the device: the same panel, "Offline · not rated", Casual only (Ranked disabled with "Ranked needs a connection"). Duo, rooms and chat are disabled with a one-line reason. The offline table is the panel's `offline` kind (`offlineModel` in `queue/tableModel.ts`, drawn by `TablePanel.tsx`), and the offline Play block draws the online Play controls (`ModeSwitch`, `PlayRow` in `queue/Ranked.tsx`, `PresenceLine` in `queue/PresenceLine.tsx`, `CodeRow` in `Lobby.tsx`) disabled.
+- The line under Play becomes a grey "Offline · you'll play the bots on this device".
 - **An offline game stays offline.** A sign-in finishing after Play offline keeps the local or Nearby seat. The next online connection uses the restored account. A Play, Duo or Join still waiting for sign-in expires when switching to offline or Nearby. When the connection returns there is no automatic switch and no mid-game prompt. The game continues on the device. `offlineGame.goOnline()` runs only once the offline table is left (`components/OfflinePlay.tsx`). After you leave the offline table, Play is online again as normal, in place (simplification 7).
 - The section 4 full-screen connection state offers "Play offline with the bots" next to Retry, replacing today's silent switch inside "Play bots" (`Lobby.tsx:244-247`).
 - Offline games in local stats: not decided.
@@ -225,8 +234,10 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
    Since 2026-11-24 (Jerry, App Screens Review item 3, design B: "B looks good for round end, replace text. We don't need level restart at 2") the result sentence ("They took 35 of 80. We go up 1, to 3.") is gone: a rank lane per team, 2 to A, labelled Us / Them in its team's colour, shows the old level outlined and the new one filled, and the attackers' points sit on a bar in their colour with the 80 mark. The status line is "Next banker: …" with a rated round's change. A won game's winners end past A on the crown and the button says Next game; "Levels restart at 2" is not said, and "Games: Us 1 · Them 0" counts the game. The new level fills in once (opacity and scale, `--dur-fast`) only when the result arrives live, and not under Reduce Motion. The result carries only the new levels, so the lanes read the old ones from the table's last state before the result; a table opened onto the result shows what the result implies (the bankers' trump rank, an unchanged level) and fills only the new level where the old one cannot be known. It fits an iPhone SE held sideways (667 × 375) without scrolling; in a landscape browser with its bars showing (about 326 tall) the ladder tightens and a won game keeps only the crown at the lane's end. In forced colours (high contrast) the ladder draws its own system colours: inactive ranks bare, the old rank in a thick dashed CanvasText frame, the new rank in Highlight; the track framed in CanvasText, its fill in Highlight, the 80 mark in CanvasText.
    The mark (Jerry 2026-12-22, approved as drawn): "升级 playshengji.com", small and grey, sits on the dimmed table under the round's and the won game's card, so a screenshot of a result says where it is from. It is there all the time, on the web and in the app and on a watcher's card, the same in every language; it is not a link or a button and screen readers skip it. It takes only the room left under the card inside the safe areas, so the card stays centred and nothing moves; where too little room is left (a landscape browser with its bars showing) it is not drawn. A won game's card on a phone has 6 px gaps instead of 8 to leave that room.
    The App Store rating ask (Jerry 2026-11-25, growth mocks section 1, option B): in the iOS app only, about 1.5 s after the round-end card of a round your team won appears, Apple's own rating sheet (StoreKit `requestReview`, through the shell's ShengjiReview plugin) is asked for at the 2nd ranked win or the 3rd casual win (online casual, offline and nearby rounds are casual; Jerry 2026-12-02, was the 5th), whichever comes first; never in the app's first session (a session starts after 30 minutes away), never after a loss, never after a round that went wrong between its deal and its result (a socket lost or an action left unanswered in that round; trouble in the lobby or between rounds does not count), never once the card is gone (Next dealt), and at most once per app version (an ask from a build not identified as the App Store's, such as TestFlight, does not use it up) (`reviewPrompt.ts`, its counts in the native store that the hosted and bundled pages share). No prompt, text or control of ours comes before or with it (guideline 5.6.1); Apple may show nothing. No new surface: the sheet is Apple's.
-5. The guest line "Playing as a guest · Sign in to be ranked" stays on the website. In the iOS app with device
-   accounts on it does not show (2026-11-22); with them off on the server, it stays.
+5. The guest line "Playing as a guest · Sign in to be ranked" is gone (Jerry 2026-12-23, "Home, tidier"). On the
+   website the guest's chip says "Guest · unranked" while Ranked is chosen (游客 · 不计排位 / 訪客 · 不計排位) and
+   "Guest" on Casual, and Sign in leads the foot row. The app never says Guest or unranked, and its Play tab has no
+   Sign in: Me and the name chip have it.
 
 ## Simplifications approved (Jerry 2026-11-14, "Yes for all the simplification paths")
 1. **One invite path.** One link kind, `?code=`, opens Play with the Join panel for that table, and so
@@ -274,8 +285,8 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
    dice (a new guest's name and the dice's draw are "Adjective Noun", or in a Chinese interface a mood and a
    game word, "淡定的庄家" / Traditional "機智的大王", at most six characters, `randomName.ts`; a name already
    given is never renamed when the language changes; Jerry 2026-11-26, decision mocks section 9 B), then the sign-in buttons with one line under them, "By signing in you agree to the Terms of use."
-   (the sheet's only copy; App Store guideline 1.2, Jerry 2026-11-16), then Done. Every Sign in opens that same sheet: the Play tab's guest line
-   ("Playing as a guest · Sign in to be ranked", which stays), a guest's one name row on Me, the
+   (the sheet's only copy; App Store guideline 1.2, Jerry 2026-11-16), then Done. Every Sign in opens that same sheet: the one in the
+   website Play tab's foot row, a guest's one name row on Me, the
    Leaderboard's one row "Sign in to be ranked ›", a guest's round-end line at a ranked table (same words) (its card and its sentence on ratings are gone;
    How to play's last step says what ranked means) and a lapsed session's "Sign in to see your saved games." The top bar's separate Sign in
    is gone, and signing in closes the sheet. Over an open modal dialog (a round end, a confirm) the sheet
@@ -552,12 +563,12 @@ switch between accounts included, and goes once as whoever that leaves signed in
 `docs/design/mocks/core.py`.
 `/api/auth/config` says whether device accounts are on (`device_accounts`) and `/api/me` whether an account is
 `linked`; with them off the app is today's guest, exactly.
-- **Before the first Play:** the guest chip with the name alone (no "Guest", no rating) and no guest line.
+- **Before the first Play:** the guest chip with the name alone (no "Guest", no rating) and no Sign in.
   The account that Play makes keeps the name the guest chose when it passes the display-name checks and no
   account shows it; a random fill, or a name refused or taken, gets a server-drawn name instead, with no message
   (from the same Chinese lists when the app's interface is Chinese: the creation sends its `lang`).
 - **Chip:** the name and the rating, with the guest chip's pencil; a tap opens the identity sheet.
-- **Play tab:** no guest line; nothing else changes.
+- **Play tab:** the same in all three states but for the chip; its foot is How to play · Play offline.
 - **Round end:** the rating on the result line, as an account sees it; no "Sign in to be ranked".
 - **Identity sheet:** the name (Done saves it on the account; a name another account shows is refused, "That
   name is taken."), one status line "On this iPhone only" ("On this iPad only" on an iPad, by the shell's device
@@ -628,11 +639,10 @@ A forfeit ends the game at once, with no winner; the list names who forfeited, a
 
 ## Watching a table (Jerry 2026-11-26: "The spectate flow looks great in the video, let's build it")
 Behind the server's `SPECTATE_ENABLED`, or for the accounts its `SPECTATE_ACCOUNTS` lists (a tester before
-everyone; such an account may watch any live table); for anyone else nothing below shows. The way in is the Play tab's presence line: its
-"N playing" part is a gold link with a chevron only when a live table can be watched, and one tap goes to a
-table the server picks (the selected mode first, then the table furthest into its game), with no list. With no
-live table to watch and a replay to show, the line says so: "Nobody is playing right now · Watch a replay ›"
-(现在没人在玩 · 看回放 ›); "Nobody is playing" itself never opens a game. A replay (always a ranked round) names a player only if the leaderboard shows them (Jerry 2026-11-26: "For
+everyone; such an account may watch any live table); for anyone else nothing below shows. The way in is the one line under
+Play (section 2): "3 playing ranked ›" when a live table can be watched, and one tap goes to a table the server
+picks (the mode the line names first, then the table furthest into its game), with no list. With no
+live table to watch and a replay to show, the line is "Watch a replay ›" (看回放 ›). A replay (always a ranked round) names a player only if the leaderboard shows them (Jerry 2026-11-26: "For
 ranked, we don't need to anonymize spectate", then "only if that player is shown on the leaderboard"); a guest or an
 account not on it is Player 1–4 (玩家 1–4), and bots keep their names. Its strip says Replay (回放), not a round
 number. A watcher sees the table's last FINISHED round, one round behind: it never opens the table's socket.

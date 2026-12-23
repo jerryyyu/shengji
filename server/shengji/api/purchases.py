@@ -239,6 +239,11 @@ def _forget_look(user_id: int | None, companion: str | None) -> None:
 
 
 router = APIRouter(prefix="/api/store")
+# Verifications a minute. Restore sends one per product owned, the App Store
+# may hand each over again, and the app retries: 120 is several times the
+# catalogue. The address limit leaves room for five such accounts behind it.
+ACCOUNT_LIMITER = accounts.RateLimiter(limit=120)
+ADDRESS_LIMITER = accounts.RateLimiter(limit=600)
 
 
 class VerifyBody(BaseModel):
@@ -256,11 +261,10 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     account; the account payload (``accounts.account_payload``) with the
     product in ``products``. Presenting the same purchase again is a no-op.
     Refused: a guest (401), an account without the store (404), a device
-    account with no Apple or Google sign-in (409 ``sign_in_required``,
-    retryable once it links), a JWS that
-    fails verification or names another app or product (400), the China
-    mainland storefront by the client's word or the signed one (403), and a
-    purchase that was refunded or that another account holds (409). A
+    account with no Apple or Google sign-in (409 ``sign_in_required``, retryable
+    once it links), a JWS that fails verification or names another app or product
+    (400), the China mainland storefront by the client's word or the signed one
+    (403), and a purchase that was refunded or that another account holds (409). A
     transaction whose ``appAccountToken`` names another live account (its own
     token, or one merged into it) is granted to that account, and refused
     here as ``held_by_other``; one whose payer was deleted is restored onto
@@ -268,12 +272,14 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     ``unknown_token``, which settles nothing. The refusal's ``detail`` is its
     reason; ``PERMANENT_REFUSALS`` are the ones that never become a grant."""
     store = accounts.STORE
-    if not accounts.LIMITER.allow(accounts.client_ip(request)):
+    if not ADDRESS_LIMITER.allow(accounts.client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
     user = await store.run(store.session_user, request.cookies.get(accounts.COOKIE))
     if user is None:
         raise HTTPException(status_code=401, detail="Not signed in.")
     user_id = int(user["id"])
+    if not ACCOUNT_LIMITER.allow(str(user_id)):
+        raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
     if not accounts.store_for(user_id):
         raise HTTPException(status_code=404, detail="Not found.")
     if accounts.is_device_account(user):
@@ -325,7 +331,7 @@ async def gift_seen(request: Request) -> dict:
     device again. The account payload; sent again, or with none waiting, it
     changes nothing. An account not shown the boards is told of none (404)."""
     store = accounts.STORE
-    if not accounts.LIMITER.allow(accounts.client_ip(request)):
+    if not accounts.LOOK_LIMITER.allow(accounts.client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
     user = await store.run(store.session_user, request.cookies.get(accounts.COOKIE))
     if user is None:

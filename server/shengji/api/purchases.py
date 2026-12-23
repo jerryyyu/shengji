@@ -287,6 +287,7 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     except VerificationError as exc:
         log.info("store verify refused: %s", exc.code)
         raise HTTPException(status_code=400, detail=exc.code) from None
+    boards.saw_app(user_id, request.headers.get("user-agent"))
     _refuse_unshown_board(user_id, txn["product_id"])
     if (txn["storefront"] or "").upper() in BLOCKED_STOREFRONTS:
         raise HTTPException(status_code=403, detail="storefront")

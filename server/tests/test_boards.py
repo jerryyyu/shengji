@@ -178,6 +178,23 @@ def test_a_reviewer_in_the_new_app_sees_and_buys_a_board_and_nobody_else_is_told
     assert _put(client, {**shop, **new}, board="newyear").json()["board"] == "newyear"
 
 
+@pytest.mark.parametrize("board", ["newyear", "market", "koi"])
+def test_board_purchase_and_equip_can_each_be_first_after_restart(
+        accounts_on, client, shop, chain, in_the_new_app, board):  # noqa: F811
+    app = {**shop, "user-agent": IPHONE + "1.0.7"}
+    old = {**shop, "user-agent": IPHONE + "1.0.5"}
+    product = boards.BOARD_PRODUCTS[board]
+    assert client.get("/api/me", headers=app).json()["features"]["boards"]
+    # The sheet can stay open while the server restarts.
+    boards.app_accounts.clear()
+    assert _buy(client, old, chain, product).status_code == 400
+    bought = _buy(client, app, chain, product)
+    assert bought.status_code == 200 and product in bought.json()["products"]
+    boards.app_accounts.clear()
+    assert _put(client, old, board=board).status_code == 404
+    assert _put(client, app, board=board).json()["board"] == board
+
+
 def test_a_socket_of_the_new_app_shows_its_account_the_boards_again_after_a_restart(
         accounts_on, client, shop, in_the_new_app):  # noqa: F811
     for agent, covered in (("1.0.5", False), ("1.0.7", True)):

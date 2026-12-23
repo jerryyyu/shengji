@@ -4,12 +4,13 @@ import { refreshAccount } from "../companion/writes";
 import { guestName } from "../guestName";
 import { viewerScope } from "../home/session";
 import { useT } from "../i18n";
+import type { MessageKey } from "../i18n";
 import { buy, isPayerToken, refusalMessage, restorePurchases, useSignInFirst } from "../store/shop";
 import type { ShopState } from "../store/shop";
 
 /** Restore purchases, a text row at the foot of the Collection. What the
- *  server then grants is what the page shows as owned. A device account is
- *  sent to sign in instead. */
+ *  server then grants is what the page shows as owned, and the one status line
+ *  always says how it went. A device account is sent to sign in instead. */
 export function RestoreRow({ onStatus }: { onStatus: (s: string) => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -28,13 +29,13 @@ export function RestoreRow({ onStatus }: { onStatus: (s: string) => void }) {
               setBusy(true);
               onStatus("");
               const session = viewerScope(auth.state);
+              const say = (key: MessageKey | null) => {
+                if (viewerScope(auth.state) !== session) return;
+                if (key) onStatus(t(key));
+                else guestName.open("shop");
+              };
               restorePurchases()
-                .catch((err: unknown) => {
-                  if (viewerScope(auth.state) !== session) return;
-                  const key = refusalMessage(err, "restore");
-                  if (key) onStatus(t(key));
-                  else guestName.open("shop");
-                })
+                .then(say, (err: unknown) => say(refusalMessage(err, "restore")))
                 .finally(() => { running.current = false; setBusy(false); });
             }}>
       {t("home.restorePurchases")}

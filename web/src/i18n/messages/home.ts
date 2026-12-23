@@ -88,6 +88,8 @@ export const home = defineMessages({
   "home.restorePurchases": { en: "Restore purchases", zh: "恢复购买", hant: "恢復購買" },
   "home.shopPending": { en: "Waiting for approval", zh: "等待批准", hant: "等待批准" },
   "home.shopFailed": { en: "Couldn't complete the purchase.", zh: "购买未能完成。", hant: "購買未能完成。" },
+  "home.restored": { en: "Purchases restored.", zh: "购买已恢复。", hant: "購買已恢復。" },
+  "home.restoreNone": { en: "No purchases to restore.", zh: "没有可恢复的购买。", hant: "沒有可恢復的購買。" },
   "home.restoreFailed": { en: "Couldn't restore purchases.", zh: "未能恢复购买。", hant: "未能恢復購買。" },
   "home.shopHeldByOther": {
     en: "Your Apple ID already bought this for another account. Sign in to that account to use it.",

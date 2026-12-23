@@ -1017,8 +1017,8 @@ describe("a refusal in plain words", () => {
     it("another account's", async () => {
       expect(await restoreWith({ "a.b.c": { status: 409, detail: "held_by_other" } })).toBe(HELD);
     });
-    it("one restored and one another account's: no line, both settled", async () => {
-      expect(await restoreWith({ "a.b.c": { status: 200 }, "d.e.f": { status: 409, detail: "held_by_other" } })).toBe("");
+    it("one restored and one another account's: where the other is, both settled", async () => {
+      expect(await restoreWith({ "a.b.c": { status: 200 }, "d.e.f": { status: 409, detail: "held_by_other" } })).toBe(HELD);
       expect(plugin.finish.mock.calls).toEqual([[{ transactionId: "80" }], [{ transactionId: "81" }]]);
     });
     it("a refusal that may pass later still comes first, and keeps its transaction", async () => {

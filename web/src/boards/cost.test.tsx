@@ -119,19 +119,24 @@ it("a card played does not draw the board again", async () => {
 });
 
 it("twenty changes of board leave no listener, timer or picture behind", async () => {
-  const held = new Map<string, number>();
-  for (const on of [document, window]) {
+  // by what it is on, its name, which way it hears and its own function: taking off another is not taking it off
+  const held = new Map<string, Set<EventListenerOrEventListenerObject>>();
+  const at = (on: string, name: string, how?: boolean | EventListenerOptions) => {
+    const key = `${on} ${name} ${(typeof how === "object" ? how.capture : how) === true}`;
+    return held.get(key) ?? held.set(key, new Set()).get(key)!;
+  };
+  for (const [name, on] of [["document", document], ["window", window]] as const) {
     const [add, remove] = [on.addEventListener.bind(on), on.removeEventListener.bind(on)];
-    vi.spyOn(on, "addEventListener").mockImplementation((name: string, ...rest: [EventListenerOrEventListenerObject, (boolean | AddEventListenerOptions)?]) => { held.set(name, (held.get(name) ?? 0) + 1); add(name, ...rest); });
-    vi.spyOn(on, "removeEventListener").mockImplementation((name: string, ...rest: [EventListenerOrEventListenerObject, (boolean | EventListenerOptions)?]) => { held.set(name, (held.get(name) ?? 0) - 1); remove(name, ...rest); });
+    vi.spyOn(on, "addEventListener").mockImplementation((type: string, hear: EventListenerOrEventListenerObject, how?: boolean | AddEventListenerOptions) => { at(name, type, how).add(hear); add(type, hear, how); });
+    vi.spyOn(on, "removeEventListener").mockImplementation((type: string, hear: EventListenerOrEventListenerObject, how?: boolean | EventListenerOptions) => { at(name, type, how).delete(hear); remove(type, hear, how); });
   }
-  const count = () => ({ listeners: Object.fromEntries(held), pictures: host.querySelectorAll("*").length });
+  const count = () => ({ listeners: Object.fromEntries([...held].map(([key, all]) => [key, all.size])), pictures: host.querySelectorAll("*").length });
   await table(PLAYED[0]);
   const first = count();
   for (let n = 1; n <= 20; n++) await table(PLAYED[n % PLAYED.length]);
   expect(count()).toEqual(first);
   await table(null);
-  expect([...held.values()].every((n) => n === 0) && host.querySelectorAll(".felt > *").length === 0).toBe(true);
+  expect([...held.values()].every((all) => all.size === 0) && host.querySelectorAll(".felt > *").length === 0).toBe(true);
 });
 
 describe("what a board loads", () => {

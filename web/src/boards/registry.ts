@@ -10,10 +10,10 @@ const drawn = (tokens: BoardTokens, load: () => Promise<{ default: BoardArt }>):
 
 const LIST = [
   { id: "classic", sale: "free", names: { en: "Classic Felt", zh: "经典绿毡", hant: "經典綠氈" }, drawn: TABLE },
+  { id: "parlour", sale: "free", names: { en: "Winter Pines", zh: "雪夜松林", hant: "雪夜松林" }, drawn: drawn(WINTER, () => import("./art/winter")) },
   { id: "newyear", sale: "sold", names: { en: "New Year Courtyard", zh: "新春院子", hant: "新春院子" }, drawn: drawn(NEWYEAR, () => import("./art/newyear")) },
   { id: "market", sale: "sold", names: { en: "Night Market", zh: "夜市", hant: "夜市" }, drawn: drawn(MARKET, () => import("./art/market")) },
   { id: "koi", sale: "sold", names: { en: "Koi Garden", zh: "锦鲤池", hant: "錦鯉池" }, drawn: drawn(KOI, () => import("./art/koi")) },
-  { id: "parlour", sale: "soon", names: { en: "Winter Pines", zh: "雪夜松林", hant: "雪夜松林" }, drawn: { kind: "undrawn", tokens: WINTER } },
   { id: "teahouse", sale: "soon", names: { en: "Teahouse", zh: "茶馆", hant: "茶館" }, drawn: UNDRAWN },
   { id: "moon", sale: "soon", names: { en: "Moon Rooftop", zh: "中秋屋顶", hant: "中秋屋頂" }, drawn: UNDRAWN },
   { id: "inkwash", sale: "soon", names: { en: "Ink-wash Mountains", zh: "水墨山水", hant: "水墨山水" }, drawn: UNDRAWN },

@@ -51,7 +51,7 @@ function movesProblems(w: Moves, parts: readonly Part[], asked: "tap" | "sparked
     [`opens a festival in ${w.festive}, no such state`, w.festive !== undefined && !(w.festive in w.states)],
     [`a state a ${asked} does nothing in`, Object.values(w.states).some((s) => !s.on[asked])],
     ["a step to an act or a state it does not have", steps.some((s) => !(s.act in w.acts) || !(s.to in w.states))],
-    ["a pose or act of a part it does not have", named.some((id) => !ids.includes(id))],
+    ["a pose or act of a part it does not have", named.some((id) => !id.includes("/") && !ids.includes(id))],
     // held still, an act must say how each part stands that rests hidden: one it leaves out is shown
     ["a hidden part a still act does not place", acts.some(([, a]) => a.still && hidden.some((id) => !(id in a.still!.pose)))],
     ["an act too long", acts.some(([, a]) => !(a.ms > 0 && a.ms <= MAX_MS))],
@@ -77,6 +77,28 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
       const { draw, hit } = spotOf(w);
       expect(hit[0] >= draw[0] && hit[1] >= draw[1] && hit[0] >= 44 && hit[1] >= 44).toBe(true);
       expect([w.names.en, movesProblems(w, w.parts)]).toEqual([w.names.en, []]);
+    }
+  });
+
+  it("moves another widget's part only where that widget never does", async () => {
+    const { widgets } = await load();
+    for (const w of widgets) {
+      for (const id of new Set(Object.values(w.acts).flatMap((a) => Object.keys(a.rows)).filter((n) => n.includes("/")))) {
+        const [slot, part] = id.split("/");
+        const other = widgets.find((o) => o.slot === slot && o !== w);
+        expect([id, flat(other?.parts ?? []).some((p) => p.id === part)]).toEqual([id, true]);
+        expect(Object.values(other!.acts).some((a) => part in a.rows)).toBe(false);
+      }
+    }
+  });
+
+  it("a lean widget's parts end each act as its next state has them", async () => {
+    const steps = (await load()).widgets.filter((w) => w.lean).flatMap((w) => Object.values(w.states).flatMap((s): Step[] => Object.values(s.on)).map((step) => ({ w, step })));
+    for (const { w, step: { act, to } } of steps) {
+      const { ms, rows } = w.acts[act];
+      const ends = Object.entries(rows).map(([id, r]) => { const list = typeof r === "function" ? r(PLACE) : r; return { id, last: list[list.length - 1] }; });
+      // one whose rows last the whole act may be put aside as it ends
+      for (const { id, last: [at, , opacity] } of ends) if (typeof opacity === "number" && at < ms) expect([act, id, opacity]).toEqual([act, id, w.states[to].pose[id]?.opacity ?? 1]);
     }
   });
 

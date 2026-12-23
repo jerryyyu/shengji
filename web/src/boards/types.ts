@@ -44,12 +44,13 @@ export type WindowId = "window-tl" | "window-tr" | "window-bl" | "window-br";
 
 /** A still drawing under the cards. Its box is measured from its anchor:
  *  `centre` is the middle of the trick cross; `tl` to `br` are the corners of
- *  the centre art zone (518 x 218 on the phone table); `zone` ignores
+ *  the centre art zone (518 x 218 on the phone table); `top` is the middle of
+ *  the table's top edge; `zone` ignores
  *  the box and covers that zone. The four `window-` anchors stand between the
  *  seats, where no play, tag or seat reaches a prop within `WINDOW_R` of one
  *  (`slots.ts`): a prop is drawn about its own middle, (0, 0). */
 export interface Still {
-  at: "centre" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
+  at: "centre" | "top" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
   box: Box;
   src: string;
   opacity?: number;
@@ -124,8 +125,9 @@ export interface Part {
 }
 
 /** One moment of a part: the time in ms, then a CSS `transform` and an
- *  `opacity`, null where the moment leaves it alone. Nothing else animates. */
-export type Row = readonly [ms: number, transform: string | null, opacity?: number | null];
+ *  `opacity`, null where the moment leaves it alone, and the ease from it to
+ *  the next where that is not the act's. Nothing else animates. */
+export type Row = readonly [ms: number, transform: string | null, opacity?: number | null, ease?: string];
 export type Rows = readonly Row[] | ((at: Place) => readonly Row[]);
 
 /** A part's still look; a part not named is untransformed and opaque. */
@@ -139,6 +141,7 @@ export interface Act {
   ms: number;
   /** Between one row and the next; `ease-in-out` by default. */
   ease?: string;
+  /** By part: this widget's, or as `E/bulbs` another's that no act of its own moves. */
   rows: Readonly<Record<string, Rows>>;
   /** Under Reduce Motion: the pose held for a moment in place of the move
    *  (none: the widget goes straight to its next state). */
@@ -189,6 +192,11 @@ export interface Widget {
   festive?: string;
   states: Readonly<Record<string, WidgetState>>;
   acts: Readonly<Record<string, Act>>;
+  /** For one with many layers: a part runs only as long as its own rows, which
+   *  end as its next state stands, and one at no opacity takes no layer. */
+  lean?: true;
+  /** What code draws into its parts while an act plays, where rows cannot. */
+  live?: Live;
   /** Ms after an act ends before the next tap is answered. */
   cooldown: number;
   /** For one that fills in steps: a tap made too soon is kept and played next,
@@ -196,6 +204,14 @@ export interface Widget {
    *  switch something on and off again. */
   keepsTap?: boolean;
 }
+
+/** Draws for one widget, in elements it puts in the widget's own parts. */
+export type Live = (host: { part: (id: string) => HTMLElement | null; place: () => Place }) => {
+  /** The act of that name starts now. */
+  play: (act: string) => void;
+  /** Nothing plays, in this state: it draws nothing, holds nothing, and may ready the next act. */
+  rest: (state: string) => void;
+};
 
 export type FixtureId = `fixture-${string}`;
 /** A small thing on the board with a state of its own that widgets change, as
@@ -216,11 +232,10 @@ export interface BoardArt {
 }
 
 /** How a board is drawn: `table`, the table as it is, nothing added;
- *  `undrawn`, no art yet, so it is shown in the Collection at most by its
- *  colours, and never sold or put in use; `art`. */
+ *  `undrawn`, no art yet, so it is never drawn, sold or put in use; `art`. */
 export type Drawn =
   | { kind: "table" }
-  | { kind: "undrawn"; tokens?: BoardTokens }
+  | { kind: "undrawn" }
   | { kind: "art"; tokens: BoardTokens; load: () => Promise<{ default: BoardArt }> };
 
 export interface Board {

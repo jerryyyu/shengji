@@ -181,8 +181,7 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
     // a watcher steps back and forward through the round, so its moments are not theirs to answer
     if (!cue || watching) return;
     widgets.current?.cue(cue);
-    if (cue === "won") sound.won();
-  }, [state, watching, sound]);
+  }, [state, watching]);
 
   const hidden = art.widgets.map((w) => w.slot).filter((slot) => fits[slot] === null).join("");
   const off = hidden + blockedOn(state, size.h);

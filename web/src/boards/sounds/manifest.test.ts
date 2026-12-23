@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BOARDS } from "../registry";
 import { hopsOf } from "../props";
-import { MANIFEST } from "./manifest";
+import { MANIFEST, soundFor } from "./manifest";
 import type { SoundFile, SoundSet } from "./manifest";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../../public/sounds/boards");
@@ -72,18 +72,21 @@ describe.each(FILES)("%s", (board, file) => {
     }
   });
 
-  it.skipIf(board === "gift")("names acts a tap starts on this board, one sound to each", async () => {
+  it.skipIf(board === "gift" || board === "round")("names acts a tap starts on this board, one sound to each", async () => {
     const { drawn } = BOARDS.find((b) => b.id === board)!;
     if (drawn.kind === "undrawn") throw new Error("no art");
     const art = (await drawn.load()).default;
-    const taps = new Set(["won", ...hopsOf(art).map((h) => `${h.id}/poke`),
+    const taps = new Set([...hopsOf(art).map((h) => `${h.id}/poke`),
       ...art.widgets.flatMap((w) => Object.values(w.states).flatMap(({ on }) => (on.tap ? [`${w.slot}/${on.tap.act}`] : [])))]);
     const named = sounds.flatMap(([, s]) => s.when);
     expect(named.filter((when) => !taps.has(when))).toEqual([]);
     expect(new Set(named).size).toBe(named.length);
   });
 
-  it("has no sound for a round won, which is not approved", () => {
-    expect(sounds.filter(([, s]) => s.when.includes("won"))).toEqual([]);
-  });
+});
+
+it("a round and a game won have a sound each, no longer than a second and a half and two and a half", () => {
+  const long = (when: string) => Math.max(...soundFor(MANIFEST.round, when)![1].takes.map(([, ms]) => ms));
+  expect(long("won")).toBeLessThanOrEqual(1500);
+  expect(long("game")).toBeLessThanOrEqual(2500);
 });

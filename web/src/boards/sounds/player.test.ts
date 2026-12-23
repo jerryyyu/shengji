@@ -344,6 +344,40 @@ it("no other file makes a sound: each source is counted by audio.ts, which keeps
   expect(makes.sort()).toEqual(["../../audio.ts", "./player.ts"]);
 });
 
+describe("a sound that waits for the calls", () => {
+  it("starts at once where none is being made, under Reduce Motion too", async () => {
+    window.matchMedia = ((q: string) => ({ matches: q.includes("reduce") })) as unknown as typeof window.matchMedia;
+    const { playAfterCalls } = await table();
+    playAfterCalls("koi", "won", performance.now());
+    expect(boards.map((b) => [b.at, b.from])).toEqual([[now(), 2.1]]);
+  });
+
+  it("starts after the last call, once the board is back to its own loudness", async () => {
+    const { audio, playAfterCalls } = await table();
+    const t = now();
+    audio.play(["pair"]);
+    playAfterCalls("koi", "won", performance.now());
+    await pass(CLIP_S * 1000);
+    expect(boards).toHaveLength(0);
+    await pass(1000);
+    expect(boards).toHaveLength(1);
+    expect(boards[0].at - t).toBeGreaterThan(CLIP_S + 0.25);
+    expect(boards[0].at - t).toBeLessThan(CLIP_S + 0.5);
+  });
+
+  it.each([
+    ["is called off", (_: Awaited<ReturnType<typeof table>>, callOff: () => void) => { callOff(); }],
+    ["finds Sound turned off", ({ audio }: Awaited<ReturnType<typeof table>>) => { audio.setMuted(true); audio.setMuted(false); }],
+    ["has waited too long", ({ audio }: Awaited<ReturnType<typeof table>>) => { for (let n = 0; n < 3; n++) audio.play(["pair", "H9"]); }],
+  ])("never plays where it %s", async (_, then) => {
+    const p = await table();
+    p.audio.play(["pair"]);
+    then(p, p.playAfterCalls("koi", "won", performance.now()));
+    await pass(6000);
+    expect(boards).toHaveLength(0);
+  });
+});
+
 describe("a late sound is dropped", () => {
   it("when its file comes after its moment, and only the last asked for plays when it comes in time", async () => {
     const { playSound } = await page();

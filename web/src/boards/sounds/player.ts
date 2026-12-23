@@ -16,6 +16,10 @@ const DUCKED = 0.25;
 const DOWN_S = 0.01;
 const UP_S = 0.05;
 const UP_AFTER_S = 0.15;
+/** The longest `playAfterCalls` waits for the calls to end. */
+const HOLD_MS = 2000;
+/** How long after them it starts: by then what plays is back to its own loudness. */
+const CLEAR_MS = 1000 * (UP_AFTER_S + 3 * UP_S);
 /** How long one takes to fade out for the next. */
 const FADE_S = 0.02;
 /** The most of the output's own delay that is made up for. */
@@ -39,6 +43,8 @@ const turns = new Map<string, number>();
 const playing = new Map<AudioBufferSourceNode, GainNode>();
 let out: { c: AudioContext; gain: GainNode } | null = null;
 let ducked = false;
+/** What plays as the calls being made end. */
+let held: (() => void) | null = null;
 /** Bumped by each sound asked for and each stop: one still waiting for its file from before is dropped. */
 let asked = 0;
 
@@ -100,11 +106,16 @@ export function hushSounds(): void {
 
 function duck(on: boolean): void {
   ducked = on;
-  if (!out) return;
-  const { c, gain: { gain } } = out;
-  gain.cancelScheduledValues(c.currentTime);
-  if (on) gain.setTargetAtTime(DUCKED, c.currentTime, DOWN_S);
-  else gain.setTargetAtTime(1, c.currentTime + UP_AFTER_S, UP_S);
+  if (out) {
+    const { c, gain: { gain } } = out;
+    gain.cancelScheduledValues(c.currentTime);
+    if (on) gain.setTargetAtTime(DUCKED, c.currentTime, DOWN_S);
+    else gain.setTargetAtTime(1, c.currentTime + UP_AFTER_S, UP_S);
+  }
+  if (on) return;
+  const next = held;
+  held = null;
+  next?.();
 }
 
 /** The one gain every board sound goes through, in the context of now. */
@@ -153,3 +164,18 @@ export function playSound(board: SoundSet, when: string, ahead = 0): void {
   loadSounds(board).then((got) => { if (got && mine === asked) start(got, sound, since); }).catch(() => {});
 }
 
+
+/** `playSound` for a moment that began at `since` (`performance.now()`), kept
+ *  until the calls being made then are over, or dropped where they take too
+ *  long or every sound is stopped. Returns how to call off one still waiting. */
+export function playAfterCalls(board: SoundSet, when: string, since: number): () => void {
+  attached();
+  if (!ducked) {
+    playSound(board, when, since - performance.now());
+    return () => {};
+  }
+  const mine = ++asked;
+  const go = () => { if (mine === asked && performance.now() - since <= HOLD_MS) playSound(board, when, CLEAR_MS); };
+  held = go;
+  return () => { if (held === go) held = null; };
+}

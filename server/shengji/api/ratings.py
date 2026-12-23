@@ -92,7 +92,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from . import accounts, rings
+from . import accounts, boards, rings
 
 log = logging.getLogger(__name__)
 
@@ -525,9 +525,8 @@ def leaderboard(store: accounts.Store, period: str, viewer: int | None,
     """The top ``LEADERBOARD_SIZE`` visible players by current rating, among
     everyone with a rated round ("all", the one board the web shows) or a
     rated round in the last seven days ("week", kept for older clients), plus
-    the viewer's own row wherever it ranks. A week row carries
-    ``week_rank_move`` (``_week_rank_moves``); an all-time row's is None, as
-    no client draws it. Every row carries ``streak`` (``day_streak``), read only
+    the viewer's own row wherever it ranks. Only weekly rows have a
+    ``week_rank_move``. Every row carries ``streak`` (``day_streak``), read only
     for the rows returned, ``active_this_week`` and any ring (``rings.worn``)."""
     t = int(now if now is not None else time.time())
     with closing(store._open()) as conn:
@@ -977,8 +976,9 @@ async def get_leaderboard(request: Request, period: str = "all") -> dict:
     if period not in ("week", "all"):
         raise HTTPException(status_code=400, detail="period must be week or all.")
     user = await _viewer(request)
-    store = accounts.STORE
-    return await store.run(leaderboard, store, period, int(user["id"]) if user else None)
+    viewer = int(user["id"]) if user else None
+    boards.saw_app(viewer, request.headers.get("user-agent"))
+    return await accounts.STORE.run(leaderboard, accounts.STORE, period, viewer)
 
 
 @router.get("/me/stats")

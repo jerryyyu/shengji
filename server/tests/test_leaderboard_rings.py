@@ -9,7 +9,7 @@ import pytest
 
 from shengji.api import boards
 from tests.test_accounts import accounts_on, keypair  # noqa: F401
-from tests.test_boards import _entitlement
+from tests.test_boards import IPHONE, _entitlement
 from tests.test_ratings import _seed, env  # noqa: F401
 from tests.test_server_ws import client  # noqa: F401
 
@@ -33,9 +33,10 @@ def board(env, monkeypatch):  # noqa: F811
             store.claim_entitlement(ids[who], _entitlement(product, original=who))
     cookies = {n: {"cookie": f"sj_session={store.create_session(u)}"} for n, u in ids.items()}
 
-    def get(viewer: str | None, period: str = "all"):
+    def get(viewer: str | None, period: str = "all", *, agent: str = "Safari"):
         http.cookies.clear()
-        response = http.get(f"/api/leaderboard?period={period}", headers=cookies.get(viewer or "", {}))
+        response = http.get(f"/api/leaderboard?period={period}",
+                            headers={"user-agent": agent, **cookies.get(viewer or "", {})})
         assert response.status_code == 200
         return response
 
@@ -106,3 +107,16 @@ def test_a_row_says_nothing_of_the_board_but_the_ring(board):
     get, _store, _ids = board
     seen, plain = (next(r for r in get(v).json()["players"] if r["name"] == "Ann") for v in ("bea", None))
     assert seen == {**plain, "ring": "koi"}
+
+
+@pytest.mark.parametrize("period", ["all", "week"])
+def test_first_leaderboard_read_recognizes_the_app_before_me(board, monkeypatch, period):
+    get, _, ids = board
+    monkeypatch.setenv("BOARDS_ACCESS", f"{ids['ann']},app:1.0.7")
+    monkeypatch.setattr(boards, "app_accounts", set())
+    assert not _rings(get(None, period, agent=IPHONE + "1.0.7"))
+    assert not _rings(get("bea", period, agent=IPHONE + "1.0.5"))
+    expected = {"Ann": "koi", "Bea": "parlour"}
+    assert _rings(get("bea", period, agent=IPHONE + "1.0.7")) == expected
+    assert _rings(get("bea", period)) == expected
+    assert not _rings(get("cat", period))

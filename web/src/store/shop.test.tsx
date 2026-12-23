@@ -138,8 +138,8 @@ const openTile = async (sel: string, i = 0) => {
   await act(async () => { host.querySelectorAll<HTMLButtonElement>(`${sel} .coll-tile`)[i].click(); });
   await settle();
 };
-/** The character on the stage, by the status line under it ("Kind · Colour" or "Coming soon"). */
-const onStage = () => (host.querySelector(".char-page .coll-status")?.textContent ?? "").split(" · ")[0];
+/** The character on the stage, by the status line under it ("Kind · Colour"), or "Coming soon" ("Kind · Coming soon"). */
+const onStage = () => (host.querySelector(".char-page .coll-status")?.textContent ?? "").replace(/^.* · (?=Coming soon$)/, "").split(" · ")[0];
 
 describe("the grid's sections", () => {
   it("More companions lists the store's characters with StoreKit's price and Restore purchases last", async () => {
@@ -674,11 +674,11 @@ describe("a selected character that goes away", () => {
     await draw();
     // the Lamb is not hers: never her Use, only Coming soon
     expect(title()).toBe("Coming soon");
-    expect(host.querySelector(".char-page .coll-use, .char-swatches")).toBeNull();
+    expect(host.querySelector(".char-page .coll-use, .coll-swatch")).toBeNull();
     authState.current = { status: "out", clientId: "cid", user: null };
     await draw();
     expect(title()).toBe("Coming soon");
-    expect(host.querySelector(".char-page .coll-use, .char-swatches")).toBeNull();
+    expect(host.querySelector(".char-page .coll-use, .coll-swatch")).toBeNull();
   });
 
   it("the store turning off while a store character is selected shows it as Coming soon, with no price", async () => {
@@ -882,9 +882,9 @@ describe("Coming soon, where the store cannot sell", () => {
     await draw();
     await openTile(".coll-soon", 0);
     expect(stageKind()).toBe("cmp-lamb");
-    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Coming soon");
+    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Spring Lamb · Coming soon");
     expect(host.querySelectorAll(".char-page [role=status]")).toHaveLength(1);
-    expect(host.querySelector(".char-page .coll-use, .char-move, .char-swatches")).toBeNull();
+    expect(host.querySelector(".char-page .coll-use, .coll-swatch")).toBeNull();
     expect(host.querySelectorAll(".coll-soon .coll-tile")[0].classList.contains("selected")).toBe(true);
     await openTile(".coll-soon", 5);
     expect(stageKind()).toBe("cmp-fox");
@@ -900,7 +900,7 @@ describe("Coming soon, where the store cannot sell", () => {
     authState.current = { status: "in", clientId: "cid", user: noStore };
     await draw();
     expect(stageKind()).toBe("cmp-panda");
-    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Coming soon");
+    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Baby Panda · Coming soon");
     expect(window.location.hash).toBe("#/collection");
   });
 
@@ -911,7 +911,7 @@ describe("Coming soon, where the store cannot sell", () => {
       expect(sections()).toEqual(["我的", "即将推出"]);
       expect(names(".coll-soon")).toEqual(["小羊", "熊猫宝宝", "招财猫", "醒狮", "玉兔", "灵狐", "小龙"]);
       await openTile(".coll-soon", 3);
-      expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("即将推出");
+      expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("醒狮 · 即将推出");
       setLanguageChoice("zh-Hant");
       await draw();
       expect(sections()).toEqual(["我的", "即將推出"]);
@@ -1404,7 +1404,7 @@ describe("no Buy without StoreKit's price", () => {
     expect(names(".coll-soon")).toEqual(STORE_NAMES.slice(1));
     await openTile(".coll-soon", 3);
     expect(host.querySelector(".char-stage svg.cmp-rabbit")).not.toBeNull();
-    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Coming soon");
+    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Jade Rabbit · Coming soon");
     expect(host.querySelector(".char-page .coll-use")).toBeNull();
     expect(blankBuy()).toEqual([]);
   });

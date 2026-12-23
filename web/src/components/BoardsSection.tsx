@@ -1,22 +1,25 @@
 import { useRef, useState } from "react";
 import { useAuth } from "../auth";
 import type { AuthUser } from "../auth";
+import { BoardPieces } from "../boards/BoardPieces";
 import { BoardStage, BoardStrip } from "../boards/BoardStage";
-import type { BoardView } from "../boards/BoardStage";
+import type { StageHandle } from "../boards/BoardStage";
 import { nameOf } from "../boards/names";
-import { RingPreview } from "../boards/RingPreview";
+import { ringOf } from "../boards/own";
 import { BOARDS, productOf } from "../boards/registry";
 import type { TableBoard } from "../boards/registry";
 import { useBoard } from "../boards/use";
 import { previewGift } from "../gift/moment";
+import { ownLook } from "../companion/own";
 import { putBoard } from "../companion/writes";
-import { Segmented } from "../home/HomeShell";
 import { useT } from "../i18n";
 import type { ShopState } from "../store/shop";
 import { useBuyLine } from "../store/useBuyLine";
 import { telemetry } from "../telemetry";
 import { showToast } from "../toast";
-import { Tick, UseButton } from "./CharacterPage";
+import { StatusLine, Tick, UseButton, ViewSwitch, provenanceLine } from "./CharacterPage";
+import type { StageView } from "./CharacterPage";
+import { ProfileCircle } from "./ProfileCircle";
 import { BuyFoot } from "./StoreFoot";
 
 /** One board's tile: the middle of its table, its name and its price on
@@ -77,9 +80,8 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
   const mine = user ? "owned" : "guest";
   return (
     <>
-      <p className="coll-status" role="status">
-        {soon ? t("home.statusLine", { name, how: t("home.comingSoon") }) : line.text || name}
-      </p>
+      <StatusLine text={soon ? "" : line.text} name={name}
+                  how={soon ? t("home.comingSoon") : provenanceLine(t, { product: productOf(board), unlocked: shelf.yours.includes(board), needs: null }, user)} />
       {soon ? <div className="coll-use-row"><button type="button" className="btn big coll-use done" disabled>{t("home.soon")}</button></div> : null}
       {shelf.yours.includes(board) ? <UseButton ownership={inUse ? "equipped" : mine} onUse={use} /> : null}
       {product && !line.hidden ? <BuyFoot product={product} shop={shop} onStatus={line.say} onOwned={onOwned} /> : null}
@@ -114,7 +116,8 @@ export default function BoardsSection({ user, shop, start, onPick }: {
   const t = useT();
   const inUse = useBoard();
   const [picked, setPicked] = useState<TableBoard | null>(BOARDS.find((b) => b.id === start) ?? null);
-  const [view, setView] = useState<BoardView>("table");
+  const [view, setView] = useState<StageView>("inGame");
+  const stage = useRef<StageHandle>(null);
   const [arrived, setArrived] = useState<string | null>(null);
   const board = picked ?? inUse;
   const account = useAuth();
@@ -142,13 +145,11 @@ export default function BoardsSection({ user, shop, start, onPick }: {
   return (
     <div className="boards">
       <div className="coll-stage-host">
-        <div className="char-view board-view">
-          <Segmented label={`${t("home.viewCloseUp")} · ${t("home.viewTable")}`} value={view} onChange={setView}
-                     options={[{ value: "closeUp", label: t("home.viewCloseUp") }, { value: "table", label: t("home.viewTable") }]} />
-        </div>
-        <BoardStage key={board.id} board={board} view={view} />
-        {view === "table" ? <RingPreview board={board} /> : null}
+        <ViewSwitch view={view} onView={setView} />
+        <BoardStage key={board.id} board={board} view={view} ref={stage} />
       </div>
+      <BoardPieces board={board} stage={stage} />
+      <ProfileCircle look={ownLook(user)} ring={ringOf(board.id)} />
       <BoardFoot key={board.id} board={board} shelf={shelf} user={user} shop={shop} inUse={board === inUse}
                  onOwned={() => setArrived(board.id)} onUsed={() => setPicked(null)} />
       {row(t("home.yours"), "coll-yours", shelf.yours)}

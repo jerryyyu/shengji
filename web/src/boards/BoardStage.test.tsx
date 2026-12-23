@@ -4,23 +4,25 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BoardStage } from "./BoardStage";
-import type { BoardView } from "./BoardStage";
+import type { StageView } from "../components/CharacterPage";
 import { parseBoard } from "./registry";
 import { FRAME, WINDOWS } from "./slots";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let played: Element[];
-/** Each view's px to a unit in a stage as wide as a phone's, the unit at its left edge, and what it shows to tap. */
-const VIEWS = { table: [358 / FRAME.w, 0], closeUp: [358 / 252, 560] } as const;
-const SEEN = { table: [[741, 72], [650, 22], [550, 240], [500, 160]], closeUp: [[741, 72], [650, 22]] } as const;
+/** Each view's px to a unit in a stage of a phone's size, the unit at its left edge, and what it shows to tap. */
+const STAGE = [358, 196] as const;
+const VIEWS = { inGame: [STAGE[0] / FRAME.w, 0], closeUp: [STAGE[1] / 167, 812 - (STAGE[0] * 167) / STAGE[1]] } as const;
+const SEEN = { inGame: [[741, 72], [650, 22], [550, 240], [500, 160]], closeUp: [[741, 72], [650, 22]] } as const;
 const MID = [422, 150] as const;
 const SLOTS: Record<string, readonly [number, number]> = { R: [741, 72], E: [650, 22] };
 
 beforeEach(() => {
   played = [];
   Element.prototype.animate = function () { played.push(this); return { cancel: () => {} } as unknown as Animation; };
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(358);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(STAGE[0]);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(STAGE[1]);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -32,7 +34,7 @@ afterEach(() => {
 });
 
 /** Draws `id` in `view`, everything where a phone puts it. */
-async function draw(id: string, view: BoardView) {
+async function draw(id: string, view: StageView) {
   const [k, left] = VIEWS[view];
   const at = ([x, y]: readonly [number, number], w = 0, h = 0) => new DOMRect((x - left - w / 2) * k, (y - h / 2) * k, w * k, h * k);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
@@ -52,7 +54,7 @@ async function draw(id: string, view: BoardView) {
   };
 }
 
-describe.each(["table", "closeUp"] as const)("the %s view", (view) => {
+describe.each(["inGame", "closeUp"] as const)("the %s view", (view) => {
   it.each(["market", "newyear"])("%s: each thing it shows that plays does", async (id) => {
     for (const [x, y] of SEEN[view]) {
       const tap = await draw(id, view);
@@ -75,8 +77,8 @@ describe.each(["table", "closeUp"] as const)("the %s view", (view) => {
 });
 
 it("a second tap at the foot of a small thing mid-hop plays nothing, and is not taken for what is behind it", async () => {
-  const tap = await draw("newyear", "table");
-  const [k] = VIEWS.table;
+  const tap = await draw("newyear", "inGame");
+  const [k] = VIEWS.inGame;
   // what hops takes whatever is inside it along, well clear of where it rests
   const still = vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation()!;
   vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {

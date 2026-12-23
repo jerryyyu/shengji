@@ -22,7 +22,8 @@ import { reloadShopPrices, useShop } from "../store/shop";
 import { useBuyLine } from "../store/useBuyLine";
 import { showToast } from "../toast";
 import { telemetry, useScreen } from "../telemetry";
-import CharacterPage, { SHORT_SCREEN, Stage, Tick, ViewSwitch, kindName, stageSize, useStageView } from "./CharacterPage";
+import CharacterPage, { SHORT_SCREEN, Stage, StatusLine, Tick, ViewSwitch, kindName, stageSize, useStageView } from "./CharacterPage";
+import { ProfileCircle } from "./ProfileCircle";
 import { BuyFoot, RestoreRow } from "./StoreFoot";
 import { materialOf } from "../companion/flair";
 import "../companion/collection.css";
@@ -300,15 +301,16 @@ export default function CollectionPage() {
   // the character on the stage has been seen: its tile drops "New" at once
   const hasNew = (k: CompanionKind) => k !== kindShown && unseen.some((id) => parseLook(id).kind === k);
 
-  // the stage's view lasts the visit, whichever character is selected; only a character's own stage (its chips) takes it
+  // the stage's view lasts the visit, whichever character is selected
   const [view, setView] = useStageView();
   let stage;
   if (selectedPreview) {
     const colour = COMPANIONS[selected][0];
     stage = (
       <div className="char-page">
-        <Stage key={selected} kind={selected} colour={colour} size={stageSize(phone, short)} label={kindName(t, selected)} arrives={taps} />
-        <p className="coll-status" role="status">{t("home.comingSoon")}</p>
+        <Stage key={selected} kind={selected} colour={colour} size={stageSize(phone, short)} label={kindName(t, selected)} moves arrives={taps} view={view} />
+        <ProfileCircle look={`${selected}/${colour}`} />
+        <StatusLine name={kindName(t, selected)} how={t("home.comingSoon")} />
       </div>
     );
   } else {
@@ -346,9 +348,9 @@ export default function CollectionPage() {
       {boards ? (
         <Suspense fallback={null}><BoardsSection user={user} shop={shop} start={boardPick} onPick={() => setScrollUp((n) => n + 1)} /></Suspense>
       ) : <div className="coll-companions">
-      {/* the Stage · Table switch rides over the stage, outside the stage each tile swaps in, so it stays put */}
+      {/* the switch is outside the stage each tile swaps in, so it stays put */}
       <div className="coll-stage-host">
-        {!selectedPreview ? <ViewSwitch view={view} onView={setView} /> : null}
+        <ViewSwitch view={view} onView={setView} />
         <div key={selected} className={swaps > 0 ? "coll-swap" : undefined}>{stage}</div>
       </div>
       <h2 className="coll-section">{t("home.yours")}</h2>

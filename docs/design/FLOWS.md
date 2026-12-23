@@ -772,10 +772,11 @@ keeps the table on screen.
   character the viewer can no longer buy (a refund, another account, the store turned off) stays on the stage as
   Coming soon. Each character
   appears once: buying one sends its tile up into Yours. No Shop segment, button or page, no leaderboard row.
-- **Stage · Table** (展示 · 牌桌; Jerry 2026-11-28 took the mock's option 2, "your corner at 1:1": "table can be
+- **Close-up · In game** (近景 · 实战 / 近景 · 實戰, the same two words and place as a table's; Jerry 2026-12-23: "It's a bit awk to
+  name the companion zoom table when we have a tables tab right above"; before, Stage · Table; Jerry 2026-11-28 took the mock's option 2, "your corner at 1:1": "table can be
   corner in option 2 but we don't need to show cards or bot name tag - the switch looks good"): the app's
-  segmented control at the stage's top right, labels only. Each visit opens on Stage (Jerry 2026-11-28: "Collection
-  should also default to stage rather than be stuck on table"), and the choice lasts the visit across tile taps. Table draws the selected companion as a table draws yours: the table's own felt and its own layer of
+  segmented control centred under the stage, labels only. Each visit opens on Close-up (Jerry 2026-11-28: "Collection
+  should also default to stage rather than be stuck on table"), and the choice lasts the visit across tile taps. In game draws the selected companion as a table draws yours: the table's own felt and its own layer of
   companions (`TableCompanions`) on a fixture seat, centred across the felt (Jerry 2026-11-28: "For collection on
   table, start it on center"; its home, where it rests and a tap under the middle walks it back to) at the size a
   table seats yours on that screen (a phone's, or a tablet's and a desktop window's), tagged You, with no cards, no nameplate, no score
@@ -822,17 +823,22 @@ keeps the table on screen.
   cards. Entry points touched: the Collection tab only. Surfaces added: 0. Strings under controls: 0.
   - **Collection** (as the approved mock draws it; Jerry 2026-12-22: "i thought the collection we mocked and aligned look
     like this"): with boards on, one segmented control under the title, Companions · Tables (伙伴 · 桌布). Tables is one
-    rounded stage, then one status line, one full-width button, Yours and More tables. The stage's space is 3 to 2 in both
-    views, so nothing under it moves with the switch.
-    - The stage shows the board with a game on it, a still picture: Table is the whole table at its own shape, full width,
-      with the switch (近景 · 牌桌) under it on the page; Close-up is its upper right corner, filling the space, with the
-      switch over it in the same place. You sit there with your own companion, as you wear it now (Jerry 2026-12-23: "can we
-      load your actual companion"), and none of the other three is the same one; a guest has the Bun, and with companions
-      off nobody has one. In both, on a board not owned too, a tap
-      on a widget plays it as at the table, one on the middle plays the widget that moves it, and a small prop hops.
-      In Table the ring a board comes with is shown on your own picture, across from the switch (Jerry 2026-12-23: "we
-      should also preview the profile ring"; "only in table view, closeup should remove it though"), with no words and in space
-      already free. It plays once as it appears. Classic Felt has none, and one that does not load is not drawn.
+    rounded stage and what stands under it, Yours and More tables.
+    - Both tabs are one page from the top down (Jerry 2026-12-23: "Is there a way we can have a more consistent design"):
+      the stage, one height for every companion, table and view; the switch, Close-up · In game (近景 · 实战 / 近景 · 實戰),
+      centred under it; the chips; the profile pictures; the one line, a name and how it was got; the button. No height
+      changes with the tab, the item or the view, save below the line where a buyer has a price over the button.
+    - The stage shows the board with a game on it, a still picture: In game is the whole table, full width, on felt as tall
+      as the stage; Close-up is its upper right corner. You sit there with your own companion, as you wear it now (Jerry
+      2026-12-23: "can we load your actual companion"), and none of the other three is the same one; a guest has the Bun, and
+      with companions off nobody has one. In both, on a board not owned too, a tap on a widget plays it as at the table, one
+      on the middle plays the widget that moves it, and a small prop hops.
+    - The chips are one for each widget (Jerry 2026-12-23: "so it's easier to know we have these widgets"): Lamp and Deck,
+      Firecrackers and Lanterns, Lights and Bubble tea, Willow and Koi, Lights and Snow globe. Each plays its widget as a tap
+      on it does, in the view you are in, on a board not owned or coming too. The small props have none.
+    - Where a companion has its colours, a table has your own picture in the ring it comes with (Jerry 2026-12-23: "Profile
+      preview should just follow what we do for companion"), a colour's size, in both views, with no words and nothing to
+      tap. Classic Felt has no ring, so the picture is plain, as it is where a ring does not load.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its

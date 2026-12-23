@@ -72,7 +72,7 @@ const shuffle: Act["rows"] = { ...halves, ...Object.fromEntries(cards.map((id, n
 const rest: Pose = { top: { transform: HOME }, under: { transform: HOME }, arch: { opacity: 0 }, ...Object.fromEntries(cards.map((id) => [id, { transform: SQUARE, opacity: 0 }])) };
 const about = (y: number) => ({ origin: [26, y] }) satisfies Partial<Part>;
 const deck: Widget = {
-  slot: "R", names: { en: "Deck", zh: "牌", hant: "牌" },
+  slot: "R", names: { en: "Deck", zh: "牌堆", hant: "牌堆" },
   parts: [
     { id: "shadow", ...drawn([8, 46, 40, 8], SHADOW) },
     { id: "under", ...about(28), ...drawn(CARD, `${blue}${edge(9)}${edge(8)}${edge(7)}${card(6, "url(#dk)")}`) },

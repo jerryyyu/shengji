@@ -39,8 +39,9 @@ function Figure({ look, at, children }: { look: Look; at: At; children?: ReactNo
   return <span className="stage-figure" style={placed(at)}><Companion {...look} size={FIGURE} still idle="rest" />{children}</span>;
 }
 
-/** A trick just led by you or, close up, won by your side. */
-export function StageGame({ close }: { close: boolean }) {
+/** A trick just led by you or, close up, won by your side. On felt `lower` px
+ *  taller than a phone's your hand stands by its foot and you beside it. */
+export function StageGame({ close, lower = 0 }: { close: boolean; lower?: number }) {
   const t = useT();
   const { status, user } = useAuth();
   const account = status === "in" ? user : null;
@@ -61,11 +62,12 @@ export function StageGame({ close }: { close: boolean }) {
           {"banker" in s ? <b className="banker-crown">♛</b> : <i className={`seat-dot t${s.team}`} />}<Portrait look={lookId(s.look)} size={22} />{s.name}
         </div>
       ))}
-      {figures ? seats.map((s) => <Figure key={s.name} look={s.look} at={s.figure} />) : null}
-      {figures ? <Figure look={mine} at={YOU}><span className="stage-you">{t("common.you")}</span></Figure> : null}
+      {/* the close-up's edge cuts through the one at the top */}
+      {figures ? seats.filter((s) => !close || s.name !== "Mei").map((s) => <Figure key={s.name} look={s.look} at={s.figure} />) : null}
+      {figures ? <Figure look={mine} at={[YOU[0], YOU[1] + lower]}><span className="stage-you">{t("common.you")}</span></Figure> : null}
       {close ? <Cards codes={["H9", "H9"]} size={TRICK} at={[585, 108]} />
         : <Cards codes={["SQ", "SQ"]} size={TRICK} at={[374, 168]} tag={<span className="lead-tag">{t("table.leadTag")}</span>} />}
-      <Cards codes={HAND} size={[65, 23]} at={[158, 294]} />
+      <Cards codes={HAND} size={[65, 23]} at={[158, 294 + lower]} />
     </div>
   );
 }

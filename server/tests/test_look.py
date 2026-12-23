@@ -612,11 +612,20 @@ def test_a_merged_device_account_brings_its_looks_last_uses(accounts_on):
     assert store.user(target)["look_companion"] == "chick"        # the target keeps the look it wears
 
 
-def test_a_new_account_keeps_the_companion_the_app_showed(request, monkeypatch):
+@pytest.fixture
+def ios_app(request, monkeypatch):
+    """The accounts module with device accounts on and a budget of its own, and a client."""
+    a = request.getfixturevalue("accounts_on")
+    monkeypatch.setenv(a.DEVICE_FLAG, "1")
+    monkeypatch.setattr(a, "DEVICE_HOURLY", a.RateLimiter(a.DEVICE_CREATES_PER_HOUR, 3600.0))
+    monkeypatch.setattr(a, "DEVICE_DAILY", a.RateLimiter(a.DEVICE_CREATES_PER_DAY, 86400.0))
+    return a, request.getfixturevalue("client")
+
+
+def test_a_new_account_keeps_the_companion_the_app_showed(ios_app):
     """The guest's portrait, drawn from the device's key, is the account's too:
     in the answer, on the table's socket and in the Collection's last used."""
-    a, app = request.getfixturevalue("accounts_on"), request.getfixturevalue("client")
-    monkeypatch.setenv(a.DEVICE_FLAG, "1")
+    a, app = ios_app
     # one the account's own id would not have drawn, so the test can fail
     device = next(d for d in (f"{n:022d}" for n in range(50)) if a.guest_look(d) != a.first_look(1))
     look = a.guest_look(device)
@@ -630,6 +639,33 @@ def test_a_new_account_keeps_the_companion_the_app_showed(request, monkeypatch):
         while (msg := ws.receive_json())["type"] != "room":
             pass
         assert [p["look"] for p in msg["players"] if p["name"] == "Bold Spades"] == [look]
+
+
+def test_a_look_that_cannot_be_written_leaves_no_account_behind(ios_app, monkeypatch):
+    """The account, its credential and its look are one write: a failed one is
+    none of them, so the retry makes the player's only account, unnumbered."""
+    import sqlite3
+
+    a, app = ios_app
+    real, fail = a.Store._record_use, [True]
+
+    def once(*args):
+        if fail:
+            fail.clear()
+            raise sqlite3.OperationalError("database is locked")
+        real(*args)
+
+    monkeypatch.setattr(a.Store, "_record_use", staticmethod(once))
+
+    def play():
+        return app.post("/api/auth/device", headers={"x-shengji-client": "ios-app"}, json={"name": "Mei", "look": "bun/plain"})
+
+    with pytest.raises(sqlite3.OperationalError):
+        play()
+    got = play().json()
+    with a.closing(a.STORE._open()) as conn:
+        assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("users", "device_credentials", "sessions")] == [1, 1, 1]
+    assert got["token"] and (got["user"]["name_shown"], got["user"]["look"]) == ("Mei", "bun/plain")
 
 
 def test_only_a_look_free_from_the_start_is_kept():

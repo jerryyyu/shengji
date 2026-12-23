@@ -1302,10 +1302,7 @@ class Store:
         with closing(self._open()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
-                changed = conn.execute("UPDATE users SET look_companion = ?, look_colour = ? WHERE id = ?",
-                                       (companion, colour, user_id)).rowcount
-                if changed:
-                    self._record_use(conn, user_id, f"{companion}/{colour}", now)
+                self._wear(conn, user_id, f"{companion}/{colour}", now=now)
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
@@ -1336,6 +1333,11 @@ class Store:
                 raise
             fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             return dict(fresh) if fresh else None
+
+    def _wear(self, conn: sqlite3.Connection, user_id: int, look: str, *, now: float | None) -> None:
+        """Equip ``look`` and record its use, in the caller's transaction."""
+        if conn.execute("UPDATE users SET look_companion = ?, look_colour = ? WHERE id = ?", (*look.split("/"), user_id)).rowcount:
+            self._record_use(conn, user_id, look, now)
 
     @staticmethod
     def _record_use(conn: sqlite3.Connection, user_id: int, look: str, now: float | None) -> None:
@@ -1634,7 +1636,7 @@ class Store:
 
     def _create_device(self, token: str, now: float | None, rng: random.Random | None,
                        wanted: Any, with_session: bool,
-                       lang: str | None = None) -> tuple[dict, str | None]:
+                       lang: str | None = None, look: str | None = None) -> tuple[dict, str | None]:
         t = int(now if now is not None else time.time())
         with closing(self._open()) as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -1648,6 +1650,8 @@ class Store:
                        VALUES (NULL, NULL, NULL, ?, NULL, ?, ?, ?, ?)""",
                     (name, t, t, name, START_RATING))
                 user_id = int(cur.lastrowid)
+                if look is not None:
+                    self._wear(conn, user_id, look, now=t)
                 conn.execute(
                     """INSERT INTO device_credentials(token_hash, user_id, created_at, last_seen_at)
                        VALUES (?, ?, ?, ?)""", (_hash_token(token), user_id, t, t))
@@ -1661,10 +1665,10 @@ class Store:
 
     def create_device_account(self, token: str, now: float | None = None,
                               rng: random.Random | None = None,
-                              wanted: Any = None, lang: str | None = None) -> tuple[dict, str]:
-        """A new device account and its first session token, in one
-        transaction; ``wanted`` and ``lang`` as for ``create_device_user``."""
-        row, session = self._create_device(token, now, rng, wanted, with_session=True, lang=lang)
+                              wanted: Any = None, **kept: str | None) -> tuple[dict, str]:
+        """A new device account and its first session token, in one transaction; ``wanted`` and
+        ``lang`` as for ``create_device_user``, and the ``look`` it starts in (``kept_look``)."""
+        row, session = self._create_device(token, now, rng, wanted, with_session=True, **kept)
         assert session is not None
         return row, session
 
@@ -3233,12 +3237,10 @@ async def auth_device(request: Request, response: Response) -> dict:
     wanted, lang, look = await _device_wants(request)
     token = secrets.token_urlsafe(32)
     try:
-        user, session = await STORE.run(STORE.create_device_account, token, None, None, wanted, lang)
+        user, session = await STORE.run(lambda: STORE.create_device_account(token, wanted=wanted, lang=lang, look=look))
     except DisplayNameError as exc:
         log.warning("device account not created: no free name")
         raise HTTPException(status_code=503, detail="No account available; play as a guest.") from exc
-    if look is not None:
-        user = await STORE.run(STORE.set_look, int(user["id"]), *look.split("/")) or user
     _set_session_cookie(response, request, session)
     return {"token": token, "user": await account_payload(STORE, user, request)}
 

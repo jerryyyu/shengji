@@ -5,7 +5,7 @@
 // sends on its own, to `/api/*` and on the `/ws` handshake alike.
 
 import { useEffect, useState } from "react";
-import { forgetPrivateSession, viewerScope } from "./home/session";
+import { forgetPrivateSession, sessionWatch, viewerScope } from "./home/session";
 import { keychainAvailable, keychainGet, keychainRemove, keychainSet } from "./keychain";
 import { isNative } from "./native";
 import { nativeAppleSignOut, nativeGoogleSignOut } from "./nativeAuth";
@@ -680,12 +680,15 @@ class AuthStore {
 
   private async load(): Promise<void> {
     let { sounds } = this.state;
+    const overtaken = sessionWatch(() => this.state); // whoever signs in while this reads stays, however it ends
     try {
       const cfg = await fetchAuthConfig();
       if (!cfg.unread) ({ sounds } = cfg);
       // the app's device account signs in again at every launch
       const restored = deviceAccountsApply() ? await reauthFromKeychain() : { user: null, sure: true };
       const relaunched = restored.user;
+      const me = relaunched || !cfg.google_client_id ? { user: relaunched, sure: true } : await readMe();
+      if (overtaken()) return;
       const device = {
         ...(cfg.device_accounts === true && deviceAccountsAvailable() ? { deviceAccounts: true as const } : {}),
         ...forEveryone(cfg),
@@ -697,7 +700,6 @@ class AuthStore {
         // or an unread config leaves the last confirmed choices intact.
         if (restored.rejected && !cfg.unread) forgetOwn();
       } else {
-        const me = relaunched ? { user: relaunched, sure: true } : await readMe();
         const user = me.user;
         const sure = me.sure && restored.sure;
         this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device, accountUnread: user || sure ? undefined : true,
@@ -706,11 +708,13 @@ class AuthStore {
         // answer that is not sure (a 5xx, or no answer to the restore) leaves it as it was
         if (!user && sure) forgetOwn();
       }
+      if (this.state.accountUnread) this.initRun = null; // no answer: a later init asks again
       // the device's own tables keep only an account the server confirmed
       if (this.state.user) rememberOwn(this.state.user);
       // a socket opened before the restore carries the guest handshake
       if (relaunched) this.replaceSocket();
     } catch {
+      if (overtaken()) return;
       // a later init asks again: a failed read must not hold sign-in off for the session
       this.initRun = null;
       // what the config said of everyone's sounds is sure, whatever failed after it

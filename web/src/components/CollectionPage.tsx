@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "../auth";
 import { appStoreUrl } from "../appStore";
-import { COMPANIONS, COMPANION_KINDS, COMPANION_PRODUCTS, FREE_KINDS, isKind, lookCatalogue, lookId, parseLook, yoursOrder } from "../companion/look";
+import { COMPANIONS, COMPANION_KINDS, COMPANION_PRODUCTS, FREE_KINDS, SOLD_LOOKS, isKind, lookCatalogue, lookId, parseLook, yoursOrder } from "../companion/look";
 import type { Colour, CompanionKind, LookEntry } from "../companion/look";
 import { Companion } from "../companion/Companion";
 import { ownLook } from "../companion/own";
@@ -66,12 +66,13 @@ function Tile({ kind, colour, label, sub, gold, dim, worn, isNew, selected, arri
  *  one in use until a tile is tapped) live on felt: its moves cycle by
  *  themselves and a tap plays its special. Under it, its colours, Try on your
  *  table, the one status line and the one button (Use, In use, the unlock
- *  line, Buy, or Sign in to buy); then the
+ *  line, Buy, Sign in to buy, or Get the app); then the
  *  grid. Yours: the free companions and the ones bought, a tick on the one in
  *  use, the one in use first and the rest by last use (`yoursOrder`). Where the store can sell (`useShop`), More companions: the store's
  *  characters with StoreKit's price, and Restore purchases as the
- *  last row. Everywhere else (an account the store is off for, a guest, the
- *  website, the China mainland storefront), Coming soon: the store's
+ *  last row; a guest sees them too, and signs in to buy; on the website they
+ *  have no price, and the button is Get the app. Where nothing is sold (the
+ *  store off, the China mainland storefront), Coming soon: the store's
  *  characters not owned, muted, with no price and no button; selected, the
  *  stage shows the character live with the one status line Coming soon. A
  *  guest on the website also gets one Get the app row. A tap on a tile selects it into the
@@ -91,9 +92,11 @@ export default function CollectionPage() {
   const scroller = useTabScroll("collection", true);
   useScreen("collection");
   const inUse = lookId(parseLook(ownLook(user)));
-  const looks = lookCatalogue({ rounds: user?.rounds_played ?? 0, ranked_wins: user?.ranked_wins ?? 0, ranked_games: user?.ranked_games ?? 0 },
-                              inUse, user?.looks);
   const shop = useShop();
+  // the store's characters are listed as on sale: here, or, on the website, in the app
+  const offered = shop.shown || shop.inApp;
+  const looks = lookCatalogue({ rounds: user?.rounds_played ?? 0, ranked_wins: user?.ranked_wins ?? 0, ranked_games: user?.ranked_games ?? 0 },
+                              inUse, user || !offered ? user?.looks : SOLD_LOOKS);
   const worn = parseLook(inUse);
   // the character the player picked; null follows the one in use
   const [picked, setPicked] = useState<CompanionKind | null>(null);
@@ -127,7 +130,7 @@ export default function CollectionPage() {
   // Where the store cannot sell, its characters show as Coming soon instead:
   // a tile and the stage, with no price and no button.
   // A store character StoreKit did not price is not sold here either.
-  const comingSoon = !shop.shown && shop.settled;
+  const comingSoon = !offered && shop.settled;
   const unpriced = (k: CompanionKind): boolean => {
     const product = COMPANION_PRODUCTS[k];
     return shop.shown && !!product && !owns(k) && !shop.prices[product];
@@ -135,7 +138,7 @@ export default function CollectionPage() {
   const previewed = (k: CompanionKind): boolean =>
     (comingSoon && !!COMPANION_PRODUCTS[k] && !owns(k)) || unpriced(k);
   const available = (k: CompanionKind): boolean =>
-    previewed(k) || (entriesOf(k).length > 0 && (owns(k) || shop.shown));
+    previewed(k) || (entriesOf(k).length > 0 && (owns(k) || offered));
   const selected = picked !== null && available(picked) ? picked : worn.kind;
   const selectedPreview = previewed(selected);
   const kindShown = selectedPreview ? null : selected;
@@ -366,7 +369,7 @@ export default function CollectionPage() {
           </div>
         </>
       ) : null}
-      {shop.shown && forSale.length > 0 ? (
+      {offered && forSale.length > 0 ? (
         <>
           <h2 className="coll-section">{t("home.moreCompanions")}</h2>
           <div className="coll-grid coll-more">

@@ -84,6 +84,17 @@ function Identity({ user, stats }: { user: AuthUser; stats: Stats | null }) {
   );
 }
 
+/** Sign in, under the name of anyone not signed in with Apple or Google; it
+ *  opens the identity sheet at its sign-in buttons. Without the sign-in config
+ *  the sheet has none to show, so there is no button. */
+function SignInButton() {
+  const t = useT();
+  const { clientId } = useAuth();
+  return clientId ? (
+    <button type="button" className="btn gold big me-signin" onClick={() => guestName.open("me_signin")}>{t("me.signIn")}</button>
+  ) : null;
+}
+
 function StatsBody({ stats }: { stats: Stats }) {
   const t = useT();
   const rounds = stats.rounds;
@@ -208,18 +219,14 @@ function Settings({ user, stats, statsKey }: { user: AuthUser; stats: Stats | nu
       .catch((e: Error) => setError(e.message))
       .finally(() => setSigningOut(false));
   };
-  // the app's own account: its name row and its Sign in row open the identity
-  // sheet, and it has no Sign out, which would leave it with no way back in;
-  // the Sign in row needs the sign-in config, without which the sheet has no
-  // sign-in buttons to show
+  // the app's own account: its name row opens the identity sheet, and it has
+  // no Sign out, which would leave it with no way back in
   const device = isUnlinkedDevice(user);
-  const canSignIn = !!useAuth().clientId;
   return (
     <>
       <SettingsGroup />
       <ul className="grp me-account">
         {device ? <Row label={effectiveName(user)} chevron className="me-identity" onClick={() => guestName.open("me_row")} /> : null}
-        {device && canSignIn ? <Row label={t("me.signIn")} chevron className="me-signin" onClick={() => guestName.open("me_signin")} /> : null}
         <li>
           <button type="button" className="grp-row me-visible" role="switch" aria-checked={visible === true}
                   disabled={visible === null} aria-disabled={saving || undefined} aria-busy={saving || undefined}
@@ -252,8 +259,9 @@ function Settings({ user, stats, statsKey }: { user: AuthUser; stats: Stats | nu
 /** A guest's Me, the signed-in Me minus what only an account has (a
  *  rating, a leaderboard place, saved games): the name they play under with
  *  its initial, as the one row that opens the identity sheet the chip opens
- *  (the name, and Sign in where it works), the three stat tiles empty, so a
- *  guest sees what playing fills in, then the settings and the help rows. */
+ *  (the name, and Sign in where it works), Sign in, the three stat tiles
+ *  empty, so a guest sees what playing fills in, then the settings and the
+ *  help rows. */
 function GuestMe() {
   const t = useT();
   const { name } = useGuestName();
@@ -274,6 +282,7 @@ function GuestMe() {
             </span>
             <span className="grp-value chev" />
           </button>
+          <SignInButton />
           <div className="me-tiles me-tiles-empty">
             <div className="me-tile"><b>—</b><span>{t("me.tile.won")}</span></div>
             <div className="me-tile"><b>—</b><span>{t("me.tile.levels")}</span></div>
@@ -357,6 +366,7 @@ export default function MePage({ section }: { section: MeSection }) {
           main={(
             <>
               <Identity user={user} stats={stats} />
+              {isUnlinkedDevice(user) ? <SignInButton /> : null}
               <Segmented label={t("me.show")} options={sections} value={section} onChange={(s) => openTab("me", s)} />
               {content}
             </>

@@ -206,6 +206,17 @@ describe("the lilies", () => {
     expect([seen(), lit()]).toEqual(["oooo", "......"]);
   });
 
+  it.each([[348, 2179], [231, 2277], [482, 1390], [107, 2400], [508, 2540]])("a pull, a lap %i ms after it and another pull %i ms later leave all four alike, lit with the lotus", (lap, again) => {
+    draw();
+    handle.current!.tap(WILLOW);
+    wait(lap);
+    handle.current!.tap(KOI);
+    wait(again);
+    handle.current!.tap(WILLOW);
+    wait(12_000);
+    expect([seen(), lit()]).toEqual(["oooo", "******"]);
+  });
+
   it("one change waits for a flower that is still turning, and no more than one", () => {
     draw();
     handle.current!.tap(KOI);

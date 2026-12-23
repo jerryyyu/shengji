@@ -841,6 +841,9 @@ keeps the table on screen.
     the crown, the name and the turn colour. Before launch only players the switch covers are sent anyone's; at `all`
     everyone is, guests too. A bot, a seat its player left, a watched table and a rerun have none.
   - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
+  - **Answering the game**: a widget may play for a big trick or a round won, on anyone's turn, on every board but
+    Classic Felt. One already playing lets such a flourish go, never playing it late; a change that lasts (lights on for
+    a win, off for a new deal) is made as it ends.
   - **Koi Garden's flowers**: the koi and the willow both open and close the four lilies. What the willow opens lights from
     within, and the lotus with it; what the koi open is not lit (Jerry: "for the koi open ones, they dont need to light
     up"). The next pull or lap puts it all out.

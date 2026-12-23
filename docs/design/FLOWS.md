@@ -831,9 +831,9 @@ keeps the table on screen.
     with no motion.
   - **Classic Felt** is today's table, with the approved mock's two things: a lamp at the top edge, lit, that a tap turns
     off and on, and by the upper right corner a deck that a tap shuffles and fans. Colours, cards and layout are as they
-    are without them. Every player has this table, so neither starts by itself while the cards are dealt or on your
-    turn; the deck cuts itself once when your partner takes a trick of 20 or more. Whoever is shown the boards has them;
-    the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included, apart from the other boards.
+    are without them. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
+    apart from the other boards.
   - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
 - **The store's characters**, each in its own art with four colours and its own signature reaction: on sale, the
   Spring Lamb 小羊 (the horn butt: it crouches and backs off, charges and butts head-down in one big star, its spring petals fanning out ahead of its horns, and bounces back, 1.5 s) and the Baby Panda 熊猫宝宝 / 熊貓寶寶

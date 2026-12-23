@@ -338,7 +338,7 @@ async function plain(browser, device, user, name) {
   await page.context().close();
 }
 
-/** Classic Felt with its lamp and deck, for a player shown no board: its own colours, both at rest, and neither starting by itself in the deal or on your turn. */
+/** Classic Felt with its lamp and deck, for a player shown no board: its own colours, and nothing of it moving unless it is tapped. */
 async function classic(browser, device) {
   const user = account("classic", false);
   const setup = async (page) => { await signedIn(user)(page); await page.route("**/api/auth/config", (r) => r.fulfill({ json: { google_client_id: "cid", collection: true, classic: true } })); };
@@ -357,9 +357,24 @@ async function classic(browser, device) {
     const end = base({ phase: "round_end", turn: null, trick: null, hand: [], attacker_points: 50, last_trick: { leader: 0, plays: plays(0, 4, 1), winner: 0, points: 10 },
       round_result: { attacker_points: 50, kitty_points: 15, kitty_cards: ["S5"], winner_team: 0, level_change: 2, next_banker: 2, new_levels: ["4", "2"], games_won: [0, 0], point_scored: false, game_over: false } }, { ...TABLES_OF.bots, banker: 3 });
     const won = base({ turn: 0, tricks_done: 9, trick: { leader: 0, plays: [] }, last_trick: { leader: 1, plays: plays(1, 4, 1), winner: 0, points: 25 } }, { ...TABLES_OF.bots, banker: 3 });
-    for (const f of [won, end, deal]) { await push(page, f); await sleep(900); }
+    const theirBig = (turn) => base({ turn, tricks_done: 9, trick: { leader: 2, plays: [] }, last_trick: { leader: 1, plays: plays(1, 4, 1), winner: 2, points: 25 } }, { ...TABLES_OF.bots, banker: 3 });
+    const last = { ...end, tricks_done: 10, last_trick: { ...end.last_trick, points: 25 } };
+    for (const f of [won, theirs, theirBig(2), theirs, last, deal]) { await push(page, f); await sleep(900); }
     const moved = await page.evaluate(() => window.__moved);
-    await rep.check(`${device} Classic dressed: a big trick yours to lead, a round won and a new deal start nothing`, moved === 0 ? null : String(moved), page);
+    await rep.check(`${device} Classic dressed: big tricks, a round won and a new deal start nothing`, moved === 0 ? null : String(moved), page);
+    // a big trick partway through a shuffle is not kept for later
+    await push(page, theirs);
+    await sleep(900);
+    const at = await page.evaluate(() => { const b = document.querySelector('.board-slot[data-slot="R"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+    await (page.qa.d.touch ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+    await sleep(140);
+    const shuffled = await page.evaluate(() => window.__moved);
+    for (const turn of [2, 3, 0]) { await push(page, theirBig(turn)); await sleep(345); }
+    await sleep(3000);
+    await push(page, theirBig(1));
+    await sleep(1500);
+    const after = await page.evaluate(() => window.__moved);
+    await rep.check(`${device} Classic dressed: a tap shuffles the deck, and a big trick meanwhile sets nothing off later`, shuffled > 0 && after === shuffled ? null : JSON.stringify([shuffled, after]), page);
   });
   await page.context().close();
 }

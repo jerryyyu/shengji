@@ -1,7 +1,7 @@
 // Classic Felt's two things: a lamp over the table's edge, lit, and a deck
 // that shuffles. The table under them is as it is without them. Every player
-// has this board, so nothing here starts by itself while the cards are dealt
-// or on your turn (`quiet`).
+// has this board, so nothing here moves unless it is tapped: neither answers
+// anything the game does.
 import { ball, drawn, radial } from "../drawing";
 import { fade, fadeOut, heldAt, move } from "../moves";
 import type { Act, BoardArt, Box, Part, Pose, Row, Widget } from "../types";
@@ -69,10 +69,6 @@ function loose(n: number): Row[] {
 }
 const cards = Array.from({ length: LOOSE }, (_, n) => `card${n}`);
 const shuffle: Act["rows"] = { ...halves, ...Object.fromEntries(cards.map((id, n) => [id, loose(n)])) };
-const cut: Act["rows"] = {
-  top: [[0, HOME], [180, half(15, -3, 4)], [360, HOME]],
-  under: [[0, HOME], [180, half(-15, 1, -18)], [360, HOME]],
-};
 const rest: Pose = { top: { transform: HOME }, under: { transform: HOME }, arch: { opacity: 0 }, ...Object.fromEntries(cards.map((id) => [id, { transform: SQUARE, opacity: 0 }])) };
 const about = (y: number) => ({ origin: [26, y] }) satisfies Partial<Part>;
 const deck: Widget = {
@@ -86,10 +82,10 @@ const deck: Widget = {
     { id: "arch", ...about(30), ...drawn([8, 18, 36, 18], `<path transform="rotate(-8 26 28)" d="M11 30Q26 18 41 30" stroke="#fffaf0" stroke-width="3" fill="none" stroke-linecap="round"/>`) },
   ],
   start: "rest",
-  states: { rest: { pose: rest, on: { tap: { act: "shuffle", to: "rest" }, trick20: { act: "cut", to: "rest" } } } },
-  acts: { shuffle: { ms: 1700, rows: shuffle, still: heldAt(shuffle, 1330, 700) }, cut: { ms: 360, rows: cut, still: { ms: 600, pose: { ...rest, ...heldAt(cut, 180, 600).pose } } } },
+  states: { rest: { pose: rest, on: { tap: { act: "shuffle", to: "rest" } } } },
+  acts: { shuffle: { ms: 1700, rows: shuffle, still: heldAt(shuffle, 1330, 700) } },
   cooldown: 1000,
 };
 
-const art: BoardArt = { still: [], widgets: [deck, lamp], quiet: true };
+const art: BoardArt = { still: [], widgets: [deck, lamp] };
 export default art;

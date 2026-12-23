@@ -100,18 +100,39 @@ describe("a tap on the felt", () => {
       for (const el of host.querySelectorAll<HTMLElement>(".board-part")) el.animate = (() => { n++; return { cancel: () => {} }; }) as unknown as typeof el.animate;
       return () => n;
     };
-    const big = (turn: number) => game({ turn, tricks_done: 4, last_trick: { winner: turn, points: 20, leader: 0, plays: [] } });
-    it.each([
-      ["a new deal", game({ phase: "round_end", turn: null, round_result: { winner_team: 1 } }), game({ phase: "deal", turn: null }), false],
-      ["a round won", game({ phase: "round_end", turn: null, round_result: { winner_team: 0 } }), game({ phase: "deal", turn: null }), false],
-      ["your own big trick, yours to lead", game(), big(0), false],
-      ["your partner's big trick", game(), big(2), true],
-    ])("%s sets them off: %#", async (_, before, after, moves) => {
-      await show(before);
+    const drawn = async (state: GameState) => {
+      await show(state);
       await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
-      const moved = count();
-      await show(after);
-      expect(moved() > 0).toBe(moves);
+      vi.useFakeTimers();
+      return count();
+    };
+    const wait = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
+    const won = (winner: number, points = 25) => ({ tricks_done: 4, last_trick: { winner, points, leader: 0, plays: [] } });
+    const over = (winner_team: number) => ({ phase: "round_end", turn: null, round_result: { winner_team } });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each<[string, object[]]>([
+      ["your partner's big trick", [{}, { ...won(2), turn: 2 }, { ...won(2), turn: 3 }, { ...won(2), turn: 0 }]],
+      ["your own big trick, yours to lead", [{}, { ...won(0), turn: 0 }]],
+      ["a big last trick of yours, the result and the next deal", [{}, { ...won(0), ...over(0) }, { phase: "deal", turn: null }]],
+      ["a round lost and the next deal", [over(1), { phase: "deal", turn: null }, { phase: "declare", turn: null }, { phase: "bury", turn: 0 }, { turn: 0 }]],
+    ])("nothing moves by itself: %s", async (_, [first, ...rest]) => {
+      const moved = await drawn(game(first));
+      for (const next of rest) { await show(game(next)); await wait(3000); }
+      expect(moved()).toBe(0);
+    });
+
+    it("a big trick during a shuffle is not answered later, on your turn or after it", async () => {
+      const moved = await drawn(game({ turn: 1 }));
+      expect(taken(".felt", 741, 72)).toBe(true);
+      const shuffled = moved();
+      expect(shuffled).toBeGreaterThan(0);
+      await wait(140);
+      for (const turn of [2, 3, 0]) { await show(game({ ...won(2), turn })); await wait(345); }
+      await wait(5000);
+      await show(game({ ...won(2), turn: 1 }));
+      await wait(5000);
+      expect(moved()).toBe(shuffled);
     });
 
     it.each([["the deal", { phase: "deal", turn: null }], ["your turn", { turn: 0 }]])("play when tapped in %s", async (_, over) => {

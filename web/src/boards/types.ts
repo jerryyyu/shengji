@@ -229,8 +229,6 @@ export interface BoardArt {
   /** Drawn over the still art and under every widget. */
   fixtures?: readonly Fixture[];
   widgets: readonly Widget[];
-  /** Nothing the game does sets a widget off while the cards are dealt or on your turn. */
-  quiet?: true;
 }
 
 /** How a board is drawn: `table`, the table's own colours and layout, with

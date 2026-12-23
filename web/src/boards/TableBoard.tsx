@@ -8,7 +8,7 @@ import type { GameState } from "../protocol";
 import { BoardArt } from "./BoardArt";
 import type { BoardHandle, Fits } from "./BoardArt";
 import { satAt, sparked, tapped } from "./cues";
-import { busy, cueOf, widgetsOn } from "./moments";
+import { cueOf, widgetsOn } from "./moments";
 import { propsOf } from "./props";
 import type { TableBoard as Board } from "./registry";
 import { boardScale, fitAmong, hitArea, isPhoneFelt, meets, spotOf } from "./slots";
@@ -186,8 +186,8 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
     const cue = cueOf(state, prev.current);
     prev.current = state;
     // a watcher steps back and forward through the round, so its moments are not theirs to answer
-    if (cue && !watching && !(art.quiet && busy(state))) widgets.current?.cue(cue);
-  }, [state, watching, art]);
+    if (cue && !watching) widgets.current?.cue(cue);
+  }, [state, watching]);
 
   const hidden = art.widgets.map((w) => w.slot).filter((slot) => fits[slot] === null).join("");
   const off = hidden + blockedOn(state, size.h);

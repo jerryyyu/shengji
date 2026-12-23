@@ -37,8 +37,8 @@ const VEIL = hex("#5a3a22");
 const VEILED = 0.72;
 /** The Teahouse's plum. */
 const TEAHOUSE = "#6b2c58";
-/** The dark line round a winning play (`moon.css`). */
-const HOLD = over([28, 14, 48], 0.78, DISC[1]);
+/** The ring of a winning play on the lit moon (`moon.css`). */
+const DEEP = hex("#dc9d22");
 
 describe("its colours", () => {
   it("cards, the winning ring, names and team colours stand out on the sky", () => {
@@ -59,9 +59,11 @@ describe("its colours", () => {
     }
   });
 
-  it("on the lit moon a winning play keeps its ring: gold inside a dark line that stands out from both", () => {
-    expect(contrast(GOLD, HOLD)).toBeGreaterThan(4.5);
-    for (const c of DISC.slice(0, 4)) expect(contrast(HOLD, c)).toBeGreaterThan(3);
+  it("on the lit moon the ring of a winning play is told from the card, better than the table's own gold, and from every tone of the moon", () => {
+    expect(contrast(DEEP, FACE)).toBeGreaterThan(2);
+    expect(contrast(DEEP, FACE)).toBeGreaterThan(contrast(GOLD, FACE));
+    expect(contrast(DEEP, DISC[2])).toBeGreaterThan(1.7);
+    for (const c of DISC) expect(apart(DEEP, c)).toBeGreaterThan(30);
   });
 
   it("is no other board's mat", () => {
@@ -85,7 +87,7 @@ describe("its pieces", () => {
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     const ref = createRef<BoardHandle>();
-    act(() => root.render(<BoardArt art={art} u={1} handle={ref} boxOf={(el) => (el ? FELT : [0, 0, 0, 0])} />));
+    act(() => root.render(<div className="board-host"><BoardArt art={art} u={1} handle={ref} boxOf={(el) => (el ? FELT : [0, 0, 0, 0])} /></div>));
     handle = ref.current!;
   });
   afterEach(() => {
@@ -118,6 +120,17 @@ describe("its pieces", () => {
     expect(handle.tap("R")).toBe(true);
     after(20_000);
     expect(lights()).toEqual(DARK);
+  });
+
+  it("the table is told whether the moon is lit, for the ring on it", () => {
+    const told = () => host.querySelector(".board-host")!.getAttribute("data-moon");
+    expect(told()).toBe("cloudy");
+    handle.tap("R");
+    after(20_000);
+    expect(told()).toBe("lit");
+    handle.tap("R");
+    after(20_000);
+    expect(told()).toBe("cloudy");
   });
 
   it("a gust under way as it lights, or goes dark, leaves nothing out", () => {

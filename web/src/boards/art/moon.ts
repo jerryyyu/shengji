@@ -9,7 +9,7 @@ import { fade, fadeOut, move, turn } from "../moves";
 import { WINDOW_BOX } from "../slots";
 import { dice } from "./moon/draw";
 import { CLUSTERS, MOON_R, THINGS, branch, branchLit, cloud, eave, eaveLit, glow, petal, rim, roof, roofLit, sky } from "./moon/scene";
-import type { Act, BoardArt, Box, Fixture, FixtureId, Part, Pose, Row, Spark, Step, Widget } from "../types";
+import type { Act, BoardArt, Box, Fixture, FixtureId, Live, Part, Pose, Row, Spark, Step, Widget } from "../types";
 import moonSrc from "./moon/moon.webp";
 import rabbitSrc from "./moon/rabbit.webp";
 import rabbitLitSrc from "./moon/rabbit-lit.webp";
@@ -73,6 +73,11 @@ type Lit = readonly (readonly [to: Spark["to"], at: number])[];
 const ON: Lit = [["fixture-tea", 900], ["fixture-lantern", 1080], ["fixture-cakes", 1460], ["E", 1500], ["fixture-far", 1640]];
 const OFF_AGAIN: Lit = [["fixture-lantern", 820], ["fixture-tea", 940], ["E", 1100], ["fixture-far", 1380], ["fixture-cakes", 1500]];
 const reached = (all: Lit, how: "glow" | "dim"): Spark[] => all.map(([to, at]) => ({ to, how, at }));
+/** Says on the table whether the moon is lit, for the cards that lie on it (moon.css). */
+const tellsTable: Live = ({ part }) => ({
+  play: () => {},
+  rest: (state) => { part("disc")?.closest(".board-host")?.setAttribute("data-moon", state); },
+});
 /** A round won: it rises, and a gust follows, so one frame does not start it all; the light stays as it is. */
 const won = (to: string): Step => ({ act: "rise", to, sparks: [{ to: "E", at: 250 }, { to: "fixture-far", at: 630 }, { to: "fixture-lantern", at: 1150 }] });
 const rabbit: Widget = {
@@ -106,6 +111,7 @@ const rabbit: Widget = {
     } },
     rise: { ms: 1800, rows: { frames: rising(1200) } },
   },
+  live: tellsTable,
   cooldown: 300,
 };
 

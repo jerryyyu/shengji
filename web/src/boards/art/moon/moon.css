@@ -1,14 +1,8 @@
 /* Moon Rooftop beside what `moon.ts` draws. */
-[data-board="moon"] {
-  /* round the play that is winning, dark against the lit moon as its gold is bright against the sky */
-  --moon-hold-rgb: 28, 14, 48;
-}
-[data-board="moon"] .trick-play.winning .trick-cards .card {
-  box-shadow: 0 0 0 2px var(--gold), 0 0 0 3.4px rgba(var(--moon-hold-rgb), 0.78), var(--elev-1);
-}
-[data-board="moon"] .trick-play.winner .trick-cards .card {
-  box-shadow: 0 0 0 2px var(--gold), 0 0 0 3.4px rgba(var(--moon-hold-rgb), 0.78), 0 0 18px rgba(var(--gold-rgb), 0.65);
-}
+/* on the lit moon the ring of a winning play is a deeper gold, for its own is near the moon's (`tellsTable` in moon.ts) */
+[data-board="moon"] { --moon-ring: #dc9d22; }
+.board-host[data-moon="lit"] ~ .trick-area .trick-play.winning .trick-cards .card { box-shadow: 0 0 0 2px var(--moon-ring), var(--elev-1); }
+.board-host[data-moon="lit"] ~ .trick-area .trick-play.winner .trick-cards .card { box-shadow: 0 0 0 2px var(--moon-ring), 0 0 18px rgba(var(--gold-rgb), 0.65); }
 /* a phone's upper two hang lower, under where the top seat's companion stands beside its card (as `.board-window` does) */
 .phone-landscape .table-screen[data-board="moon"] :is([data-fixture="fixture-lantern"], [data-fixture="fixture-far"]) { translate: 0 16px; }
 /* the card's back: the moon and a sprig, inside a fine gold line */

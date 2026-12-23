@@ -887,6 +887,8 @@ keeps the table on screen.
         sends a gust that carries its florets across the table, under the cards, and the lanterns lean as it passes; a round
         won does the same, and the rabbit rises. The two lanterns, the tea and the mooncakes are its small props. Its rabbit is a lean
         hare in profile, nothing like the Jade Rabbit companion.
+        A winning play has the same ring as on every table, with no line round it (Jerry 2026-12-23: "the dark outline is too
+        strong for the cards played"); on the lit moon that ring is a deeper gold.
   - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
     snowman, the oranges, envelope, blossoms and coins, the dishes, and the lily pads each hop once when tapped, 5 to 8 px
     for 0.35 s over a shadow that stays, and do nothing else. No mark says so. A widget near one is played first.

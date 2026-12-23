@@ -864,10 +864,12 @@ SETTINGS = ghead("Settings") + grp([sw("Coach", True), sw("Sound", True), sw("Ha
 DELETE = grp(['<span style="color:#f08a96">Delete account</span><span style="color:#9aa3b2">›</span>'])
 
 
+ME_SIGN_IN = btn("Sign in", h=46) + '<div style="font-size:13px;color:#9aa3b2;text-align:center">On this iPhone only</div>'
+
+
 def me_device(u=DEVICE_BACK):
     """Frame 5: an unlinked device account's Me."""
-    body = (me_head(u, "On this iPhone only") + stats_block() + SETTINGS
-            + grp([chev(u[0]), chev("Sign in"), sw("Show me on the leaderboard", True)]) + DELETE)
+    body = me_head(u, u[1]) + ME_SIGN_IN + stats_block() + SETTINGS + grp([chev(u[0]), sw("Show me on the leaderboard", True)]) + DELETE
     return phone(body, active="Me", title="Me", user=u[2])
 
 
@@ -968,8 +970,8 @@ def account_frames():
         ("11b", "Same player on the website", "The web guest's Play tab. To carry the account to the web, sign in with Apple or Google in the app first, then on the web.",
          None, play_tab(GUEST, web=True), 390, 844, WEB),
         (12, "Delete account", "The sheet a signed-in player gets today; new for a non-signed-in player. After: frame 1 with no account until the next Play.",
-         None, phone(me_head(DEVICE_BACK, "On this iPhone only") + stats_block() + SETTINGS
-                     + grp([chev(DEVICE_BACK[0]), chev("Sign in"), sw("Show me on the leaderboard", True)]) + DELETE,
+         None, phone(me_head(DEVICE_BACK, DEVICE_BACK[1]) + ME_SIGN_IN + stats_block() + SETTINGS
+                     + grp([chev(DEVICE_BACK[0]), sw("Show me on the leaderboard", True)]) + DELETE,
                      active="Me", title="Me", user="G", overlay=del_sheet), 390, 844, IOS),
         (13, "Mixed table", "A web guest's round end, unchanged. The iOS device account at the same table is rated normally; the web guest still counts as a fixed 800.",
          None, round_end(rating=False, signin=True, partner="Gentle Tractor"), 844, 390, WEB),

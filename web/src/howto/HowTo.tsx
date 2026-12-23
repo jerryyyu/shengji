@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { useAuth } from "../auth";
+import { playingRates } from "../deviceAccount";
 import { DUR, EASE, canAnimate } from "../motion";
 import type { ReactNode, TouchEvent } from "react";
 import type { GameState, Trick } from "../protocol";
@@ -517,7 +519,11 @@ const picture = <S,>(frames: Frame<S>[], render: (f: S) => ReactNode) =>
 
 /** One step: a headline, a line or two of rules, a picture and an optional
  *  caption under it. The text here is the guide's copy. */
-interface Step { titleKey: MessageKey; bodyKey: MessageKey; visual: ReactNode; captionKey?: MessageKey }
+interface Step {
+  titleKey: MessageKey; bodyKey: MessageKey; visual: ReactNode; captionKey?: MessageKey;
+  /** The caption for someone whose Ranked rounds are rated as they are (`playingRates`). */
+  ratedKey?: MessageKey;
+}
 
 const STEPS: Step[] = [
   { titleKey: "howto.goal.title", bodyKey: "howto.goal.body", visual: picture(GOAL_FRAMES, (f) => <GoalPicture f={f} />) },
@@ -536,7 +542,7 @@ const STEPS: Step[] = [
   {
     titleKey: "howto.win.title", bodyKey: "howto.win.body",
     visual: picture(WIN_FRAMES, (f) => <WinPicture f={f} />),
-    captionKey: "howto.win.caption",
+    captionKey: "howto.win.caption", ratedKey: "howto.win.captionRated",
   },
 ];
 
@@ -573,6 +579,8 @@ function Stepper({ step, game, onPractice }: { step: number; game: GameState | n
   const n = STEPS.length;
   const i = Math.min(Math.max(step, 1), n) - 1;
   const s = STEPS[i];
+  const rated = playingRates(useAuth());
+  const caption = (rated ? s.ratedKey : undefined) ?? s.captionKey;
   const go = (to: number) => openHowto(Math.min(Math.max(to, 1), n));
   useEffect(() => { telemetry.howtoStep(i + 1, false); }, [i]);
   const done = () => {
@@ -592,7 +600,7 @@ function Stepper({ step, game, onPractice }: { step: number; game: GameState | n
         <h2 className="howto-title">{t(s.titleKey)}</h2>
         <p className="howto-body">{t(s.bodyKey)}</p>
         {s.visual}
-        <p className="howto-caption">{s.captionKey ? t(s.captionKey) : undefined}</p>
+        <p className="howto-caption">{caption ? t(caption) : undefined}</p>
       </section>
       <nav className="howto-nav" aria-label={t("howto.steps")}>
         {/* Where you are, not a control: ten taps would be under 30px wide on

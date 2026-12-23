@@ -45,6 +45,12 @@ export const movesOf = ({ act, pose = {} }: Poke): Moves => ({
   start: "still", states: { still: { pose, on: { tap: { act: "poke", to: "still" } } } }, acts: { poke: act }, cooldown: 0,
 });
 
+/** `measure`, asked once and only if it is wanted: an act moves nothing it measures. */
+function once<T extends object>(measure: () => T): () => T {
+  let got: T | undefined;
+  return () => (got ??= measure());
+}
+
 const setOff = (cue: Cue): cue is SetOff => cue === "sparked" || cue === "glow" || cue === "dim";
 
 export class WidgetRunner {
@@ -158,18 +164,19 @@ export class WidgetRunner {
     if (!step) return false;
     clearTimeout(this.timer);
     this.state = step.to;
+    const place = once(this.deps.place);
     // one set off sets off no other, so no ring of widgets can run on
-    if (!setOff(name)) this.sparkLater(step);
+    if (!setOff(name)) this.sparkLater(step, place);
     // a tap is still answered at once after an act the player did not ask for
-    this.play(this.widget.acts[step.act], setOff(name) ? 0 : this.widget.cooldown);
+    this.play(this.widget.acts[step.act], setOff(name) ? 0 : this.widget.cooldown, place);
     if (this.playing && !prefersReducedMotion()) this.live?.play(step.act);
     return true;
   }
 
-  private sparkLater({ sparks = [] }: Step): void {
+  private sparkLater({ sparks = [] }: Step, place: () => Place): void {
     const after = ({ to, at }: Spark): number => {
       if (prefersReducedMotion()) return 0;
-      return typeof at === "number" ? at : at(this.deps.middleOf(to), this.deps.place());
+      return typeof at === "number" ? at : at(this.deps.middleOf(to), place());
     };
     this.owed = sparks.map((spark) => {
       const one = { spark, timer: setTimeout(() => {
@@ -180,7 +187,7 @@ export class WidgetRunner {
     });
   }
 
-  private play(act: Act, cooldown: number): void {
+  private play(act: Act, cooldown: number, place: () => Place): void {
     this.playing = true;
     this.rest = cooldown;
     const rest = this.widget.states[this.state].pose;
@@ -191,14 +198,13 @@ export class WidgetRunner {
       return;
     }
     this.pose(rest);
-    this.animate(act);
+    this.animate(act, place);
     this.endAfter(act.ms);
   }
 
-  private animate(act: Act): void {
-    const place = this.deps.place();
+  private animate(act: Act, place: () => Place): void {
     for (const [id, rows] of Object.entries(act.rows)) {
-      const list = this.takenOver(id, typeof rows === "function" ? rows(place) : rows);
+      const list = this.takenOver(id, typeof rows === "function" ? rows(place()) : rows);
       const ms = Math.max(act.ms, list[list.length - 1][0]);
       const [frames, timing] = this.widget.lean ? lean(list, act.ease) : [keyframes(list, ms, act.ease), ms];
       const move = this.deps.part(id)?.animate?.(frames, timing);

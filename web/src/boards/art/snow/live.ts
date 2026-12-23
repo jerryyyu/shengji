@@ -1,7 +1,7 @@
 // Plays the snow while the globe is shaken: its canvas in the globe and one
 // over the felt. Between shakes it holds neither, and has the next one ready.
 import type { Live } from "../../types";
-import { Fall, drawSnow } from "./draw";
+import { Fall, drawSnow, readyPictures } from "./draw";
 import { DT, R, Snow } from "./model";
 import { EMPTIES, clamp } from "./turn";
 
@@ -90,6 +90,7 @@ export const snowfall = (parts: { globe: string; felt: string }): Live => ({ par
     rest: (state) => {
       stop();
       if (next?.level !== levelOf(state)) next = new Snow(levelOf(state));
+      readyPictures();
     },
   };
 };

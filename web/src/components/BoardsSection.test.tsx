@@ -215,5 +215,19 @@ describe("the Collection's boards", () => {
       expect(host.textContent).not.toMatch(/Teahouse|Moon Rooftop/);
       expect(asked.every((p) => !NAMES.test(p))).toBe(true);
     });
+
+    it.each([["taken back while on the stage", false, false], ["taken back while in use", true, false], ["another account's, signed in with the page open,", false, true]])("one %s leaves the stage with its tile", async (_, used, another) => {
+      await draw(user({ boards_preview: ["inkwash"], ...(used ? { board: "inkwash" } : {}) }));
+      await openBoards();
+      await press("Ink-wash Mountains");
+      const stage = () => host.querySelector(".board-stage [data-board], .board-stage .board-frame")!.getAttribute("data-board");
+      expect(stage()).toBe("inkwash");
+      server = user({ board: "classic", ...(another ? { name: "Bea", email: "bea@x", name_shown: "Bea" } : {}) });
+      await act(async () => { if (another) auth.signedIn(server); else document.dispatchEvent(new Event("visibilitychange")); });
+      await settle();
+      const said = [...host.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"));
+      expect([host.textContent, ...said].join()).not.toMatch(NAMES);
+      expect([stage(), host.querySelector(".ring"), status(), button()]).toEqual([null, null, "Classic Felt", "In use"]);
+    });
   });
 });

@@ -120,7 +120,8 @@ export default function BoardsSection({ user, shop, start, onPick }: {
   const [view, setView] = useState<StageView>("inGame");
   const stage = useRef<StageHandle>(null);
   const [arrived, setArrived] = useState<string | null>(null);
-  const board = picked ?? inUse;
+  // one no longer given to look at leaves the stage with its tile
+  const board = listedFor(user).find((b) => b === picked) ?? inUse;
   const ring = ringOf(board.id);
   const account = useAuth();
   const shelf = shelves(inUse, user, shop, (user ?? account).boards_soon);

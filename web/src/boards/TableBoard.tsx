@@ -9,11 +9,10 @@ import { BoardArt } from "./BoardArt";
 import type { BoardHandle, Fits } from "./BoardArt";
 import { satAt, sparked, tapped } from "./cues";
 import { cueOf, widgetsOn } from "./moments";
-import { propsOf } from "./props";
 import type { TableBoard as Board } from "./registry";
 import { boardScale, fitAmong, hitArea, isPhoneFelt, meets, spotOf } from "./slots";
 import type { BoardArt as Art, Box, SlotId, TapId } from "./types";
-import { playedAt } from "./under";
+import { hopsIn, playedAt } from "./under";
 import { useArt } from "./useArt";
 import { boardUsage } from "./usage";
 
@@ -33,15 +32,6 @@ const areasIn = (felt: Element, art: Art, u: number, fits: Fits): { slot: SlotId
     const el = felt.querySelector(`.board-slot[data-slot="${w.slot}"]`);
     return el ? [{ slot: w.slot, area: hitArea(spotOf(w).hit, boxIn(felt, el), u * (fits[w.slot]?.k ?? 1)) }] : [];
   });
-
-/** The prop with a move of its own that a tap at `at` pokes: none where a companion stands. */
-function propAt(felt: Element, art: Art, u: number, at: Box): TapId | null {
-  if ([...felt.querySelectorAll(".tc-walk")].some((c) => meets(at, boxIn(felt, c)))) return null;
-  return propsOf(art).find(({ at: id, poke }) => {
-    const el = felt.querySelector(`[data-window="${id}"]`);
-    return el !== null && meets(at, hitArea(poke.hit, boxIn(felt, el), u));
-  })?.at ?? null;
-}
 
 /** How each widget is drawn where a control stands in its own place. Its line
  *  down the felt is where it is drawn now; how far down is the spot's own, so
@@ -64,8 +54,8 @@ function blockedOn(state: GameState, height: number): string {
   return right && !right.is_bot && !right.left ? "FL" : "L";
 }
 
-/** The widget a tap at `at` on `felt` plays, of those not `off`. */
-function slotAt(felt: Element, art: Art, { at, u, fits, off }: { at: Box; u: number; fits: Fits; off: string }): SlotId | null {
+/** What a tap at `at` on `felt` plays: a widget not `off`, or a small thing with no companion before it. */
+function spotAt(felt: Element, art: Art, { at, u, fits, off }: { at: Box; u: number; fits: Fits; off: string }): TapId | null {
   const middle = felt.querySelector(".board-centre");
   if (!middle) return null;
   const [x, y] = boxIn(felt, middle);
@@ -74,7 +64,7 @@ function slotAt(felt: Element, art: Art, { at, u, fits, off }: { at: Box; u: num
       const el = off.includes(slot) ? null : felt.querySelector(`.board-slot[data-slot="${slot}"]`);
       return el && { box: boxIn(felt, el), k: u * (fits[slot]?.k ?? 1) };
     },
-    props: [...felt.querySelectorAll(".board-prop:not([data-window])")].map((el) => boxIn(felt, el)), middle: [x, y], u, least: 0,
+    hops: [...felt.querySelectorAll(".tc-walk")].some((c) => meets(at, boxIn(felt, c))) ? [] : hopsIn(felt, art, (el) => boxIn(felt, el)), middle: [x, y], u, least: 0,
   });
 }
 
@@ -199,14 +189,13 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
     satAt(board.id, room);
     setSparks(sparksOf(board, art));
   }, [board, art, room]);
-  /** What a tap at `at` plays: a widget, or a prop with a move of its own. */
-  const under = (at: Box): TapId | null => (felt && on ? slotAt(felt, art, { at, u, fits, off }) ?? propAt(felt, art, u, at) : null);
+  const under = (at: Box): TapId | null => (felt && on ? spotAt(felt, art, { at, u, fits, off }) : null);
   useFeltTap(felt, (at) => {
     const spot = under(at);
     if (!spot || !widgets.current?.tap(spot)) return spot !== null;
-    haptic("board");
     const slot = art.widgets.find((w) => w.slot === spot)?.slot;
     if (slot) {
+      haptic("board");
       boardUsage.count(slot);
       tapped(board.id, slot);
       setSparks(sparksOf(board, art));

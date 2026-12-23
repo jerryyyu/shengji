@@ -815,7 +815,7 @@ keeps the table on screen.
     - The stage shows the board with a game on it, a still picture: Table is the whole table at its own shape, full width,
       with the switch (近景 · 牌桌) under it on the page; Close-up is its upper right corner, filling the space, with the
       switch over it in the same place. In both, on a board not owned too, a tap
-      on a widget plays it as at the table, and one on the middle or a prop plays the widget that moves it.
+      on a widget plays it as at the table, one on the middle plays the widget that moves it, and a small prop hops.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy, or Soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought. Winter Pines is a snow globe: its
@@ -824,7 +824,10 @@ keeps the table on screen.
     - More tables lists what is on sale, then what is coming, dimmed with Soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
       widget. A guest has Classic Felt.
-  - **At the table**: a tap on anything the board draws that plays (a widget, the middle, a prop, a lily) plays it, for you
+  - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
+    snowman, the oranges, envelope, blossoms and coins, the dishes, and the lily pads each hop once when tapped, 5 to 8 px
+    for 0.35 s over a shadow that stays, and do nothing else. No mark says so. A widget near one is played first.
+  - **At the table**: a tap on anything the board draws that plays (a widget, the middle, a small prop) plays it, for you
     alone, in every phase from the deal to the last trick, on anyone's turn and as a watcher (Jerry 2026-12-22: "If I
     click widget, it shouldn't move companion"). Only the round's result, or anything else open, stops it. Such a tap
     never moves your companion, played or too soon to play: only bare felt walks it. A card, seat, pill or control

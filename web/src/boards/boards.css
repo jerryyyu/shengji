@@ -75,7 +75,7 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 /* a window's middle; a phone's upper two are lower, under where the top seat's companion stands beside its card */
 .board-window { position: absolute; width: 0; height: 0; }
 .phone-landscape .table-screen .board-window[data-at^="window-t"] { translate: 0 16px; }
-.board-slot, .board-part { position: absolute; }
+.board-slot, .board-part, .board-spot, .board-hop, .board-over { position: absolute; }
 .board-part { display: block; }
 .board-part > img { width: 100%; height: 100%; }
 /* a widget lifts under the finger; the one that hangs swells from its hook */

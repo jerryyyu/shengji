@@ -5,13 +5,12 @@ import { memo, useImperativeHandle, useLayoutEffect, useRef, useState } from "re
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import type { Fit } from "./slots";
-import { propParts, propsOf } from "./props";
-import type { Prop } from "./props";
+import { hopping, hopsOf } from "./props";
 import { WidgetRunner, movesOf, settleAll } from "./runner";
 import type { RunnerDeps } from "./runner";
 import { TapMark } from "./art/TapMark";
 import type { VarStyle } from "./tokens";
-import type { BoardArt as Art, Box, Cue, Fixture, FixtureId, Part, Place, SlotId, Spark, Spot, Still, TapId, Widget, WindowId } from "./types";
+import type { BoardArt as Art, Box, Cue, Fixture, FixtureId, Hop, Part, Place, SlotId, Spark, Spot, Still, TapId, Widget, WindowId } from "./types";
 import "./boards.css";
 
 type Point = readonly [number, number];
@@ -31,11 +30,12 @@ function Picture({ src, style, className, prop = false }: { src: string; style?:
 
 /** The still art anchored at `place`. */
 function Stills({ art, place }: { art: Art; place: Still["at"] }) {
-  return art.still.filter((s) => s.at === place && !s.poke).map((s) => (
+  return art.still.filter((s) => s.at === place && !s.hop).map((s) => (
     <Picture key={s.src} src={s.src} prop={s.at.startsWith("window-")} style={{ ...at(s.box), ...(s.opacity === undefined ? {} : { opacity: s.opacity }) }} />));
 }
 
 type Keep = (id: string, el: HTMLElement | null) => void;
+type KeepOf = (of: TapId | FixtureId) => Keep;
 
 /** `prop`: the first of them is a thing standing on the table (`Picture`). */
 function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly Part[]; from?: Point; keep: Keep; prop?: boolean }) {
@@ -60,14 +60,30 @@ function Window({ id, children }: { id: WindowId; children: ReactNode }) {
   return <div className="board-window" data-at={id} style={{ left, top }}>{children}</div>;
 }
 
-function PropArt({ prop, keep }: { prop: Prop; keep: Keep }) {
-  const [x, y] = prop.box;
+/** A thing that hops, drawn in `box`, over its shadow. The spot it stands on and its
+ *  shadow stay, so a tap is told by where it rests; `stands`, one no companion stops on. */
+function Hopper({ hop: { id, foot, shadow }, box, stands = false, keep, children }: {
+  hop: Hop; box: Box; stands?: boolean; keep: KeepOf; children: ReactNode;
+}) {
+  const [x, y, w, h] = box;
   return (
-    <div className="board-press board-prop" data-window={prop.at} style={at(prop.box)} ref={(el) => keep("press", el)}>
-      <Parts parts={propParts(prop)} from={[x, y]} keep={keep} />
+    <div className={stands ? "board-spot board-prop" : "board-spot"} data-hop={id} style={at(box)}>
+      {shadow ? <Picture src={shadow} style={at([0, 0, w, h])} /> : null}
+      <div className="board-hop" ref={(el) => keep(id)("prop", el)}
+           style={{ ...at([0, 0, w, h]), transformOrigin: `${foot[0] - x}px ${foot[1] - y}px` }}>{children}</div>
     </div>
   );
 }
+
+/** The stills at `place` that hop. */
+function Hoppers({ art, place, keep }: { art: Art; place: Still["at"]; keep: KeepOf }) {
+  return art.still.filter((s) => s.at === place).map(({ hop, box, src }) => (hop ? (
+    <Hopper key={hop.id} hop={hop} box={box} stands={place !== "centre"} keep={keep}><Picture src={src} style={at([0, 0, box[2], box[3]])} /></Hopper>
+  ) : null));
+}
+
+/** Where the thing in window `id` stands, which what lies over it squashes about too. */
+const footOf = (art: Art, id: WindowId) => { const [x, y] = hopsOf(art).find((h) => h.id === id)?.foot ?? ORIGIN; return `${x}px ${y}px`; };
 
 /** Where a widget's box stands, `u` px to a board unit, and as `fit` has it: about the same line down the felt. */
 function spotStyle(spot: Spot, u: number, fit: Fit | undefined): CSSProperties {
@@ -99,9 +115,13 @@ function Slot({ widget, u, fit, spark, keep }: { widget: Widget; u: number; fit:
 }
 
 /** What is under every widget: the still art, the things standing on it and the props to poke. */
-function Ground({ art, u, keep }: { art: Art; u: number; keep: (spot: TapId | FixtureId) => Keep }) {
+function Ground({ art, u, keep }: { art: Art; u: number; keep: KeepOf }) {
   const transform = scaled(u);
-  const fixtures = (at: Fixture["at"]) => (art.fixtures ?? []).filter((f) => f.at === at).map((f) => <div key={f.id} data-fixture={f.id}><Parts parts={f.parts} keep={keep(f.id)} prop /></div>);
+  const fixtures = (at: Fixture["at"]) => (art.fixtures ?? []).filter((f) => f.at === at).map((f) => (
+    <div key={f.id} data-fixture={f.id}>
+      {f.hop ? <Hopper hop={f.hop} box={f.parts[0].box} keep={keep}><Parts parts={f.parts} from={[f.parts[0].box[0], f.parts[0].box[1]]} keep={keep(f.id)} prop /></Hopper>
+        : <Parts parts={f.parts} keep={keep(f.id)} prop />}
+    </div>));
   const zone: VarStyle = { marginTop: -ZONE.up * u, height: (ZONE.up + ZONE.down) * u, "--board-zone": `${ZONE.w * u}px` };
   return (
     <>
@@ -112,11 +132,12 @@ function Ground({ art, u, keep }: { art: Art; u: number; keep: (spot: TapId | Fi
       <div className="board-top" style={{ transform }}><Stills art={art} place="top" /></div>
       <div className="board-centre" style={{ transform }}>
         <Stills art={art} place="centre" />
+        <Hoppers art={art} place="centre" keep={keep} />
         {fixtures("centre")}
         {WINDOW_IDS.map((id) => (
           <Window key={id} id={id}>
             <Stills art={art} place={id} />
-            {propsOf(art).filter((p) => p.at === id).map((prop) => <PropArt key={id} prop={prop} keep={keep(id)} />)}
+            <Hoppers art={art} place={id} keep={keep} />
           </Window>))}
       </div>
     </>
@@ -183,8 +204,8 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle }: BoardAr
     for (const f of art.fixtures ?? []) {
       own.set(f.id, new WidgetRunner({ ...f, cooldown: 0 }, idsOf(f.parts), alone((id) => els.get(`${f.id}/${id}`) ?? null)));
     }
-    for (const prop of propsOf(art)) {
-      own.set(prop.at, new WidgetRunner(movesOf(prop.poke), idsOf(propParts(prop)), alone((id) => els.get(`${prop.at}/${id}`) ?? null)));
+    for (const { id, up, over = `${id}/over` } of hopsOf(art)) {
+      own.set(id, new WidgetRunner(movesOf(hopping(up)), ["prop", "over"], alone((part) => els.get(part === "over" ? over : `${id}/prop`) ?? null)));
     }
     // a page no longer shown holds nothing mid-act
     const seen = () => { if (document.visibilityState === "hidden") settleAll(own); };
@@ -213,7 +234,12 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle }: BoardAr
       <Ground art={art} u={u} keep={keep} />
       <div className="board-centre" style={{ transform }} ref={centre}>
         {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === "centre")} keep={keep(w.slot)} />)}
-        {WINDOW_IDS.map((id) => <Window key={id} id={id}>{art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === id)} keep={keep(w.slot)} />)}</Window>)}
+        {WINDOW_IDS.map((id) => (
+          <Window key={id} id={id}>
+            <div className="board-over" ref={(el) => keep(id)("over", el)} style={{ transformOrigin: footOf(art, id) }}>
+              {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === id)} keep={keep(w.slot)} />)}
+            </div>
+          </Window>))}
       </div>
       {art.widgets.map((w) => <Slot key={w.slot} widget={w} u={u} fit={fits[w.slot]} spark={sparks.includes(w.slot)} keep={keep(w.slot)} />)}
     </div>

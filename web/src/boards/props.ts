@@ -1,11 +1,17 @@
-// The window stills of a board that move when they are poked.
-import { WINDOWS } from "./slots";
-import type { BoardArt, Part, Poke, Still, WindowId } from "./types";
+// The small still things on a board: a tap makes one hop where it stands, and
+// nothing else. Its shadow stays on the table, and whatever lies over it (snow,
+// its light) goes up with it.
+import type { BoardArt, Hop, Poke, Row } from "./types";
 
-export type Prop = Still & { at: WindowId; poke: Poke };
+/** Every one of them, stills and lily pads alike. */
+export const hopsOf = (art: BoardArt): Hop[] => [...art.still, ...(art.fixtures ?? [])].flatMap(({ hop }) => (hop ? [hop] : []));
 
-export const propsOf = (art: BoardArt): Prop[] => art.still.filter((s): s is Prop => s.poke !== undefined && s.at in WINDOWS);
-
-/** A prop as moving parts: its picture, `prop`, and what is drawn over it. */
-export const propParts = ({ box, src, poke: { origin, parts } }: Prop): Part[] =>
-  [{ id: "prop", box, src, ...(origin ? { origin } : {}), ...(parts ? { parts } : {}) }];
+const HOP_MS = 350;
+const at = (y: number, wide: number, tall: number) => `translateY(${y}px) scale(${wide}, ${tall})`;
+/** One hop `up` px high: a dip, up, and a touch of squash on landing. The
+ *  runner lets a second tap pass while it plays and drops it under Reduce Motion. */
+export function hopping(up: number): Poke {
+  const rows: readonly Row[] = [[0, at(0, 1, 1), null, "ease-in"], [50, at(0, 1.04, 0.95), null, "ease-out"], [180, at(-up, 0.98, 1.03), null, "ease-in"],
+    [290, at(0, 1.05, 0.93), null, "ease-out"], [HOP_MS, at(0, 1, 1)]];
+  return { act: { ms: HOP_MS, rows: { prop: rows, over: rows } } };
+}

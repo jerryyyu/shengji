@@ -33,3 +33,10 @@ export const downward = (id: string, all: readonly Stop[]): string =>
 /** A round thing lit from the upper left: highlight, body, shade, core. */
 export const ball = (id: string, [hi, body, lo, core]: readonly [string, string, string, string]): string =>
   radial(id, [[0, hi], [0.45, body], [0.8, lo], [1, core]], [0.36, 0.3, 0.78]);
+
+const SHAPE = /<(?!\/?g\b)[^>]*\/>/g;
+/** A drawing in two, laid one over the other as it was: the shapes that are its shadow, and the rest. */
+export function apart(body: string, isShadow: (shape: string, n: number) => boolean): readonly [shadow: string, rest: string] {
+  const only = (kept: boolean) => { let n = 0; return body.replace(SHAPE, (shape) => (isShadow(shape, n++) === kept ? shape : "")); };
+  return [only(true), only(false)];
+}

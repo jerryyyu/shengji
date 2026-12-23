@@ -159,7 +159,7 @@ const things = (page) => page.evaluate(() => {
   const at = (e, step = 9) => { const [x, y] = mid(e); return [[0, 0], [step, 0], [-step, 0], [0, step], [0, -step]].map(([a, b]) => [x + a, y + b]); };
   // round the medallion, inside its rim
   const ring = [30, 60, 85].flatMap((r) => Array.from({ length: 12 }, (_, n) => [cx + r * k * Math.cos((n * Math.PI) / 6), cy + r * k * Math.sin((n * Math.PI) / 6)]));
-  const all = [...document.querySelectorAll(".board-slot")].map((e) => [`widget ${e.dataset.slot}`, at(e)]).concat([...document.querySelectorAll(".board-prop")].map((e, n) => [`prop ${n}`, at(e, 6)]), document.querySelector("[data-board]") ? [["middle", ring]] : []);
+  const all = [...document.querySelectorAll(".board-slot")].map((e) => [`widget ${e.dataset.slot}`, at(e)]).concat([...document.querySelectorAll(".board-hop")].map((e) => [`prop ${e.parentElement.dataset.hop}`, at(e, 6)]), document.querySelector("[data-board]") ? [["middle", ring]] : []);
   // the trick area lets a touch through, so a card on it is known by where it is
   const cards = [...document.querySelectorAll(".trick-play .card, .trick-play .trick-tag > *")].map((e) => e.getBoundingClientRect());
   const under = (b, x, y) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
@@ -270,7 +270,7 @@ async function early(browser, device, { board, slot, lit }) {
       const at = [b.left + b.width / 2, b.top + b.height / 2];
       const tap = () => document.elementFromPoint(...at).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: at[0], clientY: at[1] }));
       // a window's lights lie over what else it has
-      const props = [...document.querySelectorAll(".board-window")].flatMap((w) => [...w.querySelectorAll(":scope > .board-part")].filter((e) => e.style.width === "48px" && e.style.height === "48px").slice(-1));
+      const props = [...document.querySelectorAll(".board-window")].flatMap((w) => [...w.querySelectorAll(":scope > .board-over > .board-part")].filter((e) => e.style.width === "48px" && e.style.height === "48px").slice(-1));
       const look = () => props.map((e) => Number(getComputedStyle(e).opacity));
       tap();
       await new Promise((r) => setTimeout(r, ms + 320));
@@ -289,6 +289,52 @@ async function early(browser, device, { board, slot, lit }) {
   await page.context().close();
 }
 
+/** Each small thing hops when tapped, its foot too and however often, with what lies over it and nothing else: no light, lily or toy changes, a second tap adds
+ *  nothing, its shadow stays, and all is as it was after. */
+async function hops(browser, device, board, still = false) {
+  const page = await open(browser, device, { ...OPTIONS, still, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([phases(TABLES_OF.bots).theirs]) });
+  await scenario(rep, `${device} ${board} hops`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    await sleep(900);
+    const got = await page.evaluate(async () => {
+      const pose = () => [...document.querySelectorAll(".board *")].map((e) => `${e.style.transform}|${e.style.opacity}`).join();
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const wrong = [];
+      const things = [...document.querySelectorAll(".board-hop")];
+      let covered = 0;
+      for (const e of things) {
+        const b = e.getBoundingClientRect();
+        const [x, y] = [b.left + b.width / 2, b.top + b.height / 2];
+        const under = document.elementFromPoint(x, y);
+        if (!under?.closest(".felt") || under.closest(".tc-walk, .card, .opponent, button")) { covered++; continue; }
+        const was = pose();
+        // near its foot, inside its touch area, which a hop must not carry off
+        const low = y + 22 * new DOMMatrix(getComputedStyle(document.querySelector(".board-centre")).transform).a;
+        const foot = document.elementFromPoint(x, low);
+        const tap = () => !foot.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: x, clientY: low }));
+        const you = () => document.querySelector(".tc-walk.tc-mine").style.transform;
+        const stood = you();
+        const took = [tap()];
+        await wait(60);
+        took.push(tap());
+        await wait(110);
+        took.push(tap());
+        const moving = document.getAnimations().filter((a) => a.effect.target.closest(".board"));
+        const only = moving.every((a) => a.effect.target.matches(".board-hop, .board-over") || a.effect.target.closest(".board-slot, .board-centre > .board-part"));
+        const rise = Math.round((b.top - e.getBoundingClientRect().top) * 10) / 10;
+        await wait(400);
+        const after = document.getAnimations().filter((a) => a.effect.target.closest(".board")).length;
+        wrong.push([e.parentElement.dataset.hop, moving.length, only, rise, after, pose() === was && you() === stood && took.every(Boolean)]);
+      }
+      return { covered, things: wrong };
+    });
+    const ok = got.things.length + got.covered === (board === "parlour" ? 5 : 4) && got.things.length > 0
+      && got.things.every(([, moving, only, rise, after, same]) => (still ? moving === 0 : moving > 0 && moving <= 2 && only && rise > 2) && after === 0 && same);
+    await rep.check(`${device} ${board}${still ? ", Reduce Motion" : ""}: each small thing ${still ? "stays still" : "hops once"} and leaves the board as it was`, ok ? null : JSON.stringify(got), page);
+  });
+  await page.context().close();
+}
+
 /** The willow lights what it opens, the lotus with it; what the koi open is not lit, and a lap or the next pull puts all of it out. */
 async function willow(browser, device) {
   const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("koi")), fakeSocket: fakeSocketScript([phases(TABLES_OF.bots).deal]) });
@@ -302,8 +348,8 @@ async function willow(browser, device) {
       await sleep(ms);
       return page.evaluate(() => {
         const inside = (from) => [...document.querySelectorAll(`${from} > .board-part > .board-part`)];
-        const lights = [...inside("[data-fixture] > .board-part"), ...inside(".board-centre > .board-part")].map((e) => getComputedStyle(e).opacity).join("");
-        const open = [...document.querySelectorAll("[data-fixture] > .board-part > .board-part")].filter((e) => e.style.transform.startsWith("scale(1)")).length;
+        const lights = [...inside("[data-fixture] .board-hop > .board-part"), ...inside(".board-centre > .board-part")].map((e) => getComputedStyle(e).opacity).join("");
+        const open = [...document.querySelectorAll("[data-fixture] .board-hop > .board-part > .board-part")].filter((e) => e.style.transform.startsWith("scale(1)")).length;
         return [open, lights, document.getAnimations().filter((a) => a.effect.target.closest(".board")).length];
       });
     };
@@ -575,6 +621,8 @@ try {
     await early(browser, d, { board: "parlour", slot: "E", lit: 1700 });
     await early(browser, d, { board: "market", slot: "E", lit: 2400 });
     await willow(browser, d);
+    for (const board of Object.keys(BOARDS)) await hops(browser, d, board);
+    await hops(browser, d, "newyear", true);
   }
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {

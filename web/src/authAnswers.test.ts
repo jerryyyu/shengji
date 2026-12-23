@@ -1,8 +1,12 @@
 // Every way sign-in can end with nobody signed in, and whether that is an
 // answer: what the device keeps for its own tables changes only on a sure one.
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth } from "./auth";
 import { OWN_BOARD_KEY } from "./boards/own";
+import { useBoardSounds } from "./boards/sounds/access";
+import { soundHost } from "./boards/sounds/host";
 import { viewerScope } from "./home/session";
 
 vi.mock("./ws", () => ({ conn: { reconnect: () => {} } }));
@@ -56,6 +60,7 @@ it.each([
   ["the server has no Google sign-in", { "auth/config": config(null) }, true],
   ["the session has no account", { "auth/config": config("cid"), me: 401 }, true],
   ["the account cannot be read", { "auth/config": config("cid"), me: 503 }, false],
+  ["the account cannot be reached", { "auth/config": config("cid"), me: "down" }, false],
   ["the account comes back unreadable", { "auth/config": config("cid"), me: 200 }, false],
 ] as const)("on the website: %s", async (_, given, sure) => {
   expect((await launch(false, given)).sure).toBe(sure);
@@ -91,4 +96,45 @@ it("a sign-out, a session the server ended and a deleted account are, after a la
     await leave();
     expect([auth.state.status, auth.state.accountUnread]).toEqual(["out", undefined]);
   }
+});
+
+describe("whether boards are heard after a launch", () => {
+  /** What the page then does, and what it leaves for the next one. */
+  async function heard() {
+    const root = createRoot(document.createElement("div"));
+    await act(async () => { root.render(createElement(() => { useBoardSounds(); return null; })); });
+    const on = soundHost() !== null;
+    act(() => root.unmount());
+    return [on, localStorage.getItem("shengji.boardSounds")];
+  }
+  const forAll = (google: string | null): Answer => ({ status: 200, body: { google_client_id: google, device_accounts: true, sounds: true } });
+  const FAILED = [["down", "down"], ["503", 503], ["unreadable", 200], ["refused for now", 429]] as const;
+
+  it.each(FAILED)("on for everyone stays on with the account's read %s", async (_, me) => {
+    await launch(false, { "auth/config": forAll("cid"), me });
+    expect(await heard()).toEqual([true, "on"]);
+  });
+
+  it.each(FAILED.flatMap(([how, device]) => [[how, "cid", device], [how, null, device]] as const))("and in the app with the restore %s too (Google: %s)", async (_, google, device) => {
+    await launch(true, { "auth/config": forAll(google), "auth/device": device, me: "down" });
+    expect(await heard()).toEqual([true, "on"]);
+  });
+
+  it.each(FAILED)("with the config's read %s, the last sure answer stands, whichever it was", async (_, answer) => {
+    for (const was of ["on", null]) {
+      auth.reset();
+      if (was) localStorage.setItem("shengji.boardSounds", was);
+      else localStorage.removeItem("shengji.boardSounds");
+      await launch(false, { "auth/config": answer, me: "down" });
+      expect(await heard()).toEqual([was === "on", was]);
+    }
+  });
+
+  it("goes off when it is asked again and the server no longer says so", async () => {
+    await launch(false, { "auth/config": forAll("cid"), me: "down" });
+    expect(auth.state.status).toBe("error");
+    answers = { "auth/config": config("cid"), me: 401 };
+    await auth.init();
+    expect(await heard()).toEqual([false, null]);
+  });
 });

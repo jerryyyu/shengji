@@ -679,8 +679,10 @@ class AuthStore {
   }
 
   private async load(): Promise<void> {
+    let { sounds } = this.state;
     try {
       const cfg = await fetchAuthConfig();
+      if (!cfg.unread) ({ sounds } = cfg);
       // the app's device account signs in again at every launch
       const restored = deviceAccountsApply() ? await reauthFromKeychain() : { user: null, sure: true };
       const relaunched = restored.user;
@@ -708,7 +710,8 @@ class AuthStore {
     } catch {
       // a later init asks again: a failed read must not hold sign-in off for the session
       this.initRun = null;
-      this.set({ status: "error", clientId: null, user: null });
+      // what the config said of everyone's sounds is sure, whatever failed after it
+      this.set({ status: "error", clientId: null, user: null, sounds });
     }
   }
 

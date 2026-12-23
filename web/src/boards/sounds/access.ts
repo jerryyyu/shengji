@@ -16,8 +16,9 @@ const AUDIO = { besideNow, fetchBeside, isMuted, playBeside, startBeside, subscr
 
 /** What the server said of this viewer; null where it has given no sure answer. */
 function answerIn(state: AuthState): boolean | null {
-  if (state.status === "loading" || state.status === "error" || bundledPage()) return null;
+  if (bundledPage()) return null;
   if (state.sounds === true) return true;
+  if (state.status === "loading" || state.status === "error") return null;
   if (state.status === "in") return state.user?.features?.sounds === true;
   return state.accountUnread === true ? null : false;
 }

@@ -878,8 +878,10 @@ keeps the table on screen.
     through the deal, declaring, burying, play and the round's end. The deck, the cards, the tags and every panel lie
     over it ("its ok for the deal card to cover teh shengji"); nothing hides, splits, moves or resizes it. Lit, the
     lamp warms it to seven tenths of its full glow; off, it is the faint mark alone. The LEAD and declaration tags
-    are solid on this table at every size, so one lying on the mark reads. A Classic table without the lamp, and one
-    under Increase Contrast, where no board is drawn, keeps the plain faint mark between the top play and yours. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    are solid on this table at every size, so one lying on the mark reads. A Classic table without the lamp keeps the
+    plain faint mark between the top play and yours. A table that draws a board never draws that plain mark, not
+    while the board's art is still loading at the start of a game, so nothing gives way to the painted one at
+    another size, and not under Increase Contrast, where no board is drawn and the table has no mark. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
   - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi

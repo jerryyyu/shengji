@@ -40,8 +40,6 @@
 }
 [data-board] .lead-tag { background: var(--board-tag); }
 [data-board] .table-emblem { color: var(--board-emblem); }
-/* A board's centre art is its table's mark: the plain one a table with no board draws (TrickArea) is not shown with it. */
-.board-host ~ .trick-area .table-emblem { opacity: 0; }
 /* Classic Felt's tags lie on its mark: solid, as a phone's already are */
 .table-screen:not([data-board]) .board-host ~ .trick-area .lead-tag { background: rgba(var(--felt-ink-rgb), 0.78); color: var(--text); }
 .table-screen:not([data-board]) .board-host ~ .trick-area .declare-tag { background: rgba(var(--felt-ink-rgb), 0.78); }
@@ -98,12 +96,10 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 
 @media (prefers-contrast: more) {
   .board-host { display: none; }
-  .board-host ~ .trick-area .table-emblem { opacity: 1; }
   [data-board] .felt { background: var(--felt-3); }
 }
 @media (forced-colors: active) {
   .board-host { display: none; }
-  .board-host ~ .trick-area .table-emblem { opacity: 1; }
 }
 
 /* The Collection's boards (BoardStage.tsx): the phone table's frame drawn small. */

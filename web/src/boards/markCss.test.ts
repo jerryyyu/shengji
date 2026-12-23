@@ -37,15 +37,8 @@ it("stands about the centre every board's art does, at every size, with no rule 
   expect(css).not.toMatch(/data-lamp|data-mark|phase-|\.declaration/);
 });
 
-it("takes the place of the plain mark a table without a board draws, which comes back where the board is not drawn", () => {
-  const hides = ".board-host ~ .trick-area .table-emblem { opacity: 0; }";
-  const back = ".board-host ~ .trick-area .table-emblem { opacity: 1; }";
-  expect(css).toContain(hides);
-  for (const media of ["@media (prefers-contrast: more) {", "@media (forced-colors: active) {"]) {
-    const at = css.indexOf(media);
-    expect(at).toBeGreaterThan(css.indexOf(hides));
-    expect(css.slice(at, css.indexOf("\n}", at))).toContain(`.board-host { display: none; }\n  ${back}`);
-  }
+it("is the only mark on its table: the styles hide and restore no plain one, which a table with a board never draws (TrickArea)", () => {
+  expect(css).not.toMatch(/\.table-emblem \{[^}]*(opacity|display|visibility)/);
 });
 
 it("lies under Classic Felt's tags, which are solid there as a phone's are", () => {

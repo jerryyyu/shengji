@@ -9,24 +9,28 @@ on:
       - '**/deploy-*'
       - '**/webdeploy-*'
       - '**/*-deploy'
+      - 'claude/e2e-*'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  # The interaction suites (web/e2e: the table-state matrix and the scripted-socket
-  # client checks) drive the built app in headless Chromium, and the Collection
-  # suite's lower-tile taps also in WebKit. Non-blocking while its
-  # known list, made on macOS, settles on Linux fonts: a failure shows as a warning
-  # and the job summary, and the screenshots are uploaded. The live flows need the
-  # game server and are not run here (`npm run e2e:full` locally).
+  # The interaction suites (web/e2e) drive the built app in headless Chromium, and the Collection
+  # suite's lower-tile taps also in WebKit. One job a part, so that each finishes inside its limit:
+  # a failed check, a crash or a timeout turns its job red. A part counts only once its suite has
+  # printed its own summary, which the last step looks for. The live flows need the game server and
+  # are not run here (`npm run e2e:full` locally).
   e2e:
     # Playwright 1.58 ships no Chromium build for the newer ubuntu-latest image.
     runs-on: ubuntu-24.04
-    # The suites take 23-24 min. The step's own limit ends a slow run as a
-    # warning inside the job, so the job finishes rather than being cancelled.
-    timeout-minutes: 50
-    continue-on-error: true
+    timeout-minutes: 45
+    name: e2e (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: drag, suites: "drag" }
     defaults:
       run:
         working-directory: web
@@ -51,22 +55,31 @@ jobs:
       - name: Install headless Chromium, WebKit and their system libraries
         run: npx playwright-core install --with-deps --only-shell chromium && npx playwright-core install --with-deps webkit
       - run: npm run build
-      - name: Interaction suites (matrix + client)
+      - name: Suites
         id: e2e
-        continue-on-error: true
         timeout-minutes: 40
-        run: npm run e2e
-      - name: Summary
-        if: always()
+        env:
+          SUITES: ${{ matrix.suites }}
+          DEVICES: ${{ matrix.devices }}
         run: |
-          echo "e2e outcome: ${{ steps.e2e.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-          for f in e2e/out/matrix.json e2e/out/client.json e2e/out/collection.json e2e/out/figures.json e2e/out/menus.json; do
-            [ -f "$f" ] || continue
-            node -e 'const r=require("./"+process.argv[1]); console.log(`- ${r.suite}: ${r.checks} checks, ${r.failed} failed, ${r.known} known, ${r.stale.length} stale known, ${Math.round(r.seconds)} s`)' "$f" >> "$GITHUB_STEP_SUMMARY"
+          rc=0
+          npx vite preview --port 8971 --strictPort --host 127.0.0.1 > /dev/null 2>&1 &
+          sleep 5; BASE=http://127.0.0.1:8971/ node e2e/compare.mjs || rc=1
+          exit $rc
+      - name: Every suite finished, and what each found
+        if: always()
+        env:
+          SUITES: ${{ matrix.suites }}
+        run: |
+          rc=0
+          for s in $SUITES; do
+            if [ ! -f "e2e/out/$s.json" ]; then echo "- $s: DID NOT FINISH" | tee -a "$GITHUB_STEP_SUMMARY"; rc=1; continue; fi
+            node -e 'const r=require("./"+process.argv[1]); console.log(`- ${r.suite}: finished, ${r.checks} checks, ${r.failed} failed, ${r.known} known, ${r.stale.length} stale known, ${Math.round(r.seconds)} s`); for (const x of r.rows) if (!x.ok && !x.known) console.log(`  - ${x.id}: ${JSON.stringify(x.violations).slice(0, 400)}`)' "e2e/out/$s.json" | tee -a "$GITHUB_STEP_SUMMARY"
           done
+          exit $rc
       - uses: actions/upload-artifact@v4
-        if: steps.e2e.outcome == 'failure'
+        if: always() && steps.e2e.outcome != 'success'
         with:
-          name: e2e-out
+          name: e2e-out-${{ matrix.part }}
           path: web/e2e/out
           retention-days: 14

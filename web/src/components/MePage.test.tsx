@@ -129,7 +129,7 @@ describe("signed in", () => {
     expect(host.querySelector(".me-sub")?.textContent).toBe("1,532 · #12 all time · ▲ 8 this week");
     const tiles = [...host.querySelectorAll(".me-tile")].map((t) => t.textContent);
     expect(tiles).toEqual(["58%rounds won", "+0.41levels / round", "7best streak"]);
-    expect(rowLabels()).toEqual(["Rounds won", "Rounds played", "Won as defenders", "Won as attackers",
+    expect(rowLabels()).toEqual(["Ranked rounds won", "Ranked rounds played", "Won as defenders", "Won as attackers",
       "Coach", "Sound", "Language", "How to play", "Show me on the leaderboard", "Edit name", "Privacy policy",
       "Terms of use", "Support", "On iPhone", "Sign out", "Delete account"]);
     expect(host.textContent).not.toContain("With a bot partner");
@@ -156,14 +156,14 @@ describe("signed in", () => {
     await render();
     const value = (label: string) => [...host.querySelectorAll(".grp-row")]
       .find((r) => r.querySelector(".grp-label")?.textContent === label)?.querySelector(".grp-value")?.textContent;
-    expect(value("Rounds won")).toBe("239");
+    expect(value("Ranked rounds won")).toBe("239");
     expect(host.textContent).not.toContain("Games won");
     act(() => root.unmount());
     host.remove();
     const { rounds_won: _, ...older } = STATS;
     STATS_BODY = older;
     await render();
-    expect(value("Rounds won")).toBe("—");
+    expect(value("Ranked rounds won")).toBe("—");
   });
 
   it("merges stats and games: the Games segment lists the saved games by day, a row one tap", async () => {

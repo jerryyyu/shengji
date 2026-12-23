@@ -1,4 +1,5 @@
 import { useAuth } from "../auth";
+import { playingRates } from "../deviceAccount";
 import { fetchLeaderboard } from "../ratings/api";
 import type { Leaderboard as Board, LeaderRow, Loaded } from "../ratings/api";
 import { useCachedResource, useTabScroll, viewerScope } from "../home/session";
@@ -62,7 +63,8 @@ function Rows({ board }: { board: Board }) {
   );
 }
 
-/** Under the board for a guest: one row that opens the identity sheet.
+/** Under the board for a guest whose rounds are not rated: one row that opens
+ *  the identity sheet.
  *  What ranked play means is How to play's to say. */
 function SignInToRank() {
   const t = useT();
@@ -79,7 +81,7 @@ function SignInToRank() {
 }
 
 /** The Leaderboard tab: one board of every ranked player by rating.
- *  Guests read it too; the viewer's own row (or, for a guest, the Sign in
+ *  Guests read it too; the viewer's own row (or, for a website guest, the Sign in
  *  row) is pinned to the bottom when it is not among the rows shown. The
  *  last board shows at once while a fresh one loads. The board carries the
  *  viewer's own row, so it is cached per viewer and reloads when the viewer
@@ -114,7 +116,7 @@ export default function Leaderboard() {
   // a guest's row follows the board, where it is seen at once, rather than
   // pinned to the screen's bottom; with sign-in out of reach the row stays
   // and the sheet shows its buttons unavailable
-  const signIn = (account.status === "out" && account.clientId) || account.status === "error"
+  const signIn = !playingRates(account) && ((account.status === "out" && account.clientId) || account.status === "error")
     ? <SignInToRank /> : null;
   if (signIn) pinned = null;
 

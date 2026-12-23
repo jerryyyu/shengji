@@ -83,7 +83,7 @@ describe("Me in Simplified Chinese", () => {
     expect([...host.querySelectorAll(".me-tile")].map((t) => t.textContent))
       .toEqual(["58%局胜率", "+0.41级/局", "7最长连胜"]);
     expect(host.querySelector(".me-spark")?.getAttribute("aria-label")).toBe("最近 1 局的积分，从 1,491 到 1,532");
-    expect(rowLabels()).toEqual(["赢的局数", "总局数", "坐庄胜率", "闲家胜率",
+    expect(rowLabels()).toEqual(["排位胜局", "排位总局数", "坐庄胜率", "闲家胜率",
       "新手提示", "音效", "语言", "怎么玩", "在排行榜上显示我", "改昵称", "隐私政策",
       "使用条款", "帮助", "iPhone 版", "退出登录", "注销账号"]);
     // the player's name and the App Store's device are the only Latin words

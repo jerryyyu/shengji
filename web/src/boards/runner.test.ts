@@ -9,7 +9,7 @@ const PLACE: Place = { felt: [0, 0, 844, 390], centre: [-293, 90] };
 let els: Map<string, HTMLElement>;
 let animate: ReturnType<typeof vi.fn>;
 let cancel: ReturnType<typeof vi.fn>;
-let spark: ReturnType<typeof vi.fn<(to: Spark["to"]) => void>>;
+let spark: ReturnType<typeof vi.fn<(spark: Spark) => void>>;
 
 function runner(widget: Widget, ids: string[]): WidgetRunner {
   els = new Map(ids.map((id) => {
@@ -25,7 +25,7 @@ const opacity = (id: string) => els.get(id)!.style.opacity;
 beforeEach(() => {
   vi.useFakeTimers();
   cancel = vi.fn();
-  spark = vi.fn<(to: Spark["to"]) => void>();
+  spark = vi.fn<(spark: Spark) => void>();
   animate = vi.fn(() => ({ cancel }));
   reduce(false);
 });
@@ -142,9 +142,9 @@ describe("a widget's acts", () => {
     vi.advanceTimersByTime(399);
     expect(spark).not.toHaveBeenCalled();
     vi.advanceTimersByTime(5000);
-    expect(spark.mock.calls).toEqual([["R"]]);
+    expect(spark.mock.calls).toMatchObject([[{ to: "R" }]]);
     r.tap();
-    expect([r.settle(), r.settle()]).toEqual([["R"], []]);
+    expect([r.settle(), r.settle()]).toMatchObject([[{ to: "R" }], []]);
     vi.advanceTimersByTime(5000);
     expect(spark).toHaveBeenCalledTimes(1);
     reduce(true);
@@ -161,8 +161,8 @@ describe("a widget's acts", () => {
     r.tap();
     expect(at).toHaveBeenCalledWith([7, 9], PLACE);
     vi.advanceTimersByTime(350);
-    expect(spark.mock.calls).toEqual([["fixture-a"], ["R"]]);
-    expect(r.settle()).toEqual(["fixture-b"]);
+    expect(spark.mock.calls).toMatchObject([[{ to: "fixture-a" }], [{ to: "R" }]]);
+    expect(r.settle()).toMatchObject([{ to: "fixture-b" }]);
     vi.advanceTimersByTime(5000);
     expect(spark).toHaveBeenCalledTimes(2);
   });

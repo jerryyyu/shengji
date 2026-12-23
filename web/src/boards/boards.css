@@ -52,6 +52,10 @@
   content: attr(data-mark);
   position: absolute;
   inset: 0;
+  /* the lit mark, its glow close in and its glow further out: this board's own, like its art */
+  --lamp-mark-rgb: 255, 238, 204;
+  --lamp-glow-rgb: 255, 214, 150;
+  --lamp-glow-far-rgb: 255, 196, 120;
   color: rgba(var(--lamp-mark-rgb), 0.3);
   text-shadow: 0 0 0.14em rgba(var(--lamp-glow-rgb), 0.4), 0 0 0.5em rgba(var(--lamp-glow-far-rgb), 0.22);
   opacity: 0;

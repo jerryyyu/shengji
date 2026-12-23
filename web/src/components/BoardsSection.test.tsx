@@ -71,7 +71,7 @@ const status = () => host.querySelector(".coll-status")?.textContent;
 const button = () => host.querySelector(".coll-use")?.textContent ?? null;
 
 /** The boards not owned, as their tiles read where none is sold: none without its art. */
-const PAID_SOON = ["Winter Pines", "New Year Courtyard", "Night Market", "Koi Garden"].map((name) => `${name}Soon`);
+const PAID_SOON = ["Winter Pines", "New Year Courtyard", "Night Market", "Koi Garden"].map((name) => `${name}Coming soon`);
 /** The boards on sale after New Year Courtyard, as their tiles read. */
 const OTHERS = BOARDS.filter((b) => productOf(b) !== null && b.id !== "newyear" && b.id !== "parlour").map((b) => `${b.names.en}$3.99`);
 
@@ -105,7 +105,7 @@ describe("the Collection's boards", () => {
     await openBoards();
     expect(tiles(".coll-more")).toEqual(PAID_SOON);
     await press("New Year Courtyard");
-    expect([status(), button()]).toEqual(["New Year Courtyard · Coming soon", "Soon"]);
+    expect([status(), button()]).toEqual(["New Year Courtyard · Coming soon", "Coming soon"]);
     expect(host.querySelector<HTMLButtonElement>(".coll-use")!.disabled).toBe(true);
     expect(host.textContent).not.toContain("$");
   });
@@ -126,9 +126,9 @@ describe("the Collection's boards", () => {
   it("a board the server holds back is coming, with no price and no Buy, until it says otherwise", async () => {
     await draw(user({ boards_soon: ["parlour"] }));
     await openBoards();
-    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS, "Winter PinesSoon"]);
+    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS, "Winter PinesComing soon"]);
     await press("Winter Pines");
-    expect([status(), button()]).toEqual(["Winter Pines · Coming soon", "Soon"]);
+    expect([status(), button()]).toEqual(["Winter Pines · Coming soon", "Coming soon"]);
     expect(host.querySelector<HTMLButtonElement>(".coll-use")!.disabled).toBe(true);
     server = user();
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });

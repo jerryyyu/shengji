@@ -839,17 +839,17 @@ keeps the table on screen.
     - Where a companion has its colours, a table has your own picture in the ring it comes with (Jerry 2026-12-23: "Profile
       preview should just follow what we do for companion"), a colour's size, in both views, with no words and nothing to
       tap. Classic Felt has no ring, so the picture is plain, as it is where a ring does not load.
-    - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Soon, which cannot be pressed and says so
+    - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Coming soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its
       snow lies deeper with each shake and is thrown out on the fifth.
     - Winter Pines is a gift to every account made before one moment, and sold like the others after it (Jerry 2026-12-23:
       "gifts can be given out to players who have accounts made before the day we have the gift go out", "otherwise it can be
-      3.99 in store"; the `WINTER_GIFT_AT` setting, unset, so nobody has it). Until then it is coming, dimmed with Soon, to
+      3.99 in store"; the `WINTER_GIFT_AT` setting, unset, so nobody has it). Until then it is coming, dimmed with Coming soon, to
       everyone but the accounts `BOARDS_ACCESS` lists by id (`/api/me` `boards_soon`, a guest's in `/api/auth/config`), so nobody pays for what they are about
       to be given. Given once, it is theirs for good, with no Buy. `/api/me` `gift_waiting` names it until the player has
       been shown it on any device ("Winter Pines' gift", below).
-    - More tables lists what is on sale, then what is coming, dimmed with Soon under its name. A board StoreKit has not
+    - More tables lists what is on sale, then what is coming, dimmed with Coming soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
       widget. A guest has Classic Felt.
   - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
@@ -1126,7 +1126,7 @@ from the App Store); the app keeps App Store search.
 
 One surface is added, `gift/GiftSheet.tsx`, as the approved mock draws it: a wrapped box in the snow with a letter over it
 ("Dear Mei, Thank you for playing Sheng Ji, and happy holidays! ... The Sheng Ji team", by the name the player is shown
-under), then Open. The letter lifts away, the box opens and Winter Pines rises out of it: "A new winter board" (新桌布：雪夜松林).
+under), then Open. The letter lifts away, the box opens and Winter Pines rises out of it: "A new table: Winter Pines" (新桌布：雪夜松林).
 A tap while it opens stands it open; Reduce Motion fades. On a phone held sideways the letter is beside the box. No existing one could
 carry it: the confirm sheet asks a question, and the Collection is where the gift leads.
 

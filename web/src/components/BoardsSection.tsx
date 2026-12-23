@@ -23,7 +23,7 @@ import { ProfileCircle } from "./ProfileCircle";
 import { BuyFoot } from "./StoreFoot";
 
 /** One board's tile: the middle of its table, its name and its price on
- *  sale, or Soon; the tick is the one in use, the ring the one on the stage. */
+ *  sale, or Coming soon; the tick is the one in use, the ring the one on the stage. */
 function BoardTile({ board, price, soon, worn, selected, arrive, onOpen, onArrived }: {
   board: TableBoard; price?: string | undefined; soon?: string | undefined; worn?: boolean; selected: boolean; arrive?: boolean;
   onOpen: () => void; onArrived?: () => void;
@@ -60,8 +60,8 @@ function shelves(inUse: TableBoard, user: AuthUser | null, shop: ShopState, held
 }
 
 /** The status line and the one button of the board on the stage: Use, In
- *  use or Sign in to use for one owned, Buy for one on sale, and Soon, which
- *  does nothing, for one coming. */
+ *  use or Sign in to use for one owned, Buy for one on sale, and Coming soon,
+ *  which does nothing, for one coming. */
 function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
   board: TableBoard; shelf: ReturnType<typeof shelves>; user: AuthUser | null; shop: ShopState; inUse: boolean;
   onOwned: () => void; onUsed: () => void;
@@ -82,7 +82,7 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
     <>
       <StatusLine text={soon ? "" : line.text} name={name}
                   how={soon ? t("home.comingSoon") : provenanceLine(t, { product: productOf(board), unlocked: shelf.yours.includes(board), needs: null }, user)} />
-      {soon ? <div className="coll-use-row"><button type="button" className="btn big coll-use done" disabled>{t("home.soon")}</button></div> : null}
+      {soon ? <div className="coll-use-row"><button type="button" className="btn big coll-use done" disabled>{t("home.comingSoon")}</button></div> : null}
       {shelf.yours.includes(board) ? <UseButton ownership={inUse ? "equipped" : mine} onUse={use} /> : null}
       {product && !line.hidden ? <BuyFoot product={product} shop={shop} onStatus={line.say} onOwned={onOwned} /> : null}
     </>
@@ -136,7 +136,7 @@ export default function BoardsSection({ user, shop, start, onPick }: {
       <h2 className="coll-section">{title}</h2>
       <div className={`coll-grid ${className}`}>
         {boards.map((b) => (
-          <BoardTile key={b.id} board={b} price={shelf.priceOf(b)} soon={shelf.soon.includes(b) ? t("home.soon") : undefined} worn={b === inUse} selected={b === board}
+          <BoardTile key={b.id} board={b} price={shelf.priceOf(b)} soon={shelf.soon.includes(b) ? t("home.comingSoon") : undefined} worn={b === inUse} selected={b === board}
                      arrive={arrived === b.id} onArrived={() => setArrived(null)} onOpen={() => select(b)} />
         ))}
       </div>

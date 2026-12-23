@@ -289,7 +289,8 @@ def test_a_stored_board_not_owned_or_not_offered_draws_classic(stored):
 
 
 BEING_MADE = ("teahouse", "moon", "inkwash")
-THEIR_NAMES = re.compile(r"tea.?house|moon|ink.?wash|boards_preview|茶|中秋|水墨", re.IGNORECASE)
+# a companion's colour is called moon too, as part of a longer id
+THEIR_NAMES = re.compile(r'"(?:teahouse|moon|inkwash)"|board\.(?:teahouse|moon|inkwash)|teahouse|moon rooftop|ink.?wash|boards_preview|茶|中秋|水墨', re.IGNORECASE)
 
 
 @pytest.mark.parametrize("access", ["", "1", "1,classic,app:1.0.7", "app:1.0.7", "all", "inkwash", "inkwash:", "inkwash:2,1", "2:inkwash,1"])
@@ -299,7 +300,6 @@ def test_a_board_being_made_is_told_to_nobody_until_the_switch_gives_it(
     """Every answer that speaks of boards, to a guest and an account, with one
     of the three stored as the account's choice and every sold board its own."""
     from shengji.api import rings
-    from shengji.api import server as srv
 
     monkeypatch.setenv("COLLECTION_ENABLED", "1")
     monkeypatch.setenv("BOARDS_ACCESS", access)
@@ -314,9 +314,8 @@ def test_a_board_being_made_is_told_to_nobody_until_the_switch_gives_it(
         refused = _put(client, who, board=board)
         assert refused.status_code == (400 if shown else 404)
         assert rings.account_ring(1) is None
-        room = srv.manager.create()
-        with client.websocket_connect(f"/ws/{room.code}", headers=who) as ws:
-            ws.send_json({"type": "join", "name": "A"})
+        with client.websocket_connect("/ws", headers=who) as ws:
+            ws.send_json({"type": "create_room"})
             frame = _drain(ws, "state")
         everything = [me, refused, client.get("/api/auth/config", headers={"user-agent": agent}), client.get("/api/leaderboard", headers=who)]
         text = "\n".join([*(r.text for r in everything), json.dumps(frame, default=str, ensure_ascii=False)])

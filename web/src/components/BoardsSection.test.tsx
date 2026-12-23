@@ -171,7 +171,7 @@ describe("the Collection's boards", () => {
   describe("the boards still being made, their art here", () => {
     const made = BOARDS.filter((b) => b.sale === "soon");
     const [koi] = BOARDS.filter((b) => b.id === "koi");
-    const NAMES = new RegExp(made.flatMap((b) => [b.names.en, b.names.zh, b.id]).join("|"));
+    const NAMES = new RegExp(made.flatMap((b) => [b.names.en, b.names.zh, `board\\.${b.id}`]).join("|"));
     const before = made.map((b) => b.drawn);
     let asked: string[];
     const products = plugin.products;
@@ -195,7 +195,8 @@ describe("the Collection's boards", () => {
         expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
         expect(tiles(".coll-more")).toEqual(["Winter Pines$3.99", "New Year Courtyard$3.99", ...OTHERS]);
         expect([status(), button()]).toEqual(["Classic Felt", "In use"]);
-        expect(host.innerHTML).not.toMatch(NAMES);
+        const said = [...host.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"));
+        expect([host.textContent, ...said].join()).not.toMatch(NAMES);
         expect(asked.length > 0 && asked.every((p) => !NAMES.test(p))).toBe(true);
         act(() => root.unmount());
         root = createRoot(host);

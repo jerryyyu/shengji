@@ -3,6 +3,7 @@ import type { AuthUser } from "../auth";
 import { BoardStage, BoardStrip } from "../boards/BoardStage";
 import type { BoardView } from "../boards/BoardStage";
 import { nameOf } from "../boards/names";
+import { RingPreview } from "../boards/RingPreview";
 import { BOARDS, productOf } from "../boards/registry";
 import type { TableBoard } from "../boards/registry";
 import { useBoard } from "../boards/use";
@@ -142,6 +143,7 @@ export default function BoardsSection({ user, shop, start, onPick }: {
                      options={[{ value: "closeUp", label: t("home.viewCloseUp") }, { value: "table", label: t("home.viewTable") }]} />
         </div>
         <BoardStage key={board.id} board={board} view={view} />
+        {view === "table" ? <RingPreview board={board} /> : null}
       </div>
       <BoardFoot key={board.id} board={board} shelf={shelf} user={user} shop={shop} inUse={board === inUse}
                  onOwned={() => setArrived(board.id)} onUsed={() => setPicked(null)} />

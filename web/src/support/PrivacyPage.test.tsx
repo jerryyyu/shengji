@@ -29,6 +29,11 @@ describe("the privacy page", () => {
     expect(text).toContain("a refunded purchase is kept, marked with the refund date, and what it bought is removed");
     expect(text).toContain("you can buy companion looks and tables through Apple");
     expect(text).toContain("When a sign-in fails, its event gives a general reason, such as no connection, and never anything about who you are.");
+    expect(text).toContain("In the Collection we count whether you were shown a price, “Sign in to buy”, “Coming soon” or a link to the app, "
+      + "and whether a purchase was started, finished, cancelled, left waiting or failed: only whether it was a companion or a table, never which one or what it cost.");
+    expect(text).toContain("We also count which screen you were on when you left and whether this device came back within a week or later, "
+      + "and we mark events from our own team’s accounts so we can leave them out.");
+    expect(text).toContain("whether it has played a round or come back");
     expect(text).toContain("A purchase never gives us your card or other payment details");
     expect(text).toContain("An account signed in with Apple or Google, where the store is offered, gets a random");
     expect(text).toContain("its purchase records stay with no account attached");

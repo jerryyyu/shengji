@@ -3694,11 +3694,11 @@ async def _ws_session(ws: WebSocket, ip: str) -> None:
     conn = matchmaking.Conn(ws, user_id, default_name,
                             queue_id=user_id if user_id is not None else guest_id,
                             device=device)
-    # the iOS app's version, kept only as a bare number for telemetry; a
+    # for telemetry: the iOS app's bare version, and a yes if the account is ours; a
     # socket stand-in without headers (the offline fixtures) has none
     headers = getattr(ws, "headers", None)
     agent = headers.get("user-agent") if headers is not None else None
-    telemetry.handshake(conn, agent)
+    telemetry.handshake(conn, agent, user_id)
     boards.saw_app(user_id, agent)
     LIVE_CONNS.add(conn)
     # The same device's guest id, when this socket is signed in: the guest

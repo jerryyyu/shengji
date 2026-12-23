@@ -12,7 +12,7 @@ import { NEARBY_SESSION, OFFLINE, subscribeOffline } from "./offlineMode";
 import { subscribeLink, type DropCause } from "./link";
 import { setReviewReporter, type Trigger as ReviewTrigger } from "./reviewPrompt";
 import { locale } from "./i18n";
-import { DeviceStamps, playedBefore, type Lang, type Script } from "./telemetryStamps";
+import { DeviceStamps, playedBefore, type Lang, type Return, type Script } from "./telemetryStamps";
 import { setInviteReporter, type InviteStep, type InviteVia } from "./codes";
 import type { CompanionKind } from "./companion/look";
 import type { BoardId } from "./boards/registry";
@@ -57,6 +57,14 @@ export type SigninWhy = "sheet_failed" | "no_token" | "refused" | "no_connection
  *  device left a guest, an identity linked onto it, the "Switch to …?"
  *  confirm shown, or the device's account given way to the identity's. */
 export type DeviceStep = "created" | "restored" | "fell_back_guest" | "linked" | "conflict_shown" | "switched";
+
+/** What the Collection lists of what the viewer does not own: for sale to
+ *  them, for sale once signed in, coming, or (on the website) in the app. */
+export type Offer = "priced" | "sign_in" | "soon" | "get_app";
+/** The buy button's steps: its price drawn, Sign in to buy drawn, Buy tapped,
+ *  and what came of it. `pending` is Ask to Buy, or paid and not yet granted. */
+export type StoreStep = "price_shown" | "sign_in_shown" | "buy_tap" | "bought" | "cancelled" | "pending" | "failed";
+export type StoreItem = "companion" | "table";
 
 export type Platform = "ios_app" | "pwa" | "web";
 
@@ -150,7 +158,10 @@ type Event =
   | { e: "tap"; t: number; id: TapId; from?: SigninFrom }
   | { e: "signin"; t: number; step: SigninStep; provider?: Provider; why?: SigninWhy }
   | { e: "device_account"; t: number; step: DeviceStep; first_round_before: boolean }
-  | { e: "app_open"; t: number; cold: boolean; ms_to_socket?: number }
+  | { e: "screen_end"; t: number; name: Screen; ms: number }
+  | { e: "app_open"; t: number; cold: boolean; ms_to_socket?: number; back?: Return }
+  | { e: "offer"; t: number; what: Offer; item: StoreItem }
+  | { e: "store"; t: number; step: StoreStep; item: StoreItem }
   | { e: "round_start"; t: number; mode: RoundMode; bots: number; nth_round_this_load: number }
   | { e: "round_finish"; t: number; mode: RoundMode; by: RoundBy; won?: boolean; tricks_played?: number }
   | ({ e: "offline_digest"; t: number } & OfflineCounts)
@@ -273,6 +284,7 @@ export class Telemetry {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private screen: Screen | null = null;
   private screenAt = 0;
+  private ended = false;
   private seen: boolean | null = null;
   private readonly send: Send;
   private readonly on: () => boolean;
@@ -325,10 +337,12 @@ export class Telemetry {
     this.reset();
   }
 
-  private push(ev: Event): void {
+  /** `active` is false for an event that is not the player doing something,
+   *  which neither keeps a session going nor starts one. */
+  private push(ev: Event, active = true): void {
     if (!this.enabled) return;
     try {
-      this.stamps.touch();
+      if (active) this.stamps.touch();
       this.buf.push(ev);
       if (this.buf.length > MAX_BUFFER) this.buf.splice(0, this.buf.length - MAX_BUFFER);
       if (this.buf.length >= FLUSH_AT) this.flush();
@@ -397,6 +411,22 @@ export class Telemetry {
       : { e: "screen", t, name, prev, ms_on_prev: ms });
   }
 
+  /** The page is hidden or closing: the screen it is on, once until it is
+   *  seen again (`screenBack`), sent at once since the page may not run again. */
+  screenEnd(): void {
+    if (!this.ended && this.screen !== null) {
+      this.ended = true;
+      const t = now();
+      this.push({ e: "screen_end", t, name: this.screen, ms: t - this.screenAt }, false);
+    }
+    this.flush();
+  }
+
+  /** The page is in view again. */
+  screenBack(): void {
+    this.ended = false;
+  }
+
   current(): Screen | null {
     return this.screen;
   }
@@ -423,10 +453,23 @@ export class Telemetry {
 
   /** The page loaded (`cold`) with its first socket open `ms` after the
    *  navigation began, or a page already loaded came back into view after
-   *  a session's idle gap. */
+   *  a session's idle gap; and, once per device each, how it came back. */
   appOpen(cold: boolean, ms?: number): void {
-    this.push(ms === undefined ? { e: "app_open", t: now(), cold }
-      : { e: "app_open", t: now(), cold, ms_to_socket: clamp(ms, 0, MAX_SOCKET_MS) });
+    if (!this.enabledNow()) return;
+    const back = this.stamps.takeReturn();
+    this.push({ e: "app_open", t: now(), cold, ...(ms === undefined ? {} : { ms_to_socket: clamp(ms, 0, MAX_SOCKET_MS) }),
+                ...(back === null ? {} : { back }) });
+  }
+
+  /** What the Collection lists for sale; the server counts each word once
+   *  per connection, apart from every other event. */
+  offer(what: Offer, item: StoreItem): void {
+    this.push({ e: "offer", t: now(), what, item });
+  }
+
+  /** A step of the Collection's buy button (store/usage.ts), counted as `offer` is. */
+  store(step: StoreStep, item: StoreItem): void {
+    this.push({ e: "store", t: now(), step, item });
   }
 
   roundStart(mode: RoundMode, bots: number, nth: number): void {
@@ -610,7 +653,7 @@ if (typeof window !== "undefined") {
       for (const fn of [...beforeHide]) {
         try { fn(); } catch { /* telemetry never breaks the page */ }
       }
-      telemetry.flush();
+      telemetry.screenEnd();
     });
   } catch {
     /* no window events */
@@ -643,7 +686,10 @@ try {
 if (typeof document !== "undefined") {
   try {
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "visible" || !opened || !telemetry.enabledNow()) return;
+      // the app sent to the background gets no pagehide
+      if (document.visibilityState !== "visible") return telemetry.screenEnd();
+      telemetry.screenBack();
+      if (!opened || !telemetry.enabledNow()) return;
       if (telemetry.stamps.touch()) telemetry.appOpen(false);
     });
   } catch {

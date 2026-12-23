@@ -3,6 +3,7 @@ import { auth, useAuth } from "../auth";
 import { appStoreUrl } from "../appStore";
 import { refreshAccount } from "../companion/writes";
 import { guestName } from "../guestName";
+import { OUTCOME_STEP, storeStep, useBuyShown } from "../store/usage";
 import { viewerScope } from "../home/session";
 import { useT } from "../i18n";
 import type { MessageKey } from "../i18n";
@@ -67,6 +68,7 @@ export function BuyFoot({ product, shop, onOwned, onStatus }: {
   const tokenMissing = account.status === "in" && !signInFirst && !token;
   // an account shown the store without a payer token reads the account once more
   useEffect(() => { if (tokenMissing) void refreshAccount(); }, [tokenMissing]);
+  useBuyShown(product, shop, signInFirst);
 
   if (shop.inApp) {
     return (
@@ -91,15 +93,18 @@ export function BuyFoot({ product, shop, onOwned, onStatus }: {
   const purchase = () => {
     if (running.current || !token || !price) return;
     running.current = true;
+    storeStep("buy_tap", product);
     setBusy(true);
     onStatus("");
     buy(product)
       .then((outcome) => {
+        storeStep(OUTCOME_STEP[outcome], product);
         if (outcome === "owned") onOwned();
         else if (outcome === "pending") onStatus(t("home.shopPending"));
       })
       .catch((err: unknown) => {
         const key = refusalMessage(err, "buy");
+        storeStep(key === "home.shopReceived" ? "pending" : "failed", product);
         // a received purchase is said from its delivery (`useDelivery`), which outlasts this foot
         if (key === "home.shopReceived") onStatus("");
         else if (key) onStatus(t(key), key === "home.shopHeldByOther");

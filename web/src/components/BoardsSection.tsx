@@ -35,10 +35,11 @@ function BoardTile({ board, price, soon, worn, selected, arrive, onOpen, onArriv
 }
 
 /** Every board as this viewer may have it: `yours` (the one in use first),
- *  `forSale`, with StoreKit's price, and `soon`, everything else. */
-function shelves(inUse: TableBoard, products: readonly string[], shop: ShopState) {
+ *  `forSale`, with StoreKit's price, and `soon`, everything else, one the server holds back from them included. */
+function shelves(inUse: TableBoard, user: AuthUser | null, shop: ShopState) {
+  const products = user?.products ?? [];
   const owns = (b: TableBoard) => b.sale === "free" || products.some((p) => p === productOf(b));
-  const priceOf = (b: TableBoard) => (shop.shown && !owns(b) ? shop.prices[productOf(b) ?? ""] : undefined);
+  const priceOf = (b: TableBoard) => (shop.shown && !owns(b) && !user?.boards_soon?.includes(b.id) ? shop.prices[productOf(b) ?? ""] : undefined);
   return {
     priceOf,
     yours: BOARDS.filter(owns).sort((a, b) => Number(b === inUse) - Number(a === inUse)),
@@ -94,7 +95,7 @@ export default function BoardsSection({ user, shop, onPick }: {
   const [view, setView] = useState<BoardView>("table");
   const [arrived, setArrived] = useState<string | null>(null);
   const board = picked ?? inUse;
-  const shelf = shelves(inUse, user?.products ?? [], shop);
+  const shelf = shelves(inUse, user, shop);
 
   const select = (b: TableBoard) => {
     telemetry.tap("board_tile");

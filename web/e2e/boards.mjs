@@ -4,13 +4,13 @@
 // Boards. SHOTS=1 keeps a picture of each.
 //   node e2e/boards.mjs [device-regex]
 import { Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
-import { base, fakeSocketScript, plays, push } from "./fake.mjs";
+import { HAND25, LONG_NAMES, base, fakeSocketScript, hand, plays, push } from "./fake.mjs";
 
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
 const rep = new Report("boards", { partial: !!only });
 const wanted = (d) => !only || only.test(d);
 const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
-const PAGES = ["phone-port", "phone-port-se", "ipad11-land"].filter(wanted);
+const PAGES = ["phone-port", "phone-port-se", "ipad11-port", "ipad11-land", "desktop"].filter(wanted);
 const PRODUCT = "com.jerryyu.shengji.board.newyear";
 /** Each drawn board: the page's ground, how long its corner widget plays, and whether that leaves it changed. */
 const BOARDS = {
@@ -156,7 +156,7 @@ async function early(browser, device, { board, slot, lit }) {
       const b = document.querySelector(`.board-slot[data-slot="${s}"]`).getBoundingClientRect();
       const at = [b.left + b.width / 2, b.top + b.height / 2];
       const tap = () => document.elementFromPoint(...at).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: at[0], clientY: at[1] }));
-      const props = [...document.querySelectorAll(".board-centre > .board-part")].filter((e) => e.style.width === "48px" && e.style.height === "48px");
+      const props = [...document.querySelectorAll(".board-window > .board-part")].filter((e) => e.style.width === "48px" && e.style.height === "48px");
       const look = () => props.map((e) => Number(getComputedStyle(e).opacity));
       tap();
       await new Promise((r) => setTimeout(r, ms + 320));
@@ -224,26 +224,87 @@ async function plain(browser, device, user, name) {
   await page.context().close();
 }
 
+/** What a tap lands on in the Collection's stage, in the frame's own px. */
+const PLACES = { middle: [500, 175], "upper right prop": [550, 67], "lower right prop": [550, 240], felt: [602, 165] };
+const STAGE = {
+  "New Year Courtyard": { lanterns: [741, 72], firecrackers: [602, 45], ...PLACES },
+  "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
+  "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
+};
+/** Each view's part of the frame: left, top, width. */
+const VIEW = { Table: [0, 0, 844], "Close-up": [441, 0, 403] };
+const moving = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest(".board-stage .board")).length);
+const marks = (page) => page.evaluate(() => [...document.querySelectorAll(".board-stage .board-spark")].filter((e) => e.getBoundingClientRect().width >= 7).length);
+/** The stage's box, once the page has stopped scrolling back to it. */
+async function stood(page) {
+  const box = () => page.locator(".board-stage").boundingBox();
+  let was = await box();
+  for (let n = 0; n < 20; n++) {
+    await sleep(250);
+    const now = await box();
+    if (now.y === was.y && now.y >= 0) return now;
+    was = now;
+  }
+  return was;
+}
+/** Whether a tap at `at` on the stage starts something, once all is at rest; then leaves it to finish. */
+async function played(page, press, at) {
+  await until(page, () => document.getAnimations().every((a) => !a.effect.target.closest(".board-stage .board")), { timeout: 12_000 });
+  await sleep(850);
+  const [x, y] = at(await stood(page));
+  if (press === "tap") await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await sleep(200);
+  return (await moving(page)) > 0;
+}
+/** A finger drawn up the stage's felt by 120 px: whether the page went with it, or had nowhere to go. */
+async function dragged(page) {
+  const ofPage = (what) => page.evaluate((w) => { const e = document.querySelector(".coll-page"); return w === "room" ? e.scrollHeight - e.clientHeight : e.scrollTop; }, what);
+  if ((await ofPage("room")) < 60) return true;
+  const r = await stood(page);
+  const finger = await page.context().newCDPSession(page);
+  const before = await ofPage("top");
+  const x = r.x + r.width / 2;
+  await finger.send("Input.synthesizeScrollGesture", { x, y: r.y + r.height * 0.6, yDistance: -120, gestureSourceType: "touch" });
+  await sleep(400);
+  const after = await ofPage("top");
+  await finger.send("Input.synthesizeScrollGesture", { x, y: 300, yDistance: 200, gestureSourceType: "touch" });
+  await sleep(400);
+  return after > before + 40;
+}
+
+/** Close-up's lower right is under the view's own switch, which keeps its taps.
+ *  Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
+async function stage(page, device, press) {
+  const shown = Object.entries(STAGE).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, box]) => ({ name, view, box, spots: Object.entries(spots).filter(([, [x, y]]) => x >= box[0] && !(view === "Close-up" && x > 620 && y > 215)) })));
+  for (const { name, view, box: [left, top, width], spots } of shown) {
+    await page.locator(".coll-tile", { hasText: name })[press]();
+    // the page scrolls back up to the stage; a touch meanwhile would stop it
+    await stood(page);
+    await page.locator(".char-view .segmented-btn", { hasText: view })[press]();
+    await sleep(900);
+    const found = [];
+    for (const [what, [x, y]] of spots) found.push([what, await played(page, press, (r) => [r.x + ((x - left) * r.width) / width, r.y + ((y - top) * r.width) / width])]);
+    await rep.check(`${device} ${name}, ${view}: a tap on each object, the middle and a prop plays, and bare felt does not`,
+      found.every(([what, on]) => on === (what !== "felt")) ? null : JSON.stringify(found), page);
+    if (process.env.SHOTS) await shot(page, `stage-${device}-${name.split(" ")[0]}-${view}`);
+    const taps = await page.evaluate(() => [...document.querySelectorAll(".board-tap")].map((b) => {
+      const r = b.getBoundingClientRect(); return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height)]; }));
+    const named = taps.length === 2 && taps.every(([n, w, h]) => n && w >= 44 && h >= 44);
+    await rep.check(`${device} ${name}, ${view}: each widget is a named button of 44px or more, and its mark shows`,
+      named && (await marks(page)) === 2 ? null : JSON.stringify([taps, await marks(page)]), page);
+  }
+  if (page.qa.d.touch) await rep.check(`${device} a drag that starts on the stage scrolls the page`, (await dragged(page)) ? null : "it stayed", page);
+}
+
 async function collection(browser, device) {
   const page = await open(browser, device, { ...OPTIONS, url: "#/collection", setup: signedIn(account("classic")), fakeSocket: fakeSocketScript([]) });
   const press = page.qa.d.touch ? "tap" : "click";
   await scenario(rep, `${device} Collection boards`, page, async () => {
     await page.locator(".coll-tabs .segmented-btn", { hasText: "Boards" })[press]();
     await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 2);
+    await stage(page, device, press);
     await page.locator(".coll-yours .coll-tile", { hasText: "New Year Courtyard" })[press]();
-    await sleep(900);
-    if (process.env.SHOTS) await shot(page, `collection-boards-${device}`);
-    await page.locator(".char-view .segmented-btn", { hasText: "Close-up" })[press]();
-    await sleep(400);
-    const taps = await page.evaluate(() => [...document.querySelectorAll(".board-tap")].map((b) => {
-      const r = b.getBoundingClientRect(); return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height)]; }));
-    await rep.check(`${device} each widget is a named button of 44px or more`,
-      taps.length === 2 && taps.every(([n, w, h]) => n && w >= 44 && h >= 44) ? null : JSON.stringify(taps), page);
-    await page.locator('.board-tap[aria-label="Lanterns"]')[press]();
-    await sleep(1900);
-    if (process.env.SHOTS) await shot(page, `collection-boards-${device}-close`);
-    await rep.check(`${device} a tap on the stage plays the widget`,
-      (await page.evaluate(() => [...document.querySelectorAll('.board-stage .board-slot[data-slot="R"] .board-part')].every((e) => e.style.opacity !== "0"))) ? null : "unlit", page);
     await page.locator(".coll-use")[press]();
     await sleep(400);
     const used = await page.evaluate(() => [document.querySelector(".coll-use").textContent,
@@ -254,8 +315,73 @@ async function collection(browser, device) {
   await page.context().close();
 }
 
+/** Four at the table, from the deal to the round's end. */
+const SEATED = ["phone-land-app", "phone-land-852", "phone-land-874", "phone-land-932", "phone-land-se", "phone-land-safari-short", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
+const TABLES_OF = { bots: { names: ["Ann", "Bot 1", "Bot 2", "Bot 3"], humans: [0] }, people: { names: ["Ann", "Alice", "Bob", "Carol"], humans: [0, 1, 2, 3] }, long: { names: LONG_NAMES, humans: [0, 1, 2, 3] } };
+const none = { trump: null, turn: null, trick: null, attacker_points: 0 };
+const RESULT = { attacker_points: 50, kitty_points: 15, kitty_cards: ["S5", "H10", "D3", "D4", "C6", "C7", "S8", "H9"], winner_team: 0,
+  level_change: 2, next_banker: 2, new_levels: ["4", "2"], games_won: [0, 0], point_scored: false, game_over: false };
+const phases = (who) => ({
+  deal: base({ ...none, phase: "deal", hand: hand(HAND25.slice(0, 14)), declare_options: [[12], [13]] }, { ...who, banker: null }),
+  declare: base({ ...none, phase: "declare", declare_options: [[18]], current_declaration: { seat: 3, cards: ["H2", "H2"] } }, { ...who, banker: null }),
+  theirs: base({ turn: 3, trick: { leader: 1, plays: plays(1, 2, 2) } }, { ...who, banker: 3 }),
+  yours: base({ turn: 0, trick: { leader: 1, plays: plays(1, 3, 2) } }, { ...who, banker: 3 }),
+  four: base({ turn: 0, tricks_done: 3, trick: { leader: 3, plays: [{ seat: 3, cards: ["HQ", "HQ", "HK", "HK"] }] },
+    last_trick: { leader: 0, plays: plays(0, 4, 2), winner: 3, points: 10 } }, { ...who, banker: 3 }),
+  end: base({ phase: "round_end", turn: null, trick: null, attacker_points: 50, hand: [], round_result: RESULT,
+    last_trick: { leader: 0, plays: plays(0, 4, 1), winner: 0, points: 10 } }, { ...who, banker: 3 }),
+});
+/** What stands on what on the page now, among a board's widgets and props, the mat's corners and the companions, in the board's px. */
+const standing = (page) => page.evaluate(() => {
+  const u = new DOMMatrix(getComputedStyle(document.querySelector(".board-centre")).transform).a;
+  const all = (sel, name, inset = 0) => [...document.querySelectorAll(sel)].map((e, n) => {
+    const b = e.getBoundingClientRect();
+    return { name: `${name}${e.dataset.slot ?? n}${name === "control " ? ` ${e.className.split(" ").slice(0, 2).join(".")}` : ""}`, x: b.left + inset * u, y: b.top + inset * u, w: b.width - 2 * inset * u, h: b.height - 2 * inset * u, seen: getComputedStyle(e).visibility !== "hidden" && b.width > 0 };
+  });
+  const widgets = all(".board-slot", "widget ");
+  const props = all(".board-prop", "prop ", 3);
+  const companions = all(".tc-walk", "companion ", 2);
+  const controls = all(".opponent, .hud-more, .chat-launch, .last-trick-btn", "control ");
+  const meets = (a, b) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+  const over = (as, bs) => as.flatMap((a) => bs.filter((b) => a !== b && a.seen && b.seen && meets(a, b)).map((b) => `${a.name} on ${b.name}`));
+  // a tap on the middle of a widget, and halfway to each of its sides, lands on bare felt
+  const bare = ({ x, y, w, h }) => [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].every(([a, b]) => {
+    const e = document.elementFromPoint(x + w * (0.5 + a / 4), y + h * (0.5 + b / 4));
+    return e?.closest(".felt") && !e.closest("button, .card, .opponent");
+  });
+  const played = !document.querySelector(".phase-round_end");
+  return [...widgets.filter((w) => played && w.seen && !bare(w)).map((w) => `${w.name} under something`), ...widgets.filter((w) => !w.seen).map((w) => `${w.name} not drawn`), ...over(widgets.slice(0, 1), widgets.slice(1)), ...over(widgets, props), ...over(props, controls),
+    ...over(widgets, controls), ...over(companions, props), ...over(companions, widgets), ...over(companions, controls)];
+});
+/** Every main object of the board is drawn, and nothing stands on anything else, in every phase with four seated. */
+async function seated(browser, device, board) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([phases(TABLES_OF.bots).deal]) });
+  await scenario(rep, `${device} ${board} seated`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    await sleep(500);
+    const wrong = [];
+    const cases = Object.entries(TABLES_OF).flatMap(([who, names]) => Object.entries(phases(names)).map(([phase, f]) => [who, phase, f]));
+    for (const [who, phase, f] of cases) {
+      await push(page, f);
+      // the companions step aside for a change of phase
+      await sleep(1300);
+      let found = await standing(page);
+      // one passing a prop on its walk is let by: only where it stops counts
+      for (let n = 0; n < 4 && found.some((f) => f.startsWith("companion")); n++) {
+        await sleep(1000);
+        found = await standing(page);
+      }
+      if (found.length) wrong.push([who, phase, ...found]);
+      if (process.env.SHOTS && who !== "long") await shot(page, `seated-${board}-${device}-${who}-${phase}`);
+    }
+    await rep.check(`${device} ${board}: with four seated every main object is drawn and nothing stands on another`, wrong.length ? JSON.stringify(wrong) : null, page);
+  });
+  await page.context().close();
+}
+
 const browser = await launch();
 try {
+  for (const d of SEATED) for (const board of Object.keys(BOARDS)) await seated(browser, d, board);
   for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);
   for (const d of TABLES.slice(0, 1)) {
     await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });

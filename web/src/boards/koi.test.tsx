@@ -8,11 +8,11 @@ import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 import type { Box, Place, Row } from "./types";
 
-const PHONE: Place = { felt: [-715, -60, 844, 390], centre: [-293, 90] };
+const PHONE: Place = { felt: [-715, -46, 844, 390], centre: [-293, 104] };
 /** A sideways iPad 13: a little wider, and the middle far lower. */
-const IPAD: Place = { felt: [-756, -60, 860, 600], centre: [-349, 219] };
+const IPAD: Place = { felt: [-756, -46, 860, 600], centre: [-349, 233] };
 /** An upright iPad mini: narrow, with home high above the middle. */
-const UPRIGHT: Place = { felt: [-500, -60, 640, 800], centre: [-149, 229] };
+const UPRIGHT: Place = { felt: [-500, -46, 640, 800], centre: [-149, 243] };
 /** The four pads from the corner of the koi's slot on a table, in the order the lap meets them. */
 const pads = ({ centre: [x, y] }: Place): [number, number][] => [[x + 230, y + 82], [x - 128, y + 91], [x - 230, y - 74], [x + 138, y - 78]];
 
@@ -27,11 +27,11 @@ describe("the koi's lap", () => {
 
   /** Tables as the browser lays them out: the middle, then the pads in the lap's order. */
   it.each<[string, readonly [number, number], [number, number][], number]>([
-    ["a phone", [-281, 88], [[-63, 170], [-409, 179], [-499, 14], [-143, 10]], 20],
-    ["an iPad 13", [-348, 219], [[-118, 301], [-476, 310], [-578, 145], [-210, 141]], 20],
-    ["a wide desktop", [-518, 248], [[-288, 330], [-646, 339], [-748, 174], [-380, 170]], 20],
+    ["a phone", [-281, 102], [[-63, 184], [-409, 193], [-499, 28], [-143, 24]], 20],
+    ["an iPad 13", [-348, 233], [[-118, 315], [-476, 324], [-578, 159], [-210, 155]], 20],
+    ["a wide desktop", [-518, 262], [[-288, 344], [-646, 353], [-748, 188], [-380, 184]], 20],
     // it brushes a pad's edge where the table is this narrow
-    ["an upright iPad mini", [-150, 229], [[46, 311], [-278, 320], [-346, 155], [-12, 151]], 40],
+    ["an upright iPad mini", [-150, 243], [[46, 325], [-278, 334], [-346, 169], [-12, 165]], 40],
   ])("on %s it reaches all four pads, one after another", (_, centre, lilies, within) => {
     const place: Place = { ...PHONE, centre };
     const all = path("red", place);
@@ -100,8 +100,8 @@ describe("the lilies", () => {
     /** The phone's table, in the felt's px. */
     const boxOf = (el: Element | null): Box => {
       const fixture = el?.closest("[data-fixture]");
-      if (fixture) { const [x, y] = pads(PHONE)[NAMES.indexOf(fixture.getAttribute("data-fixture")!.slice(8))]; return [715 + x, 60 + y, 0, 0]; }
-      if (el?.classList.contains("board-slot")) return [715, 60, 52, 52];
+      if (fixture) { const [x, y] = pads(PHONE)[NAMES.indexOf(fixture.getAttribute("data-fixture")!.slice(8))]; return [715 + x, 46 + y, 0, 0]; }
+      if (el?.classList.contains("board-slot")) return [715, 46, 52, 52];
       return el?.classList.contains("board") ? [0, 0, 844, 390] : [422, 150, 0, 0];
     };
     act(() => root.render(<BoardArt art={art} u={1} handle={handle} boxOf={boxOf} />));

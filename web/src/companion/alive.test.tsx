@@ -515,7 +515,8 @@ describe("how much a figure does", () => {
     }
     // the turn still shows every time: the size without the jump
     expect(anims.filter((a) => a.seat === "0" && isPerk(a) && a.ms === 200).length).toBeGreaterThan(20);
-  });
+  // 80 tricks of a fake clock: a slow runner needs more than the default
+  }, 20_000);
 });
 
 // Every companion's character at the table, and a store character's

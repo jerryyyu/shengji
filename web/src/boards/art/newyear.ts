@@ -121,7 +121,7 @@ const smallLit = (id: string, x: number): Part => ({ id, ...drawn([x - 6, -3, 12
 const CAPS = `<rect x="18" y="1" width="16" height="4" rx="1.5" fill="#3a2026"/><rect x="19" y="31" width="14" height="4" rx="1.5" fill="#3a2026"/>`;
 const bigRibs = (stroke: string, opacity: number) => [4.5, 10, 15, 19].map((r) => `<ellipse cx="26" cy="18" rx="${r}" ry="14" fill="none" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width=".8"/>`).join("");
 /** The cords the three hang by, from the table's top edge, this far above the slot. */
-const EDGE = -60;
+const EDGE = -46;
 const cords = [-10, 66].map((x) => `<path d="M${x} ${EDGE - 4}V-2" stroke="#3a2026"/>`).join("")
   + `<path d="M26 ${EDGE - 4}V2" stroke="#2a1a1a" stroke-width="2.6"/><path d="M25.4 ${EDGE - 4}V2" stroke="#4a2e2a" stroke-width=".8"/><circle cx="26" cy="${EDGE + 1.5}" r="2.6" fill="#c9a04a"/>`;
 
@@ -156,7 +156,7 @@ const douse: Act = { ms: 1500, rows: {
 /** Two whole turns, fast first with a long ease out, a little past and back: it rests as it was. */
 const spin: Act = { ms: 2600, ease: "cubic-bezier(0.12, 0.7, 0.2, 1)", rows: { wheel: [[0, turn(0)], [2150, turn(732)], [2600, turn(720)]] } };
 const lanterns: Widget = {
-  slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" },
+  slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" }, plays: ["props"],
   parts: [
     ...centreLights, ...lit,
     { id: "cords", ...drawn([-18, EDGE - 4, 104, 22 - EDGE], RED_SILK + cords + small(-10) + small(66)) },
@@ -227,10 +227,10 @@ const go: Act = {
 const UNSEEN = ["fuse", "spark", ...CRACKERS.map((_, n) => `burst${n}`), ...PAPER.map((_, n) => `paper${n}`)];
 const off = { act: "go", to: "hung", sparks: [{ to: "R", at: HIT }] } as const;
 const firecrackers: Widget = {
-  slot: "E", names: { en: "Firecrackers", zh: "鞭炮", hant: "鞭炮" },
+  slot: "E", names: { en: "Firecrackers", zh: "鞭炮", hant: "鞭炮" }, plays: ["centre"],
   // beside the centre art, on the widest free column on that side, and clear of the lanterns on an
   // upright iPad, where that column is gone; its cord runs up to the table's edge
-  spot: { side: "centre", x: 177, inFrom: 100, y: 45, draw: [44, 76], hit: [56, 90], spark: [49, 39], solid: true },
+  spot: { side: "centre", x: 180, inFrom: 100, y: 45, draw: [44, 76], hit: [56, 90], spark: [49, 28], solid: true },
   parts: [
     ...PAPER.map((p, n) => on(`paper${n}`, paper(p, n), round(9))),
     { id: "string", origin: TOP, ...drawn([0, -10, 44, 88], `<circle cx="22" cy=".8" r="2.4" fill="#8a6a3a"/><path d="${STRING}" stroke="#5e0d18" stroke-width="2" fill="none" stroke-linejoin="round"/>`),

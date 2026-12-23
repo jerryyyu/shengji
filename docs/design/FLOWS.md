@@ -810,13 +810,16 @@ keeps the table on screen.
   cards. Entry points touched: the Collection tab only. Surfaces added: 0. Strings under controls: 0.
   - **Collection**: with boards on, one segmented control under the title, Companions · Boards (伙伴 · 桌布). Boards takes
     the companions page's shape: the stage (Table · Close-up, 牌桌 · 近景, at the stage's foot since widgets hang at its
-    top; in Close-up each widget answers a tap, on a board not owned too), one status line, one button (Use, In use, Buy with
+    top; in both views, on a board not owned too, a tap on a widget plays it as at the table, and one on the middle or a
+    prop plays the widget that moves it), one status line, one button (Use, In use, Buy with
     StoreKit's price, Sign in to buy), then Yours (the one in use first), More boards and Coming soon. A board StoreKit has not
     priced, or that cannot be sold here, is Coming soon with no price and no button. A guest has Classic Felt.
   - **At the table**: a tap on bare felt over a widget plays it, for you alone, and your companion hops where it stands;
     it does not walk. Widgets take no tap while the table waits on you, during the deal, or under anything open. A card,
-    seat, pill or control always wins its own tap, and a widget with no room is not drawn. Companions walk round the
-    two at the top right. Reduce Motion changes a widget's state with no motion.
+    seat, pill or control always wins its own tap. A widget with a control in its place moves up or down, then shrinks,
+    and only with no room at all is not drawn. The art keeps its place from the deal to the round's end. Companions walk
+    round the two at the top right, and may pass a prop but do not stop on one. Reduce Motion changes a widget's state
+    with no motion.
   - Classic Felt is today's table, with nothing added.
 - **The store's characters**, each in its own art with four colours and its own signature reaction: on sale, the
   Spring Lamb 小羊 (the horn butt: it crouches and backs off, charges and butts head-down in one big star, its spring petals fanning out ahead of its horns, and bounces back, 1.5 s) and the Baby Panda 熊猫宝宝 / 熊貓寶寶

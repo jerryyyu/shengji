@@ -56,7 +56,7 @@ describe("a tap on the felt", () => {
   let root: ReturnType<typeof createRoot>;
   const rect = (x: number, y: number, w: number, h: number) => ({ left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, x, y }) as DOMRect;
   const RECTS: [string, [number, number, number, number]][] = [
-    ['[data-slot="R"]', [715, 60, 52, 52]], ['[data-slot="E"]', [577, 7, 44, 76]], [".felt", [0, 0, 844, 390]]];
+    ['[data-slot="R"]', [715, 46, 52, 52]], ['[data-slot="E"]', [577, 7, 44, 76]], [".felt", [0, 0, 844, 390]]];
   beforeEach(() => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
       const found = RECTS.find(([sel]) => this.matches(sel));

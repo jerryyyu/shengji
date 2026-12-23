@@ -244,12 +244,13 @@ export function translateOf(t: string | null | undefined): Spot | null {
 /** What the table measures for the walking zones, in px relative to the felt:
  *  every control of your row (the clock's ring, the crown, Declare and its
  *  options, Bury, Play, Clear, the turn pill), the deck and its count, the
- *  hint line, an open Last trick, and a board's widgets that stand in the way. */
+ *  hint line, an open Last trick, and a board's widgets and props, which a
+ *  walk may pass but no figure stops on. */
 const OBSTACLES = ".trick-play, .trick-tag, .you-row .btn, .action-bar .btn, .action-bar > *, .you-tagline, .you-tagline > *, "
   + ".timer-ring, .opponent, .last-trick-btn, .last-trick-panel, .deal-deck, .deal-deck-count, .hand-line, "
-  + ".watch-controls, .watch-tabs, .watch-kitty, .board-slot[data-solid]";
-/** Of those, what stays put while a hand is dealt: your name pill and your row's controls (Declare and its options among them). */
-const FIXED = ".you-tagline, .you-row .btn, .action-bar .btn, .action-bar > *, .timer-ring";
+  + ".watch-controls, .watch-tabs, .watch-kitty, .board-slot[data-solid], .board-prop";
+/** Of those, what stays put while a hand is dealt: your name pill, your row's controls (Declare and its options among them) and a board's props. */
+const FIXED = ".board-prop, .you-tagline, .you-row .btn, .action-bar .btn, .action-bar > *, .timer-ring";
 const OVERLAYS = ".hud-group, .hud .chip, .hud button, .hud-menu, .chat-launch, .chat-panel, .chat-bubble, .away-pill";
 /** The room kept from the screen's safe-area edges (a notch, the Dynamic Island), in px. */
 const SAFE_MARGIN = 4;
@@ -288,7 +289,8 @@ function measure(felt: HTMLElement, phone = false, dealing = false, insets: Safe
   const screen = felt.closest(".table-screen") ?? felt;
   const obstacles = [...felt.querySelectorAll(OBSTACLES), ...screen.querySelectorAll(OVERLAYS)]
     .filter((e) => !e.closest(".table-companions")).map(rel).filter((r) => r.w > 2 && r.h > 2);
-  const fixed = [...felt.querySelectorAll(FIXED)].map(rel).filter((r) => r.w > 2 && r.h > 2);
+  // on a board, the name cards too: they rise as a deal begins
+  const fixed = [...felt.querySelectorAll(FIXED), ...(felt.closest("[data-board]") ? felt.querySelectorAll(".opponent") : [])].map(rel).filter((r) => r.w > 2 && r.h > 2);
   // the hand from its cards' top, raised by a chosen card's lift
   const hand = one(".hand");
   const first = one(".hand .hand-slot");

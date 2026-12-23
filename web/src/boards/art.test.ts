@@ -9,7 +9,7 @@ import type { Moves } from "./runner";
 import { WINDOW_BOX, ZONE, spotOf } from "./slots";
 import type { BoardArt, Part, Row, Step } from "./types";
 
-const PLACE = { felt: [-715, -60, 844, 390], centre: [-293, 90] } as const;
+const PLACE = { felt: [-715, -46, 844, 390], centre: [-293, 104] } as const;
 /** The most parts one widget may move, and the most bytes all of a board's inline drawings may take. */
 const MAX_PARTS = 40;
 const MAX_BYTES = 150_000;

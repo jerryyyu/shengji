@@ -156,7 +156,7 @@ describe("the stage's line and button", () => {
     const swatch = (name: string) => [...host.querySelectorAll<HTMLButtonElement>(".char-swatches .coll-swatch")]
       .find((s) => s.getAttribute("aria-label")!.startsWith(name))!;
     await act(async () => { swatch("Imperial yellow").click(); });
-    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Imperial yellow · Win 10 ranked rounds to unlock · 0 of 10");
+    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Win 10 ranked rounds to unlock · 0 of 10");
     const use = host.querySelector<HTMLButtonElement>(".coll-use")!;
     expect(use.textContent).toBe("Use");
     expect(use.disabled).toBe(true);
@@ -272,7 +272,7 @@ describe("the stage's one line says how an owned look was got", () => {
     signIn({ look: "tractor/red" });
     await draw();
     await act(async () => { host.querySelector<HTMLButtonElement>('.char-swatches [aria-label^="Jade"]')!.click(); });
-    expect(line()).toBe("Jade · Win 50 ranked rounds to unlock · 30 of 50");
+    expect(line()).toBe("Win 50 ranked rounds to unlock · 30 of 50");
   });
 
   it("a purchase: the colour, then the date it was bought in the viewer's own date format, the year only when not this one", async () => {

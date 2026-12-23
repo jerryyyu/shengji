@@ -211,15 +211,15 @@ describe("the Collection's grid and the character page", () => {
     await openTile("Tractor");
     const line = () => host.querySelector(".char-page .coll-status")?.textContent;
     await act(async () => { swatch("Ink black").click(); });
-    expect(line()).toBe("Ink black · Win 1,000 ranked rounds to unlock · 0 of 1,000");
+    expect(line()).toBe("Win 1,000 ranked rounds to unlock · 0 of 1,000");
     expect(use()?.textContent).toBe("Use");
     expect(use()?.disabled).toBe(true);
     await act(async () => { swatch("Imperial yellow").click(); });
-    expect(line()).toBe("Imperial yellow · Win 10 ranked rounds to unlock · 0 of 10");
+    expect(line()).toBe("Win 10 ranked rounds to unlock · 0 of 10");
     authState.current = { status: "in", clientId: "cid", user: { ...user, ranked_wins: 3 } };
     await draw(<CollectionPage />);         // the Tractor still on the stage
     await act(async () => { swatch("Lantern orange").click(); });
-    expect(line()).toBe("Lantern orange · Win 25 ranked rounds to unlock · 3 of 25");
+    expect(line()).toBe("Win 25 ranked rounds to unlock · 3 of 25");
     await act(async () => { use()!.click(); });
     await settle();
     expect(puts).toEqual([]);
@@ -231,7 +231,7 @@ describe("the Collection's grid and the character page", () => {
     expect(host.querySelector(".coll-row, .lb-row")).toBeNull();
   });
 
-  it("a guest's button reads Sign in to use, and no count is shown", async () => {
+  it("a guest's button reads Sign in to use, and a locked colour says what unlocks it, not to sign in", async () => {
     window.localStorage.setItem("shengji.device", "0123456789abcdefghijKL");    // draws the Sparrow, so neither below is in use
     await draw(<CollectionPage />);
     await openTile("Bun");
@@ -239,8 +239,9 @@ describe("the Collection's grid and the character page", () => {
     await back();
     await openTile("Tractor");
     await act(async () => { swatch("Lantern orange").click(); });
-    expect(use()?.textContent).toBe("Sign in to use");
-    expect(host.textContent).not.toMatch(/ of \d|ranked rounds/);
+    expect(use()?.textContent).toBe("Use");
+    expect(use()?.disabled).toBe(true);
+    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Win 25 ranked rounds to unlock · 0 of 25");
     expect(swatch("Lantern orange").getAttribute("aria-label")).toBe("Lantern orange");
   });
 

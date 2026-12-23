@@ -157,7 +157,9 @@ export interface BoardHandle {
 /** How each slot is drawn where its own place is taken; null, not at all. */
 export type Fits = Partial<Record<SlotId, Fit | null>>;
 
-interface BoardArtProps { art: Art; u: number; boxOf: (el: Element | null) => Box; fits?: Fits; sparks?: string; handle: Ref<BoardHandle> }
+interface BoardArtProps { art: Art; u: number; boxOf: (el: Element | null) => Box; fits?: Fits; sparks?: string; handle: Ref<BoardHandle>;
+  /** The player's own tap at a spot has started that act of it. */
+  onTapped?: ((spot: TapId, act: string) => void) | undefined }
 
 /** The art of a board at `u` px to a unit, its widgets as `fits` has them, and
  *  those in `sparks` show their spark.
@@ -165,13 +167,13 @@ interface BoardArtProps { art: Art; u: number; boxOf: (el: Element | null) => Bo
  *  Drawn again only when one of these changes: a table draws itself again for every card. */
 export const BoardArt = memo(DrawnBoard);
 
-function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle }: BoardArtProps) {
+function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle, onTapped }: BoardArtProps) {
   const root = useRef<HTMLDivElement>(null);
   const centre = useRef<HTMLDivElement>(null);
   const [els] = useState(() => new Map<string, HTMLElement>());
   const runners = useRef(new Map<TapId | FixtureId, WidgetRunner>());
-  const measure = useRef({ boxOf, u, fits });
-  measure.current = { boxOf, u, fits };
+  const measure = useRef({ boxOf, u, fits, onTapped });
+  measure.current = { boxOf, u, fits, onTapped };
   const keep = (slot: TapId | FixtureId): Keep => (id, el) => {
     if (el) els.set(`${slot}/${id}`, el);
     else els.delete(`${slot}/${id}`);
@@ -180,6 +182,7 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle }: BoardAr
   // a layout effect: its cleanup runs while the parts are still there to pose
   useLayoutEffect(() => {
     const own = runners.current;
+    const tapped = (spot: TapId) => (act: string) => measure.current.onTapped?.(spot, act);
     for (const w of art.widgets) {
       const part = (id: string) => els.get(id.includes("/") ? id : `${w.slot}/${id}`) ?? null;
       /** Px to one of this widget's own units. */
@@ -199,13 +202,14 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle }: BoardAr
         const [x, y, width, height] = box(els.get(`${to}/${art.fixtures?.find((f) => f.id === to)?.parts[0].id ?? "slot"}`) ?? null);
         return [(x + width / 2 - sx) / k, (y + height / 2 - sy) / k];
       };
-      own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, middleOf, spark: ({ to, how = "sparked" }) => own.get(to)?.cue(how) }));
+      own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, middleOf, tapped: tapped(w.slot), spark: ({ to, how = "sparked" }) => own.get(to)?.cue(how) }));
     }
     for (const f of art.fixtures ?? []) {
       own.set(f.id, new WidgetRunner({ ...f, cooldown: 0 }, idsOf(f.parts), alone((id) => els.get(`${f.id}/${id}`) ?? null)));
     }
     for (const { id, up, over = `${id}/over` } of hopsOf(art)) {
-      own.set(id, new WidgetRunner(movesOf(hopping(up)), ["prop", "over"], alone((part) => els.get(part === "over" ? over : `${id}/prop`) ?? null)));
+      own.set(id, new WidgetRunner(movesOf(hopping(up)), ["prop", "over"],
+        { ...alone((part) => els.get(part === "over" ? over : `${id}/prop`) ?? null), tapped: tapped(id) }));
     }
     // a page no longer shown holds nothing mid-act
     const seen = () => { if (document.visibilityState === "hidden") settleAll(own); };

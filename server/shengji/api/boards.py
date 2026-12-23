@@ -51,6 +51,7 @@ HELD = ("parlour",)
 # The board given to every account made before one moment (``gifts``).
 GIFT_BOARD = "parlour"
 ACCESS_ENV = "BOARDS_ACCESS"
+SOUNDS_ENV = "BOARD_SOUNDS"
 # The boards that put a ring round their player's picture.
 RINGS = frozenset({"parlour", "newyear", "market", "koi"})
 # The ring of each account this process has seen, so a seat needs no database read.
@@ -114,6 +115,19 @@ def saw_app(user_id: int | None, user_agent: str | None) -> None:
 def classic_enabled() -> bool:
     """The default board's own widgets are on for everyone, whoever is shown the others."""
     return boards_enabled() or DEFAULT_BOARD in _listed()
+
+
+def sounds_for(user_id: int | None) -> bool:
+    """Whether a tap on a board makes its sound for ``user_id`` (None: a guest), by
+    ``BOARD_SOUNDS``: empty, nobody; ``all``, everyone; account ids, those. It
+    shows nobody a board: whoever has none hears nothing."""
+    listed = {p.strip() for p in os.environ.get(SOUNDS_ENV, "").split(",")}
+    return "all" in listed or (user_id is not None and str(user_id) in listed)
+
+
+def features(user_id: int | None, *, shown: bool) -> dict[str, bool]:
+    """What ``/api/me`` says is on for ``user_id``, who is ``shown`` the boards or not."""
+    return {**({"boards": True} if shown else {}), **({"sounds": True} if sounds_for(user_id) else {})}
 
 
 def usable(board: object) -> bool:

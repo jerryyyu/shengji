@@ -320,7 +320,7 @@ describe("the look kept for the device's own tables", () => {
     auth.reset();
     routes.set("GET /api/me", { status: 503 });
     await auth.init();
-    expect(auth.state.status).toBe("out");
+    expect([auth.state.status, auth.state.accountUnread]).toEqual(["out", true]);
     expect(kept()).toBe(BUN);
     // no connection at all is no answer either
     auth.reset();
@@ -333,7 +333,7 @@ describe("the look kept for the device's own tables", () => {
     mockFetch();
     routes.set("GET /api/me", { status: 401, body: { detail: "Not signed in." } });
     await auth.init();
-    expect(auth.state.status).toBe("out");
+    expect([auth.state.status, auth.state.accountUnread]).toEqual(["out", undefined]);
     expect(kept()).toBeNull();
   });
 

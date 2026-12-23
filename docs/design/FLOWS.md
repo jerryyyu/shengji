@@ -859,6 +859,12 @@ keeps the table on screen.
     At a Nearby table each phone sends its own with its companion, so every phone there sees them, in the lobby too; an
     older version sends and shows none. The app's bundled offline page draws the board and companion you last had in
     use, everyone's rings, and Classic Felt with its lamp and deck; it has no Collection tab.
+  - **Sounds** (Jerry 2026-12-23: one soft sound for each toy when you tap it, natural noises only, no bells or pings;
+    behind the `BOARD_SOUNDS` secret, off; surfaces added 0, strings 0): your own tap that starts a widget's act is
+    heard, at your table and in the Collection, on a board not owned too. What a widget sets off, a deal, a trick, another
+    player and a watched game are silent, as is a hop. The Sound switch covers it. A voice call always wins: a toy's
+    sound is quieter under one, is left out if it would take the last voice, and one that would be late is not played.
+    A sound for a round won is not approved: no board's file has one.
   - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
   - **Answering the game**: a widget may play for a big trick or a round won, on anyone's turn, on every board but
     Classic Felt. One already playing lets such a flourish go, never playing it late; a change that lasts (lights on for

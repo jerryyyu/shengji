@@ -1,0 +1,168 @@
+{
+ "classic": {
+  "v": "2db980e07b",
+  "first": 52,
+  "sounds": {
+   "lamp": {
+    "when": ["E/on", "E/off"],
+    "at": 98,
+    "gain": 1,
+    "from": "lamp",
+    "peak": -8.1,
+    "takes": [
+     [50, 250],
+     [360, 250],
+     [670, 250]
+    ]
+   },
+   "shuffle": {
+    "when": ["R/shuffle"],
+    "at": 290,
+    "gain": 1,
+    "from": "shuffle",
+    "peak": -7.6,
+    "takes": [
+     [980, 650],
+     [1690, 650]
+    ]
+   }
+  }
+ },
+ "parlour": {
+  "v": "b84f9bbd65",
+  "first": 160.2,
+  "sounds": {
+   "globe": {
+    "when": ["R/shake0", "R/shake1", "R/shake2", "R/shake3", "R/shake4"],
+    "at": 0,
+    "gain": 1,
+    "from": "globe",
+    "peak": -9.4,
+    "takes": [
+     [50, 880],
+     [990, 880]
+    ]
+   },
+   "lights_on": {
+    "when": ["E/light"],
+    "at": 148,
+    "gain": 1,
+    "from": "lights_on_b",
+    "peak": -6.9,
+    "takes": [
+     [1930, 520],
+     [2510, 520]
+    ]
+   },
+   "lights_off": {
+    "when": ["E/douse"],
+    "at": 98,
+    "gain": 1,
+    "from": "lights_off_b",
+    "peak": -7.1,
+    "takes": [
+     [3090, 160],
+     [3310, 160]
+    ]
+   }
+  }
+ },
+ "newyear": {
+  "v": "be14711fd5",
+  "first": 52,
+  "sounds": {
+   "lantern": {
+    "when": ["R/light", "R/douse"],
+    "at": -2,
+    "gain": 1,
+    "from": "lantern",
+    "peak": -6.8,
+    "takes": [
+     [50, 240],
+     [350, 240],
+     [650, 240]
+    ]
+   },
+   "crackers": {
+    "when": ["E/go"],
+    "at": 98,
+    "gain": 1,
+    "from": "crackers",
+    "peak": -6.2,
+    "takes": [
+     [950, 1180],
+     [2190, 1180]
+    ]
+   }
+  }
+ },
+ "market": {
+  "kbps": 112,
+  "v": "7151e7b40d",
+  "first": 55.5,
+  "sounds": {
+   "boba": {
+    "when": ["R/shake0", "R/shake1", "R/shake2"],
+    "at": 120,
+    "gain": 1,
+    "from": "boba_a",
+    "peak": -8.1,
+    "takes": [
+     [50, 820],
+     [930, 820]
+    ]
+   },
+   "neon_on": {
+    "when": ["E/light"],
+    "at": 518,
+    "gain": 1,
+    "from": "neon_on",
+    "peak": -12.8,
+    "takes": [
+     [1810, 580],
+     [2450, 580]
+    ]
+   },
+   "neon_off": {
+    "when": ["E/douse"],
+    "at": 798,
+    "gain": 1,
+    "from": "neon_off",
+    "peak": -9.4,
+    "takes": [
+     [3090, 200],
+     [3350, 200]
+    ]
+   }
+  }
+ },
+ "koi": {
+  "v": "59e421bf2d",
+  "first": 52.2,
+  "sounds": {
+   "koi": {
+    "when": ["R/lap"],
+    "at": -2,
+    "gain": 1,
+    "from": "koi",
+    "peak": -8.7,
+    "takes": [
+     [50, 380],
+     [490, 380],
+     [930, 380]
+    ]
+   },
+   "willow": {
+    "when": ["E/pull", "E/light", "E/douse"],
+    "at": 0,
+    "gain": 1,
+    "from": "willow",
+    "peak": -9.5,
+    "takes": [
+     [1370, 640],
+     [2070, 640]
+    ]
+   }
+  }
+ }
+}

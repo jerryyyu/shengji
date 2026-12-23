@@ -13,6 +13,7 @@ import type { TableBoard as Board } from "./registry";
 import { boardScale, fitAmong, hitArea, isPhoneFelt, meets, spotOf } from "./slots";
 import type { BoardArt as Art, Box, SlotId, TapId } from "./types";
 import { hopsIn, playedAt } from "./under";
+import { useBoardSound } from "./sounds/useBoardSound";
 import { useArt } from "./useArt";
 import { boardUsage } from "./usage";
 
@@ -171,13 +172,16 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
     return () => boardUsage.drew(null);
   }, [board.id, hasWidgets]);
 
+  const sound = useBoardSound(board.id, watching ? "watched" : "table");
   const prev = useRef<GameState | null>(null);
   useEffect(() => {
     const cue = cueOf(state, prev.current);
     prev.current = state;
     // a watcher steps back and forward through the round, so its moments are not theirs to answer
-    if (cue && !watching) widgets.current?.cue(cue);
-  }, [state, watching]);
+    if (!cue || watching) return;
+    widgets.current?.cue(cue);
+    if (cue === "won") sound.won();
+  }, [state, watching, sound]);
 
   const hidden = art.widgets.map((w) => w.slot).filter((slot) => fits[slot] === null).join("");
   const off = hidden + blockedOn(state, size.h);
@@ -206,7 +210,7 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
 
   return (
     <div className="board-host" ref={(el) => setFelt(el?.parentElement ?? null)}>
-      {size.h > 0 ? <BoardArt art={art} u={u} fits={fits} sparks={[...sparks].filter((s) => !off.includes(s)).join("")} handle={widgets} boxOf={boxOf} /> : null}
+      {size.h > 0 ? <BoardArt art={art} u={u} fits={fits} sparks={[...sparks].filter((s) => !off.includes(s)).join("")} handle={widgets} boxOf={boxOf} onTapped={sound.tapped} /> : null}
     </div>
   );
 }

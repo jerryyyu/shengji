@@ -4,7 +4,7 @@ import type { CompanionMode } from "./companion/look";
 
 /** The features the server turned on, when any. */
 export function featuresOf(raw: AuthUser["features"]): Pick<AuthUser, "features"> {
-  const on = (["collection", "store", "boards"] as const).filter((f) => raw?.[f] === true);
+  const on = (["collection", "store", "boards", "sounds"] as const).filter((f) => raw?.[f] === true);
   return on.length ? { features: Object.fromEntries(on.map((f) => [f, true])) } : {};
 }
 
@@ -48,3 +48,12 @@ export function toUser(body: Partial<AuthUser> & { name: string; email: string }
     ...featuresOf(body.features),
   };
 }
+
+/** What `/api/auth/config` may say is on for everyone, guests included: the
+ *  Collection; the table boards; Classic Felt's lamp and deck; and the sound a
+ *  toy on a board makes when it is tapped. What it does not say is undefined,
+ *  so a later answer takes back an earlier one. */
+const EVERYONE = ["collection", "boards", "classic", "sounds"] as const;
+export type ForEveryone = Partial<Record<(typeof EVERYONE)[number], true | undefined>>;
+export const forEveryone = (raw: Partial<Record<string, unknown>>): ForEveryone =>
+  Object.fromEntries(EVERYONE.map((f) => [f, raw[f] === true || undefined]));

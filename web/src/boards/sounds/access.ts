@@ -1,0 +1,51 @@
+// Whether a tap on a board is heard: the server's word (`BOARD_SOUNDS`), for
+// the account or for everyone. The app's bundled page has no server to ask, and a
+// failed read is no answer: both take the last sure one this device was given.
+import { useEffect, useState } from "react";
+import { besideNow, fetchBeside, isMuted, playBeside, startBeside, subscribeMuted } from "../../audio";
+import { useAuth } from "../../auth";
+import type { AuthState } from "../../auth";
+import { bundledPage } from "../../bundledPage";
+import { keptChoice } from "../../companion/kept";
+import { setSoundHost } from "./host";
+
+const ON = "on";
+const kept = keptChoice("shengji.boardSounds", (raw) => (raw === ON ? ON : ""));
+
+const AUDIO = { besideNow, fetchBeside, isMuted, playBeside, startBeside, subscribeMuted };
+
+/** What the server said of this viewer; null where it has given no sure answer. */
+function answerIn(state: AuthState): boolean | null {
+  if (bundledPage()) return null;
+  if (state.sounds === true) return true;
+  if (state.status === "loading" || state.status === "error") return null;
+  if (state.status === "in") return state.user?.features?.sounds === true;
+  return state.accountUnread === true ? null : false;
+}
+
+/** Reads what the device kept, before the first render (`main.tsx`). */
+export const loadBoardSounds = kept.load;
+
+/** Off, unless the last sure answer this device was given was on. */
+function useSoundsOn(): boolean {
+  const answer = answerIn(useAuth());
+  const [, readAgain] = useState(0);
+  useEffect(() => {
+    let here = true;
+    // a native read may land long after the first render stopped waiting for it
+    void kept.read().then(() => { if (here) readAgain((n) => n + 1); });
+    return () => { here = false; };
+  }, []);
+  useEffect(() => {
+    // written every time: this origin's copy does not say what the native store holds
+    if (answer === true) kept.remember(ON);
+    else if (answer === false) kept.forget();
+  }, [answer]);
+  return answer ?? kept.value() === ON;
+}
+
+/** Lets the boards be heard while this viewer's are: the page calls it once. */
+export function useBoardSounds(): void {
+  const on = useSoundsOn();
+  useEffect(() => { setSoundHost(on ? AUDIO : null); }, [on]);
+}

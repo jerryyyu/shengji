@@ -326,6 +326,23 @@ describe("deal arrival", () => {
   });
 });
 
+it("keeps the table's mark where it is, under every play and a declaration, from the empty table on", () => {
+  const four: [number, string][] = [[3, "S9"], [0, "S5"], [1, "S2"], [2, "SA"]];
+  const view = renderTable(makeState({ turn: 3 }));
+  const area = view.container.querySelector(".trick-area")!;
+  const mark = area.querySelector(".table-emblem");
+  /** The one mark, still the element it was, drawn before everything else there. */
+  const under = () => area.querySelectorAll(".table-emblem").length === 1 && area.firstElementChild === mark;
+  expect([mark?.getAttribute("data-mark"), under()]).toEqual([mark?.textContent, true]);
+  for (const n of [1, 2, 4]) {
+    view.rerender(makeState({ trick: trick(3, four.slice(0, n)) }));
+    expect([n, plays(view.container).length, under()]).toEqual([n, n, true]);
+  }
+  view.rerender(makeState({ phase: "declare", trick: null, current_declaration: { seat: 2, cards: ["H2", "H2"] } }));
+  expect([view.container.querySelectorAll(".trick-play.declaration").length, under()]).toEqual([1, true]);
+  view.unmount();
+});
+
 describe("trick sweep", () => {
   const four: [number, string][] = [[1, "S2"], [2, "S9"], [3, "SA"], [0, "S5"]];
   const last: LastTrick = { ...trick(1, four), winner: 3, points: 0 };

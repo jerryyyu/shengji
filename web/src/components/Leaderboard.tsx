@@ -1,4 +1,4 @@
-import { useAuth } from "../auth";
+import { deviceAccountsAvailable, useAuth } from "../auth";
 import { playingRates } from "../deviceAccount";
 import { fetchLeaderboard } from "../ratings/api";
 import type { Leaderboard as Board, LeaderRow, Loaded } from "../ratings/api";
@@ -115,8 +115,9 @@ export default function Leaderboard() {
   }
   // a guest's row follows the board, where it is seen at once, rather than
   // pinned to the screen's bottom; with sign-in out of reach the row stays
-  // and the sheet shows its buttons unavailable
-  const signIn = !playingRates(account) && ((account.status === "out" && account.clientId) || account.status === "error")
+  // and the sheet shows its buttons unavailable, except in an app that makes its own account
+  const signIn = !playingRates(account)
+    && ((account.status === "out" && account.clientId) || (account.status === "error" && !deviceAccountsAvailable()))
     ? <SignInToRank /> : null;
   if (signIn) pinned = null;
 

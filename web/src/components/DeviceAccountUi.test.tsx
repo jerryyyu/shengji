@@ -30,6 +30,7 @@ import Leaderboard from "./Leaderboard";
 import Lobby from "./Lobby";
 import HowTo from "../howto/HowTo";
 import { setOffline } from "../offlineMode";
+import { beforeOnlineSetup } from "../deviceAccount";
 import { forgetHomeSession } from "../home/session";
 import { guestName } from "../guestName";
 import { setLanguageChoice } from "../i18n";
@@ -382,10 +383,21 @@ describe("who is told to sign in to be ranked", () => {
   it.each<[string, AuthState]>([
     ["the app before its first Play", { ...out, deviceAccounts: true }],
     ["the app's own account", { status: "in", clientId: "cid", user: DEVICE }],
-    ["the app with the server out of reach", { status: "error", clientId: null, user: null }],
   ])("%s is not", async (_, state) => {
     iosShell(false, "phone", true);
     expect(await said(state)).toEqual({ row: null, howto: RATED });
+  });
+
+  it("the app with the account service down is promised no rating, and its Join goes at once as a guest", async () => {
+    iosShell(false, "phone", true);
+    const { row, howto } = await said({ status: "error", clientId: null, user: null });
+    expect(row).toBeNull();
+    expect(howto).toContain("Signed in, a full Ranked round counts");
+    const join = vi.fn();
+    beforeOnlineSetup(join);
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(calls.filter((c) => c.url === "/api/auth/device")).toEqual([]);
+    expect(authState.current.user).toBeNull();
   });
 
   it("an app that can make no account is told as the website is", async () => {

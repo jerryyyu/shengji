@@ -193,12 +193,11 @@ export function deviceAccountPending(state: AuthState): boolean {
   return state.deviceAccounts === true && (state.status === "out" || state.status === "off");
 }
 
-/** Whether playing Ranked rates this player with no sign-in first: an account
- *  (the app's own among them), or an app whose first Play makes one. While
- *  the server cannot be asked, an app that could make one counts. */
+/** Whether playing Ranked is known to rate this player with no sign-in first:
+ *  an account (the app's own among them), or an app whose first Play makes
+ *  one. Not while who this is could not be read: they then play as a guest. */
 export function playingRates(state: AuthState): boolean {
-  return state.status === "in" || deviceAccountPending(state)
-    || (state.status !== "out" && state.status !== "off" && deviceAccountsAvailable());
+  return state.status === "in" || deviceAccountPending(state);
 }
 
 /** Test seam: forget what this page learned. */

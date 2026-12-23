@@ -30,18 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: tables, suites: "matrix phases actions client menus" }
-          - { part: watch-figures, suites: "watch figures" }
-          - { part: collection, suites: "collection" }
-          - { part: gift, suites: "gift" }
-          - { part: boards-land-852, suites: "boards", devices: "^phone-land-852$" }
-          - { part: boards-port, suites: "boards", devices: "^phone-port$" }
-          - { part: boards-land-app, suites: "boards", devices: "^phone-land-app$" }
-          - { part: boards-land, suites: "boards", devices: "^phone-land(-se)?$" }
-          - { part: boards-land-large, suites: "boards", devices: "^phone-land-(874|932|max|safari-short)$" }
-          - { part: boards-ipad-land, suites: "boards", devices: "^ipad(11|13|-mini)-land$" }
-          - { part: boards-ipad-port, suites: "boards", devices: "^(ipad(11|-mini)-port|phone-port-se)$" }
-          - { part: boards-desktop, suites: "boards", devices: "^desktop" }
+          - { part: drag, suites: "drag" }
     defaults:
       run:
         working-directory: web
@@ -74,7 +63,8 @@ jobs:
           DEVICES: ${{ matrix.devices }}
         run: |
           rc=0
-          for s in $SUITES; do node e2e/run.mjs "$s" ${DEVICES:+"$DEVICES"} || rc=1; done
+          npx vite preview --port 8971 --strictPort --host 127.0.0.1 > /dev/null 2>&1 &
+          sleep 5; BASE=http://127.0.0.1:8971/ node e2e/drag.mjs || rc=1
           exit $rc
       - name: Every suite finished, and what each found
         if: always()

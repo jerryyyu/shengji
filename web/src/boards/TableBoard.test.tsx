@@ -10,6 +10,7 @@ import TableBoard from "./TableBoard";
 import { cueOf, widgetsOn } from "./moments";
 import { parseBoard } from "./registry";
 import { boardProps } from "./tokens";
+import { loadAhead } from "./useArt";
 
 const PLAYERS = [0, 1, 2, 3].map((seat) => ({ seat, name: `P${seat}`, is_bot: seat % 2 === 1, team: seat % 2 }));
 const game = (over: object = {}) => ({ room: "AB", you: 0, phase: "play", turn: 1, banker: 1, passed: [], players: PLAYERS,
@@ -310,5 +311,20 @@ describe("a tap on the felt", () => {
     expect(host.querySelector(".board")!.getAttribute("aria-hidden")).toBe("true");
     expect(host.querySelectorAll(".board button, .board [tabindex]")).toHaveLength(0);
     expect(boardProps(parseBoard("classic"))).toEqual({});
+  });
+
+  it("Classic Felt's lit lamp is not left on the table when another board, already loaded, takes its place", async () => {
+    const classic = parseBoard("classic");
+    await loadAhead(board);
+    const table = (of: typeof board) => act(async () => {
+      root.render(<div className="table-screen" {...boardProps(of)}><div className="felt"><TableBoard board={of} state={game()} /></div></div>);
+    });
+    const lamp = () => host.querySelector<HTMLElement>(".board-host")?.dataset["lamp"];
+    await table(classic);
+    await vi.waitFor(() => expect(lamp()).toBe("lit"));
+    await table(board);
+    expect([host.querySelector(".table-screen")!.getAttribute("data-board"), host.querySelectorAll(".board-slot").length, lamp()]).toEqual(["newyear", 2, undefined]);
+    await table(classic);
+    expect(lamp()).toBe("lit");
   });
 });

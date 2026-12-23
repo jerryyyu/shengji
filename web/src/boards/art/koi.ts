@@ -222,27 +222,41 @@ function lapAt([ms, x, y]: readonly [ms: number, x: number, y: number, ...rest: 
   return [px - hx * near, py - hy * near];
 }
 const wrap = (deg: number) => ((((deg % 360) + 540) % 360) - 180);
+type Lap = readonly (readonly [ms: number, x: number, y: number, deg: number])[];
+/** The laps worked out, by the measure of the table each was asked with: one lap asks six times. */
+const laps = new WeakMap<Place, Lap>();
 /** The lap on this table: ms, from home, and the heading, turned from the phone's as the path is. */
-function lapOn(place: Place): [ms: number, x: number, y: number, deg: number][] {
+function lapOn(place: Place): Lap {
+  const known = laps.get(place);
+  if (known) return known;
   const path = LAP.map((row) => lapAt(row, place));
   const way = (a: readonly number[], b: readonly number[]) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
-  return LAP.map(([ms, , , deg], n) => {
+  const lap = LAP.map(([ms, , , deg], n): Lap[number] => {
     const [x, y] = path[n];
     if (n === 0 || n === LAP.length - 1) return [ms, x, y, deg];
     const turned = wrap(way(path[n - 1], path[n + 1]) - way(LAP[n - 1].slice(1), LAP[n + 1].slice(1)));
     return [ms, x, y, deg + turned];
   });
+  laps.set(place, lap);
+  return lap;
 }
 /** When the red koi is nearest `to`, which is measured from the slot's corner. */
 export function passes(to: readonly [number, number], place: Place): number {
   const path = lapOn(place);
-  let best = [Infinity, 0];
-  for (let n = 1; n < path.length; n++) for (let k = 0; k < 1; k += 0.1) {
-    const [ms, x, y] = [0, 1, 2].map((i) => path[n - 1][i] + (path[n][i] - path[n - 1][i]) * k);
-    const far = Math.hypot(HOME[0] + x - to[0], HOME[1] + y - to[1]);
-    if (far < best[0]) best = [far, ms];
+  let nearest = Infinity;
+  let when = 0;
+  for (let n = 1; n < path.length; n++) {
+    const [ms0, x0, y0] = path[n - 1];
+    const [ms1, x1, y1] = path[n];
+    for (let k = 0; k < 1; k += 0.1) {
+      const far = Math.hypot(HOME[0] + (x0 + (x1 - x0) * k) - to[0], HOME[1] + (y0 + (y1 - y0) * k) - to[1]);
+      if (far < nearest) {
+        nearest = far;
+        when = ms0 + (ms1 - ms0) * k;
+      }
+    }
   }
-  return best[1];
+  return when;
 }
 const swim = (at: Place): Row[] => lapOn(at).map(([ms, x, y, deg]): Row => [ms, move(x, y, deg)]);
 const follow = (at: Place): Row[] => [[0, move(0, 0)], ...lapOn(at).map(([ms, x, y, deg]): Row => {

@@ -109,6 +109,13 @@ function drawnCardWidth(el: HTMLElement | null): number {
   return el?.querySelector<HTMLElement>(".hand-slot .card")?.offsetWidth ?? 0;
 }
 
+/** Where dealt cards come from: the deck, or the middle of the table where
+ *  none is drawn (the wide table, and the kitty). */
+function dealtFrom(table: Element | null): DOMRect | undefined {
+  const deck = table?.querySelector(".deal-deck-stack")?.getBoundingClientRect();
+  return deck?.width ? deck : table?.querySelector(".trick-area")?.getBoundingClientRect();
+}
+
 /** A finger must travel this far along the hand before a press becomes a
  *  slide; less is a tap on the card it went down on. */
 export const SLIDE_SLOP = 10;
@@ -285,7 +292,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
       }
     }
     if (el) {
-      // Dealt cards fly in from the middle of the table to their slot. A
+      // Dealt cards fly in from the deck to their slot. A
       // reconnect that lands a full hand at once just shows it; up to a
       // kitty's worth of new cards (the deal, the banker's pickup) fly.
       const fresh = [...el.querySelectorAll<HTMLElement>(".hand-slot")]
@@ -293,7 +300,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
       // only cards dealt while watching: after an empty hand, or into one already drawn
       const watching = prev.size > 0 || sawEmpty.current;
       const origin = watching && fresh.length > 0 && fresh.length <= MAX_ARRIVALS
-        ? el.closest(".table-screen")?.querySelector(".trick-area")?.getBoundingClientRect() : undefined;
+        ? dealtFrom(el.closest(".table-screen")) : undefined;
       if (origin) {
         // every box is read before the first flight starts, so no write
         // forces a layout for the next card's read

@@ -267,6 +267,17 @@ describe("deal arrival", () => {
     view.unmount();
   });
 
+  it("flies it from the deck where a layout draws one, with a declaration up too", () => {
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      return this.matches(".deal-deck-stack") ? box(100, 100) : fakeRect.call(this);
+    });
+    const declared: Partial<GameState> = { phase: "deal", current_declaration: { seat: 1, cards: ["H2"] } };
+    const view = renderTable(makeState({ ...declared, hand: [] }));
+    view.rerender(makeState({ ...declared, hand: HAND.slice(0, 1) }));
+    expect(arrivals()[0].frames[0].transform).toBe("translate(100px, -400px) scale(0.6)");
+    view.unmount();
+  });
+
   it("staggers a kitty's worth arriving together and leaves a loaded hand alone", () => {
     const view = renderTable(makeState({ phase: "bury", hand: HAND.slice(0, 1) }));
     expect(arrivals()).toHaveLength(0);   // a page loading mid-round does not fly its cards in

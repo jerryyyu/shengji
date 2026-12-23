@@ -167,4 +167,52 @@ describe("the Collection's boards", () => {
     expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
     expect(tiles(".coll-more")).toEqual(["Winter Pines$3.99", "New Year Courtyard$3.99", ...OTHERS]);
   });
+
+  describe("the boards still being made, their art here", () => {
+    const made = BOARDS.filter((b) => b.sale === "soon");
+    const [koi] = BOARDS.filter((b) => b.id === "koi");
+    const NAMES = new RegExp(made.flatMap((b) => [b.names.en, b.names.zh, b.id]).join("|"));
+    const before = made.map((b) => b.drawn);
+    let asked: string[];
+    const products = plugin.products;
+    beforeEach(() => {
+      for (const b of made) Object.assign(b, { drawn: koi.drawn });
+      asked = [];
+      plugin.products = async (q) => { asked.push(...q.ids); return products(q); };
+    });
+    afterEach(() => {
+      made.forEach((b, n) => Object.assign(b, { drawn: before[n] }));
+      plugin.products = products;
+      window.location.hash = "";
+    });
+
+    it("are in nobody's Collection, by a link or as a stored choice either, and Apple is not asked for one", async () => {
+      expect(made).toHaveLength(3);
+      for (const { id } of made) {
+        window.location.hash = `#/collection/${id}`;
+        await draw(user({ board: id }));
+        await openBoards();
+        expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
+        expect(tiles(".coll-more")).toEqual(["Winter Pines$3.99", "New Year Courtyard$3.99", ...OTHERS]);
+        expect([status(), button()]).toEqual(["Classic Felt", "In use"]);
+        expect(host.innerHTML).not.toMatch(NAMES);
+        expect(asked.length > 0 && asked.every((p) => !NAMES.test(p))).toBe(true);
+        act(() => root.unmount());
+        root = createRoot(host);
+      }
+    });
+
+    it("one given to an account to look at is in Yours, with no price, and can be used; the others stay unsaid", async () => {
+      await draw(user({ boards_preview: ["inkwash"] }));
+      await openBoards();
+      expect(tiles(".coll-yours")).toEqual(["Classic Felt", "Ink-wash Mountains"]);
+      await press("Ink-wash Mountains");
+      expect([status(), button()]).toEqual(["Ink-wash Mountains", "Use"]);
+      await press("Use");
+      expect(puts).toEqual([{ board: "inkwash" }]);
+      expect(button()).toBe("In use");
+      expect(host.textContent).not.toMatch(/Teahouse|Moon Rooftop/);
+      expect(asked.every((p) => !NAMES.test(p))).toBe(true);
+    });
+  });
 });

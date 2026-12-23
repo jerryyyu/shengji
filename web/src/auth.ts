@@ -71,6 +71,8 @@ export interface AuthUser {
   board?: string;
   /** The sold boards not on sale to this account yet, sent only while there is one. */
   boards_soon?: string[];
+  /** The boards still being made that this account is given to look at, sent only while there is one. */
+  boards_preview?: string[];
 }
 
 /** "off": the server has no sign-in configured. "error": the server could

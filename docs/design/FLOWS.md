@@ -818,6 +818,9 @@ keeps the table on screen.
       load your actual companion"), and none of the other three is the same one; a guest has the Bun, and with companions
       off nobody has one. In both, on a board not owned too, a tap
       on a widget plays it as at the table, one on the middle plays the widget that moves it, and a small prop hops.
+      In Table the ring a board comes with is shown on your own picture, across from the switch (Jerry 2026-12-23: "we
+      should also preview the profile ring"; "only in table view, closeup should remove it though"), with no words and in space
+      already free. It plays once as it appears. Classic Felt has none, and one that does not load is not drawn.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy, or Soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its

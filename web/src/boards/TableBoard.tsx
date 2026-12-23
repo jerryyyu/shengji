@@ -99,6 +99,18 @@ function useSize(felt: Element | null): { w: number; h: number } {
 /** What lies over the art and takes no tap of its own: the deck while it is
  *  dealt, and the row your controls stand in, between them. */
 const OVER_ART = ".deal-deck, .you-row, .action-bar";
+/** Whether `target` is something that takes its own taps, or stands for one that does. */
+const takesOwn = (target: Element): boolean => {
+  const other = target.closest(NOT_FELT);
+  return other !== null && !other.matches(".deal-deck") && !(other === target && other.matches(OVER_ART));
+};
+/** The played and declared cards and their labels. The trick area lets a touch
+ *  through to the felt, so one on them is told by where they are drawn. */
+const PLAYED = ".trick-play .card, .trick-play .trick-tag > *";
+const onPlayed = (felt: Element, { clientX: x, clientY: y }: MouseEvent): boolean => [...felt.querySelectorAll(PLAYED)].some((el) => {
+  const b = el.getBoundingClientRect();
+  return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+});
 /** Hears taps on bare felt; `on` answers one at a point with whether the
  *  board took it, and `press` hears where a finger is down on the felt, then
  *  null as it lifts. It runs before the companions' own listener on the felt,
@@ -109,25 +121,26 @@ function useFeltTap(felt: Element | null, on: (at: Box) => boolean, press: (at: 
   useEffect(() => {
     if (!felt) return;
     let panelAtDown = false;
-    /** Where on bare felt a mouse or touch event is; null anywhere else, or with a panel open. */
-    const at = (e: Event): Box | null => {
+    /** Where on bare felt a mouse or touch event is, "card" on a played one, null anywhere else or with a panel open. */
+    const at = (e: Event): Box | "card" | null => {
       const { target } = e;
-      if (!(e instanceof MouseEvent) || !(target instanceof Element) || !felt.contains(target)) return null;
-      const other = target.closest(NOT_FELT);
-      if (other && !(other.matches(".deal-deck") || (other === target && other.matches(OVER_ART)))) return null;
+      if (!(e instanceof MouseEvent) || !(target instanceof Element) || !felt.contains(target) || takesOwn(target)) return null;
       if (panelAtDown || document.querySelector(PANELS)) return null;
+      if (onPlayed(felt, e)) return "card";
       const f = framed(felt, felt.getBoundingClientRect());
       const p = framedPoint(felt, e.clientX, e.clientY);
       return [p.x - f.x, p.y - f.y, 0, 0];
     };
     const down = (e: Event) => {
       panelAtDown = document.querySelector(PANELS) !== null;
-      answer.current.press(at(e));
+      const p = at(e);
+      answer.current.press(p === "card" ? null : p);
     };
     const up = () => answer.current.press(null);
     const tap = (e: Event) => {
       const p = at(e);
-      if (p && answer.current.on(p)) e.preventDefault();
+      // a card's tap is its own: neither the board's nor a walk
+      if (p === "card" || (p && answer.current.on(p))) e.preventDefault();
     };
     const ups = ["pointerup", "pointercancel"];
     document.addEventListener("pointerdown", down, true);

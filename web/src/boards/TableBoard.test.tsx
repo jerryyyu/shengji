@@ -223,9 +223,15 @@ describe("a tap on the felt", () => {
         <div className="trick-play"><div className="card" /></div></div></div>);
     });
     await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
+    // a touch on a played card reaches the felt under it: it is the card's by where the card is, and nobody's to answer
+    RECTS.push([".trick-play .card", [400, 120, 60, 84]]);
+    const moved = vi.fn(() => ({ cancel: () => {} }));
+    for (const el of host.querySelectorAll<HTMLElement>(".board-part")) el.animate = moved as unknown as typeof el.animate;
+    expect([taken(".felt", 440, 170), moved.mock.calls.length]).toEqual([true, 0]);
+    expect([taken(".felt", 470, 170), moved.mock.calls.length > 0]).toEqual([true, true]);
     expect([".deck-back", ".you-row", ".over", ".trick-play .card"].map((sel) => taken(sel, 440, 170))).toEqual([true, true, false, false]);
     expect(taken(".felt", 422, 290)).toBe(false);
-    RECTS.pop();
+    RECTS.splice(-2);
   });
 
   it("the board is decoration: no name, no tab stop, and Classic adds nothing to the table", async () => {

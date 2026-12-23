@@ -66,6 +66,18 @@
 @media (prefers-reduced-motion: reduce) {
   .table-emblem[data-mark]::after, .board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { transition: none; }
 }
+/* A phone's deal and its declaring keep the mark too: either side of the deck while that stands in the middle, then
+   whole. Only a declaration from the top seat or yours, which takes the middle tag and all, leaves no room for it. */
+.phone-landscape .table-screen:not([data-board]):is(.phase-deal, .phase-declare) .table-emblem { display: block; font-size: 40px; }
+.phone-landscape .table-screen:not([data-board]).phase-deal .table-emblem { letter-spacing: calc(var(--trick-cw) + 28px); text-indent: calc(var(--trick-cw) + 28px); white-space: nowrap; }
+.phone-landscape .table-screen:not([data-board]) .trick-area:has(.declaration:is(.pos-top, .pos-bottom)) .table-emblem { display: none; }
+/* On a tablet held sideways and on desktop the mark is large and the plays lie over parts of it: it has no glow,
+   which would show along a card's edge, and the tags that lie over it are solid, as a phone's are. */
+@media not all and (pointer: coarse) and (orientation: portrait) {
+  .tablet-table .table-emblem[data-mark]::after { text-shadow: none; }
+  .tablet-table .table-screen:not([data-board]) .lead-tag { background: rgba(var(--felt-ink-rgb), 0.78); color: var(--text); }
+  .tablet-table .table-screen:not([data-board]) .declare-tag { background: rgba(var(--felt-ink-rgb), 0.78); }
+}
 /* the light a companion stands in: it moves with the figure, behind it */
 [data-board] .tc-walk::before {
   content: "";

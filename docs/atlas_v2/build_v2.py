@@ -235,7 +235,7 @@ PROD_SINCE = next(b["since"] for b in R["baseline"] if b["release"] == CMP).spli
 _COMPARATORS = sorted({s["vs"] for s in R["screens"] if s["vs"] != CMP} | {29})
 EARLIER_PRODS = ", then ".join(str(r) for r in _COMPARATORS) + (", " if _COMPARATORS else "")
 SCREENS_NOW = [s for s in R["screens"] if s.get("vs") == CMP and not s.get("named_comparator")]
-#: rows whose estimate is against a named non-release comparator (e.g. a teacher); banded with their release era but never counted as vs that release
+#: rows whose estimate is against a named comparator (e.g. a teacher); banded with their release era but never counted as vs that release
 SCREENS_NAMED = [s for s in R["screens"] if s.get("named_comparator")]
 CMP_ROLE = "the current production" if CMP == PROD else f"the screen comparator; production is release {PROD}"
 _SC = R.get("screen_comparator")
@@ -423,7 +423,7 @@ a{{color:var(--accent)}}
 <h2>Data generation on the search</h2>
 <div class="tablewrap"><table><thead><tr><th>store</th><th>box</th><th>seed0</th><th>clusters</th><th>status</th></tr></thead><tbody>{data_rows}</tbody></table></div>
 
-<p class="foot">Built {esc(built)} from registry.json by build_v2.py · {len(SCREENS_NOW)} screens vs release {CMP}, {len(SCREENS_NAMED)} vs a named non-release comparator, {len(SCREENS_EARLIER)} vs the era's earlier releases, {len(R["context_screens"])} context reads, {len(R["models"])} models · {esc(R["history"]["note"])}</p>
+<p class="foot">Built {esc(built)} from registry.json by build_v2.py · {len(SCREENS_NOW)} screens vs release {CMP}, {len(SCREENS_NAMED)} vs a named comparator, {len(SCREENS_EARLIER)} vs the era's earlier releases, {len(R["context_screens"])} context reads, {len(R["models"])} models · {esc(R["history"]["note"])}</p>
 </main>
 '''
 def _stable(p):
@@ -528,7 +528,7 @@ if __name__ == "__main__":
         sha_errs, sha_checked, sha_skipped = check_archive_shas(R_FULL)
         if sha_errs:
             print("ARCHIVE SHA ERRORS:\n  " + "\n  ".join(sha_errs)); sys.exit(1)
-        print(f"CONSISTENT: {len(SCREENS_NOW)} screens vs release {CMP}, {len(SCREENS_NAMED)} vs a named non-release comparator, {len(SCREENS_EARLIER)} vs earlier releases, {len(R['context_screens'])} context reads, {len(R['models'])} models; atlas_v2.html == registry.json")
+        print(f"CONSISTENT: {len(SCREENS_NOW)} screens vs release {CMP}, {len(SCREENS_NAMED)} vs a named comparator, {len(SCREENS_EARLIER)} vs earlier releases, {len(R['context_screens'])} context reads, {len(R['models'])} models; atlas_v2.html == registry.json")
         print(f"archive shas: {sha_checked} rows' cited hashes present in their archives' provenance, {sha_skipped} archives not on this machine")
     else:
         out.write_text(page)

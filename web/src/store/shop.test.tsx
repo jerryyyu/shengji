@@ -943,7 +943,7 @@ describe("a refusal in plain words", () => {
     for (const err of [refusal("unknown_token"), refusal("storefront", 403), refusal(undefined, 503), refusal(undefined, 0), new Error("offline"),
       refusal("Too many requests; try again in a minute.", 429)]) {
       LOCALES.forEach((loc, i) => expect(copy(loc, err, "buy")).toBe(want.wrong_app[i]));
-      LOCALES.forEach((loc, i) => expect(copy(loc, err, "restore")).toBe(["Couldn't restore purchases.", "未能恢复购买。", "未能恢復購買。"][i]));
+      LOCALES.forEach((loc, i) => expect(copy(loc, err, "restore")).toBe(["Couldn't restore purchases.", "未能恢复购买。", "無法回復購買項目。"][i]));
     }
     // no session to buy with: the sign-in flow, not a line
     expect(refusalMessage(refusal("sign_in_required"), "buy")).toBeNull();

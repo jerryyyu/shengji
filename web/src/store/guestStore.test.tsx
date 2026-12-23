@@ -68,7 +68,7 @@ const tiles = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)]
 const muted = () => host.querySelectorAll(".coll-tile.dim").length;
 const button = () => host.querySelector(".coll-use")?.textContent ?? null;
 const price = () => host.querySelector(".store-price")?.textContent ?? null;
-const SOON = /Coming soon|Soon|即将推出|敬请期待/;
+const SOON = /Coming soon|即将推出/;
 
 beforeEach(() => {
   auth.reset();
@@ -108,12 +108,12 @@ describe("in the app", () => {
     expect([price(), button()]).toEqual(["$3.99", "Sign in to buy"]);
     expect(host.querySelectorAll(".coll-swatch")).toHaveLength(COMPANIONS.panda.length);
     await tables();
-    expect(tiles(".coll-more")).toEqual([...priced(TABLES_SOLD), "Winter PinesSoon"]);
+    expect(tiles(".coll-more")).toEqual([...priced(TABLES_SOLD), "Winter PinesComing soon"]);
     expect(muted()).toBe(1);
     await press("Koi Garden");
     expect([price(), button()]).toEqual(["$3.99", "Sign in to buy"]);
     await press("Winter Pines");
-    expect(button()).toBe("Soon");
+    expect(button()).toBe("Coming soon");
   });
 
   it("a guest's Sign in to buy opens the sign-in sheet; nothing is bought, verified or restored", async () => {
@@ -124,7 +124,23 @@ describe("in the app", () => {
     expect(plugin.purchase).not.toHaveBeenCalled();
     expect(plugin.finish).not.toHaveBeenCalled();
     expect(asked).not.toContain("/api/store/verify");
-    expect(host.querySelector(".coll-restore")).toBeNull();
+  });
+
+  it("a guest's Restore purchases opens the sign-in sheet and asks the App Store for nothing; signed in, it restores", async () => {
+    await draw();
+    vi.clearAllMocks();
+    await press("Restore purchases");
+    expect(guestName.getSnapshot()).toMatchObject({ editing: true, toSignIn: true });
+    for (const [method, call] of Object.entries(plugin)) if (vi.isMockFunction(call)) expect(call, method).not.toHaveBeenCalled();
+    expect(asked).not.toContain("/api/store/verify");
+    expect(host.querySelector(".coll-grid-status")?.textContent).toBe("");
+    me = linked;
+    await act(async () => { auth.signedIn(linked); });
+    await settle();
+    expect(plugin.restore).not.toHaveBeenCalled();        // signing in alone restores nothing
+    plugin.restore.mockResolvedValueOnce({ transactions: [] });
+    await press("Restore purchases");
+    expect(plugin.restore).toHaveBeenCalledOnce();
   });
 
   it.each([["companion", "Baby Panda"], ["table", "Koi Garden"]])("signing in keeps the same %s selected, and it can be bought", async (kind, name) => {
@@ -158,8 +174,8 @@ describe("in the app", () => {
     expect(headings()).toEqual(["Yours", "Coming soon"]);
     expect(muted()).toBe(PRODUCTS.length);
     await tables();
-    expect(tiles(".coll-more").every((name) => name.endsWith("Soon"))).toBe(true);
-    expect(host.textContent).not.toMatch(/\$|Sign in to buy/);
+    expect(tiles(".coll-more").every((name) => name.endsWith("Coming soon"))).toBe(true);
+    expect(host.textContent).not.toMatch(/\$|Sign in to buy|Restore/);
   });
 
   it("a product Apple gives no price is the one that is coming", async () => {
@@ -182,7 +198,7 @@ describe("in the app", () => {
     const quiet = async () => {
       expect(host.textContent).not.toMatch(SOON);
       await tables();
-      expect(tiles(".coll-more")).toEqual(["Winter PinesSoon"]);
+      expect(tiles(".coll-more")).toEqual(["Winter PinesComing soon"]);
       await press("Companions");
     };
     await act(async () => { root.render(<CollectionPage />); });
@@ -232,7 +248,7 @@ describe("a region that cannot be read", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(4 * RETRY_FIRST_MS); });
     await settle();
     expect(tiles(".coll-more")).toEqual(priced(COMPANIONS_SOLD));
-    expect(host.querySelector(".coll-restore") !== null).toBe(user !== null);
+    expect(host.querySelector(".coll-restore")).not.toBeNull();
   });
 
   it.each([["the China mainland sells nothing", "CHN", ["Yours", "Coming soon"]], ["the US sells", "USA", ["Yours", "More companions"]]])(
@@ -307,7 +323,7 @@ describe("on the website, which sells nothing", () => {
     expect(button()).toBe("Get the app");
     expect(host.querySelector("a.coll-use")?.getAttribute("href")).toMatch(/^https:\/\/apps\.apple\.com\//);
     await tables();
-    expect(tiles(".coll-more")).toEqual([...TABLES_SOLD, "Winter PinesSoon"]);
+    expect(tiles(".coll-more")).toEqual([...TABLES_SOLD, "Winter PinesComing soon"]);
     await press("Koi Garden");
     expect(button()).toBe("Get the app");
     expect(host.textContent).not.toMatch(/\$|Buy|Restore/);

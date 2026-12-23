@@ -45,7 +45,7 @@ export function pageOpened(): void {
 }
 
 /** Play or Start was pressed. The page it leads to then has no sound of its own. */
-export function startPressed(): void { answer("start"); }
+export function startPressed(): void { if (answer("start")) haptic("start"); }
 
 /** The tap being answered (a swipe's end) has had its haptic. */
 export function hapticGiven(): void { felt = tapNow(); }

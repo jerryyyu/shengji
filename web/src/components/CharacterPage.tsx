@@ -16,6 +16,7 @@ import type { StageBeat } from "../companion/stageBeats";
 import { parseLook } from "../companion/look";
 import type { Colour, CompanionKind, LookEntry, UnlockCount } from "../companion/look";
 import { guestName } from "../guestName";
+import { haptic } from "../native";
 import { Segmented } from "../home/HomeShell";
 import { locale, tx, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
@@ -321,6 +322,7 @@ function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrive
   useEffect(() => () => beat.current?.stop(), []);
   // the table's big play: the box jumps while the figure holds the cheer
   const playBeat = (b: StageBeat) => {
+    haptic("board");
     flair.yield();
     beat.current?.stop();
     // the figure keeps the beat's pose for the whole beat
@@ -331,6 +333,7 @@ function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrive
     flair.big();
   };
   const playPose = (p: "hop" | "cheer" | "react") => {
+    haptic("board");
     flair.yield();
     beat.current?.stop();
     beat.current = null;
@@ -416,7 +419,7 @@ function TableView({ kind, colour, size, label, cheer = 0, arrives = 0 }: StageP
     let frame = window.requestAnimationFrame(() => { frame = window.requestAnimationFrame(() => setSeated(true)); });
     return () => window.cancelAnimationFrame(frame);
   }, [arrives]);
-  const move = (m: "hop" | "cheer" | "big") => setCue({ move: m, n: ++n.current });
+  const move = (m: "hop" | "cheer" | "big") => { haptic("board"); setCue({ move: m, n: ++n.current }); };
   useEffect(() => {
     if (cheer > 0) setCue({ move: "cheer", n: ++n.current });
   }, [cheer]);

@@ -348,37 +348,55 @@ export function useShop(): ShopState {
     // The store is shown once StoreKit has priced at least one product; a
     // product it did not price is not sold here (Coming soon), never a Buy
     // with no price. While any product is unpriced, a pull to refresh or the
-    // network coming back asks StoreKit again for all of them. An asking that
-    // failed says nothing of what is sold: the store stays unsettled.
-    let ready = false;
-    let loading = false;
+    // network coming back asks StoreKit again for all of them. A region or
+    // prices that could not be read say nothing of what is sold: the store
+    // stays unsettled, and is asked again on a doubling wait.
+    let region: string | null = null;
+    let asking = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let wait = RETRY_FIRST_MS;
     let prices: Record<string, string> = {};
-    const loadPrices = async () => {
-      if (loading) return;
-      loading = true;
-      const found = await storeProducts(products).catch(() => null).finally(() => { loading = false; });
-      if (!live || !found) return;
+    /** False when the region or the prices could not be read. */
+    const read = async (): Promise<boolean> => {
+      region ??= await storeStorefront();
+      if (!live || region === null) return !live;
+      storefront = region;
+      if (region === NO_SALES_STOREFRONT) {
+        setState({ shown: false, prices: {}, settled: true });
+        return true;
+      }
+      setSelling(true);
+      const found = await storeProducts(products).catch(() => null);
+      if (!live || !found) return !live;
       prices = { ...prices, ...Object.fromEntries(found.filter((p) => p.displayPrice).map((p) => [p.id, p.displayPrice])) };
       setState({ shown: Object.keys(prices).length > 0, prices, settled: true });
+      return true;
+    };
+    const ask = async () => {
+      if (asking) return;
+      asking = true;
+      clearTimeout(timer);
+      const answered = await read().finally(() => { asking = false; });
+      if (answered || !live) return;
+      timer = setTimeout(() => { void ask(); }, wait);
+      wait = Math.min(wait * 2, RETRY_MAX_MS);
     };
     const retry = () => {
-      if (ready && products.some((id) => !prices[id])) void loadPrices();
+      if (region === NO_SALES_STOREFRONT || products.every((id) => prices[id])) return;
+      wait = RETRY_FIRST_MS;
+      void ask();
     };
     priceListeners.add(retry);
     window.addEventListener("online", retry);
-    void (async () => {
-      storefront = await storeStorefront();
-      if (!live) return;
-      if (storefront === NO_SALES_STOREFRONT) {
-        setState({ shown: false, prices: {}, settled: true });
-        return;
-      }
-      ready = true;
-      setSelling(true);
-      await loadPrices();
-    })();
+    void ask();
     const off = onStoreTransaction((t) => { void handOver(t); });
-    return () => { live = false; off(); priceListeners.delete(retry); window.removeEventListener("online", retry); };
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      off();
+      priceListeners.delete(retry);
+      window.removeEventListener("online", retry);
+    };
   }, [allowed, products]);
   // The App Store's unfinished transactions go to the server whenever the
   // account that would receive them changes while the store is shown: on

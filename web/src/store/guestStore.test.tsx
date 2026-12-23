@@ -12,7 +12,7 @@ import type { CompanionKind } from "../companion/look";
 import CollectionPage from "../components/CollectionPage";
 import { guestName } from "../guestName";
 import { setLanguageChoice } from "../i18n";
-import { forgetDeliveries } from "./shop";
+import { forgetDeliveries, reloadShopPrices, RETRY_FIRST_MS } from "./shop";
 
 vi.mock("../ws", async (real) => ({ ...await real<typeof import("../ws")>(),
   conn: { onlineTransportId: null, reconnect: () => {}, send: () => true } }));
@@ -200,6 +200,55 @@ describe("in the app", () => {
     await settle();
     expect(tiles(".coll-more")).toEqual(priced(COMPANIONS_SOLD));
   });
+});
+
+/** The ways the App Store's region goes unread, and what asks for it again. */
+const unread = [["is refused", () => Promise.reject(new Error("store_error"))], ["names no country", async () => ({ countryCode: null })]] as const;
+const again = [["on its own", async () => { await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS); }],
+  ["when the network returns", async () => { window.dispatchEvent(new Event("online")); }], ["on a pull to refresh", async () => { reloadShopPrices(); }]] as const;
+
+describe("a region that cannot be read", () => {
+  beforeEach(() => { native(); vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  afterEach(() => { vi.useRealTimers(); });
+  /** Nothing offered, nothing called coming, and no Restore. */
+  const calm = () => {
+    expect(headings()).toEqual(["Yours"]);
+    expect(host.textContent).not.toMatch(SOON);
+    expect(host.textContent).not.toMatch(/\$|Buy|Sign in to buy|Restore/);
+    expect(plugin.products).not.toHaveBeenCalled();
+  };
+  const cases = unread.flatMap(([how, fail]) => again.flatMap(([when, retry]) => [["a guest", null], ["an account", linked]].map((w) => (
+    [w[0], how, when, { user: w[1], fail, retry }] as [string, string, string, { user: AuthUser | null; fail: () => Promise<never>; retry: () => Promise<void> }]))));
+
+  it.each(cases)("offers %s nothing when it %s, and is asked again %s", async (_who, _how, _when, { user, fail, retry }) => {
+    me = user;
+    plugin.storefront.mockImplementation(fail);
+    await draw();
+    calm();
+    await act(retry);
+    await settle();
+    calm();                                               // still unread: still calm, and still asking
+    plugin.storefront.mockResolvedValue({ countryCode: "USA" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4 * RETRY_FIRST_MS); });
+    await settle();
+    expect(tiles(".coll-more")).toEqual(priced(COMPANIONS_SOLD));
+    expect(host.querySelector(".coll-restore") !== null).toBe(user !== null);
+  });
+
+  it.each([["the China mainland sells nothing", "CHN", ["Yours", "Coming soon"]], ["the US sells", "USA", ["Yours", "More companions"]]])(
+    "read after a guest signed in: %s", async (_what, countryCode, shown) => {
+      plugin.storefront.mockRejectedValue(new Error("store_error"));
+      await draw();
+      me = linked;
+      await act(async () => { auth.signedIn(linked); });
+      await settle();
+      calm();
+      plugin.storefront.mockResolvedValue({ countryCode });
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      await settle();
+      expect(headings()).toEqual(shown);
+      expect(host.querySelector(".coll-restore") !== null).toBe(countryCode === "USA");
+    });
 });
 
 describe("on the website, which sells nothing", () => {

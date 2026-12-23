@@ -195,6 +195,16 @@ describe("both together", () => {
     expect(table()).toEqual(["hung", false, 0]);
   });
 
+  it("an engine that cannot animate still ends each act where it should", () => {
+    Reflect.deleteProperty(Element.prototype, "animate");
+    const board = draw();
+    for (const slot of ["E", "R"] as const) { expect(board.tap(slot)).toBe(true); wait(LONG); }
+    expect(table()).toEqual(["littered", true, 0]);
+    board.cue("deal");
+    wait(LONG);
+    expect(table()).toEqual(["hung", false, 0]);
+  });
+
   it("in Spring Festival a new deal takes the paper and leaves the lanterns lit", () => {
     vi.useFakeTimers({ now: new Date(2027, 1, 7) });
     const board = draw();

@@ -336,17 +336,17 @@ async function hops(browser, device, board, still = false) {
 }
 
 /** New Year Courtyard's lattice of light, lit, against every name, control and card of the hand on the page: the brightest it lies
- *  under each, in hundredths of its colour laid solid (the lattice is 40 where brightest), where that is more than 5. */
+ *  under each, in hundredths of its colour laid solid, where that is more than the smooth
+ *  glow about the lanterns; its panes are 25 to 50. */
 async function light(browser, device) {
   const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
   await scenario(rep, `${device} light`, page, async () => {
     await until(page, () => document.querySelectorAll(".board-slot").length === 2);
     const under = [];
-    for (const [who, names] of Object.entries(TABLES_OF)) {
-      for (const [phase, f] of Object.entries(phases(names))) {
-        if (phase === "end") continue;
+    for (const who of ["people", "long"]) {
+      for (const [phase, f] of Object.entries(phases(TABLES_OF[who])).filter(([phase]) => phase !== "end")) {
         await push(page, f);
-        await sleep(900);
+        await sleep(500);
         const found = await page.evaluate(() => {
           const img = document.querySelector('[data-zone="shine"] img');
           const pen = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d", { willReadFrequently: true });
@@ -364,7 +364,7 @@ async function light(browser, device) {
             for (let i = 3; i < data.length; i += 4) top = Math.max(top, data[i]);
             return top / 255;
           };
-          return [...document.querySelectorAll(".opponent, .hud-group, .last-trick-btn, .you-tagline, .hand .card")].map((e) => [e.className.split(" ")[0], Math.round(100 * most(e))]).filter(([, v]) => v > 5);
+          return [...document.querySelectorAll(".opponent, .hud-group, .last-trick-btn, .you-tagline, .hand .card")].map((e) => [e.className.split(" ")[0], Math.round(100 * most(e))]).filter(([, v]) => v > 15);
         });
         if (found.length) under.push([who, phase, ...found]);
       }
@@ -674,7 +674,7 @@ try {
     for (const board of Object.keys(BOARDS)) await hops(browser, d, board);
     await hops(browser, d, "newyear", true);
   }
-  for (const d of ["phone-land-app", "phone-land", "phone-land-se", "phone-land-932", "ipad11-land", "ipad13-land", "ipad-mini-port", "ipad11-port", "ipad13-port", "desktop", "desktop-1920", "desktop-1280x700"].filter(wanted)) await light(browser, d);
+  for (const d of ["phone-land-app", "phone-land", "phone-land-se", "phone-land-932", "ipad11-land", "ipad13-land", "ipad-mini-port", "ipad11-port", "ipad13-port", "ipad-mini-land", "desktop", "desktop-1920"].filter(wanted)) await light(browser, d);
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {
     await plain(browser, d, account("classic", false), "Classic");

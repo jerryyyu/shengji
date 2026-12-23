@@ -67,10 +67,10 @@ const PETAL_AT = EIGHT.map((n) => [Math.sin((Math.PI / 4) * n), -Math.cos((Math.
 /** A corner's gilding: how bright, then how much the lanterns add over it, and which way the picture is turned. */
 const GILT = [["tl", 0.5, 1, [1, 1]], ["tr", 0.5, 1, [-1, 1]], ["br", 0.28, 0.45, [-1, -1]], ["bl", 0.28, 0.45, [1, -1]]] as const;
 const gilding = GILT.map(([at, dim, , flip]) => ({ at, opacity: dim, src: cornerSrc, flip, box: [flip[0] > 0 ? 0 : -60, flip[1] > 0 ? 0 : -60, 60, 60] as const }));
+const LIT_GILT = GILT.map(([at]) => `gilt-${at}`);
 /** The lattice of light, in the zone's px. A phone's lies all across the table, with gaps where the names and Last trick
  *  stand there and dimmer about the plays; a larger table's keeps inside the zone, between the seats. */
 const SHINE: Box = [-163, -44, 844, 300];
-const LIT_GILT = GILT.map(([at]) => `gilt-${at}`);
 
 const isShade = (shape: string) => shape.includes(`fill="#45090f" fill-opacity=".55"`);
 const orange = ([x, y]: readonly number[], r: number, body: string) =>
@@ -203,8 +203,8 @@ type Place = readonly [x: number, y: number, turn: number];
 /** Where the paper of one string comes to rest, clear of the props and the corners, and of the next one's: so no two strings
  *  leave the same litter. The first two scraps fall from the first two bangs, the next two show either side of 春 between the
  *  top and bottom plays, and the rest are flung out by the wheel. */
-const LITTER: readonly Place[] = [[109.6,-56.1,-10], [117.4,-46.6,301], [-114.8,-3.4,-72], [115.9,8.6,-113], [152.2,-10.6,353], [-109.3,-67.2,-235], [104.2,-11.3,522], [-112,-37.9,-323], [105.5,-35.8,-447], [-184.6,-97.7,574], [104.9,-74.3,-584], [-181.8,-63.1,286], [111.4,-34.1,-527], [-115.4,-48,-493]];
-const NEXT_LITTER: readonly Place[] = [[157.3,-56.9,-92], [131,-50.1,-100], [-113.8,-5.2,-278], [129.8,-2.4,-43], [125.6,-36.6,-299], [-104.5,67.2,-318], [107.6,23.2,374], [-112.1,46.3,-388], [105.6,23.9,364], [-106.2,-63.9,567], [175.1,-49,366], [-110.7,69.6,-597], [104,33.5,-411], [-149.3,-97.8,-264]];
+const LITTER: readonly Place[] = [[109.6, -56.1, -10], [117.4, -46.6, 301], [-114.8, -3.4, -72], [115.9, 8.6, -113], [152.2, -10.6, 353], [-109.3, -67.2, -235], [104.2, -11.3, 522], [-112, -37.9, -323], [105.5, -35.8, -447], [-184.6, -97.7, 574], [104.9, -74.3, -584], [-181.8, -63.1, 286], [111.4, -34.1, -527], [-115.4, -48, -493]];
+const NEXT_LITTER: readonly Place[] = [[157.3, -56.9, -92], [131, -50.1, -100], [-113.8, -5.2, -278], [129.8, -2.4, -43], [125.6, -36.6, -299], [-104.5, 67.2, -318], [107.6, 23.2, 374], [-112.1, 46.3, -388], [105.6, 23.9, 364], [-106.2, -63.9, 567], [175.1, -49, 366], [-110.7, 69.6, -597], [104, 33.5, -411], [-149.3, -97.8, -264]];
 const NEAR = 2;
 const PAPERS = [scrap0, scrap1, scrap2, scrap3, scrap4, scrap5, scrap6, scrap7];
 const SIZES = [1.1, 0.66, 1.18, 0.78, 1, 0.72, 0.95, 0.84];

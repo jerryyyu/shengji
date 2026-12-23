@@ -1,10 +1,10 @@
-// The tech report at /report: a finished page written elsewhere, imported as
+// The tech report at /report, and in Chinese at /zh/report: a finished page written elsewhere, imported as
 // it is. Its source is one HTML fragment (a title, styles, the article and
 // its scripts); this file puts a real document around it: the head a browser,
 // a search engine and a link preview need, the site's own copies of its fonts
 // and a link home. Nothing in the fragment is edited here or by hand:
-// scripts/import_report.ts writes public/report/index.html, and page.test.ts
-// rebuilds the committed page from its own fragment.
+// scripts/import_report.ts writes public/report/ and public/zh/report/, and page.test.ts
+// rebuilds each committed page from its own fragment.
 
 // @ts-expect-error jsdom ships no types and the repo has none
 import { JSDOM } from "jsdom";
@@ -12,11 +12,33 @@ import { SITE_ORIGIN } from "../siteOrigin.ts";
 
 export class ReportError extends Error {}
 
-export const REPORT_URL = `${SITE_ORIGIN}/report`;
-const TITLE = "Sheng Ji AI Tech Report";
-const DESCRIPTION = "How we built a bot for Sheng Ji (升级, Tractor): a transformer, search over hidden cards and a self-play loop run by AI agents, with replays you can step through.";
-const IMAGE = `${SITE_ORIGIN}/og/report.jpg`;
-const IMAGE_ALT = "Sheng Ji AI, 升级: on a card table, the partner leads a pair of 8s and the bot answers with both little jokers.";
+export type ReportLang = "en" | "zh";
+export const REPORT_LANGS: readonly ReportLang[] = ["en", "zh"];
+
+interface Edition {
+  path: string; hreflang: string; locale: string; name: string; title: string; description: string; image: string; imageAlt: string;
+  /** The families the page draws in; the rest of its text is in system fonts. */
+  families: readonly string[]; preload: readonly string[];
+}
+export const EDITIONS: Record<ReportLang, Edition> = {
+  en: {
+    path: "/report", hreflang: "en", locale: "en_US", name: "English",
+    title: "Sheng Ji AI Tech Report",
+    description: "How we built a bot for Sheng Ji (升级, Tractor): a transformer, search over hidden cards and a self-play loop run by AI agents, with replays you can step through.",
+    image: "/og/report.jpg",
+    imageAlt: "Sheng Ji AI, 升级: on a card table, the partner leads a pair of 8s and the bot answers with both little jokers.",
+    families: ["Schibsted Grotesk", "Newsreader", "IBM Plex Mono"], preload: ["schibsted-grotesk.woff2", "newsreader.woff2"],
+  },
+  zh: {
+    path: "/zh/report", hreflang: "zh-Hans", locale: "zh_CN", name: "中文",
+    title: "升级 AI 技术报告",
+    description: "我们怎么做出一个打升级（拖拉机、双升）的机器人：一个 Transformer，对着看不见的牌做搜索，再由 AI 智能体推着自我对弈一圈圈转。真实牌局可以一步步回放。",
+    image: "/og/report-zh.jpg",
+    imageAlt: "升级 AI 技术报告：牌桌上，对家领出一对 8，机器人用两张小王毙掉。",
+    families: ["Schibsted Grotesk", "IBM Plex Mono"], preload: ["schibsted-grotesk.woff2"],
+  },
+};
+export const reportUrl = (lang: ReportLang) => `${SITE_ORIGIN}${EDITIONS[lang].path}`;
 const PUBLISHED = "2026-12-22";
 
 /** Each font file, its content's hash and its face. The hash is in the
@@ -30,8 +52,6 @@ const FACES: readonly { file: string; family: string; style?: "italic"; weight: 
   { file: "plex-mono-500.woff2", family: "IBM Plex Mono", weight: "500" },
 ];
 export const FONT_FILES: readonly string[] = FACES.map((f) => f.file);
-/** The faces the first screen draws. */
-const PRELOAD = new Set(["schibsted-grotesk.woff2", "newsreader.woff2"]);
 const LATIN = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD";
 
 const LEAD = /^<title>[^<]*<\/title>\s*(?:<meta name="claude:[^>]*>\s*)?/;
@@ -114,16 +134,17 @@ export function problems(content: string): string[] {
   ];
 }
 
-const STRUCTURED = JSON.stringify({
+const structured = (lang: ReportLang) => JSON.stringify({
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "@id": `${REPORT_URL}#article`,
-  headline: TITLE,
-  description: DESCRIPTION,
-  url: REPORT_URL,
-  mainEntityOfPage: REPORT_URL,
-  image: IMAGE,
-  inLanguage: "en",
+  "@id": `${reportUrl(lang)}#article`,
+  headline: EDITIONS[lang].title,
+  description: EDITIONS[lang].description,
+  url: reportUrl(lang),
+  mainEntityOfPage: reportUrl(lang),
+  image: SITE_ORIGIN + EDITIONS[lang].image,
+  inLanguage: EDITIONS[lang].hreflang,
+  ...(lang === "en" ? {} : { translationOfWork: { "@id": `${reportUrl("en")}#article` } }),
   datePublished: PUBLISHED,
   author: [{ "@type": "Person", name: "Jerry Yu" }, { "@type": "SoftwareApplication", name: "Claude" }, { "@type": "SoftwareApplication", name: "Codex" }],
   publisher: { "@type": "Organization", name: "Sheng Ji 升级", url: `${SITE_ORIGIN}/` },
@@ -137,12 +158,24 @@ const RESET_CSS = `[hidden]:not([hidden=until-found i]){display:none!important}
 img{max-width:100%}
 html{scroll-padding-top:env(safe-area-inset-top,0px);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}`;
 
-/** The link home: in the page's own type and colours, at its top left corner. */
-const HOME_CSS = `.site-home{position:absolute;top:max(6px,env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));display:inline-flex;align-items:center;gap:6px;min-height:44px;font:700 15px var(--display);color:var(--felt);text-decoration:none}
-.site-home:hover span{text-decoration:underline;text-underline-offset:3px}
-@media (max-width:720px){.site-home{position:relative;left:auto;top:auto;margin-top:4px}}`;
+/** The link home and the other language: in the page's own type and colours,
+ *  along its top left. */
+const BAR_CSS = `.site-bar{position:absolute;top:max(6px,env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));display:flex;align-items:center;gap:18px;font:700 15px var(--display)}
+.site-bar a,.site-bar span[aria-current]{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--felt);text-decoration:none}
+.site-bar a:hover span{text-decoration:underline;text-underline-offset:3px}
+.site-bar .langs{display:flex;gap:12px;font-weight:500;font-size:14px}
+.site-bar span[aria-current]{color:var(--muted)}
+@media (max-width:720px){.site-bar{position:relative;left:auto;top:auto;margin-top:4px;justify-content:space-between}}`;
 
-export function reportPage(content: string, fonts: readonly FontFile[]): string {
+function siteBar(lang: ReportLang): string {
+  const langs = REPORT_LANGS.map((l) => (l === lang
+    ? `<span aria-current="page">${EDITIONS[l].name}</span>`
+    : `<a href="${EDITIONS[l].path}" hreflang="${EDITIONS[l].hreflang}" lang="${EDITIONS[l].hreflang}"><span>${EDITIONS[l].name}</span></a>`));
+  return `<nav class="site-bar"><a href="/"><b lang="zh-Hans">升级</b> <span>Sheng Ji</span></a><span class="langs">${langs.join("")}</span></nav>`;
+}
+
+export function reportPage(lang: ReportLang, content: string, fonts: readonly FontFile[]): string {
+  const edition = EDITIONS[lang], url = reportUrl(lang), image = SITE_ORIGIN + edition.image;
   const bad = problems(content);
   if (bad.length) throw new ReportError(bad.join("; "));
   const src = (file: string) => {
@@ -152,46 +185,48 @@ export function reportPage(content: string, fonts: readonly FontFile[]): string 
   };
   const [light, dark] = [...content.matchAll(/--paper:(#[0-9a-f]{6})/g)].map((m) => m[1]);
   if (!light || !dark) throw new ReportError("it names no light and dark --paper");
-  const faces = FACES.map((f) => `@font-face{font-family:"${f.family}";font-style:${f.style ?? "normal"};font-weight:${f.weight};font-display:swap;src:url(${src(f.file)}) format("woff2");unicode-range:${LATIN}}`);
+  const faces = FACES.filter((f) => edition.families.includes(f.family)).map((f) => `@font-face{font-family:"${f.family}";font-style:${f.style ?? "normal"};font-weight:${f.weight};font-display:swap;src:url(${src(f.file)}) format("woff2");unicode-range:${LATIN}}`);
   return `<!doctype html>
-<html lang="en">
+<html lang="${edition.hreflang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="${light}" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="${dark}" media="(prefers-color-scheme: dark)">
-<title>${TITLE}</title>
-<meta name="description" content="${DESCRIPTION}">
+<title>${edition.title}</title>
+<meta name="description" content="${edition.description}">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="canonical" href="${REPORT_URL}" />
+<link rel="canonical" href="${url}" />
+${[...REPORT_LANGS.map((l) => [EDITIONS[l].hreflang, l] as const), ["x-default", "en"] as const].map(([code, l]) => `<link rel="alternate" hreflang="${code}" href="${reportUrl(l)}" />`).join("\n")}
 <meta property="og:type" content="article">
+<meta property="og:locale" content="${edition.locale}">
 <meta property="og:site_name" content="Sheng Ji 升级">
-<meta property="og:url" content="${REPORT_URL}">
-<meta property="og:title" content="${TITLE}">
-<meta property="og:description" content="${DESCRIPTION}">
-<meta property="og:image" content="${IMAGE}">
+<meta property="og:url" content="${url}">
+<meta property="og:title" content="${edition.title}">
+<meta property="og:description" content="${edition.description}">
+<meta property="og:image" content="${image}">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${IMAGE_ALT}">
+<meta property="og:image:alt" content="${edition.imageAlt}">
 <meta property="article:published_time" content="${PUBLISHED}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="${TITLE}">
-<meta name="twitter:description" content="${DESCRIPTION}">
-<meta name="twitter:image" content="${IMAGE}">
-<meta name="twitter:image:alt" content="${IMAGE_ALT}">
+<meta name="twitter:title" content="${edition.title}">
+<meta name="twitter:description" content="${edition.description}">
+<meta name="twitter:image" content="${image}">
+<meta name="twitter:image:alt" content="${edition.imageAlt}">
 <script type="application/ld+json">
-${STRUCTURED}
+${structured(lang)}
 </script>
-${FONT_FILES.filter((f) => PRELOAD.has(f)).map((f) => `<link rel="preload" as="font" type="font/woff2" href="${src(f)}" crossorigin>`).join("\n")}
+${edition.preload.map((f) => `<link rel="preload" as="font" type="font/woff2" href="${src(f)}" crossorigin>`).join("\n")}
 <style>${faces.join("\n")}
 ${RESET_CSS}
-${HOME_CSS}</style>
+${BAR_CSS}</style>
 </head>
 <body>
-<a class="site-home" href="/"><b lang="zh-Hans">升级</b> <span>Sheng Ji</span></a>
+${siteBar(lang)}
 ${OPEN}${content}${CLOSE}
 </body>
 </html>

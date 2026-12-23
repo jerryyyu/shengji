@@ -73,6 +73,8 @@ type Lit = readonly (readonly [to: Spark["to"], at: number])[];
 const ON: Lit = [["fixture-tea", 900], ["fixture-lantern", 1080], ["fixture-cakes", 1460], ["E", 1500], ["fixture-far", 1640]];
 const OFF_AGAIN: Lit = [["fixture-lantern", 820], ["fixture-tea", 940], ["E", 1100], ["fixture-far", 1380], ["fixture-cakes", 1500]];
 const reached = (all: Lit, how: "glow" | "dim"): Spark[] => all.map(([to, at]) => ({ to, how, at }));
+/** A round won: it rises, and a gust follows, so one frame does not start it all; the light stays as it is. */
+const won = (to: string): Step => ({ act: "rise", to, sparks: [{ to: "E", at: 250 }, { to: "fixture-far", at: 630 }, { to: "fixture-lantern", at: 1150 }] });
 const rabbit: Widget = {
   slot: "R", names: { en: "Rabbit", zh: "玉兔", hant: "玉兔" }, plays: ["centre"], hero: "lit", heroCentre: true,
   parts: [
@@ -88,8 +90,8 @@ const rabbit: Widget = {
   ],
   start: "cloudy",
   states: {
-    cloudy: { pose: pose(false), on: { tap: { act: "clear", to: "lit", sparks: reached(ON, "glow") }, won: { act: "rise", to: "cloudy" } } },
-    lit: { pose: pose(true), on: { tap: { act: "cover", to: "cloudy", sparks: reached(OFF_AGAIN, "dim") }, won: { act: "rise", to: "lit" } } },
+    cloudy: { pose: pose(false), on: { tap: { act: "clear", to: "lit", sparks: reached(ON, "glow") }, won: won("cloudy") } },
+    lit: { pose: pose(true), on: { tap: { act: "cover", to: "cloudy", sparks: reached(OFF_AGAIN, "dim") }, won: won("lit") } },
   },
   acts: {
     clear: { ms: 2760, rows: {
@@ -110,7 +112,7 @@ const rabbit: Widget = {
 // the branch
 
 /** The branch's drawing hangs from (44, 0) of its own px, this far left of its slot. */
-const IN = -8;
+const IN = -14;
 const SWINGS = [[0, 0], [153, -10], [442, 6.5], [782, -3.6], [1122, 1.8], [1428, -0.6], [1700, 0]] as const;
 const swing: readonly Row[] = SWINGS.map(([ms, deg]): Row => [ms, turn(deg)]);
 const FLORETS = 26;
@@ -142,15 +144,15 @@ const gusting = (bloom: Pose[string]): Act => ({ ms: GUST_MS, ease: "linear",
   still: { ms: 1200, pose: { ...Object.fromEntries(DRIFTS.map(({ part, held }) => [part.id, held])), bloom } } });
 const osmanthus: Widget = {
   slot: "E", names: { en: "Osmanthus", zh: "桂花", hant: "桂花" },
-  spot: { side: "centre", x: 177, inFrom: 100, y: 45, draw: [56, 90], hit: [56, 90], spark: [50, 78], solid: true },
+  spot: { side: "centre", x: 177, inFrom: 100, y: 45, draw: [44, 90], hit: [56, 90], spark: [44, 78], solid: true },
   parts: [
     { id: "swing", box: [IN, 0, 72, 96], origin: [IN + 44, 0], src: branch.src, parts: [{ id: "bloom", box: [IN, 0, 72, 96], src: branchLit.src }] },
     ...DRIFTS.map(({ part }) => part),
   ],
   start: "dark",
   states: {
-    dark: { pose: { ...still, bloom: DARK }, on: { tap: gust("dark"), won: gust("dark"), trick20: { act: "stir", to: "dark" }, glow: { act: "light", to: "lit" } } },
-    lit: { pose: { ...still, bloom: LIT }, on: { tap: gust("lit"), won: gust("lit"), trick20: { act: "stir", to: "lit" }, dim: { act: "dark", to: "dark" } } },
+    dark: { pose: { ...still, bloom: DARK }, on: { tap: gust("dark"), sparked: { act: "gust", to: "dark" }, trick20: { act: "stir", to: "dark" }, glow: { act: "light", to: "lit" } } },
+    lit: { pose: { ...still, bloom: LIT }, on: { tap: gust("lit"), sparked: { act: "gustLit", to: "lit" }, trick20: { act: "stir", to: "lit" }, dim: { act: "dark", to: "dark" } } },
   },
   acts: { gust: gusting(DARK), gustLit: gusting(LIT), stir: { ms: 1700, ease: "ease-out", rows: { swing } }, light: light("bloom"), dark: dark("bloom") },
   cooldown: 200,

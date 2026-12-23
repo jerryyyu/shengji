@@ -9,7 +9,8 @@ import { guestName } from "../guestName";
 import { SkeletonRows } from "./GamesList";
 import { useScreen } from "../telemetry";
 import { useT } from "../i18n";
-import { Portrait } from "../companion/Companion";
+import { ownRing, ringOf } from "../boards/own";
+import { SeatPortrait } from "../boards/SeatPortrait";
 import { useCollection } from "../companion/feature";
 
 /** A rating as read aloud: 1,042, with the thousands separator. */
@@ -27,16 +28,18 @@ export function DayStreak({ n }: { n: number | undefined }) {
   return n !== undefined && n >= STREAK_MIN ? <span className="streak-chip">🔥{n}</span> : null;
 }
 
-/** One player. The top three's ranks sit on gold, silver and bronze discs. */
+/** One player. The top three's ranks sit on gold, silver and bronze discs.
+ *  Your own ring is the board you have in use now; anyone else's, the server's word. */
 export function Row({ row }: { row: LeaderRow }) {
   const t = useT();
   const top = row.rank !== null && row.rank <= 3;
   const companions = useCollection();
+  const mine = ownRing(useAuth());
   return (
     <li className={`lb-row${row.you ? " me" : ""}`}>
       <span className={`lb-rank${top ? ` top medal-${row.rank}` : ""}`}>{row.rank ?? "—"}</span>
       {companions
-        ? <span className="avatar avatar-sm avatar-portrait" aria-hidden="true"><Portrait look={row.look} size={28} /></span>
+        ? <SeatPortrait className="avatar avatar-sm avatar-portrait" look={row.look} ring={row.you ? mine : ringOf(row.ring)} size={28} still />
         : <span className="avatar avatar-sm" aria-hidden="true">{row.name.slice(0, 1).toUpperCase()}</span>}
       <span className="lb-name">
         <span className="lb-name-text" title={row.name}>{row.name}</span>

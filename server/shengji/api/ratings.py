@@ -92,7 +92,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from . import accounts
+from . import accounts, rings
 
 log = logging.getLogger(__name__)
 
@@ -390,7 +390,7 @@ def set_visible(store: accounts.Store, user_id: int, visible: bool) -> bool:
 def _player_rows(conn, since: int) -> list[dict]:
     rows = conn.execute(
         """SELECT u.id, u.name, u.display_name, u.rating, u.rated_rounds, u.online_rounds,
-                  u.leaderboard_visible, u.look_companion, u.look_colour,
+                  u.leaderboard_visible, u.look_companion, u.look_colour, u.board,
                   COALESCE(SUM(CASE WHEN e.created_at >= ? THEN e.delta END), 0) AS week_delta,
                   COUNT(CASE WHEN e.created_at >= ? THEN 1 END) AS week_rounds,
                   COUNT(CASE WHEN e.created_at < ? THEN 1 END) AS earlier_rounds,
@@ -527,26 +527,26 @@ def leaderboard(store: accounts.Store, period: str, viewer: int | None,
     rated round in the last seven days ("week", kept for older clients), plus
     the viewer's own row wherever it ranks. A week row carries
     ``week_rank_move`` (``_week_rank_moves``); an all-time row's is None, as
-    no client draws it. Every row carries ``streak`` (``day_streak``), read
-    only for the rows returned, and ``active_this_week``."""
+    no client draws it. Every row carries ``streak`` (``day_streak``), read only
+    for the rows returned, ``active_this_week`` and any ring (``rings.worn``)."""
     t = int(now if now is not None else time.time())
     with closing(store._open()) as conn:
         players = _player_rows(conn, t - WEEK_SECONDS)
         players, moves = _period_rows(players, period)
         shown = _shown(players)
         mine = next((r for r in players if r["id"] == viewer), None) if viewer is not None else None
-        streaks = _streaks(conn, [r["id"] for r in [*shown, *([mine] if mine else [])]],
-                           accounts.et_day(t))
+        returned = [*shown, *([mine] if mine else [])]
+        streaks = _streaks(conn, [r["id"] for r in returned], accounts.et_day(t))
+    worn = rings.worn(store, returned, viewer)
     # a sold companion shows only while its account still owns it
-    sold = [r["id"] for r in [*shown, *([mine] if mine else [])] if accounts.sold_look(r)]
+    sold = [r["id"] for r in returned if accounts.sold_look(r)]
     owned = store.owned_by(sold) if sold else {}
-    top = [_public_row(r, i + 1, r["id"] == viewer, moves, owned, streaks)
+    top = [_public_row(r, i + 1, r["id"] == viewer, moves, owned, streaks) | worn.get(r["id"], {})
            for i, r in enumerate(shown)]
     me = None
-    if viewer is not None:
-        if mine is not None:
-            me = _public_row(mine, _rank_of(players, viewer), True, moves, owned, streaks)
-            me["visible"] = bool(mine["leaderboard_visible"])
+    if mine is not None:
+        me = _public_row(mine, _rank_of(players, mine["id"]), True, moves, owned, streaks) | worn.get(mine["id"], {})
+        me["visible"] = bool(mine["leaderboard_visible"])
     # ``anchor`` is the served bot, which plays every partner seat; the
     # relaxed levels' anchors are listed by level
     return {"period": period, "players": top, "me": me,

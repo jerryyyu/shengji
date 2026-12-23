@@ -7296,7 +7296,7 @@ dialog.leave-sheet-backdrop {
 }
 
 /* A portrait in an avatar's place: the disc is the portrait's own, so the
-   slot drops its fill and initial styles. No ring: the ring is the move clock. */
+   slot drops its fill and initial styles; its player's board may ring it (rings.css). */
 .avatar.avatar-portrait { background: none; box-shadow: none; overflow: hidden; }
 .avatar.avatar-portrait > .portrait { width: 100%; height: 100%; }
 .tabbar-item.on .avatar.avatar-portrait { box-shadow: 0 0 0 1.5px var(--gold); }

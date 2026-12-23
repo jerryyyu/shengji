@@ -197,7 +197,7 @@ export interface Widget {
   names: Names;
   /** Its state in the picture on its board's tile, where that is not its first. */
   hero?: string;
-  /** What it does to the middle of the table is in that picture too, in the same state. */
+  /** The middle of the table is in that picture as this state leaves it: whatever else has a state of its name is in it. */
   heroMiddle?: true;
   /** What else it sets going: a tap on the centre art plays it. */
   plays?: readonly ["centre"];

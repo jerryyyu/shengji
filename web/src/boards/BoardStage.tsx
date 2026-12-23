@@ -71,9 +71,13 @@ function heroOf(art: Art): Art | null {
   return { still: [], widgets: [{ ...drawn, parts: hero.parts.filter((p) => p.at === undefined), start: hero.hero ?? hero.start,
     spot: { side: "left", x: w / 2, y: h / 2, draw, hit: draw, spark, solid: false } }] };
 }
-/** `art` as the middle of its tile shows it: with what its hero does there. */
-const tiled = (art: Art): Art => (art.widgets.some((w) => w.heroMiddle)
-  ? { ...art, widgets: art.widgets.map((w) => (w.heroMiddle && w.hero ? { ...w, start: w.hero } : w)) } : art);
+/** `art` as the middle of its tile shows it: all that has the hero's state in it, where the hero's reaches there. */
+function tiled(art: Art): Art {
+  const state = art.widgets.find((w) => w.heroMiddle)?.hero;
+  if (state === undefined) return art;
+  const as = <T extends Pick<Widget, "start" | "states">>(w: T): T => (state in w.states ? { ...w, start: state } : w);
+  return { ...art, widgets: art.widgets.map(as), fixtures: (art.fixtures ?? []).map(as) };
+}
 const nowhere = (): Box => [0, 0, 0, 0];
 
 /** A tile's strip of `board`: the middle of the table and its corner widget, still. */

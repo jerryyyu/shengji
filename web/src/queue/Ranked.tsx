@@ -1,19 +1,18 @@
 import { useState } from "react";
-import { deviceAccountPending, useAuth } from "../auth";
-import { guestName } from "../guestName";
+import { useAuth } from "../auth";
 import LeaveSheet from "../components/LeaveSheet";
 import type { RoomMsg } from "../protocol";
 import type { QueueMode } from "./messages";
 import TablePanel, { TableAnnouncer } from "./TablePanel";
 import { useKindGuard } from "./useKindGuard";
-import { panelKind, presenceParts, shortName } from "./tableText";
+import PresenceLine from "./PresenceLine";
+import { panelKind, shortName } from "./tableText";
 import "./playLines.css";
 import { clock, queue, useNow, useQueue } from "./store";
-import { tx, useT } from "../i18n";
+import { useT } from "../i18n";
 import { telemetry } from "../telemetry";
 import { startPressed } from "../tapHaptic";
 import { rounds } from "../roundTelemetry";
-import { watch } from "../watch/store";
 import type { MessageKey } from "../i18n";
 
 /** The ranked mark: a trophy. */
@@ -23,62 +22,6 @@ export function TrophyIcon() {
       <path d="M8 4h8v5a4 4 0 0 1-8 0z" />
       <path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 20h6" />
     </svg>
-  );
-}
-
-/** The line under a guest's Play: they queue like everyone, unrated, and
- *  Sign in opens the identity sheet. Without sign-in on this server the line
- *  says only that they play as a guest. */
-function GuestLine({ online }: { online: boolean }) {
-  const account = useAuth();
-  const t = useT();
-  const clientId = account.status === "out" ? account.clientId : null;
-  return (
-    <p className="play-guest-line">
-      {clientId ? tx("home.guestLineSignIn", {
-        signIn: (
-          <button type="button" className="play-guest-signin" disabled={!online}
-                  onClick={() => guestName.open("play_line")}>{t("home.signIn")}</button>
-        ),
-      }) : t("home.guestLine")}
-    </p>
-  );
-}
-
-/** The counts under Play and Duo: who is about, never a button. When both
- *  modes have tables, the selected mode's count is lit. Until the socket
- *  opens it is Play's connection status: "Connecting…", then, with `offline`
- *  (the offline controls), a grey "Offline". */
-export function PresenceLine({ q, online, offline = false }: {
-  q: ReturnType<typeof useQueue> | null; online: boolean; offline?: boolean;
-}) {
-  const t = useT();
-  if (offline || !online || !q) {
-    return (
-      <p className={`play-presence ${offline ? "offline" : "connecting"}`} role="status">
-        <span className="play-presence-dot" aria-hidden="true" />
-        <span>{offline ? t("home.offline") : t("home.connecting")}</span>
-      </p>
-    );
-  }
-  return (
-    <p className="play-presence">
-      <span className="play-presence-dot" aria-hidden="true" />
-      <span>
-        {presenceParts(q.presence, q.playMode).map((part, i) => (
-          part.watch ? (
-            // the way in to watching: one tap lands at a table the server picks
-            <span key={i}>
-              {/^\s*·\s*/.exec(part.text)?.[0] ?? ""}
-              <button type="button" className="play-presence-watch"
-                      onClick={() => watch.open(q.playMode)}>
-                {part.text.replace(/^\s*·\s*/, "")}<span className="play-presence-chev" aria-hidden="true">›</span>
-              </button>
-            </span>
-          ) : part.hl ? <b key={i} className="play-presence-hl">{part.text}</b> : <span key={i}>{part.text}</span>
-        ))}
-      </span>
-    </p>
   );
 }
 
@@ -205,9 +148,8 @@ function DuoBlock({ partner, online, rejoin, play, cooling, busy }: {
  *  when one is formed and you lead it) and Duo, which opens your own table
  *  with the partner seat held; its code is the Duo's invite.
  *  At the queue's table its panel takes the buttons' place on every screen;
- *  in a room whose game is starting, the buttons hold still. A guest sees a
- *  line under the buttons that offers sign-in. While sign-in is still
- *  loading nothing shows. With no connection for a while the Play tab shows
+ *  in a room whose game is starting, the buttons hold still. While sign-in is
+ *  still loading nothing shows. With no connection for a while the Play tab shows
  *  its offline controls in this block's place. */
 export function RankedSection({ online, room = null }: {
   /** The socket is open; without it every queue control is disabled. */
@@ -245,7 +187,6 @@ export function RankedSection({ online, room = null }: {
   // while sign-in loads only the connection status shows, once the socket is down
   if (account.status === "loading") return online ? null : <PresenceLine q={q} online={false} />;
   if (account.status === "error") return null;
-  const guest = account.status !== "in";
   if (kind !== "play") {
     return (
       <>
@@ -281,10 +222,9 @@ export function RankedSection({ online, room = null }: {
   return (
     <>
       {announcer}
-      <section className={`play-section${guest ? " play-guest" : ""}`} aria-label={t("home.playSectionAria")}>
+      <section className="play-section" aria-label={t("home.playSectionAria")}>
         {modes}
         {body}
-        {guest && !deviceAccountPending(account) ? <GuestLine online={online} /> : null}
       </section>
     </>
   );

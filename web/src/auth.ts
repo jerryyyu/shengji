@@ -408,13 +408,6 @@ export function isUnlinkedDevice(user: AuthUser | null | undefined): boolean {
   return !!user && user.linked === false && deviceAccountsApply();
 }
 
-/** The app before its first online Play, with device accounts on: the
- *  player is not yet an account, but is about to be one, so neither the
- *  guest line nor a rating shows. */
-export function deviceAccountPending(state: AuthState): boolean {
-  return state.deviceAccounts === true && (state.status === "out" || state.status === "off");
-}
-
 export const CLIENT_HEADER = "X-Shengji-Client";
 export const IOS_APP_CLIENT = "ios-app";
 

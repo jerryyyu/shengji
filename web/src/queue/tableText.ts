@@ -1,9 +1,8 @@
 // What the table panel says, as plain functions of the queue's state.
 import { displayName, isZh, t } from "../i18n";
 import { clock, namesAt, sharedTable, yourReady } from "./store";
-import type { OfferView, Presence, QueueView, TableFrame } from "./store";
-import type { FirstJoinerMsg, QueueMode } from "./messages";
-import { canWatch } from "../watch/store";
+import type { OfferView, QueueView, TableFrame } from "./store";
+import type { FirstJoinerMsg } from "./messages";
 
 /** A seat taken this recently reads "Just joined". */
 export const JUST_JOINED_MS = 5000;
@@ -184,40 +183,6 @@ export function announcement(q: QueueView): string {
 /** "Name. Words." in the app's language. */
 function sentence(name: string, words: string): string {
   return isZh() ? `${name}。${words}。` : `${name}. ${words}.`;
-}
-
-/** One piece of the presence line; `hl` marks the selected mode's count. */
-/** `watch`: the part that opens the watch screen ("5 playing", or the
- *  nobody line when a rerun can play). */
-export interface PresencePart { text: string; hl?: boolean; watch?: boolean }
-
-/** The Play tab's line under Play and Duo, first match wins: people
- *  waiting, else open tables (split by mode only when both modes have one)
- *  and people playing. It is global, so it promises no seat; with no counts
- *  from the server, nobody is about. */
-export function presenceParts(p: Presence | null, mode: QueueMode = "ranked"): PresencePart[] {
-  if (p && p.waiting >= 1) return [{ text: t("queue.presence.waiting", { n: p.waiting }) }];
-  const watchable = canWatch(p);
-  const liveWatch = watchable && (p?.watch ?? 0) > 0;
-  const replay: PresencePart[] = watchable && !liveWatch ? [{ text: " · " + t("watch.rerunLink"), watch: true }] : [];
-  if (p && p.tables >= 1) {
-    const ranked = p.ranked ?? 0;
-    const casual = p.casual ?? 0;
-    const playing = { text: t("queue.presence.playing", { n: p.playing }), watch: liveWatch };
-    if (ranked >= 1 && casual >= 1) {
-      return [{ text: t("queue.presence.tablesSplit", { n: p.tables }) },
-              { text: t("queue.presence.ranked", { n: ranked }), hl: mode === "ranked" },
-              { text: t("queue.presence.comma") },
-              { text: t("queue.presence.casual", { n: casual }), hl: mode === "casual" }, playing, ...replay];
-    }
-    const key = ranked >= 1 ? "queue.presence.tablesRanked" : casual >= 1 ? "queue.presence.tablesCasual"
-      : "queue.presence.tables";
-    return [{ text: t(key, { n: p.tables }) }, playing, ...replay];
-  }
-  // tables in play with no seat for a newcomer (four people) count for no
-  // "playing" above, yet can be watched: the line leads there by itself
-  if (liveWatch) return [{ text: t("watch.liveLink"), watch: true }];
-  return [{ text: t("queue.presence.nobody") }, ...replay];
 }
 
 /** The one toast a game started alone gets when its first newcomer sits. */

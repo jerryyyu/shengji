@@ -24,7 +24,7 @@ vi.mock("./ws", () => ({
 }));
 
 import {
-  AccountExists, auth, deviceAccountPending, deviceAccountsApply, deviceSecretOutstanding, identityTurn, keepDeviceSecret,
+  AccountExists, auth, deviceAccountsApply, deviceSecretOutstanding, identityTurn, keepDeviceSecret,
   reauthFromKeychain, isUnlinkedDevice, loginWithApple, loginWithGoogle, NAME_MESSAGES,
   NameRejected, updateDisplayName,
 } from "./auth";
@@ -731,12 +731,12 @@ describe("launch", () => {
     routes.set("GET /api/me", { status: 401, body: {} });
     await auth.init();
     expect(auth.state).toEqual({ status: "out", clientId: "cid", user: null, deviceAccounts: true });
-    expect(deviceAccountPending(auth.state)).toBe(true);
+    expect(auth.state.deviceAccounts).toBe(true);
     auth.reset();
     routes.set("GET /api/auth/config", { status: 200, body: { google_client_id: "cid", device_accounts: false } });
     await auth.init();
     expect(auth.state).toEqual({ status: "out", clientId: "cid", user: null });
-    expect(deviceAccountPending(auth.state)).toBe(false);
+    expect(auth.state.deviceAccounts).toBe(undefined);
   });
 
   it("an iOS build without the Keychain plugin is not pending, the switch on or not", async () => {
@@ -744,7 +744,7 @@ describe("launch", () => {
     routes.set("GET /api/auth/config", { status: 200, body: { google_client_id: "cid", device_accounts: true } });
     routes.set("GET /api/me", { status: 401, body: {} });
     await auth.init();
-    expect(deviceAccountPending(auth.state)).toBe(false);
+    expect(auth.state.deviceAccounts).toBe(undefined);
   });
 
   it("on the website the switch changes nothing", async () => {

@@ -293,6 +293,9 @@ export interface PresenceMsg {
   /** With the server's watch feed on: tables that can be watched, and
    *  whether a finished ranked round can be replayed. */
   watch?: number; rerun?: boolean;
+  /** The connected people at the tables `watch` counts, full tables included,
+   *  by mode (`playing` counts only tables with a seat to take). */
+  playing_ranked?: number; playing_casual?: number;
 }
 
 /** A line of your table's chat; you get your own lines too. `id` counts up

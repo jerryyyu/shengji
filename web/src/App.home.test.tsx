@@ -240,9 +240,9 @@ describe("the bars", () => {
       act(() => guestName.close());
       expect(document.querySelector(".identity-sheet")).toBeNull();
     };
-    // Play: the chip, and the guest line's Sign in
+    // Play: the chip, and the foot's Sign in
     await opened(() => host.querySelector<HTMLButtonElement>(".lobby-panel .guest-pill")!.click());
-    await opened(() => host.querySelector<HTMLButtonElement>(".play-guest-signin")!.click());
+    await opened(() => host.querySelector<HTMLButtonElement>(".play-signin")!.click());
     // Leaderboard: the one row
     await act(async () => { openTab("leaderboard"); await new Promise((r) => setTimeout(r, 0)); });
     await opened(() => host.querySelector<HTMLButtonElement>(".lb-signin")!.click());
@@ -329,16 +329,16 @@ describe("one name control", () => {
     });
   }
 
-  it("the Play chip says Guest with a pencil; the top bar's says Guest", async () => {
+  it("on Ranked the Play chip says Guest · unranked with a pencil; the top bar's says the same", async () => {
     signedIn = false;
     await renderApp();
-    expect(host.querySelector(".guest-pill .account-pill-rating")?.textContent).toBe("Guest");
+    expect(host.querySelector(".guest-pill .account-pill-rating")?.textContent).toBe("Guest · unranked");
     expect(host.querySelector(".guest-pill .guest-pill-edit")).not.toBeNull();
     act(() => root.unmount());
     host.remove();
     viewport(true);
     await renderApp();
-    expect(host.querySelector(".topbar .guest-pill .account-pill-rating")?.textContent).toBe("Guest");
+    expect(host.querySelector(".topbar .guest-pill .account-pill-rating")?.textContent).toBe("Guest · unranked");
   });
 
   it("signed in, the account name is unchanged everywhere and the chip opens Me, not a sheet", async () => {

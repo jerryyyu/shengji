@@ -5701,7 +5701,6 @@ body.keyboard-open .tabbar { display: none; }
    the Ranked and Unranked blocks, the code box and How to play, in one column.
    It sits straight on the page at every width, with no card around it; from
    700px it is 420px wide and centred under the top bar. */
-.play-tab > .lobby-panel { gap: 16px; }
 .home .play-tab > .lobby-panel {
   background: none;
   border: 0;
@@ -5798,26 +5797,6 @@ body.keyboard-open .tabbar { display: none; }
 .play-tab .btn.play-duo.play-pair-leave { width: auto; padding: 0 16px; }
 .play-pair-label { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--fs-17); font-weight: 600; color: var(--text); }
-/* A guest's line under Play: unrated, and the way to sign in. */
-.play-guest-line {
-  margin: 0;
-  text-align: center;
-  color: var(--text-dim);
-  font-size: var(--fs-14, 14px);
-}
-.play-guest-signin {
-  appearance: none;
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--gold);
-  font: inherit;
-  cursor: pointer;
-}
-/* tapped as 44px tall */
-.play-guest-signin::after { content: ""; position: absolute; inset: -14px -6px; }
-.play-guest-signin:disabled { color: inherit; cursor: default; }
 /* Unavailable controls keep their place and shape, greyed rather than faded. */
 .play-tab .btn:disabled {
   opacity: 1;
@@ -5836,28 +5815,6 @@ body.keyboard-open .tabbar { display: none; }
 }
 .play-tab .room-input:focus { border-color: var(--team0); }
 .play-tab .room-input:disabled { background: var(--page); color: var(--off-text); }
-/* Text links: How to play, Play offline in the app, and Guides on the website. The 44px box is the tap area;
-   the row's negative margin keeps the page's height. */
-.play-tab .howto-entry {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 2px;
-  margin: -12px 0;
-  font-size: var(--fs-15);
-}
-.play-tab .howto-link {
-  min-height: 44px;
-  padding: 0 12px;
-  color: var(--gold);
-  font-weight: 600;
-  text-decoration: none;
-}
-.play-tab .howto-link::after { content: none; }
-.play-tab .howto-sep { margin: 0; color: var(--text-faint); }
-/* the website's Guides link: a link, centred in the same 44px box */
-.play-tab a.howto-link { display: inline-flex; align-items: center; }
-
 /* A phone's Play tab fits its first view at rest: everything from the title
    to How to play sits between the status bar and the tab bar. The panel is
    the screen's height, and the preview takes what is left, 120 to 200px,
@@ -5899,7 +5856,6 @@ body.keyboard-open .tabbar { display: none; }
 @media (max-height: 740px) {
   .home-narrow .play-tab .game-title { font-size: 38px; }
   .home-narrow .play-tab .game-title-en { font-size: 13px; }
-  .home-narrow .play-tab:not(.play-table-up) > .lobby-panel { gap: 12px; }
 }
 /* A phone at a table: the panel is the page, from the name chip down, and
    it fits above the tab bar. Its rows are compact (40px to the eye, 44px to

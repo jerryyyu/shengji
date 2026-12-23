@@ -25,8 +25,8 @@ vi.mock("../auth", async (importOriginal) => {
 import { AccountExists } from "../auth";
 import MePage from "./MePage";
 import AccountChip from "./AccountChip";
-import GuestChip, { IdentitySheet } from "./GuestChip";
-import { RankedSection } from "../queue/Ranked";
+import { IdentitySheet } from "./GuestChip";
+import Lobby from "./Lobby";
 import { forgetHomeSession } from "../home/session";
 import { guestName } from "../guestName";
 import { setLanguageChoice } from "../i18n";
@@ -353,31 +353,41 @@ describe("a guest's Sign in to buy", () => {
 });
 
 describe("before the first Play", () => {
-  const pending = (on: boolean): AuthState => ({ status: "out", clientId: "cid", user: null, ...(on ? { deviceAccounts: true as const } : {}) });
+  const out = (on: boolean): AuthState => ({ status: "out", clientId: "cid", user: null, ...(on ? { deviceAccounts: true as const } : {}) });
 
-  it("with device accounts on: the chip is the name alone, and Play has no guest line", async () => {
+  it.each([["with device accounts on", true], ["with them off", false]])("%s, the app shows the name alone: no Guest, no unranked, no Sign in", async (_, on) => {
     iosShell();
-    authState.current = pending(true);
+    authState.current = out(on);
     guestName.getSnapshot();
     guestName.setName("Gentle Tractor");
-    await render(<><GuestChip /><RankedSection online /></>);
+    await render(<Lobby status="open" />);
     const chip = host.querySelector(".guest-pill")!;
     expect(chip.querySelector(".account-pill-name")?.textContent).toBe("Gentle Tractor");
     expect(chip.querySelector(".account-pill-rating")).toBeNull();
     expect(chip.getAttribute("aria-label")).toBe("Gentle Tractor, edit name");
-    expect(host.querySelector(".play-guest-line")).toBeNull();
+    expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Play offline");
+    expect(host.textContent).not.toMatch(/guest|ranked to|unranked|sign in/i);
     expect(host.querySelector(".q-find")).not.toBeNull();
   });
 
-  it("with them off: today's guest chip and guest line, exactly", async () => {
+  it("the app's own account and a signed-in one have the same foot, with no Sign in", async () => {
     iosShell();
-    authState.current = pending(false);
-    guestName.getSnapshot();
-    guestName.setName("Gentle Tractor");
-    await render(<><GuestChip /><RankedSection online /></>);
-    expect(host.querySelector(".guest-pill .account-pill-rating")?.textContent).toBe("Guest");
-    expect(host.querySelector(".guest-pill")?.getAttribute("aria-label")).toBe("Gentle Tractor, guest, edit name");
-    expect(host.querySelector(".play-guest-line")?.textContent).toBe("Playing as a guest · Sign in to be ranked");
+    for (const user of [DEVICE, { ...DEVICE, linked: true }]) {
+      authState.current = { status: "in", clientId: "cid", user };
+      await render(<Lobby status="open" />);
+      expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Play offline");
+      expect(host.querySelector(".account-pill-rating")?.textContent).toBe("962");
+      expect(host.textContent).not.toMatch(/guest|unranked|sign in/i);
+      if (user.linked) break;
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it("signed in on the website the foot is How to play and Guides", async () => {
+    authState.current = { status: "in", clientId: "cid", user: { ...DEVICE, linked: true } };
+    await render(<Lobby status="open" />);
+    expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Guides");
   });
 });
 

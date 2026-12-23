@@ -121,36 +121,8 @@ export const queue = defineMessages({
   "queue.say.botsSoon": { en: " Bots fill the empty seats in 10 seconds.", zh: "10 秒后机器人补位。", hant: "10 秒後機器人補位。" },
 
   // the Play tab's presence line
-  "queue.presence.waiting": {
-    en: (p) => `${p.n} ${p.n === 1 ? "person is" : "people are"} waiting for a game`,
-    zh: (p) => `${p.n} 人在等开局`,
-    hant: (p) => `${p.n} 人在等開局`,
-  },
-  "queue.presence.tablesSplit": {
-    en: (p) => `${p.n} ${p.n === 1 ? "table has" : "tables have"} a seat · `,
-    zh: (p) => `${p.n} 桌有空位 · `,
-    hant: (p) => `${p.n} 桌有空位 · `,
-  },
-  "queue.presence.ranked": { en: "{n} ranked", zh: "排位 {n}", hant: "排位 {n}" },
-  "queue.presence.casual": { en: "{n} casual", zh: "休闲 {n}", hant: "休閒 {n}" },
-  "queue.presence.comma": { en: ", ", zh: "，", hant: "，" },
-  "queue.presence.playing": { en: " · {n} playing", zh: " · {n} 人在玩", hant: " · {n} 人在玩" },
-  "queue.presence.tables": {
-    en: (p) => `${p.n} ${p.n === 1 ? "table has" : "tables have"} a seat`,
-    zh: (p) => `${p.n} 桌有空位`,
-    hant: (p) => `${p.n} 桌有空位`,
-  },
-  "queue.presence.tablesRanked": {
-    en: (p) => `${p.n} ranked ${p.n === 1 ? "table has" : "tables have"} a seat`,
-    zh: (p) => `${p.n} 桌排位有空位`,
-    hant: (p) => `${p.n} 桌排位有空位`,
-  },
-  "queue.presence.tablesCasual": {
-    en: (p) => `${p.n} casual ${p.n === 1 ? "table has" : "tables have"} a seat`,
-    zh: (p) => `${p.n} 桌休闲有空位`,
-    hant: (p) => `${p.n} 桌休閒有空位`,
-  },
-  "queue.presence.nobody": { en: "Nobody is playing right now", zh: "现在没人在玩", hant: "現在沒人在玩" },
+  "queue.presence.playingRanked": { en: "{n} playing ranked", zh: "排位 {n} 人在玩", hant: "排位 {n} 人在玩" },
+  "queue.presence.playingCasual": { en: "{n} playing casual", zh: "休闲 {n} 人在玩", hant: "休閒 {n} 人在玩" },
 
   // the first-joiner toast
   "queue.first.joined": { en: "{name} joined your table.", zh: "{name} 加入了牌桌。", hant: "{name} 加入了牌桌。" },

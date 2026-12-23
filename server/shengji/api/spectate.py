@@ -845,14 +845,16 @@ def _free(room: Any, now: float) -> bool:
     return room.watch.live_watchers(now) < WATCH_CAP
 
 
-def _counts() -> tuple[int, int, bool]:
-    """(tables anyone may watch, live tables with a finished round, rerun),
-    counting only tables with a free place."""
+def _counts() -> tuple[int, bool, int, int]:
+    """(tables served live now, whether a rerun exists, connected people at them:
+    ranked, casual). Off for everyone, any live table counts: only a listed account hears it."""
     _ensure_loaded()
-    rooms, now = _rooms(), time.time()
-    return (sum(1 for r in rooms if servable(r, now)),
-            sum(1 for r in rooms if servable(r, now, True)),
-            len(_reruns) > 0)
+    now, wide = time.time(), not enabled()
+    open_ = [r for r in _rooms() if servable(r, now, wide)]
+    people = {"ranked": 0, "casual": 0}
+    for room in open_:
+        people[_mode(room)] += sum(sd is not None and not sd.is_bot and sd.connected for sd in room.seats)
+    return len(open_), len(_reruns) > 0, people["ranked"], people["casual"]
 
 
 def presence_key() -> tuple:
@@ -864,17 +866,16 @@ def presence_key() -> tuple:
         return _counts()
     except Exception:               # noqa: BLE001 - the line is cosmetic
         log.exception("spectate presence failed")
-        return (0, 0, False)
+        return (0, False, 0, 0)
 
 
 def presence(user_id: int | None = None) -> dict | None:
-    """The presence line's watch keys for this account, or None when it may
-    not watch."""
-    how = access(user_id)
-    if how is None:
+    """The watch keys for this account, or None when it may not watch. The
+    people are at the tables a tap opens; ``playing`` counts open seats' tables."""
+    if access(user_id) is None:
         return None
-    key = presence_key() or (0, 0, False)
-    return {"watch": key[0] if how == "all" else key[1], "rerun": key[2]}
+    tables, rerun, ranked, casual = presence_key() or (0, False, 0, 0)
+    return {"watch": tables, "rerun": rerun, "playing_ranked": ranked, "playing_casual": casual}
 
 
 def pick(mode: str | None, skip: str | None, token: str, now: float,

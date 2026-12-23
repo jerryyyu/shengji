@@ -123,8 +123,7 @@ export const home = defineMessages({
   "home.howto": { en: "How to play", zh: "怎么玩", hant: "怎麼玩" },
   "home.playOffline": { en: "Play offline", zh: "离线玩", hant: "離線玩" },
   "home.appStoreAlt": { en: "Download on the App Store", zh: "在 App Store 下载", hant: "在 App Store 下載" },
-  "home.guestLine": { en: "Playing as a guest", zh: "游客身份", hant: "訪客身分" },
-  "home.guestLineSignIn": { en: "Playing as a guest · {signIn} to be ranked", zh: "游客身份 · {signIn}后计入排位", hant: "訪客身分 · {signIn}後計入排位" },
+  "home.guestUnranked": { en: "Guest · unranked", zh: "游客 · 不计排位", hant: "訪客 · 不計排位" },
   "home.signIn": { en: "Sign in", zh: "登录", hant: "登入" },
   "home.offline": { en: "Offline", zh: "离线", hant: "離線" },
   "home.connecting": { en: "Connecting…", zh: "连接中…", hant: "連線中…" },
@@ -144,6 +143,7 @@ export const home = defineMessages({
 
   // the player's chip and the identity sheet
   "home.guestChipAria": { en: "{name}, guest, edit name", zh: "{name}，游客，改昵称", hant: "{name}，訪客，改暱稱" },
+  "home.guestChipAriaUnranked": { en: "{name}, guest, unranked, edit name", zh: "{name}，游客，不计排位，改昵称", hant: "{name}，訪客，不計排位，改暱稱" },
   "home.guestChipAriaPending": { en: "{name}, edit name", zh: "{name}，改昵称", hant: "{name}，改暱稱" },
   "home.accountChipAria": { en: "{name}, open profile", zh: "{name}，打开个人页", hant: "{name}，打開個人頁" },
   "home.accountChipAriaRated": { en: "{name}, rating {n}, open profile", zh: "{name}，积分 {n}，打开个人页", hant: "{name}，積分 {n}，打開個人頁" },

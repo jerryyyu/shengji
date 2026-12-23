@@ -181,8 +181,9 @@ for (const [device, insets] of Object.entries(PLAY_SIZES)) {
     await page.route("**/api/me/stats", json(stats));
     await page.route("**/accounts.google.com/**", (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: "" }));
   };
-  // the longest presence line: two lines on an SE
-  const presence = { type: "presence", tables: 3, playing: 7, waiting: 0, ranked: 2, casual: 1 };
+  // people to watch, so the line under Play is its button
+  const presence = { type: "presence", tables: 3, playing: 7, waiting: 0, ranked: 2, casual: 1,
+    watch: 3, rerun: true, playing_ranked: 12, playing_casual: 3 };
   const page = await open(browser, device, { storage: { "shengji.muted": "1", "shengji.name": you, "shengji.nameChosen": "1" },
     fakeSocket: fakeSocketScript([presence]), insets, setup, still: true });
   await scenario(rep, name, page, async () => {

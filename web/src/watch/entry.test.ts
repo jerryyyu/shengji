@@ -1,53 +1,49 @@
-// The presence line's way in to watching: "N playing" leads to a live table
-// only when one can be watched; with none, a replay is offered by name, so
-// "Nobody is playing right now" never opens a game.
+// The one line under Play: it names the people a tap can watch, in the mode
+// the tap opens, else a replay, else nothing.
 import { afterEach, describe, expect, it } from "vitest";
 import { setLanguageChoice } from "../i18n";
-import { presenceParts } from "../queue/tableText";
+import { watchLine } from "../queue/watchLine";
 
-const base = { tables: 0, playing: 0, waiting: 0, ranked: 0, casual: 0 };
-const text = (parts: ReturnType<typeof presenceParts>) => parts.map((p) => p.text).join("");
-const links = (parts: ReturnType<typeof presenceParts>) => parts.filter((p) => p.watch).map((p) => p.text);
+const base = { tables: 0, playing: 0, waiting: 0, ranked: 0, casual: 0, watch: 1, rerun: true };
 
 afterEach(() => setLanguageChoice("system"));
 
-describe("the way in", () => {
-  it("links N playing when a live table can be watched", () => {
-    const parts = presenceParts({ ...base, tables: 1, playing: 3, ranked: 1, watch: 1, rerun: true });
-    expect(links(parts)).toEqual([" · 3 playing"]);
+describe("the line under Play", () => {
+  it("counts the chosen mode's people and opens that mode", () => {
+    const p = { ...base, playing_ranked: 3, playing_casual: 2 };
+    expect(watchLine(p, "ranked")).toEqual({ text: "3 playing ranked", mode: "ranked", live: true });
+    expect(watchLine(p, "casual")).toEqual({ text: "2 playing casual", mode: "casual", live: true });
   });
 
-  it("with nobody playing, offers a replay and leaves the nobody line plain", () => {
-    const parts = presenceParts({ ...base, watch: 0, rerun: true });
-    expect(text(parts)).toBe("Nobody is playing right now · Watch a replay");
-    expect(links(parts)).toEqual([" · Watch a replay"]);
+  it("names the other mode when only it has people", () => {
+    expect(watchLine({ ...base, playing_ranked: 0, playing_casual: 3 }, "ranked"))
+      .toEqual({ text: "3 playing casual", mode: "casual", live: true });
+    expect(watchLine({ ...base, playing_ranked: 1, playing_casual: 0 }, "casual"))
+      .toEqual({ text: "1 playing ranked", mode: "ranked", live: true });
   });
 
-  it("people at tables none of which can be watched: their count is plain, the replay is the link", () => {
-    const parts = presenceParts({ ...base, tables: 1, playing: 2, ranked: 1, watch: 0, rerun: true });
-    expect(links(parts)).toEqual([" · Watch a replay"]);
-    expect(parts.find((p) => p.text.includes("2 playing"))?.watch).toBe(false);
+  it("reads Watch a replay with nobody to watch, whatever the open tables and the queue hold", () => {
+    const replay = { text: "Watch a replay", mode: "ranked", live: false };
+    expect(watchLine({ ...base, watch: 0, playing_ranked: 0, playing_casual: 0 }, "ranked")).toEqual(replay);
+    expect(watchLine({ ...base, watch: 0, tables: 2, playing: 4, waiting: 3, ranked: 2 }, "ranked")).toEqual(replay);
   });
 
-  it("nothing to watch, or a server without the feed: no link at all", () => {
-    expect(links(presenceParts({ ...base, watch: 0, rerun: false }))).toEqual([]);
-    expect(links(presenceParts({ ...base, tables: 1, playing: 2, ranked: 1 }))).toEqual([]);
+  it("never puts the old one-number count under a mode's name", () => {
+    expect(watchLine({ ...base, tables: 1, playing: 5, ranked: 1 }, "ranked")?.text).toBe("Watch a replay");
   });
 
-  it("says it in Chinese, both scripts", () => {
+  it("says nothing with nothing to watch, or before the server's first counts", () => {
+    expect(watchLine(null, "ranked")).toBeNull();
+    expect(watchLine({ ...base, watch: 0, rerun: false }, "ranked")).toBeNull();
+    expect(watchLine({ tables: 1, playing: 2, waiting: 0, ranked: 1 }, "ranked")).toBeNull();
+  });
+
+  it("says it in both Chinese scripts", () => {
+    const p = { ...base, playing_ranked: 3, playing_casual: 3 };
+    const all = () => [watchLine(p, "ranked")?.text, watchLine(p, "casual")?.text, watchLine(base, "ranked")?.text];
     setLanguageChoice("zh-Hans");
-    expect(text(presenceParts({ ...base, watch: 0, rerun: true }))).toBe("现在没人在玩 · 看回放");
+    expect(all()).toEqual(["排位 3 人在玩", "休闲 3 人在玩", "看回放"]);
     setLanguageChoice("zh-Hant");
-    expect(text(presenceParts({ ...base, watch: 0, rerun: true }))).toBe("現在沒人在玩 · 看回放");
-  });
-
-  it("a full table of people (no seat for a newcomer) still leads to a live table", () => {
-    const parts = presenceParts({ ...base, watch: 1, rerun: false });
-    expect(text(parts)).toBe("Watch a table");
-    expect(links(parts)).toEqual(["Watch a table"]);
-    setLanguageChoice("zh-Hans");
-    expect(text(presenceParts({ ...base, watch: 1, rerun: true }))).toBe("看一桌");
-    setLanguageChoice("zh-Hant");
-    expect(text(presenceParts({ ...base, watch: 1, rerun: true }))).toBe("看一桌");
+    expect(all()).toEqual(["排位 3 人在玩", "休閒 3 人在玩", "看回放"]);
   });
 });

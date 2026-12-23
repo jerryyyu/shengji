@@ -119,14 +119,14 @@ describe("the lobby with sign-in OFF", () => {
     // no accounts: guests still queue in either mode, with no way to sign in offered
     expect([...host.querySelectorAll(".play-mode button")].map((b) => b.textContent)).toEqual(["Ranked", "Casual"]);
     expect([...host.querySelectorAll(".play-ranked-row button")].map((b) => b.textContent)).toEqual(["Play", "Duo"]);
-    expect(host.querySelector(".play-guest-line")?.textContent).toBe("Playing as a guest");
+    expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Guides");
   });
   it("a guest's Play section has no heading, only the mode switch", async () => {
     authState.current = { status: "off", clientId: null, user: null };
     await render();
     expect(host.querySelector(".play-label")).toBeNull();
     expect(host.querySelector(".play-mode")).not.toBeNull();
-    expect(host.textContent).not.toMatch(/unranked/i);
+    expect(host.querySelector(".play-section")?.textContent).not.toMatch(/unranked/i);
   });
   it("while loading, nothing about accounts shows either", async () => {
     authState.current = { status: "loading", clientId: null, user: null };
@@ -170,7 +170,7 @@ describe("the lobby with sign-in ON", () => {
     expect([...host.querySelectorAll(".play-mode button")].map((b) => b.textContent)).toEqual(["Ranked", "Casual"]);
     expect(host.textContent).not.toContain("Sign in to play ranked");
     expect(host.textContent).not.toContain("Your name");
-    // the chip sits where an account's does: initial, name, the guest line for the rating, and a pencil
+    // the chip sits where an account's does: initial, name, Guest and what that means on Ranked for the rating, and a pencil
     const chip = host.querySelector<HTMLButtonElement>(".guest-pill")!;
     // first beside the art, which ends with the preview
     expect(chip.previousElementSibling).toBeNull();
@@ -178,17 +178,23 @@ describe("the lobby with sign-in ON", () => {
     const name = chip.querySelector(".account-pill-name")!.textContent!;
     expect(name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
     expect(chip.querySelector(".avatar")?.textContent).toBe(name.slice(0, 1));
+    expect(chip.querySelector(".account-pill-rating")?.textContent).toBe("Guest · unranked");
+    expect(chip.getAttribute("aria-label")).toBe(`${name}, guest, unranked, edit name`);
+    act(() => buttonNamed("Casual").click());
     expect(chip.querySelector(".account-pill-rating")?.textContent).toBe("Guest");
+    expect(chip.getAttribute("aria-label")).toBe(`${name}, guest, edit name`);
+    act(() => buttonNamed("Ranked").click());
     expect(chip.querySelector(".guest-pill-edit")).not.toBeNull();
     const row = [...host.querySelectorAll<HTMLButtonElement>(".play-ranked-row button")];
     expect(row.map((b) => b.textContent)).toEqual(["Play", "Duo"]);
     expect(row[0].className).toContain("gold");
-    expect(host.querySelector(".play-guest-line")?.textContent).toBe("Playing as a guest · Sign in to be ranked");
+    expect(host.querySelector(".howto-entry")?.textContent).toBe("Sign in·How to play·Guides");
+    expect(host.textContent).not.toContain("Playing as a guest");
     // no Create room or Play bots rows: Play opens every table
     expect(host.querySelector(".play-grp")).toBeNull();
     // the sign-in buttons appear only once asked for
     expect(host.querySelector(".google-signin")).toBeNull();
-    act(() => host.querySelector<HTMLButtonElement>(".play-guest-signin")!.click());
+    act(() => host.querySelector<HTMLButtonElement>(".play-signin")!.click());
     expect(host.querySelector(".google-signin")).not.toBeNull();
     expect(sent).toHaveLength(0);
     // Play queues a guest like anyone

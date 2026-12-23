@@ -1,22 +1,31 @@
-/* The Play tab's lines around Play and Duo: the presence counts and an
-   in-game refusal. Kept beside the queue code so table styling elsewhere
-   changes independently. */
+/* The Play tab's lines around Play and Duo: the one line under them, the
+   foot's links, and an in-game refusal. Kept beside the queue code so table
+   styling elsewhere changes independently. On this page white text can be
+   tapped, grey cannot, and gold is Play, the title and the active tab. */
+
+/* Four groups, 12px apart: the art, the chip, Play's section and the code
+   box with a wider gap before it, then the foot. */
+.play-tab > .lobby-panel { gap: 12px; }
+.play-tab:not(.play-table-up) .play-section { margin-top: 4px; }
+.play-tab:not(.play-table-up) .join-row { margin-top: 12px; }
+
+/* One height in every state, so nothing under it moves as the counts come
+   and go. */
 .play-presence {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-  margin: 0;
-  padding: 2px 4px;
-  font-size: var(--fs-13, 13px);
-  line-height: 1.35;
+  min-height: 24px;
+  margin: 4px 0 0;
+  font-size: var(--fs-15);
+  font-weight: 600;
   color: var(--text-dim);
 }
 .play-presence-dot {
   flex: none;
   width: 8px;
   height: 8px;
-  /* centred on the first line when the line wraps */
-  margin-top: calc((1.35em - 8px) / 2);
   border-radius: 50%;
   background: var(--table);
   box-shadow: 0 0 0 3px rgba(var(--table-rgb), 0.25);
@@ -26,6 +35,48 @@
   background: var(--text-faint);
   box-shadow: none;
 }
+.play-presence-watch {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-strong);
+  font: inherit;
+  cursor: pointer;
+  transition: opacity var(--dur-instant) var(--ease-out);
+}
+.play-presence-watch:active { opacity: 0.55; transition-duration: 0ms; }
+/* drawn on the text's line, tapped at 44 */
+.play-presence-watch::after { content: ""; position: absolute; inset: -10px; }
+.play-presence-watch:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: var(--r-xs); }
+.play-presence-chev { margin-left: 6px; }
+
+/* The foot: the links in one row, each a 44px box, and the website's badge
+   under it. With the badge it stands at a phone's foot; without, it follows
+   the code box. */
+.play-foot { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; margin-top: 12px; }
+.home-narrow .play-tab:not(.play-table-up) .play-foot:has(.app-store-badge) { margin-top: auto; }
+.play-foot .app-store-badge { margin: 0; }
+.play-tab .howto-entry { display: flex; justify-content: center; align-items: center; gap: 2px; font-size: var(--fs-15); }
+.play-tab .howto-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  color: var(--text-strong);
+  font-weight: 600;
+  text-decoration: none;
+}
+.play-tab .howto-link::after { content: none; }
+.play-tab .howto-sep { margin: 0; color: var(--text-faint); }
+/* under a table panel the link keeps the page's height */
+.play-table-up .play-foot { margin: -12px 0; padding-top: 0; }
+
 .play-in-game { display: flex; flex-direction: column; gap: 10px; }
 .play-in-game-line {
   margin: 0;
@@ -33,15 +84,6 @@
   font-weight: 600;
   text-align: center;
 }
-/* the selected mode's count when both modes have tables */
-.play-presence-hl {
-  padding: 0 4px;
-  border-radius: var(--r-xs);
-  background: rgba(var(--gold-rgb), 0.18);
-  color: var(--text-strong);
-  font-weight: 700;
-}
-
 /* Ranked / Casual above Play: one segmented control; a mode the page cannot
    play is struck through. */
 .play-mode {
@@ -259,23 +301,3 @@
   line-height: 18px;
   text-align: center;
 }
-
-/* "5 playing" when a table can be watched: gold, with a chevron; one tap
-   goes to a table */
-.play-presence-watch {
-  position: relative;
-  display: inline-block;
-  height: 24px;
-  line-height: 24px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--gold);
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-/* drawn on the text's line, tapped at 44 */
-.play-presence-watch::after { content: ""; position: absolute; inset: -10px -6px; }
-.play-presence-watch:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: var(--r-xs); }
-.play-presence-chev { margin-left: 2px; }

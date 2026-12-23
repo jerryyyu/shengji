@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
 from ..api.table_view import round_core, trick_json
-from ..engine.cards import Ordering, make_deck
+from ..engine.cards import Ordering, card_suit, make_deck
 from ..engine.game import Game
 from ..engine.round import HAND_SIZE, KITTY_SIZE, Round, Trick, TrickPlay
 from ..ai.history_legality import (FollowEvent, accepted_throw_forbidden, draw_constraints, first_throw_violation,
@@ -506,40 +506,55 @@ def _deal_hidden(rnd: Round, view: Mapping[str, Any], rng: random.Random) -> Non
         if not _history_fits(rnd, hands, events=problem.events, throws=problem.throws):
             continue
         rnd.hands = hands
-        _place_kitty(rnd, view, rest=out[REST], played=problem.played,
-                     held=[a + b for a, b in zip(*problem.held, strict=True)])
-        return
+        if _place_kitty(rnd, view, rest=out[REST], played=problem.played):
+            return
     raise Unreconstructable(f"no world fits the view in {MAX_DRAWS} draws")
 
 
 def _place_kitty(rnd: Round, view: Mapping[str, Any], *, rest: list[str],
-                 played: list[Counter[str]], held: list[Counter[str]]) -> None:
-    """Fill the kitty, burial and deck from what the hands left over."""
+                 played: list[Counter[str]]) -> bool:
+    """Can the sampled hands come from a deal with these calls and trump?"""
     rv = view["round"]
-    buried = _known_buried(view)
-    phase = rnd.phase
-    if phase == "deal":
+    rnd._deal_pos = rv["deal"]["dealt"]
+    if rnd.phase in ("deal", "declare"):
         rnd.deck = _round_robin(rnd.hands, rest)
         rnd.kitty = rnd.deck[DEAL_CARDS:]
-        rnd._deal_pos = rv["deal"]["dealt"]
-        return
-    if phase == "declare":
-        rnd.kitty = rest
-        rnd.deck = _round_robin(rnd.hands, rest)
-        return
+        return True
     banker = rnd.banker
     assert banker is not None
-    if phase == "bury":
-        # the banker's hand holds the kitty: its own view names it, otherwise
-        # eight of its cards stand in, never one it showed while the deal ran
-        spare = list((Counter(rnd.hands[banker]) - held[banker]).elements())
-        rnd.kitty = list(rv["kitty"]) if rv["kitty"] is not None else spare[-KITTY_SIZE:]
-    else:
+    if rnd.phase != "bury":
+        buried = _known_buried(view)
         rnd.buried = buried if buried is not None else rest
-        rnd.kitty = list(rnd.buried)
     dealt = [Counter(rnd.hands[s]) + played[s] for s in range(4)]
-    dealt[banker] = dealt[banker] + Counter(rnd.buried) - Counter(rnd.kitty)
+    dealt[banker].update(rnd.buried)
+    # The banker may bury a declared card, but had to hold it before pickup.
+    # Successive calls can show the same copy again.
+    shown: Counter[str] = Counter()
+    for call in rnd.declarations:
+        if call["seat"] == banker:
+            shown |= Counter(call["cards"])
+    spare = dealt[banker] - shown
+    if rv["kitty"] is not None:
+        kitty = list(rv["kitty"])
+    else:
+        # Keep the burial as the stand-in where it fits, replacing only
+        # cards needed in the original hand or for the public flip.
+        keep = Counter(rnd.buried) & spare
+        kitty = [*keep.elements(), *(spare - keep).elements()]
+    if not rnd.declarations:
+        # The public suit came from the first non-joker. Kitty order is hidden
+        # even from the banker in the sorted view.
+        flip = next((c for c in kitty if card_suit(c) == rnd.trump_suit), None)
+        if flip is None or rnd.trump_suit is None:
+            return False
+        kitty.remove(flip)
+        kitty.insert(0, flip)
+    rnd.kitty = kitty[:KITTY_SIZE]
+    if len(rnd.kitty) != KITTY_SIZE or not Counter(rnd.kitty) <= spare:
+        return False
+    dealt[banker] -= Counter(rnd.kitty)
     rnd.deck = _round_robin([list(c.elements()) for c in dealt], list(rnd.kitty))
+    return True
 
 
 def view_to_round(view: Mapping[str, Any], rng: random.Random) -> Round:

@@ -293,6 +293,52 @@ def _continue(rnd: Round, view: dict) -> None:
     assert actual_play_after(rnd, you, prev)
 
 
+def _replay_deal(world: Round) -> None:
+    """Deal the reconstructed deck through the engine, including the public calls."""
+    if world.ordering is None:
+        return
+    replay = Round(world.trump_rank, None if world.first_round else world.banker, random.Random(0))
+    replay.deck = list(world.deck)
+    replay.kitty = replay.deck[DEAL_CARDS:]
+    assert replay.kitty == world.kitty
+    while replay.phase == "deal":
+        replay.deal_next()
+    for call in world.declarations:
+        replay.declare(call["seat"], call["cards"])
+    replay.finalize_declare()
+    assert replay.trump_suit == world.trump_suit
+    assert replay.banker is not None and replay.banker == world.banker
+    if world.buried:
+        replay.bury(replay.banker, world.buried)
+    for trick in [*world.history, world.trick]:
+        if trick is None:
+            continue
+        for play in trick.plays:
+            replay.play(play.seat, list(play.cards))
+    assert list(map(Counter, replay.hands)) == list(map(Counter, world.hands))
+
+
+def test_buried_declaration_was_in_the_original_hand():
+    table = _shown_pair_buried(12)
+    for seat in range(4):
+        _replay_deal(rebuild(seat_view(table, seat), 0))
+
+
+def test_no_call_replays_the_public_trump_flip_before_and_after_bury():
+    table = StubTable(Game(rng=random.Random(0)))
+    rnd = table.game.start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.finalize_declare()
+    for seat in range(4):
+        _replay_deal(rebuild(seat_view(table, seat), 0))
+    suit = rnd.trump_suit
+    assert suit is not None
+    rnd.bury(0, [c for c in rnd.hands[0] if not c.startswith(suit)][:8])
+    for seat in range(4):
+        _replay_deal(rebuild(seat_view(table, seat), 0))
+
+
 def test_the_round_rebuilt_from_a_view_shows_that_view():
     rng = random.Random(17)
     rebuilt = 0
@@ -302,6 +348,8 @@ def test_the_round_rebuilt_from_a_view_shows_that_view():
             for _ in range(3):
                 rnd = view_to_round(view, rng)
                 assert _deck_of(rnd) == Counter(make_deck())
+                assert rnd._deal_pos == view["round"]["deal"]["dealt"]
+                _replay_deal(rnd)
                 twin = copy.copy(table)
                 twin.game = copy.copy(table.game)
                 twin.game.round = rnd

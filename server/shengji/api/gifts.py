@@ -15,6 +15,9 @@ an account that had bought the board by then has nothing to be shown.
 
 The board goes on sale at that same moment, to the accounts made since
 (``on_sale``), so no player pays for what they are about to be given.
+``WINTER_REVIEW=1`` offers it before then in the apps ``BOARDS_ACCESS`` covers,
+so that App Review can buy it. It gives nothing, and StoreKit prices the board
+only in Apple's sandbox until Apple has approved and released it.
 Callers hold the connection.
 """
 from __future__ import annotations
@@ -34,6 +37,7 @@ from . import boards
 log = logging.getLogger(__name__)
 
 GIFT_ENV = "WINTER_GIFT_AT"
+REVIEW_ENV = "WINTER_REVIEW"
 GIFT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 GIFT_PRODUCT = boards.BOARD_PRODUCTS[boards.GIFT_BOARD]
 
@@ -66,11 +70,15 @@ def _passed(now: float) -> int | None:
     return at if at is not None and now >= at else None
 
 
-def on_sale(row: Mapping[str, Any]) -> bool:
+def on_sale(row: Mapping[str, Any], user_agent: str | None = None) -> bool:
     """Whether the board is sold to the account ``row``: once the moment has
-    passed, to one made since. An older one is given it instead."""
+    passed, to one made since. An older one is given it instead. Before then,
+    to anyone in the app ``user_agent`` that the boards' switch covers, while
+    ``WINTER_REVIEW`` is ``1``."""
     at = _passed(time.time())
-    return at is not None and (row.get("oldest_created_at") or row["created_at"]) >= at
+    if at is None:
+        return os.environ.get(REVIEW_ENV) == "1" and boards.app_covered(user_agent)
+    return (row.get("oldest_created_at") or row["created_at"]) >= at
 
 
 def migrate(conn: sqlite3.Connection) -> None:

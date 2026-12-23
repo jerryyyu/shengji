@@ -2723,7 +2723,8 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
                 owned: Collection[str] = frozenset(), store_token: str | None = None,
                 ranked_games: int = 0, recent: Collection[str] = (),
                 purchased: Mapping[str, str] | None = None,
-                given: Mapping[str, float | None] | None = None) -> dict:
+                given: Mapping[str, float | None] | None = None,
+                user_agent: str | None = None) -> dict:
     """The ``/api/me`` payload: the Google profile, the chosen display name
     (null when none), ``name_shown``, the effective name, and
     ``rounds_played`` (``Store.rounds_played``), which tells the client
@@ -2743,7 +2744,7 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     player has not been shown, and its ``gift_id``, only while one waits (``gifts.waiting``), ``features.collection`` (``collection_for``),
     ``features.store`` (``store_for``) and ``features.sounds`` (``boards.sounds_for``); only for an account shown the boards, ``features.boards``,
     ``board``, the one in use (``boards.shown_board``), and ``boards_soon``, any it cannot buy yet
-    (``boards.held_back``); and, for an Apple or Google account with the store on, ``store_token``,
+    (``boards.held_back``, by the app ``user_agent`` names); and, for an Apple or Google account with the store on, ``store_token``,
     which the app passes to every purchase so Apple signs who paid."""
     user_id = int(row["id"]) if row.get("id") is not None else None
     shop = store_for(user_id)
@@ -2766,7 +2767,7 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
             "gifts": sorted(((comp_products(user_id) | held.keys()) & frozenset(owned)) - frozenset(purchased or {})),
             **gifts.waiting(row, held, frozenset(owned) - frozenset(purchased or {})),
             **({"store_token": store_token} if shop and store_token else {}),
-            **(boards.account_fields(row, owned, held=not gifts.on_sale(row)) if boards_for(user_id) else {}),
+            **(boards.account_fields(row, owned, held=not gifts.on_sale(row, user_agent)) if boards_for(user_id) else {}),
             "features": {"collection": collection_for(user_id) if user_id is not None else False,
                          "store": shop, **boards.features(user_id, shown=boards_for(user_id))}}
 
@@ -2787,7 +2788,7 @@ async def account_payload(store: "Store", row: Mapping[str, Any], request: Reque
     purchased = await store.run(store.purchase_dates, int(row["id"])) if owned else {}
     given = await store.run(store.given_products, int(row["id"])) if owned else {}
     return public_user(row, progress["rounds"], progress["ranked_wins"], owned, token,
-                       ranked_games=progress["ranked_games"], recent=recent, purchased=purchased, given=given)
+                       ranked_games=progress["ranked_games"], recent=recent, purchased=purchased, given=given, user_agent=request.headers.get("user-agent"))
 
 
 def _cookie_secure(request: Request) -> bool:
@@ -2815,7 +2816,7 @@ async def auth_config(request: Request) -> dict:
     return {"google_client_id": client_id(), "device_accounts": device_accounts_enabled(),
             "collection": collection_enabled(),
             **(boards.guest_fields(request.headers.get("user-agent"), store=bool(client_id()) and os.environ.get(STORE_ENV) == "1",
-                                   held=not gifts.on_sale({"created_at": time.time()})) if collection_enabled() else {}),
+                                   held=not gifts.on_sale({"created_at": time.time()}, request.headers.get("user-agent"))) if collection_enabled() else {}),
             **({"classic": True} if boards.classic_enabled() else {}), **({"sounds": True} if boards.sounds_for(None) else {})}
 
 

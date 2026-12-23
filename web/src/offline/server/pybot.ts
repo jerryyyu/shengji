@@ -26,6 +26,7 @@ import type { BotLevel } from "../../queue/messages";
 import type { RoundState } from "../engine/round";
 import { nativeBot } from "../../native";
 import type { Clock } from "./clock";
+import { randomToken } from "./rng";
 
 export type DecisionKind = "declare" | "bury" | "play";
 
@@ -112,6 +113,8 @@ export class BotGate {
   };
   private inFlight = false;
   private failures = 0;
+  // The native bot keeps pending decisions across page reloads and levels.
+  private readonly prefix = randomToken();
   private nextToken = 0;
   /** Verdicts not yet sent; the next request carries them. */
   private verdicts: [string, boolean][] = [];
@@ -143,7 +146,7 @@ export class BotGate {
       return Promise.resolve({ ok: false, reason: "busy", seconds: 0 });
     }
     this.inFlight = true;
-    const token = `d${++this.nextToken}`;
+    const token = `${this.prefix}:${++this.nextToken}`;
     const sent: DecisionRequest = { ...req, token, settle: this.verdicts };
     this.verdicts = [];
     this.open.add(token);

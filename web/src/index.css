@@ -3277,22 +3277,23 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     display: none;
   }
 
+  /* level with the side slots' cards, so over their tag line: a side
+     declaration never reaches it, however long the name in its tag */
   .deal-deck {
-    display: flex;
+    display: block;
     position: absolute;
-    left: 50%;
     top: 50%;
-    /* lifted a little, so its count clears the line above your row */
-    translate: -50% calc(-50% - 8px);
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
+    left: 50%;
+    translate: -50% calc(-50% + var(--side-dy));
+    transition: translate var(--dur-lift) var(--ease-out);
   }
 
-  /* a declaration in any slot takes the middle (a side one's tag reaches
-     it); the seat counts and your hand still show the deal's progress */
-  .trick-area:has(.declaration) .deal-deck {
-    display: none;
+  /* the top seat's declaration or yours takes the middle, tag and all: the
+     deck steps aside, level with the top slot's cards (over every tag line)
+     and between that slot's pair (its edge 0.8 of a card from the middle)
+     and the left one's, clear of the small prop a board has there */
+  .trick-area:has(.declaration:is(.pos-top, .pos-bottom)) .deal-deck {
+    translate: calc(-50% - 1.7 * var(--trick-cw) + 2px) calc(-50% - var(--dy-top));
   }
 
   .deal-deck-stack {
@@ -3311,11 +3312,17 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   .deal-deck-stack .card:nth-child(2) { translate: -1.5px 1.5px; }
   .deal-deck-stack .card:nth-child(3) { animation: deck-pulse 0.44s ease-in-out infinite alternate; }
 
+  /* across the deck's foot, clear of the tag line under it */
   .deal-deck-count {
-    position: relative;
+    position: absolute;
+    left: 50%;
+    bottom: var(--space-xs);
+    translate: -50% 0;
+    box-sizing: border-box;
+    white-space: nowrap;
     overflow: hidden;
-    min-width: 72px;
-    padding: 3px 10px 5px;
+    min-width: 52px;
+    padding: 3px 4px 5px;
     border-radius: var(--r-pill);
     background: rgba(var(--felt-ink-rgb), 0.78);
     color: var(--text);
@@ -3658,6 +3665,10 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   @media (prefers-reduced-motion: reduce) {
     .hand .card,
     .hand-slot {
+      transition: none;
+    }
+
+    .deal-deck {
       transition: none;
     }
 

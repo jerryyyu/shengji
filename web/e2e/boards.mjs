@@ -663,7 +663,9 @@ async function mark(browser) {
     for (const lamp of [true, false]) {
       const page = await open(browser, device, { ...OPTIONS, setup: dressed(lamp), fakeSocket: fakeSocketScript([deal]) });
       await scenario(rep, `${device} Classic's mark, ${lamp ? "with the lamp" : "with no lamp"}`, page, async () => {
-        await until(page, () => document.querySelector(".hand .card") && (document.querySelector(".board-words") || !document.querySelector(".board-host")));
+        // with the lamp, the samples wait for the painted words: the board's art loads after the table
+        await until(page, (lit) => document.querySelector(".hand .card") && (lit ? document.querySelectorAll(".board-words").length === 2 : !document.querySelector(".board-host")), { arg: lamp });
+        if (lamp) await sleep(500);
         // a table with no lamp, in a page that drew a board before: its styles stay
         if (!lamp) await page.addStyleTag({ content: css });
         const seen = {};

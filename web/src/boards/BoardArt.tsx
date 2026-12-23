@@ -5,6 +5,7 @@ import { memo, useImperativeHandle, useLayoutEffect, useRef, useState } from "re
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import type { Fit } from "./slots";
+import { useLocale } from "../i18n/locale";
 import { nameOf } from "./names";
 import { hopping, hopsOf } from "./props";
 import { WidgetRunner, movesOf, settleAll } from "./runner";
@@ -35,6 +36,13 @@ function Stills({ art, place }: { art: Art; place: Still["at"] }) {
     <Picture key={s.src} src={s.src} prop={s.at.startsWith("window-")} style={{ ...at(s.box), ...(s.opacity === undefined ? {} : { opacity: s.opacity }) }} />));
 }
 
+/** Words a part paints, in the player's script as it is now: a change of language redraws them alone, so what the
+ *  board holds (a lamp lit or not) stays as it was. */
+function Words({ words, tall }: { words: NonNullable<Part["words"]>; tall: number }) {
+  useLocale();
+  return <span className="board-words" style={{ fontSize: tall, color: words.ink, textShadow: words.glow }}>{nameOf(words.text)}</span>;
+}
+
 type Keep = (id: string, el: HTMLElement | null) => void;
 type KeepOf = (of: TapId | FixtureId) => Keep;
 
@@ -47,7 +55,7 @@ function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly P
       <span key={id} className={prop && n === 0 ? "board-part board-prop" : "board-part"} ref={(el) => keep(id, el)}
             style={{ ...at(box, from), transformOrigin: `${ox - x}px ${oy - y}px` }}>
         {src ? <Picture src={src} /> : null}
-        {words ? <span className="board-words" style={{ fontSize: h, color: words.ink, textShadow: words.glow }}>{nameOf(words.text)}</span> : null}
+        {words ? <Words words={words} tall={h} /> : null}
         {inner ? <Parts parts={inner} from={[x, y]} keep={keep} /> : null}
       </span>
     );

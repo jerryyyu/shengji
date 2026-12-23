@@ -251,6 +251,10 @@ class VerifyBody(BaseModel):
     storefront: str | None = None
 
 
+class GiftBody(BaseModel):
+    gift: str
+
+
 class NotifyBody(BaseModel):
     signedPayload: str
 
@@ -326,10 +330,12 @@ async def verify(body: VerifyBody, request: Request) -> dict:
 
 
 @router.post("/gift-seen")
-async def gift_seen(request: Request) -> dict:
-    """The player was shown the gift ``gift_waiting`` names: it waits on no
-    device again. The account payload; sent again, or with none waiting, it
-    changes nothing. An account not shown the boards is told of none (404)."""
+async def gift_seen(body: GiftBody, request: Request) -> dict:
+    """The player was shown ``gift`` (``/api/me``'s ``gift_id``): it waits on
+    no device again. The account payload; sent again, it changes nothing. A
+    gift that is not this account's, as when another signed in meanwhile, is
+    refused (409 ``other_gift``) and marks nothing. An account not shown the
+    boards is told of none (404)."""
     store = accounts.STORE
     if not accounts.LOOK_LIMITER.allow(accounts.client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
@@ -339,7 +345,8 @@ async def gift_seen(request: Request) -> dict:
     boards.saw_app(int(user["id"]), request.headers.get("user-agent"))
     if not accounts.boards_for(int(user["id"])):
         raise HTTPException(status_code=404, detail="Not found.")
-    await store.run(store.mark_gifts_seen, int(user["id"]))
+    if not await store.run(store.gift_shown, user, body.gift):
+        raise HTTPException(status_code=409, detail="other_gift")
     return await accounts.account_payload(store, user, request)
 
 

@@ -25,6 +25,9 @@ export type TableBoard = Board & { id: BoardId };
 export const BOARDS: readonly TableBoard[] = LIST;
 export const CLASSIC: TableBoard = LIST[0];
 
+/** Whether `raw` names a board. */
+export const isBoard = (raw: unknown): raw is BoardId => BOARDS.some((b) => b.id === raw);
+
 /** Whether this client can put `b` in use: on offer, and with its art here. */
 export const playable = (b: TableBoard): boolean => b.sale !== "soon" && b.drawn.kind !== "undrawn";
 

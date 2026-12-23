@@ -40,6 +40,10 @@ def _again(store) -> accounts.Store:
     return accounts.Store(store.path)
 
 
+def _shown(store, user_id: int) -> bool:
+    return store.gift_shown(store.user(user_id), gifts.gift_id(store.user(user_id), WINTER), now=7.0)
+
+
 def _link(store, device: int, provider_sub: str) -> dict:
     return store.link_provider(device, "google", provider_sub, {}, confirm=True)
 
@@ -203,7 +207,7 @@ def test_a_gift_seen_on_either_linked_account_was_seen(store, monkeypatch, seen_
     pair = {"device": store.create_device_user("d" * 43, now=T - 5)["id"], "target": _made(store, T - 9, "google")}
     monkeypatch.setenv("WINTER_GIFT_AT", AT)
     if seen_by:
-        store.mark_gifts_seen(pair[seen_by], now=7.0)
+        assert _shown(store, pair[seen_by])
     _link(store, pair["device"], "google")
     assert store.given_products(pair["target"]) == {WINTER: 7.0 if seen_by else None}
 
@@ -228,22 +232,41 @@ def test_a_waiting_gift_is_owned_usable_and_shown_once_across_devices(
     assert (given["gift_waiting"], given["products"], given["gifts"], given["purchased_on"]) == (
         "parlour", [WINTER], [WINTER], {})
     # those are the only fields that changed
-    assert {k for k in given if given[k] != before.get(k)} == {"gift_waiting", "products", "gifts"}
+    assert {k for k in given if given[k] != before.get(k)} == {"gift_waiting", "gift_id", "products", "gifts"}
     client.cookies.clear()
     other = {"cookie": _session_cookie(accounts_on, client, keypair[0])}
     client.cookies.clear()
     assert other != shop and me(other)["gift_waiting"] == "parlour"
-    assert client.post("/api/store/gift-seen").status_code == 401
+    gift = {"gift": given["gift_id"]}
+    assert client.post("/api/store/gift-seen", json=gift).status_code == 401
     monkeypatch.setattr(accounts_on.LIMITER, "limit", 0)       # it asks nothing of the sign-in limit
-    answer = client.post("/api/store/gift-seen", headers=shop)
+    answer = client.post("/api/store/gift-seen", json=gift, headers=shop)
     assert answer.status_code == 200 and "gift_waiting" not in answer.json()
     first = accounts_on.STORE.given_products(1)[WINTER]
     assert "gift_waiting" not in me(other) and me(other)["products"] == [WINTER]
-    assert client.post("/api/store/gift-seen", headers=other).json() == answer.json()
+    assert client.post("/api/store/gift-seen", json=gift, headers=other).json() == answer.json()
     assert accounts_on.STORE.given_products(1) == {WINTER: first}
     monkeypatch.delenv("WINTER_GIFT_AT")
     assert client.put("/api/me/look", json={"board": "parlour"}, headers=other).json()["board"] == "parlour"
     assert boards.seen_rings[1] == "parlour"
+
+
+def test_a_word_about_another_accounts_gift_marks_nothing(accounts_on, client, shop, me, monkeypatch):  # noqa: F811
+    """The page said Ann was shown hers after Kim signed in elsewhere: Kim's still waits, and so does Ann's word."""
+    store = accounts_on.STORE
+    monkeypatch.setenv("WINTER_GIFT_AT", AT)
+    ann = _made(store, T - 9, "ann")
+    assert store.owned_products(ann) == {WINTER}
+    hers = gifts.gift_id(store.user(ann), WINTER)
+    kims = me()["gift_id"]
+    assert hers != kims
+    for wrong in (hers, "", "x"):
+        answer = client.post("/api/store/gift-seen", json={"gift": wrong}, headers=shop)
+        assert (answer.status_code, answer.json()["detail"]) == (409, "other_gift")
+    assert me()["gift_waiting"] == "parlour" and store.given_products(ann) == {WINTER: None}
+    assert client.post("/api/store/gift-seen", headers=shop).status_code == 422
+    assert client.post("/api/store/gift-seen", json={"gift": kims}, headers=shop).status_code == 200
+    assert store.given_products(ann) == {WINTER: None}
 
 
 def _buy(client, session, chain):  # noqa: F811
@@ -364,10 +387,21 @@ def test_the_new_app_shows_winter_as_coming_and_neither_free_nor_sold(client, sh
     assert client.put("/api/me/look", json={"board": "parlour"}, headers={**shop, **app}).json()["board"] == "parlour"
     # a server just started has met no app: the first word that it was shown is still taken
     boards.app_accounts.clear()
-    answer = client.post("/api/store/gift-seen", headers={**shop, **app})
+    gift = {"gift": given["gift_id"]}
+    answer = client.post("/api/store/gift-seen", json=gift, headers={**shop, **app})
     assert answer.status_code == 200 and "gift_waiting" not in answer.json()
     boards.app_accounts.clear()
-    assert client.post("/api/store/gift-seen", headers=shop).status_code == 404
+    assert client.post("/api/store/gift-seen", json={"gift": "x"}, headers=shop).status_code == 404
+
+
+def test_only_an_account_listed_by_id_may_look_at_the_gift_early(client, shop, me, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("COLLECTION_ENABLED", "1")
+    for switch, early in (("1", True), ("all", False), ("9,classic", False)):
+        monkeypatch.setenv("BOARDS_ACCESS", switch)
+        assert me().get("gift_preview") == ("parlour" if early else None)
+    # looking early gives nothing and leaves nothing waiting
+    monkeypatch.setenv("BOARDS_ACCESS", "1")
+    assert me()["products"] == [] and "gift_waiting" not in me()
 
 
 def test_a_charge_that_arrives_before_the_moment_is_granted(client, shop, chain, me, monkeypatch):  # noqa: F811
@@ -404,13 +438,13 @@ def test_no_byte_changes_for_a_player_not_shown_the_boards(accounts_on, client, 
     assert client.put("/api/me/look", json={"look": "bun/taro"}, headers=shop).status_code == 200
     table, plain = seats(), answers()
     assert [status for status, _ in plain] == [200, 200, 200, 404]
-    assert not any(word in str([table, plain]) for word in ("winter", "parlour", "gift_waiting", "boards_soon"))
+    assert not any(word in str([table, plain]) for word in ("winter", "parlour", "gift_waiting", "gift_id", "boards_soon"))
     for raw in (FUTURE, "soon", AT):
         monkeypatch.setenv("WINTER_GIFT_AT", raw)
         assert answers() == plain
     assert seats() == table
     assert accounts_on.STORE.given_products(1) == {WINTER: None}       # given all the same, unsaid
-    assert client.post("/api/store/gift-seen", headers=shop).status_code == 404
+    assert client.post("/api/store/gift-seen", json={"gift": "x"}, headers=shop).status_code == 404
     assert accounts_on.STORE.given_products(1) == {WINTER: None}
     monkeypatch.setenv("BOARDS_ACCESS", "all")
     assert client.get("/api/me", headers=shop).json()["gift_waiting"] == "parlour"
@@ -466,7 +500,7 @@ def test_a_v16_database_gains_the_gift_and_loses_nothing(accounts_on, v16, monke
 def test_the_previous_schema_uses_a_newer_file_and_the_gift_survives(accounts_on, v16, monkeypatch):  # noqa: F811
     """A rollback by image: code that knows sixteen versions, on a file at seventeen."""
     monkeypatch.setenv("WINTER_GIFT_AT", AT)
-    accounts_on.Store(v16).mark_gifts_seen(1, now=7.0)
+    assert _shown(accounts_on.Store(v16), 1)
     monkeypatch.delenv("WINTER_GIFT_AT")
     with monkeypatch.context() as old:
         old.setattr(accounts_on, "SCHEMA", accounts_on.SCHEMA[:V16])

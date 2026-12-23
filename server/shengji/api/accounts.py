@@ -1388,10 +1388,13 @@ class Store:
         with closing(self._open()) as conn:
             return gifts.given(conn, user_id, store_environments())
 
-    def mark_gifts_seen(self, user_id: int, now: float | None = None) -> None:
+    def gift_shown(self, row: Mapping[str, Any], gift: str, now: float | None = None) -> bool:
+        """The player of ``row`` was shown ``gift``; False, and nothing changed, for one that is not theirs."""
         with closing(self._open()) as conn:
-            gifts.settle(conn, (user_id,), store_environments())
-            gifts.mark_seen(conn, user_id, time.time() if now is None else now)
+            product = next((p for p in gifts.given(conn, row["id"], store_environments()) if gifts.gift_id(row, p) == gift), None)
+            if product is not None:
+                gifts.mark_seen(conn, row["id"], product, now=time.time() if now is None else now)
+        return product is not None
 
     def purchase_dates(self, user_id: int) -> dict[str, str]:
         """The UTC date (``YYYY-MM-DD``) each product ``owned_products`` counts
@@ -2737,7 +2740,7 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     the date each of those was bought (``Store.purchase_dates``), ``gifts``,
     the owned ones it holds only as a gift (``comp_products``, ``given``:
     ``Store.given_products``), ``gift_waiting``, the board of a given one its
-    player has not been shown, there only while one waits (``gifts.waiting``), ``features.collection`` (``collection_for``)
+    player has not been shown, and its ``gift_id``, only while one waits (``gifts.waiting``), ``features.collection`` (``collection_for``)
     and ``features.store`` (``store_for``); only for an account shown the boards, ``features.boards``,
     ``board``, the one in use (``boards.shown_board``), and ``boards_soon``, any it cannot buy yet
     (``boards.held_back``); and, for an Apple or Google account with the store on, ``store_token``,
@@ -2750,7 +2753,6 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     look = remember_look(row, owned)
     progress = {"rounds": int(rounds_played), "ranked_wins": int(ranked_wins), "ranked_games": int(ranked_games)}
     held = given or {}
-    waiting = gifts.waiting(held, owned, purchased or {})
     return {"name": row.get("name") or "", "email": row.get("email") or "",
             "picture": row.get("picture"), "display_name": row.get("display_name"),
             "name_shown": effective_name(row), "rounds_played": int(rounds_played),
@@ -2762,7 +2764,7 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
             "products": sorted(owned),
             "purchased_on": {p: d for p, d in sorted((purchased or {}).items()) if p in owned},
             "gifts": sorted(((comp_products(user_id) | held.keys()) & frozenset(owned)) - frozenset(purchased or {})),
-            **({"gift_waiting": waiting} if waiting is not None else {}),
+            **gifts.waiting(row, held, frozenset(owned) - frozenset(purchased or {})),
             **({"store_token": store_token} if shop and store_token else {}),
             **(boards.account_fields(row, owned, held=not gifts.on_sale(row)) if boards_for(user_id) else {}),
             "features": {"collection": collection_for(user_id) if user_id is not None else False,

@@ -30,6 +30,7 @@ import HomeShell from "./home/HomeShell";
 import CollectionPage from "./components/CollectionPage";
 import { IdentitySheet } from "./components/GuestChip";
 import { HeardAsk } from "./components/HeardSheet";
+import { GiftAsk } from "./gift/GiftAsk";
 import { openTab, useHomeRoute } from "./home/route";
 import { noteReceipt } from "./stateReceipt";
 import { haptic, hideSplash, lockFor, setBackGesture, setGameMode, startShell } from "./native";
@@ -439,6 +440,8 @@ export default function App() {
     );
   }
 
+  // the moment for an ask: Play, online, with nothing going on
+  const calm = playNoTable && status === "open" && !offline && linkPrompt === null;
   return (
     <div className={`app${rotated ? " rotated" : ""}${offline ? " offline" : ""}`}>
       {screen}
@@ -451,7 +454,9 @@ export default function App() {
       {/* the one identity sheet: a guest's chip, Edit name and every Sign in */}
       <IdentitySheet />
       {/* the one install-source ask, on the Play tab after a new player's first finished round */}
-      <HeardAsk calm={playNoTable && status === "open" && !offline && linkPrompt === null} />
+      <HeardAsk calm={calm} />
+      {/* a gift the server says waits for this account, there after a round played */}
+      <GiftAsk calm={calm} />
       {linkPrompt && status === "open" && seatedAnywhere ? (
         // a link to another table while seated: the leave sheet, asked about the link
         <LeaveSheet context={linkLeaveContext(game, q)} title={t("roundend.leaveToJoin", { code: linkPrompt })}

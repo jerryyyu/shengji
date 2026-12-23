@@ -134,8 +134,8 @@ export class WidgetRunner {
 
   /** Whether `name` leaves this in another state than the one it is going to. */
   private lasts(name: Cue): boolean {
-    const step = this.widget.states[this.state].on[name];
-    return step !== undefined && step.to !== this.state;
+    const step: Step | undefined = this.widget.states[this.state].on[name];
+    return step !== undefined && step.to !== this.state && !step.passing;
   }
 
   /** Ends any act at once, on its next state's still pose, and starts nothing.

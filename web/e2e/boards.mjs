@@ -335,6 +335,45 @@ async function hops(browser, device, board, still = false) {
   await page.context().close();
 }
 
+/** New Year Courtyard's lattice of light, lit, against every name, control and card of the hand on the page: the brightest it lies
+ *  under each, in hundredths of its colour laid solid (the lattice is 40 where brightest), where that is more than 5. */
+async function light(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
+  await scenario(rep, `${device} light`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    const under = [];
+    for (const [who, names] of Object.entries(TABLES_OF)) {
+      for (const [phase, f] of Object.entries(phases(names))) {
+        if (phase === "end") continue;
+        await push(page, f);
+        await sleep(900);
+        const found = await page.evaluate(() => {
+          const img = document.querySelector('[data-zone="shine"] img');
+          const pen = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d", { willReadFrequently: true });
+          pen.drawImage(img, 0, 0);
+          const lies = img.getBoundingClientRect();
+          // a portrait phone draws the table a quarter turn round: its art is drawn across the page's height
+          if ((lies.width > lies.height) !== (img.naturalWidth > img.naturalHeight)) return ["turned"];
+          const [kx, ky] = [img.naturalWidth / lies.width, img.naturalHeight / lies.height];
+          const most = (e) => {
+            const b = e.getBoundingClientRect();
+            const [x0, y0, x1, y1] = [Math.max(0, (b.left - lies.left) * kx), Math.max(0, (b.top - lies.top) * ky), Math.min(img.naturalWidth, (b.right - lies.left) * kx), Math.min(img.naturalHeight, (b.bottom - lies.top) * ky)].map(Math.round);
+            if (b.width === 0 || x1 <= x0 || y1 <= y0) return 0;
+            const { data } = pen.getImageData(x0, y0, x1 - x0, y1 - y0);
+            let top = 0;
+            for (let i = 3; i < data.length; i += 4) top = Math.max(top, data[i]);
+            return top / 255;
+          };
+          return [...document.querySelectorAll(".opponent, .hud-group, .last-trick-btn, .you-tagline, .hand .card")].map((e) => [e.className.split(" ")[0], Math.round(100 * most(e))]).filter(([, v]) => v > 5);
+        });
+        if (found.length) under.push([who, phase, ...found]);
+      }
+    }
+    await rep.check(`${device} newyear: the lattice of light lies under no name and no card of the hand`, under.length ? JSON.stringify(under) : null, page);
+  });
+  await page.context().close();
+}
+
 /** The willow lights what it opens, the lotus with it; what the koi open is not lit, and a lap or the next pull puts all of it out. */
 async function willow(browser, device) {
   const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("koi")), fakeSocket: fakeSocketScript([phases(TABLES_OF.bots).deal]) });
@@ -635,6 +674,7 @@ try {
     for (const board of Object.keys(BOARDS)) await hops(browser, d, board);
     await hops(browser, d, "newyear", true);
   }
+  for (const d of ["phone-land-app", "phone-land", "phone-land-se", "phone-land-932", "ipad11-land", "ipad13-land", "ipad-mini-port", "ipad11-port", "ipad13-port", "desktop", "desktop-1920", "desktop-1280x700"].filter(wanted)) await light(browser, d);
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {
     await plain(browser, d, account("classic", false), "Classic");

@@ -1,4 +1,4 @@
-The outline of 春 in newyear.ts is from Noto Serif SC Black, version 2.003.
+The outline of 春 on New Year Courtyard's tray (newyear/heart.webp and heart_lit.webp) is from Noto Serif SC Black, version 2.003.
 (c) 2017-2024 Adobe (http://www.adobe.com/).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

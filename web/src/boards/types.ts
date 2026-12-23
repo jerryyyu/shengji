@@ -41,6 +41,10 @@ export interface BoardTokens {
 /** x, y, width, height. */
 export type Box = readonly [number, number, number, number];
 
+/** A picture mirrored across and down where it is -1: one drawing for four corners. */
+export type Flip = readonly [1 | -1, 1 | -1];
+type CornerId = "tl" | "tr" | "bl" | "br";
+
 /** A free window beside the trick cross, by its corner of the table. */
 export type WindowId = "window-tl" | "window-tr" | "window-bl" | "window-br";
 
@@ -55,6 +59,7 @@ export interface Still {
   at: "centre" | "top" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
   box: Box;
   src: string;
+  flip?: Flip;
   opacity?: number;
   hop?: Hop;
 }
@@ -113,15 +118,19 @@ export interface Place {
 }
 
 /** One moving part. `box` is in its slot's px, or px from the middle of the
- *  trick cross or of the window it is `at`. A part inside another moves with it, its
+ *  trick cross, of the window or from the corner of the centre art zone it is `at`; one at the `zone`
+ *  itself, in px of the phone's 518 x 218, goes with that zone's own size. A part inside another moves with it, its
  *  box still measured from the same corner. */
 export interface Part {
   id: string;
   box: Box;
   /** The point it turns and scales about, in the box's own frame; its middle by default. */
   origin?: readonly [number, number];
-  at?: "centre" | WindowId;
+  at?: "centre" | "zone" | CornerId | WindowId;
   src?: string;
+  flip?: Flip;
+  /** What it is drawn as in place of that on a table larger than a phone's, for one at the `zone`. */
+  large?: { box: Box; src: string };
   parts?: readonly Part[];
 }
 
@@ -171,7 +180,11 @@ export interface Spark {
    *  stands, in board units from this widget's slot box. */
   at: number | ((middle: readonly [number, number], place: Place) => number);
 }
-export interface Step extends Answer { sparks?: readonly Spark[] }
+export interface Step extends Answer {
+  sparks?: readonly Spark[];
+  /** A flourish of the moment though it leaves something changed: come while another act plays, it is let go. */
+  passing?: true;
+}
 
 /** A still state and what it answers each cue with. */
 export interface WidgetState {
@@ -232,6 +245,8 @@ export interface Fixture extends Pick<Widget, "start" | "states" | "acts"> {
 }
 
 export interface BoardArt {
+  /** Pictures laid over the whole mat, under all else: a CSS background. They load with the art, not with the page. */
+  ground?: string;
   still: readonly Still[];
   /** Drawn over the still art and under every widget. */
   fixtures?: readonly Fixture[];

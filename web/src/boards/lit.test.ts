@@ -71,10 +71,11 @@ describe.each([
       runner.tap();
       vi.advanceTimersByTime(middle);
       const lighting = moves.filter((m) => !m.stopped).map((m) => m.id);
-      expect(lighting).toEqual(LIT_IDS.filter((id) => span(acts.light.rows[id])[1]! > middle));
+      expect(lighting.filter((id) => LIT_IDS.includes(id))).toEqual(LIT_IDS.filter((id) => span(acts.light.rows[id])[1]! > middle));
+      const before = moves.length;
       runner.cue("sparked");
       vi.advanceTimersByTime(100);
-      expect(moves.filter((m) => LIT_IDS.includes(m.id) && !m.stopped).map((m) => m.id)).toEqual(lighting);
+      expect(moves.slice(0, before).filter((m) => !m.stopped).map((m) => m.id)).toEqual(lighting);
       runner.settle();
       expect([moves.every((m) => m.stopped), LIT_IDS.map(look)]).toEqual([true, ["", "", "", ""]]);
     });

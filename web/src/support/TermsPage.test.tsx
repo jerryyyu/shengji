@@ -25,7 +25,7 @@ describe("the terms of use page", () => {
     expect(text).toContain("Some companion looks and tables can be bought in the iOS app through Apple. There are no ads.");
     expect(text).toContain("If Apple refunds a purchase, what it bought is removed.");
     expect(text).toContain("You can buy without signing in.");
-    expect(text).toContain("choose Restore purchases on the new device with the same Apple ID: what you bought moves there and leaves the old device.");
+    expect(text).toContain("choose Restore purchases on the new device with the same Apple ID: what you bought moves there and leaves the old device. A purchase can move once every 24 hours.");
     expect(text).not.toContain("to buy one, sign in with Apple or Google");
     expect(text).not.toContain("There are no purchases");
     expect(text).toContain("You must be 13 or older to play.");

@@ -66,6 +66,7 @@ export function refusalMessage(err: unknown, during: "buy" | "restore"): Message
   if ((err as { received?: unknown })?.received === true) return "home.shopReceived";
   if (e?.reason === "held_by_other") return auth.state.device_buy ? "home.shopHeld" : "home.shopHeldByOther";
   if (e?.reason === "revoked") return "home.shopRefunded";
+  if (e?.reason === "moved_recently") return "home.shopMoved";
   return during === "buy" ? "home.shopFailed" : "home.restoreFailed";
 }
 

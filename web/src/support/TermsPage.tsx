@@ -56,7 +56,7 @@ export default function TermsPage() {
             apply to them. You can buy without signing in. What you buy belongs to the
             account you bought it with. If that account is signed in with Apple or Google, sign in to it on
             another device. If it is not, choose Restore purchases on the new device with the same Apple ID:
-            what you bought moves there and leaves the old device. If Apple refunds a purchase, what it bought is removed.
+            what you bought moves there and leaves the old device. A purchase can move once every 24 hours. If Apple refunds a purchase, what it bought is removed.
           </p>
         </Section>
 

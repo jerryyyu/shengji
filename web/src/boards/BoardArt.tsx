@@ -175,7 +175,7 @@ export function BoardArt({ art, u, boxOf, fits = NONE, sparks = "", handle }: {
         const [x, y, width, height] = box(els.get(`${to}/${art.fixtures?.find((f) => f.id === to)?.parts[0].id ?? "slot"}`) ?? null);
         return [(x + width / 2 - sx) / k, (y + height / 2 - sy) / k];
       };
-      own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, middleOf, spark: (to) => own.get(to)?.cue("sparked") }));
+      own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, middleOf, spark: ({ to, how = "sparked" }) => own.get(to)?.cue(how) }));
     }
     for (const f of art.fixtures ?? []) {
       own.set(f.id, new WidgetRunner({ ...f, cooldown: 0 }, idsOf(f.parts), alone((id) => els.get(`${f.id}/${id}`) ?? null)));

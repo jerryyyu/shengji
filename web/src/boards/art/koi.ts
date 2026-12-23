@@ -2,11 +2,12 @@
 // turns the flower's two rings opposite ways; the two koi in the corner
 // swim once round the middle, under the cards, and come home. Four of the
 // pads have a flower, open or closed: the koi change each as they pass it,
-// and the willow all four in a wave.
+// and the willow all four in a wave. What the willow opens lights from
+// within, and the lotus with it; what the koi open does not.
 // The centre is drawn about the middle of the trick cross, (0, 0).
 import { drawn, radial, radialAt, round } from "../drawing";
-import { heldAt, move, scale, turn } from "../moves";
-import type { Act, BoardArt, Box, Fixture, FixtureId, Part, Place, Pose, Row, Step, Widget } from "../types";
+import { fade, fadeOut, heldAt, move, scale, turn } from "../moves";
+import type { Act, BoardArt, Box, Fixture, FixtureId, Part, Place, Pose, Row, Spark, Step, Widget } from "../types";
 
 /** Art drawn on the 844 x 390 frame, whose cross has its middle at (422, 150). */
 const framed = (body: string, x = -422, y = -150) => `<g transform="translate(${x} ${y})">${body}</g>`;
@@ -23,12 +24,35 @@ const PADS = {
 const ripple = (r: number) => `<circle r="${r}" fill="none" stroke="#4998a7" stroke-width="1.2"/>`;
 const pond = `${radialAt("deep", [[0.35, "#083a58"], [1, "#0c4a6e"]], [0, 0, 98])}${ripple(102)}${ripple(106)}<circle r="98" fill="url(#deep)"/>${ripple(98)}`;
 
+// lit from within
+
+type Rgb = readonly [number, number, number];
+const ROSE: Rgb = [226, 84, 140];
+/** How pale the palest petal is lit: a lily's, and the big lotus's, which lies under the cards and stops well short of a card's face. */
+const CREAM: Rgb = [255, 240, 208];
+const PEACH: Rgb = [255, 208, 186];
+const POD: Readonly<Record<string, string>> = { "#6f7030": "#fff0b0", "#78782d": "#fff8d6" };
+/** The veins and shadows, which take no light. */
+const DARK = ["#552b45", "#083a58", "#0a4466"];
+const at = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+const rgb = (hex: string): Rgb => [at(hex, 1), at(hex, 3), at(hex, 5)];
+const bright = ([r, g, b]: Rgb) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+const [DEEPEST, PALEST] = [bright(rgb("#5a2a48")), bright(rgb("#a35f88"))];
+/** A flower's own drawing lit: the darker a petal's tone, the rosier, so the light sits inside the petals. */
+const relit = (body: string, to: Rgb): string => body.replace(/(fill|stroke)="(#[0-9a-f]{6})"/g, (all, paint: string, hex: string) => {
+  if (DARK.includes(hex)) return all;
+  const k = Math.min(1, Math.max(0, (bright(rgb(hex)) - DEEPEST) / (PALEST - DEEPEST))) ** 0.85;
+  const lit = ROSE.map((v, i) => Math.round(v + (to[i] - v) * k).toString(16).padStart(2, "0")).join("");
+  return `${paint}="${POD[hex] ?? `#${lit}`}"`;
+});
+
 // the lilies
 const petalled = (d: string, n: number, fill: string) => `<path transform="rotate(${45 * n} -1 -1)" d="${d}" fill="${fill}"/>`;
 const FLOWER_PETALS = ["#743d5e", "#7a4164", "#81466a", "#884b70", "#8f5076", "#95557c", "#9c5a82", "#a35f88"];
 /** A small lotus about its pad's middle, open: eight petals, each paler than the last. */
-const LILY = `<circle cx=".4" cy="1" r="10.5" fill="#083a58" fill-opacity=".7"/>${FLOWER_PETALS.map((fill, n) =>
+const LILY_PETALS = `${FLOWER_PETALS.map((fill, n) =>
   petalled("M-0.7 -3 C-4.9 -4.7 -4.1 -10.5 1 -12.3 C5.1 -8.9 3.9 -3.1 -0.7 -3Z", n, fill) + petalled("M-0.3 -4.9 C-2.4 -5.9 -1.8 -9.6 0.7 -10.8 C2.7 -8.8 2 -5.2 -0.3 -4.9Z", n, "#a35f88")).join("")}<circle cx="-1" cy="-1" r="2.8" fill="#6f7030"/><circle cx="-1.7" cy="-1.8" r="1.2" fill="#78782d"/>`;
+const LILY = `<circle cx=".4" cy="1" r="10.5" fill="#083a58" fill-opacity=".7"/>${LILY_PETALS}`;
 const CLOSED = `${scale(0.3)} ${turn(-50)}`;
 const OPEN = `${scale(1)} ${turn(0)}`;
 /** The pad dips as a koi reaches it, this far into its act; then the flower turns. */
@@ -40,24 +64,32 @@ const stirred: Record<string, Row[]> = {
 };
 const flower = (...rows: [number, string][]): Row[] => rows.map(([ms, how]) => [TOUCH + ms, how]);
 const open: Act = { ms: TOUCH + 1150, ease: "linear", rows: { ...stirred, flower: flower([120, CLOSED], [820, `${scale(1.1)} ${turn(8)}`], [1150, OPEN]) } };
+/** The lily's light comes up as the flower turns, and is out in a moment, wherever the flower is. */
+const openLit: Act = { ...open, rows: { ...open.rows, light: fade(TOUCH + 300, 700) } };
+const OUT_MS = 450;
+const dimmed: Act = { ms: 1, rows: { light: fadeOut(0, OUT_MS) } };
 const close: Act = { ms: TOUCH + 950, ease: "linear", rows: { ...stirred, flower: flower([120, OPEN], [520, `${scale(0.5)} ${turn(-30)}`], [900, CLOSED]) } };
+const closeLit: Act = { ...close, rows: { ...close.rows, light: fadeOut(0, OUT_MS) } };
 /** One pad of radius `r` about (x, y), measured from the corner or middle it stands by. */
 function lily(id: FixtureId, at: Fixture["at"], { x, y, r, pad }: { x: number; y: number; r: number; pad: string }): Fixture {
   const middle = [x, y] as const;
   const about = (w: number, h: number): Box => [x - w, y - h, 2 * w, 2 * h];
   const placed = (body: string) => `<g transform="translate(${x} ${y})">${body}</g>`;
-  const hidden = { rings: { opacity: 0 } };
+  const pose = (turned: string, light: number) => ({ rings: { opacity: 0 }, flower: { transform: turned }, light: { opacity: light } });
   return {
     id, at, start: "closed",
     parts: [
-      { id: "pad", origin: middle, ...drawn(about(r + 8, r + 8), pad), parts: [{ id: "flower", origin: middle, ...drawn(about(15, 15), placed(LILY)) }] },
+      { id: "pad", origin: middle, ...drawn(about(r + 8, r + 8), pad), parts: [{ id: "flower", origin: middle, ...drawn(about(15, 15), placed(LILY)), parts: [{ id: "light", origin: middle, ...drawn(about(15, 15), placed(relit(LILY_PETALS, CREAM))) }] }] },
       { id: "rings", origin: middle, ...drawn(about(r + 8, r + 6), placed(`<g fill="none" stroke="#4998a7"><ellipse rx="${r + 6}" ry="${r + 2}" stroke-width="1.6"/><ellipse rx="${r - 4}" ry="${r - 7}"/></g>`)) },
     ],
     states: {
-      closed: { pose: { ...hidden, flower: { transform: CLOSED } }, on: { sparked: { act: "open", to: "open" } } },
-      open: { pose: { ...hidden, flower: { transform: OPEN } }, on: { sparked: { act: "close", to: "closed" } } },
+      closed: { pose: pose(CLOSED, 0), on: { sparked: { act: "open", to: "open" }, glow: { act: "openLit", to: "lit" } } },
+      open: { pose: pose(OPEN, 0), on: { sparked: { act: "close", to: "closed" }, glow: { act: "close", to: "primed" } } },
+      lit: { pose: pose(OPEN, 1), on: { sparked: { act: "closeLit", to: "closed" }, dim: { act: "dimmed", to: "open" } } },
+      // the willow's light came while it was still to be opened by the koi: they open it lit
+      primed: { pose: pose(CLOSED, 0), on: { sparked: { act: "openLit", to: "lit" }, dim: { act: "dimmed", to: "closed" } } },
     },
-    acts: { open, close },
+    acts: { open, openLit, close, closeLit, dimmed },
   };
 }
 const LILIES: readonly Fixture[] = [
@@ -75,6 +107,7 @@ const ACROSS = [2, 1, 3, 0].map((n) => LILIES[n].id);
 const OUTER = `<path d="M431.4 102.9 C416.5 95.4 421.2 67.9 440.1 58.8 C454.2 74.4 448 101.6 431.4 102.9Z" fill="#5a2a48"/><path d="M433.3 93.1 C427.1 88.8 430.5 70.5 439.2 63.7 C444.6 73.3 440.7 91.5 433.3 93.1Z" fill="#703a5b"/><path d="M432.1 99L439.2 63.7" stroke="#552b45" stroke-width=".9"/><path d="M448.7 110.1 C437.8 97.4 452.7 73.8 473.7 72.7 C480.6 92.5 464.6 115.3 448.7 110.1Z" fill="#5f2e4c"/><path d="M454.2 101.8 C450.2 95.4 460.2 79.8 470.9 76.8 C472.2 87.8 461.6 103.1 454.2 101.8Z" fill="#753d5f"/><path d="M450.9 106.8L470.9 76.8" stroke="#552b45" stroke-width=".9"/><path d="M461.9 123.3 C456.7 107.4 479.5 91.4 499.3 98.3 C498.2 119.3 474.6 134.2 461.9 123.3Z" fill="#643151"/><path d="M470.2 117.8 C468.9 110.4 484.2 99.8 495.2 101.1 C492.2 111.8 476.6 121.8 470.2 117.8Z" fill="#7a4164"/><path d="M465.2 121.1L495.2 101.1" stroke="#552b45" stroke-width=".9"/><path d="M469.1 140.6 C470.4 124 497.6 117.8 513.2 131.9 C504.1 150.8 476.6 155.5 469.1 140.6Z" fill="#693555"/><path d="M478.9 138.7 C480.5 131.3 498.7 127.4 508.3 132.8 C501.5 141.5 483.2 144.9 478.9 138.7Z" fill="#7e4468"/><path d="M473 139.9L508.3 132.8" stroke="#552b45" stroke-width=".9"/><path d="M469.1 159.4 C476.6 144.5 504.1 149.2 513.2 168.1 C497.6 182.2 470.4 176 469.1 159.4Z" fill="#6d3859"/><path d="M478.9 161.3 C483.2 155.1 501.5 158.5 508.3 167.2 C498.7 172.6 480.5 168.7 478.9 161.3Z" fill="#83486c"/><path d="M473 160.1L508.3 167.2" stroke="#552b45" stroke-width=".9"/><path d="M461.9 176.7 C474.6 165.8 498.2 180.7 499.3 201.7 C479.5 208.6 456.7 192.6 461.9 176.7Z" fill="#723c5d"/><path d="M470.2 182.2 C476.6 178.2 492.2 188.2 495.2 198.9 C484.2 200.2 468.9 189.6 470.2 182.2Z" fill="#884c71"/><path d="M465.2 178.9L495.2 198.9" stroke="#552b45" stroke-width=".9"/><path d="M448.7 189.9 C464.6 184.7 480.6 207.5 473.7 227.3 C452.7 226.2 437.8 202.6 448.7 189.9Z" fill="#773f62"/><path d="M454.2 198.2 C461.6 196.9 472.2 212.2 470.9 223.2 C460.2 220.2 450.2 204.6 454.2 198.2Z" fill="#8d4f75"/><path d="M450.9 193.2L470.9 223.2" stroke="#552b45" stroke-width=".9"/><path d="M431.4 197.1 C448 198.4 454.2 225.6 440.1 241.2 C421.2 232.1 416.5 204.6 431.4 197.1Z" fill="#7c4366"/><path d="M433.3 206.9 C440.7 208.5 444.6 226.7 439.2 236.3 C430.5 229.5 427.1 211.2 433.3 206.9Z" fill="#925379"/><path d="M432.1 201L439.2 236.3" stroke="#552b45" stroke-width=".9"/><path d="M412.6 197.1 C427.5 204.6 422.8 232.1 403.9 241.2 C389.8 225.6 396 198.4 412.6 197.1Z" fill="#81466a"/><path d="M410.7 206.9 C416.9 211.2 413.5 229.5 404.8 236.3 C399.4 226.7 403.3 208.5 410.7 206.9Z" fill="#97567d"/><path d="M411.9 201L404.8 236.3" stroke="#552b45" stroke-width=".9"/><path d="M395.3 189.9 C406.2 202.6 391.3 226.2 370.3 227.3 C363.4 207.5 379.4 184.7 395.3 189.9Z" fill="#864a6e"/><path d="M389.8 198.2 C393.8 204.6 383.8 220.2 373.1 223.2 C371.8 212.2 382.4 196.9 389.8 198.2Z" fill="#9c5a82"/><path d="M393.1 193.2L373.1 223.2" stroke="#552b45" stroke-width=".9"/><path d="M382.1 176.7 C387.3 192.6 364.5 208.6 344.7 201.7 C345.8 180.7 369.4 165.8 382.1 176.7Z" fill="#8b4d73"/><path d="M373.8 182.2 C375.1 189.6 359.8 200.2 348.8 198.9 C351.8 188.2 367.4 178.2 373.8 182.2Z" fill="#a15d86"/><path d="M378.8 178.9L348.8 198.9" stroke="#552b45" stroke-width=".9"/><path d="M374.9 159.4 C373.6 176 346.4 182.2 330.8 168.1 C339.9 149.2 367.4 144.5 374.9 159.4Z" fill="#905177"/><path d="M365.1 161.3 C363.5 168.7 345.3 172.6 335.7 167.2 C342.5 158.5 360.8 155.1 365.1 161.3Z" fill="#a35f88"/><path d="M371 160.1L335.7 167.2" stroke="#552b45" stroke-width=".9"/><path d="M374.9 140.6 C367.4 155.5 339.9 150.8 330.8 131.9 C346.4 117.8 373.6 124 374.9 140.6Z" fill="#94547b"/><path d="M365.1 138.7 C360.8 144.9 342.5 141.5 335.7 132.8 C345.3 127.4 363.5 131.3 365.1 138.7Z" fill="#a35f88"/><path d="M371 139.9L335.7 132.8" stroke="#552b45" stroke-width=".9"/><path d="M382.1 123.3 C369.4 134.2 345.8 119.3 344.7 98.3 C364.5 91.4 387.3 107.4 382.1 123.3Z" fill="#99587f"/><path d="M373.8 117.8 C367.4 121.8 351.8 111.8 348.8 101.1 C359.8 99.8 375.1 110.4 373.8 117.8Z" fill="#a35f88"/><path d="M378.8 121.1L348.8 101.1" stroke="#552b45" stroke-width=".9"/><path d="M395.3 110.1 C379.4 115.3 363.4 92.5 370.3 72.7 C391.3 73.8 406.2 97.4 395.3 110.1Z" fill="#9e5b84"/><path d="M389.8 101.8 C382.4 103.1 371.8 87.8 373.1 76.8 C383.8 79.8 393.8 95.4 389.8 101.8Z" fill="#a35f88"/><path d="M393.1 106.8L373.1 76.8" stroke="#552b45" stroke-width=".9"/><path d="M412.6 102.9 C396 101.6 389.8 74.4 403.9 58.8 C422.8 67.9 427.5 95.4 412.6 102.9Z" fill="#a35f88"/><path d="M410.7 93.1 C403.3 91.5 399.4 73.3 404.8 63.7 C413.5 70.5 416.9 88.8 410.7 93.1Z" fill="#a35f88"/><path d="M411.9 99L404.8 63.7" stroke="#552b45" stroke-width=".9"/>`;
 const INNER = `<path d="M423.5 138 C407.4 133.2 406.7 103.4 423.5 90 C440.3 103.4 439.6 133.2 423.5 138Z" fill="#552b45"/><path d="M433.4 142.1 C425.4 127.3 446 105.8 467.3 108.2 C469.7 129.5 448.2 150.1 433.4 142.1Z" fill="#552b45"/><path d="M437.5 152 C442.3 135.9 472.1 135.2 485.5 152 C472.1 168.8 442.3 168.1 437.5 152Z" fill="#552b45"/><path d="M433.4 161.9 C448.2 153.9 469.7 174.5 467.3 195.8 C446 198.2 425.4 176.7 433.4 161.9Z" fill="#552b45"/><path d="M423.5 166 C439.6 170.8 440.3 200.6 423.5 214 C406.7 200.6 407.4 170.8 423.5 166Z" fill="#552b45"/><path d="M413.6 161.9 C421.6 176.7 401 198.2 379.7 195.8 C377.3 174.5 398.8 153.9 413.6 161.9Z" fill="#552b45"/><path d="M409.5 152 C404.7 168.1 374.9 168.8 361.5 152 C374.9 135.2 404.7 135.9 409.5 152Z" fill="#552b45"/><path d="M413.6 142.1 C398.8 150.1 377.3 129.5 379.7 108.2 C401 105.8 421.6 127.3 413.6 142.1Z" fill="#552b45"/><path d="M412.1 159.9 C420.1 174.7 399.5 196.2 378.2 193.8 C375.8 172.5 397.3 151.9 412.1 159.9Z" fill="#653252"/><path d="M406.4 165.6 C409.2 173.2 394.1 188.8 381.7 190.3 C383.2 177.9 398.8 162.8 406.4 165.6Z" fill="#7b4265"/><path d="M410 162L381.7 190.3" stroke="#612f4e" stroke-width=".9"/><path d="M422 164 C438.1 168.8 438.8 198.6 422 212 C405.2 198.6 405.9 168.8 422 164Z" fill="#6e3859"/><path d="M422 172 C429.4 175.5 429.7 197.2 422 207 C414.3 197.2 414.6 175.5 422 172Z" fill="#84486d"/><path d="M422 167L422 207" stroke="#612f4e" stroke-width=".9"/><path d="M431.9 159.9 C446.7 151.9 468.2 172.5 465.8 193.8 C444.5 196.2 423.9 174.7 431.9 159.9Z" fill="#773f61"/><path d="M437.6 165.6 C445.2 162.8 460.8 177.9 462.3 190.3 C449.9 188.8 434.8 173.2 437.6 165.6Z" fill="#8d4f74"/><path d="M434 162L462.3 190.3" stroke="#612f4e" stroke-width=".9"/><path d="M436 150 C440.8 133.9 470.6 133.2 484 150 C470.6 166.8 440.8 166.1 436 150Z" fill="#804569"/><path d="M444 150 C447.5 142.6 469.2 142.3 479 150 C469.2 157.7 447.5 157.4 444 150Z" fill="#95557c"/><path d="M439 150L479 150" stroke="#612f4e" stroke-width=".9"/><path d="M431.9 140.1 C423.9 125.3 444.5 103.8 465.8 106.2 C468.2 127.5 446.7 148.1 431.9 140.1Z" fill="#884c71"/><path d="M437.6 134.4 C434.8 126.8 449.9 111.2 462.3 109.7 C460.8 122.1 445.2 137.2 437.6 134.4Z" fill="#9e5c84"/><path d="M434 138L462.3 109.7" stroke="#612f4e" stroke-width=".9"/><path d="M422 136 C405.9 131.2 405.2 101.4 422 88 C438.8 101.4 438.1 131.2 422 136Z" fill="#915278"/><path d="M422 128 C414.6 124.5 414.3 102.8 422 93 C429.7 102.8 429.4 124.5 422 128Z" fill="#a35f88"/><path d="M422 133L422 93" stroke="#612f4e" stroke-width=".9"/><path d="M412.1 140.1 C397.3 148.1 375.8 127.5 378.2 106.2 C399.5 103.8 420.1 125.3 412.1 140.1Z" fill="#9a5980"/><path d="M406.4 134.4 C398.8 137.2 383.2 122.1 381.7 109.7 C394.1 111.2 409.2 126.8 406.4 134.4Z" fill="#a35f88"/><path d="M410 138L381.7 109.7" stroke="#612f4e" stroke-width=".9"/><path d="M408 150 C403.2 166.1 373.4 166.8 360 150 C373.4 133.2 403.2 133.9 408 150Z" fill="#a35f88"/><path d="M400 150 C396.5 157.4 374.8 157.7 365 150 C374.8 142.3 396.5 142.6 400 150Z" fill="#a35f88"/><path d="M405 150L365 150" stroke="#612f4e" stroke-width=".9"/><circle cx="423" cy="151.5" r="13.5" fill="#552b45"/><circle cx="422" cy="150" r="13" fill="#6f7030"/><path d="M410.3 148.1a12 12 0 0 1 11.1 -10a14.3 14.3 0 0 0 -7.8 10.4Z" fill="#78782d"/><circle cx="422.5" cy="150.7" r="1.9" fill="#552b45"/><circle cx="422" cy="150" r="1.7" fill="#78782d"/><circle cx="422.5" cy="143.5" r="1.9" fill="#552b45"/><circle cx="422" cy="142.8" r="1.7" fill="#78782d"/><circle cx="428.7" cy="147.1" r="1.9" fill="#552b45"/><circle cx="428.2" cy="146.4" r="1.7" fill="#78782d"/><circle cx="428.7" cy="154.3" r="1.9" fill="#552b45"/><circle cx="428.2" cy="153.6" r="1.7" fill="#78782d"/><circle cx="422.5" cy="157.9" r="1.9" fill="#552b45"/><circle cx="422" cy="157.2" r="1.7" fill="#78782d"/><circle cx="416.3" cy="154.3" r="1.9" fill="#552b45"/><circle cx="415.8" cy="153.6" r="1.7" fill="#78782d"/><circle cx="416.3" cy="147.1" r="1.9" fill="#552b45"/><circle cx="415.8" cy="146.4" r="1.7" fill="#78782d"/>`;
 
+const smooth = (k: number) => { const t = Math.min(1, Math.max(0, k)); return t * t * (3 - 2 * t); };
 const EASE = "cubic-bezier(0.12, 0.7, 0.2, 1)";
 /** Each ring makes a whole turn, a little past and back, so it rests as it was. */
 const spin = (deg: number, past: number, ms: number): Row[] => [[160, turn(0)], [ms, turn(deg + past)], [ms + 380, turn(deg)]];
@@ -95,9 +128,20 @@ const pulled: Act["rows"] = {
   leaf0: [[0, move(0, 0), 0], [220, move(0, 0), 0], [280, move(0, 0), 1], [1050, move(-6, 24, 150), 0.9], [1250, move(-7, 28, 180), 0]],
   leaf1: [[0, move(0, 0), 0], [400, move(0, 0), 0], [460, move(0, 0), 1], [1250, move(5, 26, -160), 0.9], [1450, move(6, 30, -190), 0]],
 };
+/** A fade's own soft start and end, in an act whose moves are thrown and slow. */
+const softly = (from: number, to: number): Row[] => Array.from({ length: 9 }, (_, n): Row => [from + ((to - from) * n) / 8, null, smooth(n / 8)]);
+const lights = { outerLight: softly(420, 1150), innerLight: softly(640, 1400) };
+const out = { outerLight: fadeOut(0, OUT_MS), innerLight: fadeOut(0, OUT_MS) };
 const turned = heldAt(pulled, 560, 1000);
+const held = (light: number): NonNullable<Act["still"]> => ({ ...turned, pose: { ...turned.pose, outerLight: { opacity: light }, innerLight: { opacity: light } } });
+/** The willow's wave over the lilies, each changed as `how` says; one that closes them puts their light out first. */
+const wave = (how: "sparked" | "glow"): Spark[] => [
+  ...(how === "sparked" ? ACROSS.map((to): Spark => ({ to, how: "dim", at: 0 })) : []),
+  ...ACROSS.map((to, n): Spark => ({ to, how, at: 480 - TOUCH + 170 * n })),
+];
+const waiting = (light: number): Pose => ({ ring: { opacity: 0 }, leaf0: { opacity: 0 }, leaf1: { opacity: 0 }, outerLight: { opacity: light }, innerLight: { opacity: light } });
 const FLOWER = round(110);
-const ringOf = (id: string, body: string): Part => ({ id: `${id}Flare`, at: "centre", box: FLOWER, parts: [{ id, ...drawn(FLOWER, framed(body)) }] });
+const ringOf = (id: string, body: string): Part => ({ id: `${id}Flare`, at: "centre", box: FLOWER, parts: [{ id, ...drawn(FLOWER, framed(body)), parts: [{ id: `${id}Light`, ...drawn(FLOWER, framed(relit(body, PEACH))) }] }] });
 const willow: Widget = {
   slot: "E", names: { en: "Willow", zh: "柳枝", hant: "柳枝" }, plays: ["centre"],
   parts: [
@@ -109,9 +153,21 @@ const willow: Widget = {
     ...STRANDS.map(([x, long], n): Part => ({ id: `strand${n}`, origin: [x, 0], ...drawn([x - 8, 0, 16, 48], strand(x, long)) })),
     { id: "leaf0", ...drawn([6, 24, 12, 12], leaf(12, 30, -20)) }, { id: "leaf1", ...drawn([23, 19, 12, 12], leaf(29, 25, 25)) },
   ],
-  start: "still",
-  states: { still: { pose: { ring: { opacity: 0 }, leaf0: { opacity: 0 }, leaf1: { opacity: 0 } }, on: { tap: { act: "pull", to: "still", sparks: ACROSS.map((to, n) => ({ to, at: 480 - TOUCH + 170 * n })) } } } },
-  acts: { pull: { ms: 1800, ease: EASE, rows: pulled, still: turned } },
+  start: "shut",
+  // what the lilies are, or will be once the koi have been round: a lap flips
+  // them all, so it tells the willow as it sets out
+  states: {
+    shut: { pose: waiting(0), on: { tap: { act: "light", to: "lit", sparks: wave("glow") }, sparked: { act: "none", to: "open" } } },
+    open: { pose: waiting(0), on: { tap: { act: "pull", to: "shut", sparks: wave("sparked") }, sparked: { act: "none", to: "shut" } } },
+    lit: { pose: waiting(1), on: { tap: { act: "douse", to: "shut", sparks: wave("sparked") }, sparked: { act: "dim", to: "shut" } } },
+  },
+  acts: {
+    pull: { ms: 1800, ease: EASE, rows: pulled, still: held(0) },
+    light: { ms: 1800, ease: EASE, rows: { ...pulled, ...lights }, still: held(1) },
+    douse: { ms: 1800, ease: EASE, rows: { ...pulled, ...out }, still: held(0) },
+    dim: { ms: 1, rows: out },
+    none: { ms: 1, rows: {} },
+  },
   cooldown: 1000,
 };
 
@@ -157,7 +213,6 @@ const HOME_FROM_MIDDLE = [313, -70] as const;
 /** Half the phone's table between its safe edges, and how far home stands in from the right one. */
 const HALF = 375;
 const HOME_IN = 62;
-const smooth = (k: number) => { const t = Math.min(1, Math.max(0, k)); return t * t * (3 - 2 * t); };
 /** Where the lap is, from home, on this table. It keeps its distance above and
  *  below the middle, so it runs under the same cards and over the pads, and is
  *  as wide as the table; `x` and `y` are from home on the phone's. The way
@@ -228,8 +283,11 @@ const lap: Act = { ms: LAP_MS + LAG + 500, ease: "linear",
   },
   // Reduce Motion: they turn where they are
   still: { ms: 1000, pose: { ...NO_WAKE, red: { transform: move(-14, 10, REST - 30) }, black: { transform: move(12, -8, 25) }, ring: { transform: scale(1.14), opacity: 0.18 } } } };
-/** A lap changes each lily as the red koi reaches it. */
-const aLap: Step = { act: "lap", to: "home", sparks: LILIES.map(({ id }) => ({ to: id, at: (middle, place) => Math.max(0, passes(middle, place) - TOUCH) })) };
+/** A lap puts out what is lit, then changes each lily as the red koi reaches it. */
+const aLap: Step = { act: "lap", to: "home", sparks: [
+  { to: "E", at: 0 }, ...LILIES.map(({ id }): Spark => ({ to: id, how: "dim", at: 0 })),
+  ...LILIES.map(({ id }): Spark => ({ to: id, at: (middle, place) => Math.max(0, passes(middle, place) - TOUCH) })),
+] };
 const koi: Widget = {
   slot: "R", names: { en: "Koi", zh: "锦鲤", hant: "錦鯉" }, plays: ["props"],
   parts: [

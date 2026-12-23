@@ -835,6 +835,9 @@ keeps the table on screen.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
   - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
+  - **Koi Garden's flowers**: the koi and the willow both open and close the four lilies. What the willow opens lights from
+    within, and the lotus with it; what the koi open is not lit (Jerry: "for the koi open ones, they dont need to light
+    up"). The next pull or lap puts it all out.
 - **The store's characters**, each in its own art with four colours and its own signature reaction: on sale, the
   Spring Lamb 小羊 (the horn butt: it crouches and backs off, charges and butts head-down in one big star, its spring petals fanning out ahead of its horns, and bounces back, 1.5 s) and the Baby Panda 熊猫宝宝 / 熊貓寶寶
   (the bamboo bite), the Lucky Cat 招财猫 / 招財貓 (beckons

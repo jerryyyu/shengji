@@ -98,7 +98,7 @@ const DATE_LOCALE = { en: undefined, "zh-Hans": "zh-CN", "zh-Hant": "zh-TW" } as
  *  companion was bought (the year only when it is not this one), Gift for one given to the account, or the
  *  count that unlocked its colour. "" for a look free from the start, and for one kept in use from before
  *  its count was reached. */
-export function provenanceLine(t: ReturnType<typeof useT>, entry: LookEntry, user: AuthUser | null, today = new Date()): string {
+export function provenanceLine(t: ReturnType<typeof useT>, entry: Pick<LookEntry, "product" | "unlocked" | "needs">, user: AuthUser | null, today = new Date()): string {
   if (!user || !entry.unlocked) return "";
   const bought = entry.product ? user.purchased_on?.[entry.product] : undefined;
   if (bought) {
@@ -123,10 +123,15 @@ export function statusParts(t: ReturnType<typeof useT>, entry: LookEntry, inUse:
   return how ? { name: colourName(kind, colour), how } : { name: lookName(t, entry.id), how: "" };
 }
 
-/** The status line's two parts on one line: the name gives way to an ellipsis before the line wraps. */
-function StatusLine({ name, how }: { name: string; how: string }) {
-  if (!how) return <span className="coll-status-name">{name}</span>;
-  return <>{tx("home.statusLine", { name: <span className="coll-status-name">{name}</span>, how: <span className="coll-status-how">{how}</span> })}</>;
+/** The one status line of a companion or a table: `text` while something is said, else the two parts on
+ *  one line, whose name gives way to an ellipsis before the line wraps. */
+export function StatusLine({ text = "", name, how }: { text?: string | undefined; name: string; how: string }) {
+  const shown = <span className="coll-status-name">{name}</span>;
+  return (
+    <p className={text ? "coll-status" : "coll-status coll-status-look"} role="status">
+      {text || (how ? tx("home.statusLine", { name: shown, how: <span className="coll-status-how">{how}</span> }) : shown)}
+    </p>
+  );
 }
 
 /** What the one button may do for `entry` when `inUse` is worn. */
@@ -223,13 +228,13 @@ export function UseButton({ ownership, onUse, price }: {
  *  draws it. The Collection page holds the choice, above the character
  *  selected, so it lasts the visit whichever tile is tapped; each new visit
  *  opens on the stage. */
-export type StageView = "stage" | "table";
+export type StageView = "closeUp" | "inGame";
 /** Where a choice was once kept on the device; never read, only cleared. */
 const OLD_VIEW_KEY = "shengji.collectionView";
 
 /** The stage's view for this visit, from the stage. */
 export function useStageView(): [StageView, (v: StageView) => void] {
-  const [view, setView] = useState<StageView>("stage");
+  const [view, setView] = useState<StageView>("closeUp");
   useEffect(() => {
     try {
       window.localStorage.removeItem(OLD_VIEW_KEY);
@@ -240,15 +245,16 @@ export function useStageView(): [StageView, (v: StageView) => void] {
   return [view, setView];
 }
 
-/** The stage's two-way switch, over its top right: the app's segmented
- *  control, labels only. The page draws it outside the stage it switches,
- *  so a new character or view leaves it (and its focus) in place, and the
- *  stage's clipped corner never trims its tap area. */
+/** The two-way switch of both the Collection's stages, a companion's and a
+ *  table's, centred under it: the app's segmented control, labels only. The
+ *  page draws it outside the stage it switches, over the space the chips
+ *  leave for it, so a new item or view leaves it (and its focus) in place. */
 export function ViewSwitch({ view, onView }: { view: StageView; onView: (v: StageView) => void }) {
   const t = useT();
-  const options = [{ value: "stage" as const, label: t("home.viewStage") }, { value: "table" as const, label: t("home.viewTable") }];
+  const options = [{ value: "closeUp" as const, label: t("home.viewCloseUp") }, { value: "inGame" as const, label: t("home.viewInGame") }];
   return (
     <div className="char-view">
+      <div className="coll-stage-space" />
       <Segmented label={options.map((o) => o.label).join(" · ")} options={options} value={view} onChange={onView} />
     </div>
   );
@@ -285,19 +291,19 @@ interface StageProps {
  *  its own animation's length, while it is on screen; off screen its figure
  *  is paused. Every tap plays its special from the start. With `moves`, one
  *  row of chips under it plays Hop, Cheer, Big play or the special once,
- *  then the cycle resumes, and `view` "table" shows the figure as the table
+ *  then the cycle resumes, and `view` "inGame" shows the figure as the table
  *  draws it instead (`TableView`). Under Reduce Motion it stands still, and a
  *  tap or a chip shows that pose drawn still. A change of view keeps the
  *  character and draws it settled: the taps and the cheer before it are not
  *  played again. */
-export function Stage({ arrives = 0, cheer = 0, moves = false, view = "stage", ...rest }: StageProps & { view?: StageView }) {
-  const shown = moves ? view : "stage";
+export function Stage({ arrives = 0, cheer = 0, moves = false, view = "closeUp", ...rest }: StageProps & { view?: StageView }) {
+  const shown = moves ? view : "closeUp";
   // the taps and cheers counted as the view last changed
   const [since, setSince] = useState({ view: shown, arrives: 0, cheer: 0 });
   if (since.view !== shown) setSince({ view: shown, arrives, cheer });
   const base = since.view === shown ? since : { arrives, cheer };
   const props = { ...rest, moves, arrives: Math.max(0, arrives - base.arrives), cheer: Math.max(0, cheer - base.cheer) };
-  return shown === "table" ? <TableView {...props} /> : <StageFelt {...props} />;
+  return shown === "inGame" ? <TableView {...props} /> : <StageFelt {...props} />;
 }
 
 function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrives = 0 }: StageProps) {
@@ -335,7 +341,7 @@ function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrive
     if (cheer > 0) play("cheer");
   }, [cheer, play]);
   const stage = (
-    <div ref={felt} className={`coll-felt char-stage${live.paused ? " live-paused" : ""}`} onClick={flair.onFelt}>
+    <div ref={felt} className={`coll-felt coll-stage-space char-stage${live.paused ? " live-paused" : ""}`} onClick={flair.onFelt}>
       {flair.material ? <canvas className="char-flair" data-depth="back" ref={flairBack} aria-hidden="true" /> : null}
       <div className="char-figures" style={{ height: size }}>
         <span className="char-walk" ref={walkBox}>
@@ -418,7 +424,7 @@ function TableView({ kind, colour, size, label, cheer = 0, arrives = 0 }: StageP
   const special = () => seat.current?.querySelector<HTMLElement>(".tc-walk.tc-mine")?.click();
   return (
     <>
-      <div className="coll-felt char-stage char-table">
+      <div className="coll-felt coll-stage-space char-stage char-table">
         <div className="felt char-table-felt" aria-hidden="true" />
         <div className="char-seat" ref={seat}>
           <TableCompanions state={state} preview={preview} />
@@ -438,7 +444,7 @@ export const SHORT_SCREEN = "(max-height: 700px)";
 
 /** The stage's figure size: a phone's, a short phone's, or a wide layout's. */
 export function stageSize(phone: boolean, short: boolean): number {
-  return phone ? (short ? 132 : 176) : 208;
+  return phone ? (short ? 132 : 160) : 208;
 }
 
 /** The selected character at the top of the Collection's one page (a tile
@@ -448,7 +454,7 @@ export function stageSize(phone: boolean, short: boolean): number {
  *  store character not owned `price` (Buy, Sign in to buy). A tap on a colour
  *  only shows it; the button puts it in use. "New" marks the colours in `fresh`. */
 export default function CharacterPage({ kind, shown, entries, inUse, user, phone, short = false, strip, fresh, onShow, onUse, price,
-  status = "", cheer = 0, arrives = 0, view = "stage" }: {
+  status = "", cheer = 0, arrives = 0, view = "closeUp" }: {
   /** The taps that selected it (`Stage`). */
   arrives?: number;
   /** What the stage shows (`useStageView`). */
@@ -470,9 +476,7 @@ export default function CharacterPage({ kind, shown, entries, inUse, user, phone
       <Stage kind={kind} colour={colour} size={stageSize(phone, short)} label={lookName(t, entry.id)} cheer={cheer} moves arrives={arrives} view={view} />
       {strip}
       <Swatches entries={entries} shown={entry.id} inUse={inUse} user={user} size={56} className="char-swatches" fresh={fresh} onPick={onShow} />
-      <p className={status ? "coll-status" : "coll-status coll-status-look"} role="status">
-        {status || <StatusLine {...statusParts(t, entry, inUse, user)} />}
-      </p>
+      <StatusLine text={status} {...statusParts(t, entry, inUse, user)} />
       <UseButton ownership={ownershipOf(entry, inUse, user)} onUse={() => onUse(entry)} price={price} />
     </div>
   );

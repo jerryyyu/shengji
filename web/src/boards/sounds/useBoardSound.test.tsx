@@ -145,7 +145,7 @@ describe("with the switch on for everyone", () => {
     tap("R");
     expect(played()).toEqual([["koi", "R/lap"]]);
     await show(null);
-    for (const view of ["table", "closeUp"] as const) {
+    for (const view of ["inGame", "closeUp"] as const) {
       vi.mocked(player.playSound).mockClear();
       await show(<BoardStage board={KOI} view={view} />);
       await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
@@ -158,7 +158,7 @@ describe("with the switch on for everyone", () => {
 
 it("in the Collection a tap sounds, and its file is asked for as the finger first comes down on a toy", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  await show(<BoardStage board={KOI} view="table" />);
+  await show(<BoardStage board={KOI} view="inGame" />);
   await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
   await act(async () => { vi.advanceTimersByTime(20_000); });
   expect(files()).toEqual([]);

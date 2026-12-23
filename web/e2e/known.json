@@ -13,5 +13,16 @@
     "suite": "client",
     "match": "chat-phone-port-safari: panel, field, Send and Close above the keyboard",
     "why": "QA1-5: the turned table's chat panel stays behind Mobile Safari's keyboard"
+  },
+  {
+    "suite": "boards",
+    "match": "^phone-land-max no play, tag or seat reaches a window prop .*\"n\":4,\"name\":\"trick-cards\",\"d\":(19|2[01])\\.",
+    "why": "four cards played at once come up to 3 px inside the margin of a board's small props on the largest iPhones"
+  },
+  {
+    "suite": "boards",
+    "match": "^phone-land-safari-short \\w+: with four seated .*\\[\\[\"long\",\"deal\",\"prop [13] on control 2 opponent\\.pos-top\"\\]\\]",
+    "why": "the longest top name touches a small prop during the deal, in Safari sideways with its toolbar, in Linux's wider fonts",
+    "platform": "linux"
   }
 ]

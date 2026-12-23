@@ -184,7 +184,8 @@ const settle = (page) => page.evaluate(() => {
 async function answered(page, [x, y]) {
   const tap = () => (page.qa.d.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   const look = () => page.evaluate(() => ({ board: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length,
-    you: document.querySelector(".tc-walk.tc-mine").style.transform + document.getAnimations().filter((a) => a.effect.target.closest(".tc-walk.tc-mine")).length }));
+    // an open Last trick may leave it nowhere clear to stand: it is not drawn until that closes
+    you: (document.querySelector(".tc-walk.tc-mine")?.style.transform ?? "not drawn") + document.getAnimations().filter((a) => a.effect.target.closest(".tc-walk.tc-mine")).length }));
   const before = await look();
   await tap();
   await sleep(110);
@@ -578,6 +579,14 @@ async function played(page, press, at) {
   await sleep(200);
   return (await moving(page)) > 0;
 }
+/** A finger put down at (x, y), drawn by `dy` and lifted, one move at a time: Chrome's own scroll gesture never moves on Linux. */
+async function draw(finger, x, y, dy) {
+  const touch = (type, at) => finger.send("Input.dispatchTouchEvent", { type, touchPoints: at === null ? [] : [{ x, y: at }] });
+  await touch("touchStart", y);
+  for (let n = 1; n <= 12; n++) { await touch("touchMove", y + (dy * n) / 12); await sleep(16); }
+  await sleep(120);
+  await touch("touchEnd", null);
+}
 /** A finger drawn up the stage's felt by 120 px: whether the page went with it, or had nowhere to go. */
 async function dragged(page) {
   const ofPage = (what) => page.evaluate((w) => { const e = document.querySelector(".coll-page"); return w === "room" ? e.scrollHeight - e.clientHeight : e.scrollTop; }, what);
@@ -586,10 +595,10 @@ async function dragged(page) {
   const finger = await page.context().newCDPSession(page);
   const before = await ofPage("top");
   const x = r.x + r.width / 2;
-  await finger.send("Input.synthesizeScrollGesture", { x, y: r.y + r.height * 0.6, yDistance: -120, gestureSourceType: "touch" });
+  await draw(finger, x, r.y + r.height * 0.6, -120);
   await sleep(400);
   const after = await ofPage("top");
-  await finger.send("Input.synthesizeScrollGesture", { x, y: 300, yDistance: 200, gestureSourceType: "touch" });
+  await draw(finger, x, 300, 200);
   await sleep(400);
   return after > before + 40;
 }
@@ -772,13 +781,13 @@ try {
   for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of ALL) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
   for (const d of SEATED) for (const board of ALL) await seated(browser, d, board);
   for (const d of TABLES) for (const board of DRAWN) await table(browser, d, board);
-  for (const d of one ? [] : TABLES.slice(0, 1)) {
+  for (const d of one ? [] : ["phone-land-app"].filter(wanted)) {
     await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });
     await early(browser, d, { board: "parlour", slot: "E", lit: 1700 });
     await early(browser, d, { board: "market", slot: "E", lit: 2400 });
     await willow(browser, d);
   }
-  for (const d of TABLES.slice(0, 1)) {
+  for (const d of ["phone-land-app"].filter(wanted)) {
     for (const board of DRAWN) await hops(browser, d, board);
     await hops(browser, d, one ?? "newyear", { still: true });
   }
@@ -791,7 +800,7 @@ try {
     if (!one || one === "newyear") await windows(browser, d);
     if (!one || one === "moon") await windows(browser, d, "moon");
   }
-  for (const d of one ? [] : TABLES.slice(0, 1)) {
+  for (const d of one ? [] : ["phone-land-app"].filter(wanted)) {
     await plain(browser, d, account("classic", false), "Classic");
     await classic(browser, d);
     await plain(browser, d, account("newyear", false), "the switch off");

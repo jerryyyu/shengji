@@ -13,7 +13,7 @@ import { SEATS, faults } from "./readings.mjs";
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
 const one = process.env.BOARD || undefined;
 const rep = new Report("boards", { partial: !!only || !!one });
-const wanted = (d) => !only || only.test(d);
+const wanted = (d) => rep.takes(only, d);
 const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
 const PAGES = ["phone-port", "phone-port-se", "ipad11-port", "ipad11-land", "desktop"].filter(wanted);
 const PRODUCT = "com.jerryyu.shengji.board.newyear";
@@ -484,7 +484,7 @@ async function windows(browser, device, board = "newyear") {
     }
     const least = [0, 1, 2, 3].map((prop) => found.filter((f) => f.prop === prop).sort((a, b) => a.d - b.d)[0]);
     console.log(`     ${device} ${board} least clearance ${least.map(({ d, name, n }) => `${d.toFixed(1)} (${name} n=${n})`).join(", ")}`);
-    await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, least.every(({ d }) => d >= 22) ? null : JSON.stringify(least), page);
+    await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, least.filter(({ d }) => d < 22).map((l) => JSON.stringify(l)), page);
   });
   await page.context().close();
 }
@@ -711,7 +711,7 @@ async function seated(browser, device, board) {
       if (found.length) wrong.push([who, phase, ...found]);
       if (process.env.SHOTS && who !== "long") await shot(page, `seated-${board}-${device}-${who}-${phase}`);
     }
-    await rep.check(`${device} ${board}: with four seated every main object is drawn and nothing stands on another`, wrong.length ? JSON.stringify(wrong) : null, page);
+    await rep.check(`${device} ${board}: with four seated every main object is drawn and nothing stands on another`, wrong.map((w) => JSON.stringify(w)), page);
   });
   await page.context().close();
 }
@@ -777,7 +777,7 @@ async function mark(browser) {
 
 const browser = await launch();
 try {
-  if (!one && (!only || only.test("mark"))) await mark(browser);
+  if (!one && wanted("mark")) await mark(browser);
   for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of ALL) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
   for (const d of SEATED) for (const board of ALL) await seated(browser, d, board);
   for (const d of TABLES) for (const board of DRAWN) await table(browser, d, board);

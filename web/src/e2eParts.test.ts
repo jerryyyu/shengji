@@ -1,0 +1,45 @@
+// @vitest-environment node
+/// <reference types="node" />
+// The interaction suites' own bookkeeping: a known finding excuses itself and nothing beside it, and parts leave no gap.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expect, it, vi } from "vitest";
+
+vi.stubEnv("OUT", fs.mkdtempSync(path.join(os.tmpdir(), "e2e-report-")));
+// plain JavaScript outside src, so read by path
+const at = (file: string): string => `../e2e/${file}.mjs`;
+const { Report } = await import(/* @vite-ignore */ at("lib"));
+const { SCRIPTED, gaps } = await import(/* @vite-ignore */ at("parts"));
+interface Part { suite: string; checks: number; failed: number; asked: string[]; ran: string[]; hits: [string, number][] }
+const PROPS = "phone-land-max no play, tag or seat reaches a window prop";
+const prop = (n: number, d: number) => JSON.stringify({ prop: 0, n, name: "trick-cards", d });
+const whole = (): Part[] => SCRIPTED.map((suite: string) => ({ suite, checks: 1, failed: 0, asked: ["a", "b"], ran: ["a", "b"], hits: [["old", 1]] }));
+
+it("a known finding is excused alone, and never excuses a new one beside it", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const rep = new Report("boards", { partial: true });
+  await rep.check(PROPS, [prop(4, 19.1), prop(4, 20.9)]);
+  await rep.check(PROPS, [prop(4, 19.2), prop(8, 0)]);
+  await rep.check(PROPS, [prop(4, 12)]);
+  expect(rep.rows.map((r: { known?: string }) => !!r.known)).toEqual([true, false, false]);
+});
+
+it("parts that cover everything, with each known finding still there, leave no gap", () => {
+  expect(gaps(whole(), [{ suite: "boards", match: "old", why: "w" }], "linux")).toEqual([]);
+});
+
+it("a missing suite, a section in no part, a failure and a finding that is gone each show", () => {
+  const parts = whole().filter((r) => r.suite !== "gift");
+  const boards = parts.find((r) => r.suite === "boards")!;
+  boards.ran = ["a"]; boards.failed = 2; boards.hits = [["old", 0]];
+  expect(gaps(parts, [{ suite: "boards", match: "old", why: "w" }, { suite: "boards", match: "mac", why: "w", platform: "darwin" }], "linux")).toEqual([
+    'boards: "b" was in no part', "boards: 2 failed", "boards: known finding no longer fails, remove it from e2e/known.json: old (w)", "gift: no report"]);
+});
+
+it("a section taken by another part is no gap, and a finding seen by one part is not gone", () => {
+  const parts = whole();
+  parts.find((r) => r.suite === "boards")!.ran = ["a"];
+  parts.push({ suite: "boards", checks: 1, failed: 0, asked: ["a", "b"], ran: ["b"], hits: [["old", 0]] });
+  expect(gaps(parts, [{ suite: "boards", match: "old", why: "w" }], "linux")).toEqual([]);
+});

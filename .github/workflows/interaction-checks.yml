@@ -42,6 +42,7 @@ jobs:
           - { part: boards-ipad-land, suites: "boards", devices: "^ipad(11|13|-mini)-land$" }
           - { part: boards-ipad-port, suites: "boards", devices: "^(ipad(11|-mini)-port|phone-port-se)$" }
           - { part: boards-desktop, suites: "boards", devices: "^desktop" }
+          - { part: boards-mark, suites: "boards", devices: "^mark$" }
     defaults:
       run:
         working-directory: web
@@ -88,8 +89,35 @@ jobs:
           done
           exit $rc
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report-${{ matrix.part }}
+          path: web/e2e/out/*.json
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
         if: always() && steps.e2e.outcome != 'success'
         with:
           name: e2e-out-${{ matrix.part }}
           path: web/e2e/out
           retention-days: 14
+
+  # The parts put together again: no suite, screen or section was left out of all of them, and
+  # every finding in known.json still fails somewhere.
+  whole:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-report-*
+          path: reports
+      - run: node web/e2e/parts.mjs reports | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
+        shell: bash

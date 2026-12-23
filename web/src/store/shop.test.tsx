@@ -1050,7 +1050,7 @@ describe("a refusal in plain words", () => {
   });
 
   /** Lamb bought, Apple charged, and the server unreachable until `reachable()`. */
-  const chargedOffline = () => {
+  const chargedOffline = (cut = "headers") => {
     const unfinished = { jws: "header.payload.sig", productId: LAMB, transactionId: "2000000111" };
     plugin.purchase.mockImplementationOnce(async () => ({ status: "purchased", ...unfinished }) as never);
     let finished = false;
@@ -1059,18 +1059,21 @@ describe("a refusal in plain words", () => {
     const ok = globalThis.fetch;
     let up = false;
     globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/api/store/verify" && !up) throw new TypeError("network");
+      if (url === "/api/store/verify" && !up) {
+        if (cut === "body") return new Response('{"products":', { status: 200 });
+        throw new TypeError("network");
+      }
       return ok(url, init);
     }) as unknown as typeof fetch;
     return { reachable: () => { up = true; } };
   };
 
-  it("a purchase charged while the server is unreachable says it was received, hides Buy, and lands on reconnect", async () => {
+  it.each(["headers", "body"])("a charge interrupted at response %s hides Buy and lands on reconnect", async (cut) => {
     nativeShell();
     authState.current = { status: "in", clientId: "cid", user };
     await draw();
     await openTile(".coll-more", 0);
-    const net = chargedOffline();
+    const net = chargedOffline(cut);
     await act(async () => { host.querySelector<HTMLButtonElement>(".coll-use.gold")!.click(); });
     await settle();
     expect(host.querySelector(".char-page .coll-status")?.textContent).toBe(RECEIVED);

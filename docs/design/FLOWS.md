@@ -827,7 +827,7 @@ keeps the table on screen.
       3.99 in store"; the `WINTER_GIFT_AT` setting, unset, so nobody has it). Until then it is coming, dimmed with Soon, to
       everyone but the accounts `BOARDS_ACCESS` lists by id (`/api/me` `boards_soon`), so nobody pays for what they are about
       to be given. Given once, it is theirs for good, with no Buy. `/api/me` `gift_waiting` names it until the player has
-      been shown it on any device; no screen shows it yet.
+      been shown it on any device ("Winter Pines' gift", below).
     - More tables lists what is on sale, then what is coming, dimmed with Soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
       widget. A guest has Classic Felt.
@@ -1086,6 +1086,27 @@ from the App Store); the app keeps App Store search.
   (`server/shengji/api/telemetry.py`), one per socket. A bare `heard_shown` when the card is drawn is counted the
   same way, platform alone, so the answers read against the asks.
 - **Reaches the app:** it is a web feature, in the app with the next web deploy.
+
+## Winter Pines' gift (Jerry 2026-12-23, who approved the new surface)
+
+One surface is added, `gift/GiftSheet.tsx`, as the approved mock draws it: a wrapped box in the snow with a letter over it
+("Dear Mei, Thank you for playing Sheng Ji, and happy holidays! ... The Sheng Ji team", by the name the player is shown
+under), then Open. The letter lifts away, the box opens and Winter Pines rises out of it: "A new winter board" (新桌布：雪夜松林).
+A tap while it opens stands it open; Reduce Motion fades. On a phone held sideways the letter is beside the box. No existing one could
+carry it: the confirm sheet asks a question, and the Collection is where the gift leads.
+
+- **When:** an account the server says one waits for (`gift_waiting`), after a round it played to its end at an online
+  table in this visit, once the Play tab has been calm for 1.2 s: no table, no queue, no link ask and no other sheet.
+  The install-source ask goes first, and the gift then waits for the next round played; it also waits out a visit that
+  asked for the App Store rating. Never offline, in a nearby game, or for a guest.
+- **Once:** the account is read again just before, and the server is told as the card shows
+  (`POST /api/store/gift-seen`, with the gift's own `gift_id`, so a page left behind by another tab's sign-in marks nobody else's), so a device that reads the account
+  afterwards does not show it; two that read it at the same moment both may. Where the server cannot be reached the device keeps that
+  it was shown and says so at the next visit. Closing the card at any time keeps the board.
+- **Its last button**, See it in Collection (去看看这张桌布 / 去看看這張桌布), opens Tables with Winter Pines selected, not in use (`#/collection/parlour`).
+- **Looking at it early:** for an account `BOARDS_ACCESS` lists by id (`gift_preview`), three quick taps on Winter Pines'
+  tile, once it is selected, play it. It gives nothing, tells the server nothing, and nobody else has it.
+- Its file and pictures load only when it is about to show; if one does not arrive it waits for the next moment.
 
 ## Main action on the right (Jerry 2026-12-08: "Can next round be on the right side", "And leave on left", "Yes flip to main button on right")
 - A row of actions puts its one main action on the right and leave, cancel and other exits on the left (`VISUAL.md`, Buttons); keyboard order follows left to right.

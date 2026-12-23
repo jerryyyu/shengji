@@ -9,6 +9,7 @@ import type { GameState } from "../protocol";
 import { useAuth } from "../auth";
 import { PRESELECT_MS, inFirstGame, markFirstGameDone } from "../firstGame";
 import { markHeardRound } from "../heardFrom";
+import { noteFinished } from "../gift/moment";
 import { useNearbySession, useOffline } from "../offlineMode";
 import { freshMemory, remember, type Frame, type SeatMemory } from "../frameView";
 import { telemetry } from "../telemetry";
@@ -73,8 +74,7 @@ export function useFirstGameHint(input: FirstGameHintInput): { hinted: Set<numbe
   const result = state.phase === "round_end" ? state.round_result : null;
   const ended = result !== null;
   const over = result !== null && (result.point_scored || result.game_over);
-  const offline = useOffline();
-  const nearby = useNearbySession();
+  const [offline, nearby] = [useOffline(), useNearbySession()];
   const online = !offline && !nearby;
   // Only a round this seat took part in counts for the ask: one this table
   // showed in play while the seat was the player's own, not the bot's during
@@ -85,6 +85,7 @@ export function useFirstGameHint(input: FirstGameHintInput): { hinted: Set<numbe
   const waiting = state.joining_you === true || (state.joining ?? []).some((j) => j.seat === state.you);
   if (!ended && state.round_result === null && !waiting) tookPart.current = state.room;
   const played = tookPart.current === state.room && !waiting;
+  useEffect(() => { if (ended && played && online) noteFinished(); }, [ended, played, online]);
   useEffect(() => {
     if (!ended || !first) return;
     if (played) markHeardRound(online);

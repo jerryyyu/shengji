@@ -534,7 +534,7 @@ async function collection(browser, device) {
   const press = page.qa.d.touch ? "tap" : "click";
   await scenario(rep, `${device} Collection boards`, page, async () => {
     await page.locator(".coll-tabs .segmented-btn", { hasText: "Tables" })[press]();
-    await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 3);
+    await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 2);
     await stage(page, device, press);
     await page.locator(".coll-yours .coll-tile", { hasText: "New Year Courtyard" })[press]();
     await page.locator(".coll-use")[press]();

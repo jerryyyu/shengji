@@ -59,15 +59,25 @@ export function openTab(tab: Tab, section?: MeSection): void {
   }
 }
 
-/** The character a Collection hash names (`#/collection/<kind>`, a link or a
- *  reload), or null for the grid and every other page. */
+/** Go to the Collection with `item`, a character or a board, selected. */
+export function openCollectionItem(item: string): void {
+  try {
+    window.history.pushState(null, "", `${window.location.pathname}${window.location.search}#/collection/${item}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  } catch {
+    /* a sandboxed location */
+  }
+}
+
+/** The character or the board a Collection hash names (`#/collection/<id>`, a
+ *  link or a reload), or null for the grid and every other page. */
 export function collectionItem(hash: string): string | null {
   const m = /^#\/collection\/([a-z]+)\/?$/.exec(hash);
   return m ? m[1] : null;
 }
 
-/** Put the plain Collection address in place of a character's, with no new
- *  history entry: the Collection selects that character on its one page. */
+/** Put the plain Collection address in place of an item's, with no new
+ *  history entry: the Collection selects that item on its one page. */
 export function settleCollectionItem(): void {
   try {
     if (collectionItem(currentHash()) === null) return;
@@ -78,7 +88,7 @@ export function settleCollectionItem(): void {
   }
 }
 
-/** The character the address names, kept in step with the address. */
+/** The item the address names, kept in step with the address. */
 export function useCollectionItem(): string | null {
   const [item, setItem] = useState(() => collectionItem(currentHash()));
   useEffect(() => {

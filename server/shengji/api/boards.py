@@ -48,6 +48,8 @@ BOARD_PRODUCTS: dict[str, str] = {
 # The sold boards not on sale until ``gifts.on_sale`` says so: shown as coming
 # meanwhile. A purchase Apple has charged for is granted all the same.
 HELD = ("parlour",)
+# The board given to every account made before one moment (``gifts``).
+GIFT_BOARD = "parlour"
 ACCESS_ENV = "BOARDS_ACCESS"
 # The boards that put a ring round their player's picture.
 RINGS = frozenset({"parlour", "newyear", "market", "koi"})
@@ -132,9 +134,11 @@ def shown_board(stored: object, owned: Collection[str]) -> str:
 
 def account_fields(row: Mapping[str, object], owned: Collection[str], *, held: bool) -> dict[str, object]:
     """What ``/api/me`` says of boards to the account ``row``, which is shown
-    them: the one in use, and any it cannot buy yet, while ``held``."""
+    them: the one in use, any it cannot buy yet, while ``held``, and for one
+    the switch lists by id the board whose gift it may look at early."""
     soon = held_back(int(str(row["id"])), owned) if held else []
-    return {"board": shown_board(row.get("board"), owned), **({"boards_soon": soon} if soon else {})}
+    return {"board": shown_board(row.get("board"), owned), **({"boards_soon": soon} if soon else {}),
+            **({"gift_preview": GIFT_BOARD} if named(int(str(row["id"]))) else {})}
 
 
 def board_of(product_id: str) -> str | None:

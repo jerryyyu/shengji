@@ -1,0 +1,55 @@
+/* Winter Pines' gift (GiftSheet.tsx): the letter over the sky and the box in
+   the snow, or beside it on a phone held sideways. The dialog is the size its
+   parts are laid out by, so a turned app follows its own shape. --s is px to a
+   unit of the scene, --ext the sky over it, --lift how much higher the board rests. */
+dialog.gift-backdrop { container-type: size; background: var(--leave-scrim); backdrop-filter: none; z-index: 90; }
+.gift {
+  --s: 0.9375; --ext: 140; --lift: 30;
+  position: relative; box-sizing: border-box; width: min(340px, 100%); padding: 40px 20px 20px; display: grid; gap: 12px; justify-items: center;
+  background: linear-gradient(180deg, var(--page), var(--page-lo)); border: 1px solid var(--edge); border-radius: var(--r-l); box-shadow: var(--elev-3);
+}
+.gift-x { position: absolute; top: 0; right: 2px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; z-index: 3; }
+.gift-x::before, .gift-x::after { content: ""; position: absolute; left: 14px; top: 21px; width: 16px; height: 2px; border-radius: 1px; background: var(--text-dim); transform: rotate(45deg); }
+.gift-x::after { transform: rotate(-45deg); }
+.gift-x:focus-visible, .gift-act:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.gift-box { grid-area: 1 / 1; position: relative; overflow: hidden; border-radius: var(--r-m);
+  width: calc(320px * var(--s)); height: calc((320px + var(--ext) * 1px) * var(--s)); }
+.gift-scene { position: absolute; left: 0; top: calc(var(--ext) * 1px * var(--s)); width: 320px; height: 320px; transform: scale(var(--s)); transform-origin: 0 0; }
+.gift-scene img, .gift-half { position: absolute; display: block; max-width: none; pointer-events: none; }
+.gift-half { left: 0; top: 0; width: 320px; height: 320px; transform-origin: 163px 264px; }
+.gift-scene [data-part]:not([data-part="bg"], [data-part="drift"]), .gift-scene [data-slow] { will-change: transform, opacity; }
+.gift-later { opacity: 0; }
+.gift-head { grid-area: 1 / 1; align-self: start; z-index: 1; box-sizing: border-box; width: 100%; min-height: calc(var(--ext) * 1px * var(--s)); padding: 10px 10px 0; display: grid; pointer-events: none; }
+.gift-head > * { grid-area: 1 / 1; }
+.gift-card { align-self: start; padding: 13px 16px 12px; transform: rotate(-1.2deg); transform-origin: 30% 100%; will-change: transform, opacity;
+  font: 15.5px/1.42 "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Songti SC", STSong, "Noto Serif CJK SC", "Songti TC", "Noto Serif CJK TC", PMingLiU, serif; }
+.gift-card p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.gift-card .gift-dear { font-weight: 700; font-size: 16px; margin-bottom: 4px; }
+.gift-card .gift-team { margin-top: 5px; text-align: right; font-style: italic; }
+:lang(zh) .gift-card { font-size: 16px; line-height: 1.5; }
+:lang(zh) .gift-card .gift-team { font-style: normal; }
+/* in the sky over the board, however long the letter that lay there */
+.gift-title { align-self: start; align-content: center; box-sizing: border-box; height: calc(var(--ext) * 1px * var(--s) - 10px); margin: 0; padding-bottom: 14px; text-align: center; opacity: 0; font-size: 21px; font-weight: 700; color: var(--text-strong); text-wrap: balance; }
+.gift-act { width: 100%; height: 52px; font-size: 17px; font-weight: 700; transition: opacity var(--dur-reflow) linear; }
+.gift[data-phase="opening"] .gift-act { opacity: 0; }
+/* where nothing can move the parts (opening.ts), the open gift still reads */
+.gift[data-phase="open"] .gift-card { opacity: 0; }
+.gift[data-phase="open"] .gift-title { opacity: 1; }
+
+@container (max-width: 380px) { .gift-card { font-size: 14.5px; } }
+@container (max-width: 360px) { .gift { --s: 0.9; } }
+@container (min-width: 700px) and (min-height: 700px) {
+  .gift { --s: 1.125; width: 400px; }
+  .gift-card, :lang(zh) .gift-card { font-size: 17px; padding: 16px 20px 14px; }
+  .gift-card .gift-dear { font-size: 17.5px; }
+  .gift-title { font-size: 24px; }
+}
+/* a phone held sideways: the picture on the left, the letter and the button on the right */
+@container (max-height: 500px) {
+  .gift { --s: 0.8; --ext: 0; --lift: 0; width: auto; grid-template-columns: auto 300px; grid-template-rows: auto auto; column-gap: 20px; padding: 14px 16px; align-items: center; }
+  .gift-box { grid-area: 1 / 1 / 3 / 2; }
+  .gift-head { grid-area: 1 / 2; align-self: end; min-height: 0; padding: 32px 2px 0; }
+  .gift-act { grid-area: 2 / 2; align-self: start; }
+  .gift-title { align-self: center; height: auto; padding-bottom: 0; }
+}
+@container (max-height: 340px) { .gift { --s: 0.7; } }

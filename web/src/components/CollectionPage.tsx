@@ -8,6 +8,7 @@ import { ownLook } from "../companion/own";
 import { lookAccount, markLooksSeen, markSeen, newLooks } from "../companion/seen";
 import { equip, intend, refreshAccount } from "../companion/writes";
 import { boardsShown } from "../boards/own";
+import { isBoard } from "../boards/registry";
 import { optional } from "../optional";
 import { Segmented } from "../home/HomeShell";
 import LargeTitlePage from "../home/LargeTitlePage";
@@ -265,17 +266,20 @@ export default function CollectionPage() {
     setScrollUp((n) => n + 1);
   };
 
-  // A link to a character (`#/collection/<kind>`) selects it and leaves the
-  // plain address. While the account loads, or the store's check is out for a
+  // A link to a character or a board (`#/collection/<id>`) selects it and
+  // leaves the plain address. While the account loads, or the store's check is out for a
   // store character, the address waits; one this viewer may not see puts
   // the one in use back on the stage.
   const item = useCollectionItem();
   const linked = isKind(item) ? item : null;
-  const waiting = linked !== null
-    && (account.status === "loading" || (!shop.settled && !!COMPANION_PRODUCTS[linked]));
+  const board = isBoard(item) ? item : null;
+  const [boardPick, setBoardPick] = useState<string | null>(null);
+  const waiting = (linked !== null || board !== null)
+    && (account.status === "loading" || (linked !== null && !shop.settled && !!COMPANION_PRODUCTS[linked]));
   useEffect(() => {
     if (item === null || waiting) return;
-    if (linked !== null && available(linked)) choose(linked);
+    if (board !== null) { setBoardPick(board); setSection("boards"); }
+    else if (linked !== null && available(linked)) choose(linked);
     else backToWorn();
     settleCollectionItem();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -334,7 +338,7 @@ export default function CollectionPage() {
         </div>
       ) : null}
       {boards ? (
-        <Suspense fallback={null}><BoardsSection user={user} shop={shop} onPick={() => setScrollUp((n) => n + 1)} /></Suspense>
+        <Suspense fallback={null}><BoardsSection user={user} shop={shop} start={boardPick} onPick={() => setScrollUp((n) => n + 1)} /></Suspense>
       ) : <div className="coll-companions">
       {/* the Stage · Table switch rides over the stage, outside the stage each tile swaps in, so it stays put */}
       <div className="coll-stage-host">

@@ -7,6 +7,7 @@ import { isNative } from "../native";
 import { reviewPrompt } from "../reviewPrompt";
 import { tapHandlers } from "../tap";
 import { automated, telemetry } from "../telemetry";
+import { useCalmMoment } from "../useCalmMoment";
 
 trackInputModality();
 
@@ -20,44 +21,18 @@ const LABEL = {
  *  has settled, and a tap already on its way to Play goes first. */
 export const HEARD_DELAY_MS = 800;
 
-function modalOpen(): boolean {
-  return document.querySelector("[aria-modal='true']") !== null;
-}
-
 /** Mounted once by App: opens the ask at its moment (heardFrom.ts) and draws
  *  it while open. `calm` is the Play tab with no table, queue or link ask. */
 export function HeardAsk({ calm }: { calm: boolean }) {
   const isOpen = useHeardOpen();
-  useEffect(() => {
-    // before the first round ends online, and once this device was asked, nothing
-    // here watches the page; leaving the table makes Play calm and looks again
-    if (!calm || heardAsked() || !heardRoundDone()) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    // Each change to the page while Play is calm starts the delay again once
-    // no sheet is open, so a sheet that was open when the delay ran out
-    // (the identity sheet, a queue sheet) hands the moment on when it closes.
-    const arm = () => {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      if (modalOpen()) return;
-      timer = setTimeout(() => {
-        timer = null;
-        const facts = { online: telemetry.enabledNow(), automated: automated(), roundDone: heardRoundDone(),
-                        calm: !modalOpen(), ratingAsked: reviewPrompt.requestedThisPage() };
-        if (heardDue(facts)) openHeard();
-      }, HEARD_DELAY_MS);
-    };
-    const watch = new MutationObserver(() => {
-      if (heardAsked()) watch.disconnect();
-      else if (timer === null || modalOpen()) arm();
-    });
-    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-modal"] });
-    arm();
-    return () => {
-      watch.disconnect();
-      if (timer !== null) clearTimeout(timer);
-    };
-  }, [calm]);
+  // before the first round ends online, and once this device was asked, nothing
+  // here watches the page; leaving the table makes Play calm and looks again
+  useCalmMoment(calm && !heardAsked() && heardRoundDone(), HEARD_DELAY_MS, () => {
+    const facts = { online: telemetry.enabledNow(), automated: automated(), roundDone: heardRoundDone(),
+                    calm: true, ratingAsked: reviewPrompt.requestedThisPage() };
+    if (heardDue(facts)) openHeard();
+    return heardAsked();
+  });
   return isOpen ? <HeardSheet /> : null;
 }
 

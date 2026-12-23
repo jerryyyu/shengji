@@ -446,7 +446,8 @@ function loadClip(name: string, speculative = false): Promise<AudioBuffer | null
 }
 
 function fetchClip(name: string, speculative: boolean): Promise<AudioBuffer | null> {
-  const p = fetchSound(`/sounds/${name}.mp3?v=${SOUNDS_VERSION}`)
+  const p = fetchFile(`/sounds/${name}.mp3?v=${SOUNDS_VERSION}`)
+    .then((ab) => ensureCtx().decodeAudioData(ab))
     .catch(() => {
       if (speculative) retryable.add(name);
       return null; // 404 / decode failure: silently skip
@@ -455,8 +456,8 @@ function fetchClip(name: string, speculative: boolean): Promise<AudioBuffer | nu
   return p;
 }
 
-/** The decoded file at `url`, under /sounds/; it rejects for one missing or not read. */
-export function fetchSound(url: string): Promise<AudioBuffer> {
+/** The bytes at `url`, under /sounds/; it rejects for a file that is missing. */
+function fetchFile(url: string): Promise<ArrayBuffer> {
   return fetch(url)
     .then((r) => {
       // Capacitor serves bundled MP3s with a non-HTTP URLResponse. WebKit
@@ -464,8 +465,16 @@ export function fetchSound(url: string): Promise<AudioBuffer> {
       const bundled = r.status === 0 && r.url.startsWith("capacitor://localhost/sounds/");
       if (!r.ok && !bundled) throw new Error(String(r.status));
       return r.arrayBuffer();
-    })
-    .then((ab) => ensureCtx().decodeAudioData(ab));
+    });
+}
+
+/** The decoded file at `url`, for a sound beside the calls. It makes no context
+ *  and asks none to resume: it rejects where there is none yet. */
+export function fetchBeside(url: string): Promise<AudioBuffer> {
+  return fetchFile(url).then((ab) => {
+    if (ctx === null) throw new Error("no context");
+    return ctx.decodeAudioData(ab);
+  });
 }
 
 /** Plays `buffer` now; false when it was dropped instead. */

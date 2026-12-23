@@ -1,8 +1,8 @@
 // Whether a tap on a board is heard: the server's word (`BOARD_SOUNDS`), for
-// the account or for everyone. The app's bundled page has no server to ask, so
-// it takes the last word this device was given.
+// the account or for everyone. The app's bundled page has no server to ask, and a
+// failed read is no answer: both take the last sure one this device was given.
 import { useEffect, useState } from "react";
-import { besideNow, fetchSound, isMuted, playBeside, subscribeMuted } from "../../audio";
+import { besideNow, fetchBeside, isMuted, playBeside, subscribeMuted } from "../../audio";
 import { useAuth } from "../../auth";
 import type { AuthState } from "../../auth";
 import { bundledPage } from "../../bundledPage";
@@ -12,23 +12,35 @@ import { setSoundHost } from "./host";
 const ON = "on";
 const kept = keptChoice("shengji.boardSounds", (raw) => (raw === ON ? ON : ""));
 
-const AUDIO = { besideNow, fetchSound, isMuted, playBeside, subscribeMuted };
+const AUDIO = { besideNow, fetchBeside, isMuted, playBeside, subscribeMuted };
 
-const said = (state: AuthState): boolean => state.sounds === true || (state.status === "in" && state.user?.features?.sounds === true);
+/** What the server said of this viewer; null where it has given no sure answer. */
+function answerIn(state: AuthState): boolean | null {
+  if (state.status === "loading" || state.status === "error" || bundledPage()) return null;
+  if (state.sounds === true) return true;
+  if (state.status === "in") return state.user?.features?.sounds === true;
+  return state.accountUnread === true ? null : false;
+}
 
+/** Reads what the device kept, before the first render (`main.tsx`). */
+export const loadBoardSounds = kept.load;
+
+/** Off, unless the last sure answer this device was given was on. */
 function useSoundsOn(): boolean {
-  const auth = useAuth();
-  const offline = bundledPage();
+  const answer = answerIn(useAuth());
   const [, readAgain] = useState(0);
-  const on = said(auth);
-  const { status } = auth;
   useEffect(() => {
-    if (offline) { void kept.load()?.then(() => readAgain((n) => n + 1)); return; }
-    // "loading" and "error" are no word at all
-    if (status === "loading" || status === "error") return;
-    if (on) { if (kept.value() !== ON) kept.remember(ON); } else if (!kept.empty()) kept.forget();
-  }, [offline, status, on]);
-  return offline ? kept.value() === ON : on;
+    let here = true;
+    // a native read may land long after the first render stopped waiting for it
+    void kept.read().then(() => { if (here) readAgain((n) => n + 1); });
+    return () => { here = false; };
+  }, []);
+  useEffect(() => {
+    // written every time: this origin's copy does not say what the native store holds
+    if (answer === true) kept.remember(ON);
+    else if (answer === false) kept.forget();
+  }, [answer]);
+  return answer ?? kept.value() === ON;
 }
 
 /** Lets the boards be heard while this viewer's are: the page calls it once. */

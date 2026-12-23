@@ -45,8 +45,8 @@ let asked = 0;
 
 const GIVE_WAY: Beside = {
   calling: duck,
-  // the oldest goes first: one already fading out for the next
-  room: (free) => { for (const node of [...playing.keys()].slice(0, Math.max(0, playing.size - free))) cut(node); },
+  // one still fading out leaves a voice for the call after this one
+  room: (free) => { keep(free > 1 ? free - 1 : free); },
   stop: () => { asked++; for (const node of [...playing.keys()]) cut(node); },
 };
 let heardBy: SoundHost | null = null;
@@ -77,7 +77,7 @@ export function loadSounds(board: BoardId): Promise<Pack | null> {
   if (known) return known;
   const host = attached();
   if (!file || !host || host.isMuted() || (failed.get(board) ?? 0) >= TRIES) return Promise.resolve(null);
-  const loading = host.fetchSound(fileOf(board, file.v)).then((buffer): Pack => {
+  const loading = host.fetchBeside(fileOf(board, file.v)).then((buffer): Pack => {
     const pack = { file, buffer, shift: shiftOf(buffer, file.first) };
     ready.set(board, pack);
     return pack;
@@ -94,6 +94,11 @@ function cut(node: AudioBufferSourceNode): void {
   playing.delete(node);
   try { node.stop(); } catch { /* already over */ }
   node.disconnect();
+}
+
+/** Cuts all but the latest `n`: the oldest is one already fading out for the next. */
+function keep(n: number): void {
+  for (const node of [...playing.keys()].slice(0, Math.max(0, playing.size - n))) cut(node);
 }
 
 /** What is heard fades out, and nothing asked for before now still plays. */
@@ -129,10 +134,11 @@ function outOf(c: AudioContext): GainNode {
 function start({ buffer, shift }: Pack, [name, { at, gain, takes }]: readonly [string, Sound], since: number): void {
   const now = attached()?.besideNow();
   const wait = (prefersReducedMotion() ? 0 : at) - (performance.now() - since);
-  // a call may want a voice while this plays: one is always left for it
+  // a call may want a voice while this plays: one is always left for it, by the sound fading out too
   if (!now || now.free < 2 || wait < -LATE_MS) return;
   const { c } = now;
   hushSounds();
+  keep(now.free - 2);
   const turn = turns.get(name) ?? 0;
   turns.set(name, turn + 1);
   const [from, ms] = takes[turn % takes.length];

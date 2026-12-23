@@ -85,6 +85,8 @@ export interface AuthState extends ForEveryone {
   /** Set only in the iOS app with the Keychain, when the server has device
    *  accounts on: the first online Play makes this device's account. */
   deviceAccounts?: true;
+  /** Nobody is shown signed in only because the account could not be read: no sign-out, and no answer. */
+  accountUnread?: true | undefined;
   /** The server's word on this socket's `heartbeat_ready`: whether this
    *  account is shown the Collection now. Set, it overrides `collection`
    *  and the account's `features`, read once at load, so a secret change
@@ -688,7 +690,7 @@ class AuthStore {
       } else {
         const me = relaunched ? { user: relaunched, sure: true } : await readMe();
         const user = me.user;
-        this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device,
+        this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device, accountUnread: user || me.sure ? undefined : true,
                    ...(relaunched ? { collectionLive: undefined } : {}) });
         // a session the server says has no account clears the kept look; an
         // answer that is not sure (a 5xx) leaves it as it was
@@ -788,7 +790,7 @@ class AuthStore {
   private clearSession(): void {
     forgetPrivateSession();
     forgetOwn();
-    this.set({ status: "out", user: null, collectionLive: undefined });
+    this.set({ status: "out", user: null, collectionLive: undefined, accountUnread: undefined });
     this.replaceSocket();
   }
 

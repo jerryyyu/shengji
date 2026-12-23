@@ -255,6 +255,31 @@ describe("a voice call", () => {
 });
 const { resume } = Ctx.prototype;
 
+describe("fast taps in and before a call", () => {
+  const live = () => [...boards, ...calls].filter((n) => (n.stopped ?? n.at + (n.long ?? CLIP_S)) > now()).length;
+
+  it("leave a voice free: the one fading out goes at once where the next would take the last", async () => {
+    const { audio, playSound } = await table();
+    audio.play(["pair"]);
+    await pass();
+    playSound("koi", "won");
+    playSound("koi", "R/lap");
+    expect([boards[0].stopped, boards[1].stopped, live()]).toEqual([now(), null, 2]);
+    await pass(10);
+    playSound("koi", "won");
+    expect([boards[1].stopped, live()]).toEqual([now(), 2]);
+    await pass(3000);
+    // three within one fade, and a call on top of them
+    for (const when of ["won", "R/lap", "won"]) playSound("koi", when);
+    expect(live()).toBe(2);
+    const before = calls.length;
+    audio.play(["tractor"]);
+    await pass();
+    expect([calls.length - before, live()]).toEqual([1, 2]);
+    expect(boards.at(-1)!.stopped).toBeNull();
+  });
+});
+
 describe("a late sound is dropped", () => {
   it("when its file comes after its moment, and only the last asked for plays when it comes in time", async () => {
     const { playSound } = await page();
@@ -293,6 +318,24 @@ describe("a late sound is dropped", () => {
       playSound("koi", "R/lap");
       expect(boards).toHaveLength(2);
     } finally { Ctx.prototype.resume = resume; }
+  });
+
+  it("when its file is decoded while the context is held, which is not asked to resume or replaced for it", async () => {
+    const { playSound } = await page();
+    let arrive = () => {};
+    fetchOf = (url) => new Promise((r) => { arrive = () => { r(ok(url)); }; });
+    playSound("koi", "E/light");
+    await pass();
+    const held = Ctx.last;
+    const ask = vi.spyOn(Ctx.prototype, "resume").mockImplementation(() => new Promise(() => {}));
+    held.become("interrupted");
+    ask.mockClear();
+    arrive();
+    await pass(1000);
+    expect([ask.mock.calls.length, Ctx.last === held, boards.length]).toEqual([0, true, 0]);
+    held.become("running");
+    playSound("koi", "R/lap");
+    expect([boards.length, fetched.length]).toEqual([1, 1]);
   });
 
   it("as the page is hidden, and while it is", async () => {

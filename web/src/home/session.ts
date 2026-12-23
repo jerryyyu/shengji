@@ -35,6 +35,13 @@ export function viewerScope(state: AuthState): string {
   return `${who}#${generation}`;
 }
 
+/** Whether the session has changed since this was called: another account, or
+ *  the same one signed in again. */
+export function sessionWatch(read: () => AuthState): () => boolean {
+  const began = viewerScope(read());
+  return () => viewerScope(read()) !== began;
+}
+
 /** The session changed: forget every page's data and scroll position (both
  *  belong to the previous viewer) and start a new generation. Me's
  *  section is not personal and stays. */

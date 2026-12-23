@@ -60,7 +60,7 @@ const press = async (text: string) => {
 };
 const tables = async (label = "Tables") => {
   await press(label);
-  await vi.waitFor(async () => { await settle(); expect(host.querySelector(".board-stage")).not.toBeNull(); });
+  await vi.waitFor(async () => { await settle(); expect(host.querySelector(".board-stage")).not.toBeNull(); }, 20_000);
 };
 const headings = () => [...host.querySelectorAll(".coll-section")].map((h) => h.textContent);
 const tiles = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)]

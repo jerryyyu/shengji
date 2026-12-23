@@ -436,13 +436,17 @@ def test_no_byte_changes_for_a_player_not_shown_the_boards(accounts_on, client, 
             client.put("/api/me/look", json={"board": "parlour"}, headers=shop))]
 
     assert client.put("/api/me/look", json={"look": "bun/taro"}, headers=shop).status_code == 200
-    table, plain = seats(), answers()
+    # a table starts a round, saved a moment later and counted in the answers: compare those first
+    plain = answers()
     assert [status for status, _ in plain] == [200, 200, 200, 404]
-    assert not any(word in str([table, plain]) for word in ("winter", "parlour", "gift_waiting", "gift_id", "boards_soon"))
     for raw in (FUTURE, "soon", AT):
         monkeypatch.setenv("WINTER_GIFT_AT", raw)
         assert answers() == plain
-    assert seats() == table
+    gifted = seats()
+    monkeypatch.delenv("WINTER_GIFT_AT")
+    assert gifted == seats()
+    assert not any(word in str([gifted, plain]) for word in ("winter", "parlour", "gift_waiting", "gift_id", "boards_soon"))
+    monkeypatch.setenv("WINTER_GIFT_AT", AT)
     assert accounts_on.STORE.given_products(1) == {WINTER: None}       # given all the same, unsaid
     assert client.post("/api/store/gift-seen", json={"gift": "x"}, headers=shop).status_code == 404
     assert accounts_on.STORE.given_products(1) == {WINTER: None}

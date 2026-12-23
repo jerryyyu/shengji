@@ -2,6 +2,7 @@
 //   node e2e/run.mjs ci     the scripted-socket suites (matrix, phases, actions, client, watch, collection, figures, menus, boards, gift): needs only web/dist
 //   node e2e/run.mjs full   those, then the live flows against a game server it starts
 //   node e2e/run.mjs flows  the live flows alone
+//   node e2e/run.mjs boards '^phone-port$'   one scripted-socket suite, on the devices that match
 // `full` needs a Python with the server's dependencies: PY=/path/to/python
 // (default server/.venv/bin/python). BASE=<url> skips starting anything.
 import { spawn, spawnSync } from "node:child_process";
@@ -14,6 +15,10 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.dirname(HERE);
 const mode = process.argv[2] ?? "ci";
+const SCRIPTED = ["matrix", "phases", "actions", "client", "watch", "collection", "figures", "menus", "boards", "gift"];
+const suites = mode === "ci" || mode === "full" ? SCRIPTED : SCRIPTED.filter((s) => s === mode);
+if (!suites.length && mode !== "flows") { console.error(`no suite ${mode}`); process.exit(2); }
+const devices = suites.length === 1 ? process.argv.slice(3) : [];
 const kids = [];
 const stop = () => { for (const k of kids) { try { process.kill(-k.pid, "SIGTERM"); } catch { /* gone */ } } };
 process.on("exit", stop);
@@ -28,8 +33,8 @@ async function up(url, ms = 30000) {
   }
   return false;
 }
-function run(file, env) {
-  const r = spawnSync(process.execPath, [path.join(HERE, file)], { stdio: "inherit", env: { ...process.env, ...env } });
+function run(file, env, args = []) {
+  const r = spawnSync(process.execPath, [path.join(HERE, file), ...args], { stdio: "inherit", env: { ...process.env, ...env } });
   return r.status ?? 1;
 }
 
@@ -48,16 +53,7 @@ if (mode !== "flows") {
     base = `http://127.0.0.1:${port}/`;
     if (!(await up(base))) { console.error("the static server did not start"); process.exit(2); }
   }
-  rc |= run("matrix.mjs", { BASE: base });
-  rc |= run("phases.mjs", { BASE: base });
-  rc |= run("actions.mjs", { BASE: base });
-  rc |= run("client.mjs", { BASE: base });
-  rc |= run("watch.mjs", { BASE: base });
-  rc |= run("collection.mjs", { BASE: base });
-  rc |= run("figures.mjs", { BASE: base });
-  rc |= run("menus.mjs", { BASE: base });
-  rc |= run("boards.mjs", { BASE: base });
-  rc |= run("gift.mjs", { BASE: base });
+  for (const s of suites) rc |= run(`${s}.mjs`, { BASE: base }, devices);
 }
 if (mode === "full" || mode === "flows") {
   let base = process.env.BASE;

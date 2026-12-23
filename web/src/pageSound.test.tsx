@@ -161,16 +161,22 @@ it("Play has its own, louder one, and nothing more for where it leads", async ()
   await vi.dynamicImportSettled();
   await pass(100);
   vi.mocked(player.playSound).mockClear();
+  haptics = [];
   tap(button("Start"));
   expect(played()).toEqual(["app/start"]);
+  await pass(10);
+  expect(haptics).toEqual(["impact"]);
   await pass(3000);
   expect([played(), haptics.filter((h) => h === "selectionChanged")]).toEqual([["app/start"], []]);
 });
 
 it("the queue's Play has it too", async () => {
   await open();
+  haptics = [];
   tap(host.querySelector<HTMLElement>(".q-find")!);
   expect(played()).toEqual(["app/start"]);
+  await pass(10);
+  expect(haptics).toEqual(["impact"]);
 });
 
 describe("the switch and the settings", () => {

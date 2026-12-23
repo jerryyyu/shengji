@@ -14,7 +14,7 @@
 import { scrollActiveTabToTop } from "./home/session";
 
 export type ScreenKind = "lobby" | "game";
-export type HapticKind = "select" | "turn" | "clock" | "declare" | "won" | "game" | "error" | "refresh" | "tab" | "sheet" | "board" | "page";
+export type HapticKind = "select" | "turn" | "clock" | "declare" | "won" | "game" | "error" | "refresh" | "tab" | "sheet" | "board" | "page" | "start";
 
 interface PluginProxy {
   [method: string]: ((opts?: Record<string, unknown>) => Promise<unknown>) | undefined;
@@ -167,7 +167,8 @@ export async function lockFor(screen: ScreenKind): Promise<void> {
  *  refresh ticks lightly as it passes the point where letting go reloads,
  *  a swipe that lands on the next home tab ticks lightly too, and so does a
  *  sheet dragged down past the point where letting go dismisses it, and a
- *  tap a table board's widget answers. */
+ *  tap a table board's widget or a companion in the Collection answers, and
+ *  Play and Start. */
 export function hapticCall(kind: HapticKind): { method: string; opts?: Record<string, unknown> } {
   switch (kind) {
     case "page":
@@ -177,6 +178,7 @@ export function hapticCall(kind: HapticKind): { method: string; opts?: Record<st
     case "refresh":
     case "tab":
     case "sheet":
+    case "start":
     case "board": return { method: "impact", opts: { style: "LIGHT" } };
     case "declare": return { method: "impact", opts: { style: "MEDIUM" } };
     case "won":

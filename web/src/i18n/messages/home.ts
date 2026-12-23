@@ -23,7 +23,7 @@ export const home = defineMessages({
   "home.giftBoard": { en: "A new table: Winter Pines", zh: "新桌布：雪夜松林", hant: "新桌布：雪夜松林" },
   "home.giftSee": { en: "See it in Collection", zh: "去看看这张桌布", hant: "去看看這張桌布" },
   "home.tabLeaderboard": { en: "Leaderboard", zh: "排行榜", hant: "排行榜" },
-  "home.tabCollection": { en: "Collection", zh: "伙伴", hant: "夥伴" },
+  "home.tabCollection": { en: "Collection", zh: "收藏", hant: "收藏" },
   // the Collection tab: the one status line under a locked colour previewed,
   // and the swatches' spoken labels
   "home.lookRounds": { en: (p) => `${p.n} of ${p.of} round${Number(p.of) === 1 ? "" : "s"}`, zh: "{n}/{of} 局", hant: "{n}/{of} 局" },
@@ -78,7 +78,7 @@ export const home = defineMessages({
   "home.boards": { en: "Tables", zh: "桌布", hant: "桌布" },
   "home.moreBoards": { en: "More tables", zh: "更多桌布", hant: "更多桌布" },
   "home.playPiece": { en: "{name} animation", zh: "{name}动画", hant: "{name}動畫" },
-  "home.viewInGame": { en: "In game", zh: "实战", hant: "實戰" },
+  "home.viewInGame": { en: "In game", zh: "牌局中", hant: "牌局中" },
   "home.viewCloseUp": { en: "Close-up", zh: "近景", hant: "近景" },
   "home.comingSoon": { en: "Coming soon", zh: "即将推出", hant: "即將推出" },
   "home.getApp": { en: "Get the app", zh: "下载 App", hant: "下載 App" },

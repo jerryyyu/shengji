@@ -6343,7 +6343,7 @@ button.q-link,
 .account-pill,
 .last-trick-close,
 .rating-signin,
-.heard-skip {
+.heard-skip, .char-move, .coll-swatch {
   transition: opacity var(--dur-instant) var(--ease-out);
 }
 button.tp-seat:active:not(:disabled),
@@ -6355,7 +6355,7 @@ button.q-link:active,
 .account-pill:active,
 .last-trick-close:active,
 .rating-signin:active,
-.heard-skip:active {
+.heard-skip:active, .char-move:active, .coll-swatch:active {
   opacity: 0.55;
   transition-duration: 0ms;
 }

@@ -14,6 +14,8 @@ const { authState } = vi.hoisted(() => ({
 }));
 vi.mock("../ws", () => ({ conn: { send: () => {}, reconnect: () => {} } }));
 const { counts } = vi.hoisted(() => ({ counts: { walks: 0, specials: 0, nudges: 0 } }));
+const { ticks } = vi.hoisted(() => ({ ticks: vi.fn() }));
+vi.mock("../native", async (importOriginal) => ({ ...await importOriginal<typeof import("../native")>(), haptic: ticks }));
 vi.mock("../companion/usage", () => ({
   countWalk: () => { counts.walks += 1; },
   countPoke: (special: boolean) => { if (special) counts.specials += 1; else counts.nudges += 1; },
@@ -156,10 +158,10 @@ describe("the Close-up · In game switch", () => {
     expect(host.querySelector(".table-companions")).toBeNull();
   });
 
-  it("in Chinese it reads 近景 · 实战", async () => {
+  it("in Chinese it reads 近景 · 牌局中", async () => {
     setLanguageChoice("zh-Hans");
     await stage();
-    expect([...host.querySelectorAll(".char-view .segmented-btn")].map((b) => b.textContent)).toEqual(["近景", "实战"]);
+    expect([...host.querySelectorAll(".char-view .segmented-btn")].map((b) => b.textContent)).toEqual(["近景", "牌局中"]);
   });
 
   it("opens on Close-up on every new visit, even after In game, and clears a choice kept before", async () => {
@@ -202,6 +204,23 @@ describe("the Close-up · In game switch", () => {
       expect(option("In game").getAttribute("aria-pressed")).toBe("true");
     } finally { get.mockRestore(); set.mockRestore(); del.mockRestore(); }
   });
+});
+
+it("each move's button and a tap on the figure tick once, in both views, and nothing else does", async () => {
+  ticks.mockClear();
+  await stage();
+  const figure = () => host.querySelector<HTMLElement>(".tc-walk.tc-mine") ?? host.querySelector<HTMLElement>(".coll-figure")!;
+  for (const view of ["Close-up", "In game"]) {
+    await act(async () => { option(view).click(); });
+    await flush();
+    expect(ticks).not.toHaveBeenCalled();
+    for (const el of [chip("Hop"), chip("Cheer"), chip("Big play"), chip("Steamer pop"), figure()]) {
+      await act(async () => { el.click(); });
+      expect(ticks.mock.calls).toEqual([["board"]]);
+      ticks.mockClear();
+      await flush(5000);
+    }
+  }
 });
 
 describe("the In game view", () => {

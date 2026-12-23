@@ -727,8 +727,8 @@ keeps the table on screen.
   header, the account chip, the Me tab icon, the waiting-table seats, the seat labels at the table, the round-end
   title and chat lines. A bot keeps its initial (or no picture where it had none). The only ring on a
   portrait is its player's board's (Rings, under Table boards). The portrait replaces the Google picture too, so every player looks the same way to everyone.
-- **The Collection tab** (伙伴 in Chinese; Jerry 2026-11-26 took the red team's call: 收藏 reads as Favourites,
-  and the gamer words 装备 and 待机 are gone, the button reading 使用 / 使用中) is the third of four, its icon four
+- **The Collection tab** (收藏 in Chinese; Jerry 2026-12-23: "yes for chinese ones", in place of
+  2026-11-26's 伙伴, since it holds tables too; 伙伴 / 夥伴 is its Companions tab alone; the gamer words 装备 and 待机 are gone, the button reading 使用 / 使用中) is the third of four, its icon four
   small tiles with one filled when selected. It is one page (Jerry 2026-11-27: "clicking a character should just
   change the top character above the tiles instead of a new page"; before, design B's grid opened a separate
   character page). At the top, the **stage**: the selected character (the one in use until a tile is tapped) on
@@ -772,7 +772,7 @@ keeps the table on screen.
   character the viewer can no longer buy (a refund, another account, the store turned off) stays on the stage as
   Coming soon. Each character
   appears once: buying one sends its tile up into Yours. No Shop segment, button or page, no leaderboard row.
-- **Close-up · In game** (近景 · 实战 / 近景 · 實戰, the same two words and place as a table's; Jerry 2026-12-23: "It's a bit awk to
+- **Close-up · In game** (近景 · 牌局中, the same two words and place as a table's; Jerry 2026-12-23: "It's a bit awk to
   name the companion zoom table when we have a tables tab right above"; before, Stage · Table; Jerry 2026-11-28 took the mock's option 2, "your corner at 1:1": "table can be
   corner in option 2 but we don't need to show cards or bot name tag - the switch looks good"): the app's
   segmented control centred under the stage, labels only. Each visit opens on Close-up (Jerry 2026-11-28: "Collection
@@ -825,7 +825,7 @@ keeps the table on screen.
     like this"): with boards on, one segmented control under the title, Companions · Tables (伙伴 · 桌布). Tables is one
     rounded stage and what stands under it, Yours and More tables.
     - Both tabs are one page from the top down (Jerry 2026-12-23: "Is there a way we can have a more consistent design"):
-      the stage, one height for every companion, table and view; the switch, Close-up · In game (近景 · 实战 / 近景 · 實戰),
+      the stage, one height for every companion, table and view; the switch, Close-up · In game (近景 · 牌局中),
       centred under it; the chips; the profile pictures; the one line, a name and how it was got; the button. No height
       changes with the tab, the item or the view, save below the line where a buyer has a price over the button.
     - The stage shows the board with a game on it, a still picture: In game is the whole table, full width, on felt as tall
@@ -892,7 +892,7 @@ keeps the table on screen.
     opens (another tab, a swipe to one, How to play, a saved game and its replay, a table watched, Support, Privacy, Terms), and the
     same a little louder for Play and Start. Silent: the page the app opens at, going back by any way, a step within a
     page, and a page that changes with no tap. One tap has one sound, so Play has none for where it leads. In the app a
-    page opened also ticks with the Haptics switch on; a swipe between tabs keeps the tick it had. A voice call goes
+    page opened also ticks with the Haptics switch on, and Play and Start give the light one a table's piece does (Jerry 2026-12-23); a swipe between tabs keeps the tick it had. A voice call goes
     before a toy's sound, and a toy's before these.
   - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
   - **Answering the game**: a widget may play for a big trick or a round won, on anyone's turn, on every board but

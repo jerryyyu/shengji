@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   auth, checkDisplayName, effectiveName, fetchAuthConfig, fetchMe, firstName, loadGis, loginWithApple,
-  loginWithGoogle, logout, NameRejected, newNonce, sha256Hex, updateDisplayName,
+  loginWithGoogle, logout, NameRejected, newNonce, putLook, sha256Hex, updateDisplayName,
 } from "./auth";
+import { setLanguageChoice } from "./i18n";
 import { COMPANIONS } from "./companion/look";
 import { OWN_LOOK_KEY } from "./companion/own";
 
@@ -166,6 +167,23 @@ describe("display names", () => {
     auth.updated(user);
     expect(seen).toEqual(["Jerry", "Cap"]);
     unsub();
+  });
+});
+
+describe("a write with no connection", () => {
+  const apple = { identityToken: "t", nonce: "n", authorizationCode: null, givenName: null, familyName: null };
+  const SAVE = { en: "Could not save: no connection.", "zh-Hans": "保存失败：没有网络。", "zh-Hant": "儲存失敗：沒有網路。" };
+  const SIGN_IN = { en: "No connection. Try again when you're online.", "zh-Hans": "没有网络，连上后再试。", "zh-Hant": "沒有網路，連上後再試。" };
+  afterEach(() => { setLanguageChoice("en"); });
+
+  it.each(["en", "zh-Hans", "zh-Hant"] as const)("says so in the page's language, not in the browser's words (%s)", async (lang) => {
+    setLanguageChoice(lang);
+    globalThis.fetch = vi.fn(async () => { throw new TypeError("Load failed"); }) as typeof fetch;
+    await expect(putLook({ board: "koi" })).rejects.toThrow(SAVE[lang]);
+    await expect(putLook({ look: "bun/plain" })).rejects.toThrow(SAVE[lang]);
+    await expect(updateDisplayName("Cap")).rejects.toThrow(SAVE[lang]);
+    await expect(loginWithGoogle("cred", "n")).rejects.toThrow(SIGN_IN[lang]);
+    await expect(loginWithApple(apple)).rejects.toThrow(SIGN_IN[lang]);
   });
 });
 

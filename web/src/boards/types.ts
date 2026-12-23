@@ -122,6 +122,8 @@ export interface Part {
   origin?: readonly [number, number];
   at?: "centre" | WindowId;
   src?: string;
+  /** Words painted in the box in the player's own script, one line about its middle and as tall as the box. */
+  words?: { text: Names; ink: string; glow?: string };
   parts?: readonly Part[];
 }
 

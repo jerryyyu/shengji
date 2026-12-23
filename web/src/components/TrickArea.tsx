@@ -160,7 +160,7 @@ export default function TrickArea({ state, trick, winner, declaration, handRects
   return (
     <div className="trick-area" ref={areaRef}>
       {/* The table's mark, first so that every play and declaration lies over it. */}
-      <div className="table-emblem" data-mark={t("common.mark")}>{t("common.mark")}</div>
+      <div className="table-emblem">{t("common.mark")}</div>
       {trick?.plays.map((play) => {
         const pos = seatPos(play.seat, state.you);
         const isLeader = play.seat === trick.leader;

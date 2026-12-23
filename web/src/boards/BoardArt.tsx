@@ -5,6 +5,7 @@ import { memo, useImperativeHandle, useLayoutEffect, useRef, useState } from "re
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import type { Fit } from "./slots";
+import { nameOf } from "./names";
 import { hopping, hopsOf } from "./props";
 import { WidgetRunner, movesOf, settleAll } from "./runner";
 import type { RunnerDeps } from "./runner";
@@ -39,13 +40,14 @@ type KeepOf = (of: TapId | FixtureId) => Keep;
 
 /** `prop`: the first of them is a thing standing on the table (`Picture`). */
 function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly Part[]; from?: Point; keep: Keep; prop?: boolean }) {
-  return parts.map(({ id, box, origin, src, parts: inner }, n) => {
+  return parts.map(({ id, box, origin, src, words, parts: inner }, n) => {
     const [x, y, w, h] = box;
     const [ox, oy] = origin ?? [x + w / 2, y + h / 2];
     return (
       <span key={id} className={prop && n === 0 ? "board-part board-prop" : "board-part"} ref={(el) => keep(id, el)}
             style={{ ...at(box, from), transformOrigin: `${ox - x}px ${oy - y}px` }}>
         {src ? <Picture src={src} /> : null}
+        {words ? <span className="board-words" style={{ fontSize: h, color: words.ink, textShadow: words.glow }}>{nameOf(words.text)}</span> : null}
         {inner ? <Parts parts={inner} from={[x, y]} keep={keep} /> : null}
       </span>
     );

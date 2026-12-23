@@ -5,7 +5,7 @@
 // anything the game does.
 import { ball, drawn, radial } from "../drawing";
 import { fade, fadeOut, heldAt, move } from "../moves";
-import type { Act, BoardArt, Box, Live, Part, Pose, Row, Widget } from "../types";
+import type { Act, BoardArt, Box, Names, Part, Pose, Row, Widget } from "../types";
 
 // the lamp
 
@@ -24,14 +24,24 @@ const TABLE = over("light", [360, 200, -12], WARM, [[0, PEAK], [0.3, PEAK * 0.7]
 const NIGHT = over("night", [420, 240, 0], "#04140c", [[0, 0.26], [0.55, 0.17], [1, 0]]);
 const HALO = `${radial("halo", [[0, "#fff0cf", 0.42], [0.4, WARM, 0.16], [1, WARM, 0]])}<ellipse cx="20" cy="12" rx="62" ry="50" fill="url(#halo)"/>`;
 const BULB = `${radial("bloom", [[0, "#fff4d8", 0.8], [1, WARM, 0]])}<ellipse cx="20" cy="12.4" rx="17" ry="4.6" fill="url(#bloom)"/><ellipse cx="20" cy="11.2" rx="12" ry="1.5" fill="#fff6de"/>`;
-/** The table's mark (boards.css) is told whether the lamp is lit, on the board's own element: it
- *  goes with the board, and the mark fades as the light does. */
-const marks: Live = ({ part }) => {
-  const say = (lit: boolean) => part("shade")?.closest(".board-host")?.setAttribute("data-lamp", lit ? "lit" : "dark");
-  return { play: (act) => say(act === "on"), rest: (state) => say(state === "lit") };
-};
+// TEMP (design sheet only): the mark's height and how bright it is lit.
+const pick = (key: string, otherwise: number) => Number((globalThis as { localStorage?: Storage }).localStorage?.getItem(key) ?? otherwise);
+/** The table's mark, 升级, is this board's centre art as the lotus is Koi Garden's: painted on the felt about the
+ *  middle of the trick cross, one size, and everything on the table lies over it. */
+const MARK: Names = { en: "升级", zh: "升级", hant: "升級" };
+/** Its height. */
+const TALL = pick("mark.tall", 48);
+/** How bright the lamp makes it, of the warm mark at its fullest. */
+const LIT = pick("mark.lit", 1);
+const MARKED: Box = [-1.6 * TALL, -TALL / 2, 3.2 * TALL, TALL];
+/** Faint on the felt always, and over it the same words as the lamp warms them: a glow close in, and a fainter one about them. */
+const marks: Part[] = [
+  { id: "mark", at: "centre", box: MARKED, words: { text: MARK, ink: "rgba(255, 255, 255, 0.06)" } },
+  { id: "warm", at: "centre", box: MARKED, words: { text: MARK, ink: "rgba(255, 238, 204, 0.3)", glow: "0 0 7px rgba(255, 214, 150, 0.4), 0 0 24px rgba(255, 196, 120, 0.22)" } },
+];
 /** The bulb catches: bright, a dip, then steady. */
 const catches: Row[] = [[0, null, 0], [70, null, 0.85], [150, null, 0.55], [400, null, 1]];
+const dimmed = (rows: readonly Row[]): Row[] => rows.map(([at, move, opacity]) => [at, move, typeof opacity === "number" ? Number((opacity * LIT).toFixed(3)) : null]);
 const CORD = `${ball("bead", ["#d9b47a", "#a3824e", "#6a4f2a", "#4a361c"])}${Array.from({ length: 9 }, (_, n) => `<circle cx="30" cy="${13 + n * 3}" r=".9" fill="#8a6a3a"/>`).join("")}<circle cx="30" cy="41" r="3" fill="url(#bead)"/>`;
 const pull: Row[] = [[0, "translateY(0px)"], [100, "translateY(7px)"], [240, "translateY(-2px)"], [400, "translateY(0px)"]];
 const lamp: Widget = {
@@ -39,6 +49,7 @@ const lamp: Widget = {
   parts: [
     NIGHT,
     TABLE,
+    ...marks,
     { id: "halo", ...drawn([-42, -38, 124, 100], HALO) },
     { id: "shade", ...drawn(LAMP, shade) },
     { id: "bulb", ...drawn([0, 6, 40, 12], BULB) },
@@ -46,14 +57,13 @@ const lamp: Widget = {
   ],
   start: "lit",
   states: {
-    lit: { pose: { night: { opacity: 0 } }, on: { tap: { act: "off", to: "dark" } } },
-    dark: { pose: { light: { opacity: 0 }, halo: { opacity: 0 }, bulb: { opacity: 0 } }, on: { tap: { act: "on", to: "lit" } } },
+    lit: { pose: { night: { opacity: 0 }, warm: { opacity: LIT } }, on: { tap: { act: "off", to: "dark" } } },
+    dark: { pose: { light: { opacity: 0 }, warm: { opacity: 0 }, halo: { opacity: 0 }, bulb: { opacity: 0 } }, on: { tap: { act: "on", to: "lit" } } },
   },
   acts: {
-    on: { ms: 400, rows: { cord: pull, light: catches, halo: catches, bulb: catches, night: fadeOut(0, 400) } },
-    off: { ms: 400, rows: { cord: pull, light: fadeOut(60, 180), halo: fadeOut(60, 180), bulb: fadeOut(60, 180), night: fade(60, 240) } },
+    on: { ms: 400, rows: { cord: pull, light: catches, warm: dimmed(catches), halo: catches, bulb: catches, night: fadeOut(0, 400) } },
+    off: { ms: 400, rows: { cord: pull, light: fadeOut(60, 180), warm: dimmed(fadeOut(60, 180)), halo: fadeOut(60, 180), bulb: fadeOut(60, 180), night: fade(60, 240) } },
   },
-  live: marks,
   cooldown: 300,
 };
 

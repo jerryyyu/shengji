@@ -3,7 +3,10 @@
 // table at rest animates nothing of the board's, and the Collection's
 // Boards. SHOTS=1 keeps a picture of each.
 //   node e2e/boards.mjs [device-regex]
-import { Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { BASE, DEVICES, Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
 import { HAND25, LONG_NAMES, base, fakeSocketScript, hand, plays, push } from "./fake.mjs";
 
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
@@ -622,8 +625,75 @@ async function seated(browser, device, board) {
   await page.context().close();
 }
 
+/** A touch window held upright that is too short for the upright tablet's table (phoneLayout.ts TABLET_UPRIGHT): the wide cross. */
+DEVICES["touch-820x850"] = { w: 820, h: 850, touch: true, kb: 400 };
+/** The boards' own styles as text: a dev server hands the file over, a build keeps it among its assets. */
+async function boardStyles() {
+  const direct = await fetch(`${BASE}src/boards/boards.css?direct`).catch(() => null);
+  if (direct?.ok && (direct.headers.get("content-type") ?? "").includes("css")) return direct.text();
+  const assets = path.join(path.dirname(fileURLToPath(import.meta.url)), "../dist/assets");
+  return fs.readdirSync(assets).filter((f) => f.endsWith(".css")).map((f) => fs.readFileSync(path.join(assets, f), "utf8")).filter((css) => css.includes(".board-host")).join("\n");
+}
+/** Classic Felt's mark as the page draws it: whether it is there, how bright and how far its glow reaches (in its
+ *  own height), the LEAD tag's ground, and whether a play's cards or the deck lie on it. */
+const markSeen = (page) => page.evaluate(() => {
+  const mark = document.querySelector(".table-emblem");
+  const [own, lit] = [getComputedStyle(mark), getComputedStyle(mark, "::after")];
+  const box = (e) => e.getBoundingClientRect();
+  const m = box(mark);
+  const over = (e) => { const b = box(e); return b.width > 0 && b.left < m.right && m.left < b.right && b.top < m.bottom && m.top < b.bottom; };
+  const glow = lit.textShadow === "none" ? 0 : Math.max(...lit.textShadow.split(/,(?![^(]*\))/).map((one) => parseFloat(one.trim().split(" ").pop())));
+  const deck = document.querySelector(".deal-deck-stack");
+  return { shown: own.display !== "none", hosts: document.querySelectorAll(".board-host").length, bright: Number(lit.opacity), glow: Number((glow / parseFloat(own.fontSize)).toFixed(3)),
+    tag: getComputedStyle(document.querySelector(".trick-play .lead-tag") ?? document.body).backgroundColor.replace(/\s/g, ""),
+    covered: [...document.querySelectorAll(".trick-play .trick-cards")].some(over), lines: Math.round(m.height / parseFloat(own.fontSize)),
+    flanks: deck ? box(deck).width > 0 && m.left < box(deck).left - 8 && m.right > box(deck).right + 8 : null };
+});
+const [SOLID, CLEAR] = ["rgba(8,20,14,0.78)", "rgba(255,255,255,0.14)"];
+/** The lamp's mark where one layout's rules end and the next one's begin, and on a table with no lamp once the
+ *  boards' styles are in the page. */
+async function mark(browser) {
+  const dressed = (yes) => async (page) => {
+    await page.route("**/api/**", (r) => r.fulfill({ status: 404, json: { detail: "none" } }));
+    await page.route("**/api/auth/config", (r) => r.fulfill({ json: { google_client_id: "cid", collection: true, classic: yes } }));
+  };
+  const { deal, declare, theirs } = phases(TABLES_OF.bots);
+  const declared = (seat) => ({ ...declare, current_declaration: { seat, cards: ["H2", "H2"] } });
+  /** Under the plays: as bright as a phone's, a glow that stays at the characters, solid tags. Clear of them: the wide glow, see-through tags. */
+  const LAID = { bright: 1, tight: true, tag: SOLID };
+  const FREE = { bright: 0.7, tight: false, tag: CLEAR };
+  for (const [device, want] of [["ipad11-land", LAID], ["touch-820x850", LAID], ["desktop", LAID], ["ipad-mini-port", FREE], ["ipad11-port", FREE], ["desktop-1280x700", FREE]]) {
+    const page = await open(browser, device, { ...OPTIONS, setup: dressed(true), fakeSocket: fakeSocketScript([theirs]) });
+    await scenario(rep, `${device} Classic's mark`, page, async () => {
+      await until(page, () => document.querySelector('.board-host[data-lamp="lit"]') && document.querySelector(".trick-play .lead-tag"));
+      await sleep(700);
+      const got = await markSeen(page);
+      const ok = got.shown && got.bright === want.bright && (got.glow <= 0.05) === want.tight && got.tag === want.tag && (want.tight || !got.covered);
+      await rep.check(`${device} Classic's lit mark: ${want.tight ? "under the plays it glows only at its own edges, and the tags over it are solid" : "clear of the plays it keeps its wide glow and the tags stay see-through"}`, ok ? null : JSON.stringify(got), page);
+    });
+    await page.context().close();
+  }
+  const css = await boardStyles();
+  for (const lamp of [true, false]) {
+    const page = await open(browser, "phone-land", { ...OPTIONS, setup: dressed(lamp), fakeSocket: fakeSocketScript([deal]) });
+    await scenario(rep, `phone-land Classic's mark through the deal, ${lamp ? "with the lamp" : "with no lamp"}`, page, async () => {
+      await until(page, () => document.querySelector(".deal-deck-stack"));
+      // a table with no lamp, in a page that drew a board before: its styles stay
+      if (!lamp) await page.addStyleTag({ content: css });
+      const seen = {};
+      for (const [name, frame] of [["deal", deal], ["declaring", declared(1)], ["top seat's declaration", declared(2)]]) { await push(page, frame); await sleep(600); seen[name] = await markSeen(page); }
+      const { deal: d, declaring: c, "top seat's declaration": t } = seen;
+      const ok = lamp ? d.hosts === 1 && d.shown && d.flanks && d.lines === 1 && c.shown && !c.covered && !t.shown
+        : css.includes(".board-host") && d.hosts === 0 && !d.shown && !c.shown && !t.shown;
+      await rep.check(`phone-land Classic's mark, ${lamp ? "with the lamp: either side of the deck, whole while declaring, gone for the top seat's declaration" : "with no lamp: not drawn in the deal or while declaring, the boards' styles loaded or not"}`, ok ? null : JSON.stringify(seen), page);
+    });
+    await page.context().close();
+  }
+}
+
 const browser = await launch();
 try {
+  if (!only || only.test("mark")) await mark(browser);
   for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of ALL) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
   for (const d of SEATED) for (const board of ALL) await seated(browser, d, board);
   for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);

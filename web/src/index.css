@@ -4052,8 +4052,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   }
 
   .table-emblem {
-    top: calc(50% - 2px - 10 * var(--u)); /* midway between the top play's cards and yours, which lie over parts of it */
-    font-size: calc(90 * var(--u));
+    top: 50%; /* between the top play's tag line and your play's cards, as tall as fits there: these tags are see-through */
+    font-size: min(calc(90 * var(--u)), calc((min(var(--cross-avail), var(--tcw) * 4.4 + var(--row-free)) - var(--tcw) * 2.8 - 8px - 40 * var(--u)) * 0.9));
   }
 
   /* One row above the hand, laid out as the phone's (the row under "Your
@@ -4252,6 +4252,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
     .table-emblem {
       top: calc(var(--l1-side-t) + var(--l1-side-h) / 2);
+      font-size: calc(90 * var(--u));
     }
 
     /* a toast stands under the top play */

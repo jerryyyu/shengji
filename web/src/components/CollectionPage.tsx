@@ -21,11 +21,13 @@ import { prefersReducedMotion } from "../motion";
 import { useMediaQuery } from "../phoneLayout";
 import { reloadShopPrices, useShop } from "../store/shop";
 import { useBuyLine } from "../store/useBuyLine";
+import { forgetBought } from "../store/keep";
 import { useFirstUse } from "../store/firstUse";
 import { showToast } from "../toast";
 import { telemetry, useScreen } from "../telemetry";
 import CharacterPage, { SHORT_SCREEN, Stage, StatusLine, Tick, ViewSwitch, kindName, stageSize, useStageView } from "./CharacterPage";
 import { ProfileCircle } from "./ProfileCircle";
+import { Said } from "./SignInLine";
 import { BuyFoot, RestoreRow } from "./StoreFoot";
 import { materialOf } from "../companion/flair";
 import "../companion/collection.css";
@@ -120,6 +122,7 @@ export default function CollectionPage() {
   // Restore's answer goes with the session it was for
   const session = viewerScope(account);
   useEffect(() => { setRestored(""); }, [session]);
+  useEffect(() => forgetBought, []);
   // the looks new on this visit for this viewer, marked until tapped; another
   // viewer signed in on the open page starts a visit of its own
   const [visit, setVisit] = useState<{ who: string | null; ids: string[] }>(
@@ -409,7 +412,7 @@ export default function CollectionPage() {
           <ul className="grp coll-restore-row">
             <li><RestoreRow onStatus={setRestored} /></li>
           </ul>
-          <p className="coll-status coll-grid-status" role="status">{restored}</p>
+          <p className="coll-status coll-grid-status" role="status"><Said text={restored} /></p>
         </>
       ) : getApp ? (
         <ul className="grp coll-restore-row">

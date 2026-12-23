@@ -625,8 +625,10 @@ longer works. Setting either restarts the machine, so it is a deploy decision (J
 `DEVICE_STORE` (`server/shengji/api/device_store.py`), unset, says nothing and every client's answers are what they were.
 `use` lets someone in the iOS app who has not played yet put a free companion in use without signing in: that tap makes
 the app's own account, as the first online Play does. It needs `SHENGJI_DEVICE_ACCOUNTS=1` and an app with the Keychain
-(1.0.2 and up); older apps and the website ignore it. An open app follows at its next launch. Unset again, accounts
-already made stay. Setting it restarts the machine, so it is a deploy decision (Jerry's).
+(1.0.2 and up); older apps and the website ignore it.
+`buy` is that, and lets the app's own account buy and restore with no Apple or Google sign-in, in an app with the store
+plugin (1.0.4 and up). Do not set `buy` before Restore can move a purchase off an old phone's account. An open app follows at its next launch. Unset again, accounts
+already made stay, and keep what they bought. Setting it restarts the machine, so it is a deploy decision (Jerry's).
 
 ### Table boards: one switch
 

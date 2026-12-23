@@ -22,19 +22,23 @@ def told(accounts_on, client, monkeypatch):  # noqa: F811
 def test_off_the_answer_is_the_same_bytes_for_every_client(told, monkeypatch, agent):
     unset = told(agent)
     assert b"device_use" not in unset
-    for off in ("", "0", "1", "all", "USE"):
+    for off in ("", "0", "1", "all", "USE", "use,buy"):
         monkeypatch.setenv("DEVICE_STORE", off)
         assert told(agent) == unset
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_on_it_adds_one_field_and_changes_nothing_else(told, monkeypatch, agent):
+def test_on_it_adds_its_fields_and_changes_nothing_else(told, monkeypatch, agent):
     unset = told(agent)
     monkeypatch.setenv("DEVICE_STORE", "use")
     assert told(agent) == unset[:-1] + b',"device_use":true}'
+    monkeypatch.setenv("DEVICE_STORE", "buy")
+    assert told(agent) == unset[:-1] + b',"device_use":true,"device_buy":true}'
 
 
 def test_it_says_nothing_while_device_accounts_are_off(told, monkeypatch):
     monkeypatch.setenv("DEVICE_STORE", "use")
     monkeypatch.setenv("SHENGJI_DEVICE_ACCOUNTS", "0")
     assert b"device_use" not in told(AGENTS[-1])
+    monkeypatch.setenv("DEVICE_STORE", "buy")
+    assert b"device_" not in told(AGENTS[-1]).replace(b"device_accounts", b"")

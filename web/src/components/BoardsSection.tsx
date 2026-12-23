@@ -21,6 +21,7 @@ import { showToast } from "../toast";
 import { StatusLine, Tick, UseButton, ViewSwitch, provenanceLine } from "./CharacterPage";
 import type { StageView } from "./CharacterPage";
 import { ProfileCircle } from "./ProfileCircle";
+import { KeepLine } from "./SignInLine";
 import { BuyFoot } from "./StoreFoot";
 
 /** One board's tile: the middle of its table, its name and its price on
@@ -86,6 +87,7 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
                   how={soon ? t("home.comingSoon") : provenanceLine(t, { product: productOf(board), unlocked: shelf.yours.includes(board), needs: null }, user)} />
       {soon ? <div className="coll-use-row"><button type="button" className="btn big coll-use done" disabled>{t("home.comingSoon")}</button></div> : null}
       {shelf.yours.includes(board) ? <UseButton ownership={inUse ? "equipped" : mine} onUse={use} /> : null}
+      <KeepLine product={productOf(board)} />
       {product && !line.hidden ? <BuyFoot product={product} shop={shop} onStatus={line.say} onOwned={onOwned} /> : null}
     </>
   );

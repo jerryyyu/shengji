@@ -611,6 +611,29 @@ switch between accounts included, and goes once as whoever that leaves signed in
   If the old origin was signed in and the app still settles signed out, the one identity sheet opens once at
   Sign in; no new surface or copy.
 
+## Buying on the app's own account (Jerry 2026-12-23, approving the mock; `DEVICE_STORE=buy`, off)
+
+Surfaces added: 0. Strings added: one, "Sign in to keep it". Strings changed: one, the sentence for a purchase another
+account has. Entry points: the Collection's Use, Buy and Restore purchases.
+
+- **Buy** with Apple's price stands where Sign in to buy did, for the app's own account and before the first Play. That
+  first Buy makes the account as the first Play does, and reads it again if it came without its payer token, before
+  Apple's sheet opens. No account, no sheet: "Couldn't complete the purchase.". If the Keychain's account owns the item
+  already, nothing is charged and Use shows.
+- **After a purchase** Use takes Buy's place, as for any account, and one quiet line stands under it on that visit only:
+  "Sign in to keep it" (登录，换手机也在 / 登入後，換手機也還在). It opens the sign-in sheet that exists. No popup, nothing to
+  dismiss. After that visit Me's "On this iPhone only" and Sign in are the reminder.
+- **Restore purchases** asks the App Store first. Nothing found makes no account; something found makes one to hold it.
+- **A purchase a signed-in account has** never moves: "Sign in to the account that has your purchases."
+  (请登录已有这些购买的账号。/ 請登入已有這些購買項目的帳號。) opens the sign-in sheet. Read by an account that is itself signed in with
+  Apple or Google it is a sentence only: there is no sheet to open until it signs out.
+- **Signing in** carries every purchase: linked in place, or moved into the account the identity already has, also when
+  that one owns the item. An Ask to Buy approved after that reaches the account signed in to.
+- **Turned off again**, an account keeps and uses what it bought; only a new Buy and a Restore ask for a sign-in. An
+  account holding a purchase that was not refunded is never purged for being idle.
+- **Counted** (`store_buy` and `signin_open` from `keep` taps; `store_count` on the server: `purchase` and `held`, by
+  whether the account has an Apple or Google sign-in): no product, price, account or time.
+
 ## Bot ladder
 
 When enabled, the standalone web page at `/ladder` shows Beta (a gold-wash tag beside the title) and the latest public
@@ -839,6 +862,7 @@ keeps the table on screen.
   sign-in (Jerry 2026-11-26): for the app's own device account a selected store character shows the price and a
   gold Sign in to buy in the button's place, and Restore purchases opens the same identity sheet; signing in links
   the device account (its rounds and looks carry over) and leaves the player on the same page, the same character selected, where Buy now buys.
+  With `DEVICE_STORE=buy` (off) the app's own account needs no sign-in ("Buying on the app's own account", below).
   A purchase is Apple's sheet, then the server verifies Apple's signed transaction, bound before the sheet opens
   to the account that pays; success is the character's cheer and the success haptic, nothing written, and Use
   takes Buy's place. Waiting for approval (Ask to Buy) and a refused purchase use the stage's one status line, a

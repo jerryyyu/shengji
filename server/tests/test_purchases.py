@@ -607,7 +607,8 @@ def test_a_purchase_signed_for_a_merged_device_account_reaches_the_survivor(acco
     assert resp.status_code == 200, resp.text
     assert client.get("/api/me", headers=shop).json()["products"] == [LAMB]
     # the survivor's own token is unchanged and the device's still resolves to it
-    assert store.store_token_account(device_token) == 1
+    with store._open() as conn:
+        assert tuple(conn.execute("SELECT status, user_id FROM store_tokens WHERE token = ?", (device_token,)).fetchone()) == ("merged", 1)
 
 
 def test_a_purchase_for_a_live_payer_is_settled_only_once_the_payer_has_it(accounts_on, client, shop, chain, keypair, monkeypatch):

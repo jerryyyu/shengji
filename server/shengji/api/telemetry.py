@@ -68,8 +68,8 @@ took a screenshot, as an enum of the page's own view state. The page is told
 only that one was taken: the image is never read, kept or sent. The page
 counts one per screen every few seconds, and none while offline or nearby.
 
-A batch holding any event sent at a sign-in or identity change
-(``signin``, ``device_account`` or the ``signin_open`` tap) is an identity
+A batch holding any event sent at a sign-in, an identity change or a purchase
+(``signin``, ``device_account``, or the ``signin_open`` or ``store_buy`` tap) is an identity
 batch: every row of it keeps ``ts`` only to the hour and drops ``t``, and it
 goes to its own day file, ``ui-id-YYYYMMDD.jsonl``, whose rows all carry
 hours (its modification time is set back to the hour too). Neither a
@@ -110,7 +110,8 @@ it, and neither does a list with anything in it but plain ids.
 
 A successful sign-in is also counted server-side (``signin_count``): its
 provider and whether it made the account, with no ``sid`` and no ``ts``, in
-the identity file, so it joins no socket's events.
+the identity file, so it joins no socket's events. What the server settles of
+App Store purchases is counted the same way (``store_count``).
 
 Records go to ``$SHENGJI_TELEMETRY_DIR/ui-YYYYMMDD.jsonl`` (UTC date). The
 sink is off when the variable is unset, and refuses any directory inside
@@ -171,6 +172,8 @@ TAPS = frozenset({
     "companions_on", "companions_off", "look_use", "collection_tile", "try_on",
     # a table board put in use; a board's tile selected into the stage
     "board_use", "board_tile",
+    # Buy tapped, before Apple's sheet
+    "store_buy",
 })
 # Server error codes the client may echo, plus the client's own notice ids.
 NOTICE_CODES = frozenset({
@@ -205,7 +208,7 @@ PROVIDERS = frozenset({"google", "apple"})
 # Restore purchases for a device account, or a guest's Sign in to use in the
 # Collection.
 SIGNIN_FROM = frozenset({"play_line", "chip", "me_row", "me_signin", "leaderboard_row",
-                         "round_end", "lapsed", "report", "moved", "shop", "collection"})
+                         "round_end", "lapsed", "report", "moved", "shop", "collection", "keep"})
 # A provider sign-in: its button tapped (the app's native buttons; the
 # website's Google button is Google's own frame), the account confirmed, a
 # refusal, or the provider's sheet dismissed.
@@ -652,7 +655,7 @@ def write(records: list[dict[str, Any]], now: float | None = None,
 def _identity_moment(ev: dict[str, Any]) -> bool:
     """An event sent at a sign-in or an identity change: its time could be
     matched to an account's last sign-in."""
-    return ev["e"] in ("signin", "device_account") or (ev["e"] == "tap" and ev.get("id") == "signin_open")
+    return ev["e"] in ("signin", "device_account") or (ev["e"] == "tap" and ev.get("id") in ("signin_open", "store_buy"))
 
 
 def _stamped(ev: dict[str, Any], ts: int, identity: bool) -> dict[str, Any]:
@@ -767,5 +770,23 @@ def signin_count(provider: str, new: bool) -> bool:
             return False
         return write([{"e": "signin_count", "provider": provider, "new": new, "build": build_id()}],
                      identity=True)
+    except Exception:          # noqa: BLE001
+        return False
+
+
+# What the server settled of an App Store purchase: one newly held, or one
+# presented that another account holds; and the kind of account it was for.
+STORE_COUNTS = frozenset({"purchase", "held"})
+ACCOUNT_KINDS = frozenset({"device", "linked"})
+
+
+def store_count(what: str, kind: str) -> bool:
+    """One settled purchase: what came of it and whether the account has an
+    Apple or Google sign-in. No product, price, transaction, ``sid`` or
+    ``ts``, in the identity file, as ``signin_count`` is."""
+    if what not in STORE_COUNTS or kind not in ACCOUNT_KINDS:
+        return False
+    try:
+        return write([{"e": "store_count", "what": what, "kind": kind, "build": build_id()}], identity=True)
     except Exception:          # noqa: BLE001
         return False

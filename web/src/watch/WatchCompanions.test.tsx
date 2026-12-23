@@ -15,7 +15,7 @@ import WatchScreen, { load, watchState } from "./WatchScreen";
 import TableCompanions, { WATCHER, WATCHER_CHEER_GAP_MS } from "../companion/TableCompanions";
 
 const collection = vi.hoisted(() => ({ on: true }));
-vi.mock("../companion/feature", () => ({ useCollection: () => collection.on }));
+vi.mock("../companion/feature", () => ({ useCompanions: () => collection.on }));
 vi.mock("../audio", () => ({ prewarmAudio: () => {}, isMuted: () => true, setMuted: () => {},
   subscribeMuted: () => () => {}, play: () => {}, resetAnnouncer: () => {}, announceState: () => {} }));
 vi.mock("../queue/store", () => ({ queue: { setPlayMode: () => {}, join: () => {} } }));

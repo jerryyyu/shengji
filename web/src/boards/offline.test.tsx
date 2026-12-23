@@ -2,7 +2,7 @@
 // Felt, the board kept for the tables the device serves, and the art loaded
 // before the network goes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AuthState } from "../auth";
+import type { AuthState, AuthUser } from "../auth";
 
 const OUT: AuthState = { status: "off", clientId: null, user: null };
 
@@ -51,5 +51,42 @@ describe("the art loaded ahead", () => {
     const { loadAhead } = await import("./useArt");
     const board = { id: "market", drawn: { kind: "art", load: () => Promise.reject(new Error("offline")) } } as unknown as Parameters<typeof loadAhead>[0];
     await expect(loadAhead(board)).resolves.toBeDefined();
+  });
+});
+
+describe("who the bundled page draws you as", () => {
+  const account = (look: string) => ({ name: "A", email: "a@x", look, features: { collection: true } }) as unknown as AuthUser;
+  const draws = async () => (await import("../companion/own")).ownLook(null);
+
+  it("is the companion your account last had in use, one you bought included", async () => {
+    await page("capacitor:");
+    (await import("../companion/own")).rememberOwnLook(account("rabbit/lotus"));
+    expect(await draws()).toBe("rabbit/lotus");
+  });
+
+  it("is a free companion, the same each time, for someone who never signed in", async () => {
+    await page("capacitor:");
+    const { FREE_KINDS, parseLook } = await import("../companion/look");
+    const first = await draws();
+    expect(FREE_KINDS).toContain(parseLook(first).kind);
+    expect(await draws()).toBe(first);
+  });
+
+  it("is no longer a refunded one once the app has been online, nor any account's after a sign-out", async () => {
+    await page("capacitor:");
+    const own = await import("../companion/own");
+    own.rememberOwnLook(account("rabbit/lotus"));
+    own.rememberOwnLook(account("bun/plain"));
+    expect(await draws()).toBe("bun/plain");
+    own.forgetOwnLook();
+    expect(await draws()).toBe(own.deviceLook());
+    expect(await draws()).not.toContain("rabbit");
+  });
+
+  it("is a guest's own on a page with a server, whatever is kept", async () => {
+    await page("https:");
+    const own = await import("../companion/own");
+    own.rememberOwnLook(account("rabbit/lotus"));
+    expect(await draws()).not.toContain("rabbit");
   });
 });

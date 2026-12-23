@@ -13,7 +13,7 @@ import { conn } from "../ws";
 import { noteReceipt } from "../stateReceipt";
 
 // the Collection is shown to this account: only the table setting decides the portrait
-vi.mock("../companion/feature", () => ({ useCollection: () => true }));
+vi.mock("../companion/feature", () => ({ useCompanions: () => true }));
 
 const player = (seat: number): StatePlayer => ({
   seat, name: `P${seat}`, is_bot: false, connected: true, team: (seat % 2) as 0 | 1, cards_left: 16,

@@ -7,7 +7,7 @@ order: 16
 section: bots
 short: "怎麼寫一個升級機器人"
 related: [how-to-play, pairs-tractors-throws, scoring-and-levels, toughest-decisions]
-updated: 2026-12-22
+updated: 2026-12-23
 published: 2026-12-22
 author: Sheng Ji
 schema: FAQPage
@@ -159,7 +159,7 @@ python my_bot.py
 
 ### 可以用神經網路或者大型語言模型嗎？
 
-可以，前提是只根據自己的 `view` 決定，並且不超過用戶端的時限：每個決定最多 27 秒，發牌途中亮主 1.5 秒。程式碼裡沒有訓練模型的部分，但引擎可以拿來模擬對局。
+可以，前提是只根據自己的 `view` 決定，並且不超過用戶端的時限：每個決定最多 27 秒，發牌途中亮主 1.5 秒。程式碼裡沒有訓練模型的部分，但引擎可以拿來模擬對局。我們自己的機器人是怎麼訓練的，見[技術報告（簡體）](/zh/report)。
 
 ### 雙升機器人只能在這裡打嗎？
 

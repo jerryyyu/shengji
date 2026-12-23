@@ -45,8 +45,8 @@ PRODUCT_PREFIX = f"{STORE_BUNDLE_ID}.board."
 PRODUCT_NAMES = {"parlour": "winter"}
 BOARD_PRODUCTS: dict[str, str] = {
     b: PRODUCT_PREFIX + PRODUCT_NAMES.get(b, b) for b, sale in BOARDS.items() if sale == "sold"}
-# The sold boards not on sale yet: shown as coming (``held_back``). A purchase
-# Apple has charged for is granted all the same.
+# The sold boards not on sale until ``gifts.on_sale`` says so: shown as coming
+# meanwhile. A purchase Apple has charged for is granted all the same.
 HELD = ("parlour",)
 ACCESS_ENV = "BOARDS_ACCESS"
 # The boards that put a ring round their player's picture.
@@ -130,10 +130,10 @@ def shown_board(stored: object, owned: Collection[str]) -> str:
     return stored if isinstance(stored, str) and owns(stored, owned) else DEFAULT_BOARD
 
 
-def account_fields(row: Mapping[str, object], owned: Collection[str]) -> dict[str, object]:
+def account_fields(row: Mapping[str, object], owned: Collection[str], *, held: bool) -> dict[str, object]:
     """What ``/api/me`` says of boards to the account ``row``, which is shown
-    them: the one in use, and any it cannot buy yet."""
-    soon = held_back(int(str(row["id"])), owned)
+    them: the one in use, and any it cannot buy yet, while ``held``."""
+    soon = held_back(int(str(row["id"])), owned) if held else []
     return {"board": shown_board(row.get("board"), owned), **({"boards_soon": soon} if soon else {})}
 
 

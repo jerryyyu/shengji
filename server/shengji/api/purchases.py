@@ -325,11 +325,29 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     return await accounts.account_payload(store, user, request)
 
 
+@router.post("/gift-seen")
+async def gift_seen(request: Request) -> dict:
+    """The player was shown the gift ``gift_waiting`` names: it waits on no
+    device again. The account payload; sent again, or with none waiting, it
+    changes nothing. An account not shown the boards is told of none (404)."""
+    store = accounts.STORE
+    if not accounts.LIMITER.allow(accounts.client_ip(request)):
+        raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
+    user = await store.run(store.session_user, request.cookies.get(accounts.COOKIE))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not signed in.")
+    boards.saw_app(int(user["id"]), request.headers.get("user-agent"))
+    if not accounts.boards_for(int(user["id"])):
+        raise HTTPException(status_code=404, detail="Not found.")
+    await store.run(store.mark_gifts_seen, int(user["id"]))
+    return await accounts.account_payload(store, user, request)
+
+
 @router.post("/notify")
 async def notify(body: NotifyBody) -> dict:
     """App Store Server Notifications V2 (the URL set in App Store
     Connect). A REFUND or REVOKE revokes the purchase it names and unequips
-    its companion or board; a REFUND_REVERSED gives it back; any other type is
+    its companion or board, unless the account was also given it; a REFUND_REVERSED gives it back; any other type is
     acknowledged and ignored. A payload that fails verification, or names
     another app or environment, is refused with 400 and changes nothing.
     Runs whether or not the store is on, so a refund always applies."""
@@ -360,7 +378,8 @@ async def notify(body: NotifyBody) -> dict:
         board = boards.board_of(txn["product_id"])
         user_id, removed = await store.run(store.revoke_entitlement, txn, when, signed_at, companion, board)
         if removed:
-            boards.forget_ring(user_id, board)
+            if user_id is None or txn["product_id"] not in await store.run(store.given_products, user_id):
+                boards.forget_ring(user_id, board)
             _forget_look(user_id, companion)
         log.info("store purchase revoked: %s %s", kind, txn["product_id"])
     else:

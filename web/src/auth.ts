@@ -14,10 +14,11 @@ import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import { failed } from "./refusal";
-import { COMPANION_MODES } from "./companion/look";
-import { featuresOf } from "./features";
+import { firstName, toUser } from "./features";
 import { forgetOwn, rememberOwn } from "./ownKept";
 import type { CompanionMode, LookEntry } from "./companion/look";
+
+export { firstName };
 
 export interface AuthUser {
   /** The profile name: Google's, or the name Apple sent on the first sign-in. */
@@ -51,6 +52,10 @@ export interface AuthUser {
   purchased_on?: Record<string, string>;
   /** The owned products this account holds as a gift, not a purchase. */
   gifts?: string[];
+  /** The board (`boards/registry.ts`) of a gift this account has not been
+   *  shown on any device; absent when none waits. `POST /api/store/gift-seen`
+   *  says it was. */
+  gift_waiting?: string;
   /** The UUID every purchase carries as its `appAccountToken`, so Apple
    *  signs which account paid; sent only where the store is on. */
   store_token?: string | undefined;
@@ -60,37 +65,6 @@ export interface AuthUser {
   board?: string;
   /** The sold boards not on sale to this account yet, sent only while there is one. */
   boards_soon?: string[];
-}
-
-/** The `/api/me` body as the server sends it; older servers lack the two
- *  display-name fields and the round count, so those are filled in here. */
-function toUser(body: Partial<AuthUser> & { name: string; email: string }): AuthUser {
-  return {
-    name: body.name,
-    email: body.email,
-    picture: body.picture ?? null,
-    display_name: body.display_name ?? null,
-    name_shown: body.name_shown ?? firstName(body.name),
-    rounds_played: typeof body.rounds_played === "number" ? body.rounds_played : null,
-    ...(typeof body.linked === "boolean" ? { linked: body.linked } : {}),
-    ...(typeof body.look === "string" ? { look: body.look } : {}),
-    ...(typeof body.ranked_wins === "number" ? { ranked_wins: body.ranked_wins } : {}),
-    ...(typeof body.ranked_games === "number" ? { ranked_games: body.ranked_games } : {}),
-    ...(Array.isArray(body.looks) ? { looks: body.looks } : {}),
-    ...(Array.isArray(body.recent_looks)
-      ? { recent_looks: body.recent_looks.filter((l) => typeof l === "string") } : {}),
-    ...(COMPANION_MODES.includes(body.companions as CompanionMode) ? { companions: body.companions } : {}),
-    ...(Array.isArray(body.products) ? { products: body.products.filter((p) => typeof p === "string") } : {}),
-    ...(body.purchased_on && typeof body.purchased_on === "object"
-      ? { purchased_on: Object.fromEntries(Object.entries(body.purchased_on)
-            .filter(([p, d]) => typeof p === "string" && typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d))) }
-      : {}),
-    ...(Array.isArray(body.gifts) ? { gifts: body.gifts.filter((p) => typeof p === "string") } : {}),
-    ...(typeof body.store_token === "string" && body.store_token ? { store_token: body.store_token } : {}),
-    ...(typeof body.board === "string" ? { board: body.board } : {}),
-    ...(Array.isArray(body.boards_soon) ? { boards_soon: body.boards_soon.filter((b) => typeof b === "string") } : {}),
-    ...featuresOf(body.features),
-  };
 }
 
 /** "off": the server has no sign-in configured. "error": the server could
@@ -386,13 +360,6 @@ export async function deleteAccount(): Promise<void> {
   }
   if (status === 429) throw new Error(t("home.tooManyChanges"));
   if (status !== 204) throw failed("home.deleteStatus", status);
-}
-
-/** The display-name default for a signed-in player who typed none. */
-export function firstName(name: string | null | undefined): string {
-  const trimmed = (name ?? "").trim();
-  if (!trimmed) return "";
-  return trimmed.split(/\s+/)[0].slice(0, 20);
 }
 
 /** A fresh nonce for one sign-in: Google puts it in the token, the server

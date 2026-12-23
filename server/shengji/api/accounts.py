@@ -45,14 +45,14 @@ import urllib.request
 from collections import deque
 from contextlib import closing
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
-from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel
 
-from . import boards, chat_filter, device_names, round_credits, telemetry
+from . import boards, chat_filter, device_names, gifts, round_credits, telemetry
+from .eastern import et_day as et_day
 from .ingress import client_ip as client_ip
 from .looks import (
     COMPANION_PRODUCTS as COMPANION_PRODUCTS, DEFAULT_COLOUR as DEFAULT_COLOUR,
@@ -912,34 +912,6 @@ def _migrate_v16(conn: sqlite3.Connection) -> None:
     _add_column_if_missing(conn, "users", "board", "TEXT NULL")
 
 
-# Calendar days are US Eastern for every player: a play day (``play_days``)
-# and the leaderboard's day streak (``ratings.day_streak``) count Eastern
-# dates. The offset follows the US rule in force since 2007 (daylight time
-# from 02:00 on March's second Sunday to 02:00 on November's first Sunday),
-# computed here so the server needs no time zone database.
-EST_OFFSET = -5 * 3600
-EDT_OFFSET = -4 * 3600
-
-
-def _nth_sunday(year: int, month: int, n: int) -> date:
-    first = date(year, month, 1)
-    return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (n - 1))
-
-
-def et_offset(t: float) -> int:
-    """US Eastern's offset from UTC in seconds at unix time ``t``."""
-    utc = datetime.fromtimestamp(int(t), timezone.utc)
-    start = datetime(*_nth_sunday(utc.year, 3, 2).timetuple()[:3], 7, tzinfo=timezone.utc)
-    end = datetime(*_nth_sunday(utc.year, 11, 1).timetuple()[:3], 6, tzinfo=timezone.utc)
-    return EDT_OFFSET if start <= utc < end else EST_OFFSET
-
-
-def et_day(t: float) -> int:
-    """The US Eastern calendar date at unix time ``t``, as days since
-    1970-01-01."""
-    return (int(t) + et_offset(t)) // 86400
-
-
 # The US Eastern days (``et_day``) on which an account finished at least one
 # online round, rated or not: one row per account and day, written at every
 # round end (``Store.record_round_finish``). Only the day is kept, never the
@@ -1067,6 +1039,8 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     lambda conn: round_credits.migrate(conn, et_day),
     # version 16: the table board in use.
     _migrate_v16,
+    # version 17: the products given to an account (``gifts``).
+    gifts.migrate,
 ]
 
 # Saved games: kept for twelve months; the history list shows the latest
@@ -1398,18 +1372,26 @@ class Store:
         bought in one of ``environments`` (default: the ones the store
         accepts, ``store_environments``), so a grant from an environment no
         longer accepted stops counting, together with its gifts
-        (``comp_products``)."""
-        gifts = comp_products(user_id)
+        (``comp_products``, ``given_products``)."""
         envs = sorted(store_environments() if environments is None else environments)
-        if not envs:
-            return gifts
         marks = ",".join("?" * len(envs))
         with closing(self._open()) as conn:
             rows = conn.execute(
                 f"""SELECT product_id FROM entitlements
                     WHERE user_id = ? AND revoked_at IS NULL AND environment IN ({marks})""",
                 (user_id, *envs)).fetchall()
-        return frozenset(r["product_id"] for r in rows) | gifts
+            given = gifts.given(conn, user_id, store_environments())
+        return frozenset(r["product_id"] for r in rows) | given.keys() | comp_products(user_id)
+
+    def given_products(self, user_id: int) -> dict[str, float | None]:
+        """The products given to the account and when it was shown each (``gifts``)."""
+        with closing(self._open()) as conn:
+            return gifts.given(conn, user_id, store_environments())
+
+    def mark_gifts_seen(self, user_id: int, now: float | None = None) -> None:
+        with closing(self._open()) as conn:
+            gifts.settle(conn, (user_id,), store_environments())
+            gifts.mark_seen(conn, user_id, time.time() if now is None else now)
 
     def purchase_dates(self, user_id: int) -> dict[str, str]:
         """The UTC date (``YYYY-MM-DD``) each product ``owned_products`` counts
@@ -1431,15 +1413,18 @@ class Store:
         envs = sorted(store_environments())
         out: dict[int, set[str]] = {}
         for u in ids:
-            if gifts := comp_products(u):
-                out[u] = set(gifts)
-        if not ids or not envs:
-            return {k: frozenset(v) for k, v in out.items()}
+            if comped := comp_products(u):
+                out[u] = set(comped)
+        if not ids:
+            return {}
         with closing(self._open()) as conn:
+            gifts.settle(conn, ids, envs)
             rows = conn.execute(
                 f"""SELECT user_id, product_id FROM entitlements
                     WHERE revoked_at IS NULL AND user_id IN ({",".join("?" * len(ids))})
-                      AND environment IN ({",".join("?" * len(envs))})""", (*ids, *envs)).fetchall()
+                      AND environment IN ({",".join("?" * len(envs))})
+                    UNION SELECT user_id, product_id FROM given_products
+                    WHERE user_id IN ({",".join("?" * len(ids))})""", (*ids, *envs, *ids)).fetchall()
         for r in rows:
             out.setdefault(int(r["user_id"]), set()).add(r["product_id"])
         return {k: frozenset(v) for k, v in out.items()}
@@ -1524,7 +1509,8 @@ class Store:
         no account has presented it). A notification signed no later than the
         one that last set the purchase's state changes nothing. When this
         removes a purchase an account held, ``companion`` or ``board`` (the
-        product's) is unequipped from it. The holding account's id, and whether this call
+        product's) is unequipped from it, the board unless it was also given
+        (``gifts``). The holding account's id, and whether this call
         removed the purchase from it."""
         with closing(self._open()) as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -1533,6 +1519,8 @@ class Store:
                     "SELECT user_id, revoked_at, state_at FROM entitlements WHERE original_transaction_id = ?",
                     (txn["original_transaction_id"],)).fetchone()
                 applies = before is None or before["state_at"] is None or signed_at > before["state_at"]
+                if before is not None and before["user_id"] is not None:
+                    gifts.settle(conn, (before["user_id"],), store_environments())
                 if before is None:
                     conn.execute(
                         """INSERT INTO entitlements(user_id, product_id, original_transaction_id,
@@ -1555,7 +1543,10 @@ class Store:
                         """UPDATE users SET look_companion = NULL, look_colour = NULL
                            WHERE id = ? AND look_companion = ?""", (user_id, companion))
                 if removed and board is not None:
-                    conn.execute("UPDATE users SET board = NULL WHERE id = ? AND board = ?", (user_id, board))
+                    conn.execute(
+                        """UPDATE users SET board = NULL WHERE id = ? AND board = ? AND NOT EXISTS (
+                               SELECT 1 FROM given_products g WHERE g.user_id = users.id AND g.product_id = ?)""",
+                        (user_id, board, txn["product_id"]))
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
@@ -1781,7 +1772,7 @@ class Store:
 
     @staticmethod
     def _merge_device(conn: sqlite3.Connection, device_id: int, target_id: int) -> None:
-        """Move a device account's game links, its play days and finished rounds, its purchases,
+        """Move a device account's game links, its play days and finished rounds, its purchases and gifts,
         its looks' last uses (the later of the two where both used one) and its blocks, both the ones
         it made and the ones others placed on it, to ``target_id``, then
         delete it (caller holds the transaction). A link the target already
@@ -1815,6 +1806,7 @@ class Store:
         conn.execute("UPDATE store_tokens SET user_id = ?, status = 'merged' WHERE user_id = ? AND status != 'deleted'",
                      (target_id, device_id))
         round_credits.merge(conn, device_id, target_id)
+        gifts.merge(conn, device_id, target_id, environments=store_environments())
         # the device's play days join the target's; a day both played stays one
         conn.execute(
             """INSERT OR IGNORE INTO play_days(user_id, day)
@@ -2727,7 +2719,8 @@ def card_look(user_id: int | None) -> str:
 def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int = 0,
                 owned: Collection[str] = frozenset(), store_token: str | None = None,
                 ranked_games: int = 0, recent: Collection[str] = (),
-                purchased: Mapping[str, str] | None = None) -> dict:
+                purchased: Mapping[str, str] | None = None,
+                given: Mapping[str, float | None] | None = None) -> dict:
     """The ``/api/me`` payload: the Google profile, the chosen display name
     (null when none), ``name_shown``, the effective name, and
     ``rounds_played`` (``Store.rounds_played``), which tells the client
@@ -2742,7 +2735,9 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     ``companions`` (``companions_mode``), ``products``, the App Store
     products the account owns (``Store.owned_products``), ``purchased_on``,
     the date each of those was bought (``Store.purchase_dates``), ``gifts``,
-    the owned ones it holds only as a gift (``comp_products``), ``features.collection`` (``collection_for``)
+    the owned ones it holds only as a gift (``comp_products``, ``given``:
+    ``Store.given_products``), ``gift_waiting``, the board of a given one its
+    player has not been shown, there only while one waits (``gifts.waiting``), ``features.collection`` (``collection_for``)
     and ``features.store`` (``store_for``); only for an account shown the boards, ``features.boards``,
     ``board``, the one in use (``boards.shown_board``), and ``boards_soon``, any it cannot buy yet
     (``boards.held_back``); and, for an Apple or Google account with the store on, ``store_token``,
@@ -2754,6 +2749,8 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
         owned = frozenset(owned).difference(boards.BOARD_PRODUCTS.values())
     look = remember_look(row, owned)
     progress = {"rounds": int(rounds_played), "ranked_wins": int(ranked_wins), "ranked_games": int(ranked_games)}
+    held = given or {}
+    waiting = gifts.waiting(held, owned, purchased or {})
     return {"name": row.get("name") or "", "email": row.get("email") or "",
             "picture": row.get("picture"), "display_name": row.get("display_name"),
             "name_shown": effective_name(row), "rounds_played": int(rounds_played),
@@ -2764,9 +2761,10 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
             "companions": companions_mode(row),
             "products": sorted(owned),
             "purchased_on": {p: d for p, d in sorted((purchased or {}).items()) if p in owned},
-            "gifts": sorted((comp_products(user_id) & frozenset(owned)) - frozenset(purchased or {})),
+            "gifts": sorted(((comp_products(user_id) | held.keys()) & frozenset(owned)) - frozenset(purchased or {})),
+            **({"gift_waiting": waiting} if waiting is not None else {}),
             **({"store_token": store_token} if shop and store_token else {}),
-            **(boards.account_fields(row, owned) if boards_for(user_id) else {}),
+            **(boards.account_fields(row, owned, held=not gifts.on_sale(row)) if boards_for(user_id) else {}),
             "features": {"collection": collection_for(user_id) if user_id is not None else False,
                          "store": shop, **({"boards": True} if boards_for(user_id) else {})}}
 
@@ -2785,8 +2783,9 @@ async def account_payload(store: "Store", row: Mapping[str, Any], request: Reque
              if store_for(int(row["id"])) and not is_device_account(row) else None)
     recent = await store.run(store.recent_looks, int(row["id"]))
     purchased = await store.run(store.purchase_dates, int(row["id"])) if owned else {}
+    given = await store.run(store.given_products, int(row["id"])) if owned else {}
     return public_user(row, progress["rounds"], progress["ranked_wins"], owned, token,
-                       ranked_games=progress["ranked_games"], recent=recent, purchased=purchased)
+                       ranked_games=progress["ranked_games"], recent=recent, purchased=purchased, given=given)
 
 
 def _cookie_secure(request: Request) -> bool:

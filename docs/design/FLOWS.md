@@ -816,9 +816,11 @@ keeps the table on screen.
       on a widget plays it as at the table, and one on the middle or a prop plays the widget that moves it.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy, or Soon, which cannot be pressed and says so
       where a companion coming has no button at all.
-    - More tables lists what is on sale, then what is coming, dimmed with Soon under its name, Winter Pines first. A board
-      StoreKit has not priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and
-      its corner widget. A guest has Classic Felt.
+    - Yours has the two free boards, Classic Felt and Winter Pines, then those bought. Winter Pines is a snow globe: its
+      snow lies deeper with each shake and is thrown out on the fifth.
+    - More tables lists what is on sale, then what is coming, dimmed with Soon under its name. A board StoreKit has not
+      priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
+      widget. A guest has Classic Felt.
   - **At the table**: a tap on anything the board draws that plays (a widget, the middle, a prop, a lily) plays it, for you
     alone, in every phase from the deal to the last trick, on anyone's turn and as a watcher (Jerry 2026-12-22: "If I
     click widget, it shouldn't move companion"). Only the round's result, or anything else open, stops it. Such a tap

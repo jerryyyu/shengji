@@ -3,7 +3,7 @@
 // At rest it holds inline styles only, so a table at rest asks for no frame.
 import { prefersReducedMotion } from "../motion";
 import { springFestival } from "./festival";
-import type { Act, Cue, Place, Poke, Pose, Row, Spark, Step, Widget } from "./types";
+import type { Act, Cue, Live, Place, Poke, Pose, Row, Spark, Step, Widget } from "./types";
 
 /** An act's rows for one part as keyframes: held before the first and after the last. */
 export function keyframes(rows: readonly Row[], ms: number, ease = "ease-in-out"): Keyframe[] {
@@ -12,10 +12,19 @@ export function keyframes(rows: readonly Row[], ms: number, ease = "ease-in-out"
   const all: Row[] = [...rows];
   if (rows[0][0] > 0) all.unshift([0, fromTransform, fromOpacity]);
   if (until < ms) all.push([ms, toTransform, toOpacity]);
-  return all.map(([at, transform, opacity]) => ({
-    offset: Math.min(1, at / ms), easing: ease,
+  return all.map(([at, transform, opacity, own = ease]) => ({
+    offset: Math.min(1, at / ms), easing: own,
     ...(transform === null ? {} : { transform }), ...(typeof opacity === "number" ? { opacity } : {}),
   }));
+}
+
+/** Rows as an animation of their own length, as `Widget.lean` has it: it waits
+ *  as its first row stands, and at no opacity it is hidden. */
+function lean(rows: readonly Row[], ease?: string): [Keyframe[], KeyframeAnimationOptions] {
+  const from = rows[0][0];
+  const ms = rows[rows.length - 1][0] - from;
+  const frames = keyframes(rows.map(([at, ...rest]): Row => [at - from, ...rest]), ms, ease);
+  return [frames.map((f) => (f["opacity"] === undefined ? f : { ...f, visibility: f["opacity"] === 0 ? "hidden" : "visible" })), { delay: from, duration: ms, fill: "backwards" }];
 }
 
 export interface RunnerDeps {
@@ -29,7 +38,7 @@ export interface RunnerDeps {
 }
 
 /** What a runner plays: a widget's states and acts, or a prop's one move. */
-export type Moves = Pick<Widget, "start" | "festive" | "states" | "acts" | "cooldown" | "keepsTap">;
+export type Moves = Pick<Widget, "start" | "festive" | "states" | "acts" | "cooldown" | "keepsTap" | "lean" | "live">;
 
 /** A prop's poke as the one state and act it is. */
 export const movesOf = ({ act, pose = {} }: Poke): Moves => ({
@@ -41,6 +50,7 @@ export class WidgetRunner {
   private readonly deps: RunnerDeps;
   private readonly ids: readonly string[];
   private readonly festive: boolean;
+  private readonly live: ReturnType<Live> | undefined;
   private state: string;
   private running: Animation[] = [];
   /** Parts still playing out rows that outlast the act they were in. */
@@ -62,7 +72,9 @@ export class WidgetRunner {
     this.deps = deps;
     this.festive = widget.festive !== undefined && springFestival();
     this.state = this.festive && widget.festive ? widget.festive : widget.start;
+    this.live = widget.live?.({ part: deps.part, place: deps.place });
     this.pose(widget.states[this.state].pose);
+    this.live?.rest(this.state);
   }
 
   /** Whether a tap would be taken now: it plays at once, or is kept until it can. */
@@ -129,6 +141,7 @@ export class WidgetRunner {
     // one set off sets off no other, so no ring of widgets can run on
     if (name !== "sparked") this.sparkLater(step);
     this.play(this.widget.acts[step.act]);
+    if (this.playing && !prefersReducedMotion()) this.live?.play(step.act);
     return true;
   }
 
@@ -165,7 +178,8 @@ export class WidgetRunner {
     for (const [id, rows] of Object.entries(act.rows)) {
       const list = this.takenOver(id, typeof rows === "function" ? rows(place) : rows);
       const ms = Math.max(act.ms, list[list.length - 1][0]);
-      const move = this.deps.part(id)?.animate?.(keyframes(list, ms, act.ease), ms);
+      const [frames, timing] = this.widget.lean ? lean(list, act.ease) : [keyframes(list, ms, act.ease), ms];
+      const move = this.deps.part(id)?.animate?.(frames, timing);
       if (!move) continue;
       if (ms > act.ms) this.trailing.set(id, move);
       else this.running.push(move);
@@ -208,6 +222,7 @@ export class WidgetRunner {
     }
     this.readyAt = Date.now() + this.widget.cooldown;
     this.pose(this.widget.states[this.state].pose);
+    this.live?.rest(this.state);
     const next = this.waiting;
     this.waiting = null;
     if (next && this.answer(next)) return;
@@ -227,6 +242,7 @@ export class WidgetRunner {
       if (!el) continue;
       el.style.transform = pose[id]?.transform ?? "";
       el.style.opacity = pose[id]?.opacity === undefined ? "" : String(pose[id].opacity);
+      if (this.widget.lean) el.style.visibility = pose[id]?.opacity === 0 ? "hidden" : "";
     }
   }
 }

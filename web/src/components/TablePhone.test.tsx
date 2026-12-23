@@ -14,7 +14,7 @@ vi.mock("./Hud", async (importOriginal) => {
 });
 
 const haptics: string[] = [];
-vi.mock("../native", () => ({ haptic: (k: string) => { haptics.push(k); } }));
+vi.mock("../native", () => ({ haptic: (k: string) => { haptics.push(k); }, isNative: () => false }));
 const sent: unknown[] = [];
 // a stand-in connection: open unless a test says otherwise, and able to
 // deliver a server message to whoever subscribed

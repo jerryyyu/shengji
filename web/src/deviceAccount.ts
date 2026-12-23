@@ -29,6 +29,7 @@ import {
 import { chosenGuestName } from "./guestName";
 import { locale } from "./i18n/locale";
 import { keychainGet } from "./keychain";
+import type { AuthState } from "./auth";
 import { telemetry } from "./telemetry";
 import { deviceIdiom } from "./native";
 import { useT } from "./i18n";
@@ -184,6 +185,19 @@ export function useOnThisDeviceLine(): string {
     return () => { live = false; };
   }, []);
   return t(pad ? "me.onDevice.ipad" : "me.onDevice.iphone");
+}
+
+/** The app before its first online Play, with device accounts on: the
+ *  player is not yet an account, but is about to be one. */
+export function deviceAccountPending(state: AuthState): boolean {
+  return state.deviceAccounts === true && (state.status === "out" || state.status === "off");
+}
+
+/** Whether playing Ranked is known to rate this player with no sign-in first:
+ *  an account (the app's own among them), or an app whose first Play makes
+ *  one. Not while who this is could not be read: they then play as a guest. */
+export function playingRates(state: AuthState): boolean {
+  return state.status === "in" || deviceAccountPending(state);
 }
 
 /** Test seam: forget what this page learned. */

@@ -295,8 +295,8 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
    given is never renamed when the language changes; Jerry 2026-11-26, decision mocks section 9 B), then the sign-in buttons with one line under them, "By signing in you agree to the Terms of use."
    (the sheet's only copy; App Store guideline 1.2, Jerry 2026-11-16), then Done. Every Sign in opens that same sheet: the one in the
    website Play tab's foot row, a guest's one name row on Me, the
-   Leaderboard's one row "Sign in to be ranked ›", a guest's round-end line at a ranked table (same words) (its card and its sentence on ratings are gone;
-   How to play's last step says what ranked means) and a lapsed session's "Sign in to see your saved games." The top bar's separate Sign in
+   Leaderboard's one row "Sign in to be ranked ›" (on the website; not in the app, whose first Play makes an account that is ranked), a guest's round-end line at a ranked table (same words) (its card and its sentence on ratings are gone;
+   How to play's last step says what ranked means, with "Signed in," only for someone whose rounds are not rated as they are) and a lapsed session's "Sign in to see your saved games." The top bar's separate Sign in
    is gone, and signing in closes the sheet. Over an open modal dialog (a round end, a confirm) the sheet
    is drawn inside the newest one (`modalHosts.ts`), since the browser blocks and hides anything outside
    a `showModal()` dialog; the connection notice stays above it. Signing in at a table keeps the seat: the
@@ -525,12 +525,12 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
   where they are (Jerry: "keep settings under game"); a signed-in Me is unchanged. The iOS app's own account
   keeps that one name row in place of Edit name (2026-11-22).
   Since 2026-11-24 (Jerry, App Screens Review item 13) the header itself is that row: the avatar, the name and
-  "Guest" with the chevron at its end, one tap target that opens the same sheet, so the name shows once (the
+  "Guest" (on the website; the app calls nobody one) with the chevron at its end, one tap target that opens the same sheet, so the name shows once (the
   separate name row under it is gone). Under it the three stat tiles a ranked round fills ("rounds won",
   "levels / round", "best streak"), each a dash for now; no new words.
   Since 2026-12-23 (Jerry: "I don't see a CTA for logged out users to sign in for profile") one gold Sign in
   (登录 / 登入) stands between the name row and the numbers, for a guest and for the iOS app's own account, whose
-  separate Sign in row in the settings it replaces. It opens the same identity sheet at its sign-in buttons, is gone
+  separate Sign in row in the settings it replaces. Under it that account reads "On this iPhone only", which its header no longer does. It opens the same identity sheet at its sign-in buttons, is gone
   once signed in, and is not drawn where the server has no sign-in or the page is offline.
 - **Me's rating history (Jerry 2026-11-24, item 5):** above the stat tiles on Stats, a sparkline of the
   rating after each recent round (the stats call's `history`): one gold line, a faint fill, the latest point
@@ -581,10 +581,11 @@ switch between accounts included, and goes once as whoever that leaves signed in
 - **Identity sheet:** the name (Done saves it on the account; a name another account shows is refused, "That
   name is taken."), one status line "On this iPhone only" ("On this iPad only" on an iPad, by the shell's device
   idiom), Sign in with Apple and Google, the Terms line, Done.
-- **Me:** the header's line, the sheet's same "On this iPhone only" (or iPad), Stats and Games, the settings, the name row (opens the
+- **Me:** the header reads the rating, the all-time rank and the week's change, as every account's does (Jerry 2026-12-23: "Yes for typical player fix"); "On this iPhone only" (or iPad) stands under the gold Sign in; Stats and Games, the settings, the name row (opens the
   sheet), a "Sign in" row under it (the same sheet, at Sign in with Apple and Google, no keyboard; only when
   sign-in is configured), "Show me on the leaderboard", the help rows and Delete account; no Sign out, which would leave the
   account with no way back in. Delete clears the Keychain.
+- **Me opened with no network:** a guest's Me with the settings and help rows, not "Loading…"; the app's bundled page, so it comes with a build.
 - **Leaderboard:** the signed-in board: the own row in rank order, or pinned with the "new" tag.
 - **Signing in with an identity that has an account:** the one `ConfirmSheet`, as a centred card over the
   sheet: "Switch to Mei?", "This device's rating is replaced.", Cancel / Switch. Switch repeats the sign-in with

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import InfoHead from "./InfoHead";
 import { followInfoLink } from "./route";
 
-export const PRIVACY_UPDATED = "2026-12-22";
+export const PRIVACY_UPDATED = "2026-12-23";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -161,18 +161,18 @@ export default function PrivacyPage() {
 
         <Section title="Purchases">
           <p>
-            In the iOS app you can buy companion looks through Apple; buying one needs an Apple or
-            Google sign-in. When you buy or restore a look, the app sends our server Apple’s signed
+            In the iOS app you can buy companion looks and tables through Apple; buying one needs an Apple or
+            Google sign-in. When you buy or restore one, the app sends our server Apple’s signed
             record of the purchase, and the server checks Apple’s signature before using it. For each
             purchase we store the account that holds it, the product, Apple’s transaction ids, the
             purchase date, the App Store country, whether it was a test purchase, and when we checked
-            it. We keep it with your account so the look stays yours on every device you sign in on.
+            it. We keep it with your account so what you bought stays yours on every device you sign in on.
           </p>
           <p>
             An account signed in with Apple or Google, where the store is offered, gets a random
             purchase code, which the app gives Apple with a purchase so that Apple’s record names the
             account that paid. Apple tells our server about refunds: a
-            refunded purchase is kept, marked with the refund date, and its look is removed from the
+            refunded purchase is kept, marked with the refund date, and what it bought is removed from the
             account. A purchase never gives us your card or other payment details.
           </p>
           <p>
@@ -193,7 +193,8 @@ export default function PrivacyPage() {
             which How to play steps you saw, and when a round started and how it ended (the kind of
             table, how many bots, how many tricks, whether your side won, or whether you left). Rounds
             played on your device, offline or nearby, are only counted, and the counts are sent the next
-            time you are online. Each event also says whether you
+            time you are online. When a sign-in fails, its event gives a general reason, such as no
+            connection, and never anything about who you are. Each event also says whether you
             were a guest, signed in only on this device, or signed in with Apple or Google (not who),
             whether you were in the iPhone app, a browser or the site added to your home screen, whether
             the screen is a phone, a phone on its side or wide, whether this is the first visit on this

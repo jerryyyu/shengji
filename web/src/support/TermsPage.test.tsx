@@ -21,9 +21,9 @@ describe("the terms of use page", () => {
                               "Reporting a player", "Ratings and the leaderboard", "No guarantees",
                               "Changes to these terms", "Contact"]);
     const text = host.textContent ?? "";
-    expect(text).toContain("Last updated 2026-11-27");
-    expect(text).toContain("Some companion looks can be bought in the iOS app through Apple. There are no ads.");
-    expect(text).toContain("If Apple refunds a purchase, its look is removed.");
+    expect(text).toContain("Last updated 2026-12-23");
+    expect(text).toContain("Some companion looks and tables can be bought in the iOS app through Apple. There are no ads.");
+    expect(text).toContain("If Apple refunds a purchase, what it bought is removed.");
     expect(text).toContain("choose Restore purchases");
     expect(text).not.toContain("There are no purchases");
     expect(text).toContain("You must be 13 or older to play.");

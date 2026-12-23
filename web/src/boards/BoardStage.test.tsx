@@ -73,3 +73,19 @@ describe.each(["table", "closeUp"] as const)("the %s view", (view) => {
     expect(played.length).toBeGreaterThan(0);
   });
 });
+
+it("a second tap at the foot of a small thing mid-hop plays nothing, and is not taken for what is behind it", async () => {
+  const tap = await draw("newyear", "table");
+  const [k] = VIEWS.table;
+  // what hops takes whatever is inside it along, well clear of where it rests
+  const still = vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation()!;
+  vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+    const b = still.call(this);
+    return this.closest(".board-hop") && this.closest("[data-moving]") ? new DOMRect(b.x, b.y - 6, b.width, b.height) : b;
+  });
+  Element.prototype.animate = function () { played.push(this); this.toggleAttribute("data-moving", true); return { cancel: () => {} } as unknown as Animation; };
+  const foot = 240 + 21 / k;
+  expect(tap(550, foot)[0]).toBe(true);
+  expect(played.every((el) => el.matches(".board-hop, .board-over"))).toBe(true);
+  expect(tap(550, foot)[0]).toBe(false);
+});

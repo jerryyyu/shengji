@@ -60,17 +60,18 @@ function Window({ id, children }: { id: WindowId; children: ReactNode }) {
   return <div className="board-window" data-at={id} style={{ left, top }}>{children}</div>;
 }
 
-/** A thing that hops, drawn in `box`, over its shadow, which does not; `stands`, one no companion stops on. */
+/** A thing that hops, drawn in `box`, over its shadow. The spot it stands on and its
+ *  shadow stay, so a tap is told by where it rests; `stands`, one no companion stops on. */
 function Hopper({ hop: { id, foot, shadow }, box, stands = false, keep, children }: {
   hop: Hop; box: Box; stands?: boolean; keep: KeepOf; children: ReactNode;
 }) {
-  const [x, y] = box;
+  const [x, y, w, h] = box;
   return (
-    <>
-      {shadow ? <Picture src={shadow} style={at(box)} /> : null}
-      <div className={stands ? "board-hop board-prop" : "board-hop"} data-hop={id} ref={(el) => keep(id)("prop", el)}
-           style={{ ...at(box), transformOrigin: `${foot[0] - x}px ${foot[1] - y}px` }}>{children}</div>
-    </>
+    <div className={stands ? "board-spot board-prop" : "board-spot"} data-hop={id} style={at(box)}>
+      {shadow ? <Picture src={shadow} style={at([0, 0, w, h])} /> : null}
+      <div className="board-hop" ref={(el) => keep(id)("prop", el)}
+           style={{ ...at([0, 0, w, h]), transformOrigin: `${foot[0] - x}px ${foot[1] - y}px` }}>{children}</div>
+    </div>
   );
 }
 

@@ -159,7 +159,7 @@ const things = (page) => page.evaluate(() => {
   const at = (e, step = 9) => { const [x, y] = mid(e); return [[0, 0], [step, 0], [-step, 0], [0, step], [0, -step]].map(([a, b]) => [x + a, y + b]); };
   // round the medallion, inside its rim
   const ring = [30, 60, 85].flatMap((r) => Array.from({ length: 12 }, (_, n) => [cx + r * k * Math.cos((n * Math.PI) / 6), cy + r * k * Math.sin((n * Math.PI) / 6)]));
-  const all = [...document.querySelectorAll(".board-slot")].map((e) => [`widget ${e.dataset.slot}`, at(e)]).concat([...document.querySelectorAll(".board-hop")].map((e) => [`prop ${e.dataset.hop}`, at(e, 6)]), document.querySelector("[data-board]") ? [["middle", ring]] : []);
+  const all = [...document.querySelectorAll(".board-slot")].map((e) => [`widget ${e.dataset.slot}`, at(e)]).concat([...document.querySelectorAll(".board-hop")].map((e) => [`prop ${e.parentElement.dataset.hop}`, at(e, 6)]), document.querySelector("[data-board]") ? [["middle", ring]] : []);
   // the trick area lets a touch through, so a card on it is known by where it is
   const cards = [...document.querySelectorAll(".trick-play .card, .trick-play .trick-tag > *")].map((e) => e.getBoundingClientRect());
   const under = (b, x, y) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
@@ -289,7 +289,7 @@ async function early(browser, device, { board, slot, lit }) {
   await page.context().close();
 }
 
-/** Each small thing hops when tapped, with what lies over it and nothing else: no light, lily or toy changes, a second tap adds
+/** Each small thing hops when tapped, its foot too and however often, with what lies over it and nothing else: no light, lily or toy changes, a second tap adds
  *  nothing, its shadow stays, and all is as it was after. */
 async function hops(browser, device, board, still = false) {
   const page = await open(browser, device, { ...OPTIONS, still, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([phases(TABLES_OF.bots).theirs]) });
@@ -308,17 +308,23 @@ async function hops(browser, device, board, still = false) {
         const under = document.elementFromPoint(x, y);
         if (!under?.closest(".felt") || under.closest(".tc-walk, .card, .opponent, button")) { covered++; continue; }
         const was = pose();
-        const tap = () => under.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
-        tap();
+        // near its foot, inside its touch area, which a hop must not carry off
+        const low = y + 22 * new DOMMatrix(getComputedStyle(document.querySelector(".board-centre")).transform).a;
+        const foot = document.elementFromPoint(x, low);
+        const tap = () => !foot.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: x, clientY: low }));
+        const you = () => document.querySelector(".tc-walk.tc-mine").style.transform;
+        const stood = you();
+        const took = [tap()];
         await wait(60);
-        tap();
+        took.push(tap());
         await wait(110);
+        took.push(tap());
         const moving = document.getAnimations().filter((a) => a.effect.target.closest(".board"));
         const only = moving.every((a) => a.effect.target.matches(".board-hop, .board-over") || a.effect.target.closest(".board-slot, .board-centre > .board-part"));
         const rise = Math.round((b.top - e.getBoundingClientRect().top) * 10) / 10;
         await wait(400);
         const after = document.getAnimations().filter((a) => a.effect.target.closest(".board")).length;
-        wrong.push([e.dataset.hop, moving.length, only, rise, after, pose() === was]);
+        wrong.push([e.parentElement.dataset.hop, moving.length, only, rise, after, pose() === was && you() === stood && took.every(Boolean)]);
       }
       return { covered, things: wrong };
     });
@@ -342,8 +348,8 @@ async function willow(browser, device) {
       await sleep(ms);
       return page.evaluate(() => {
         const inside = (from) => [...document.querySelectorAll(`${from} > .board-part > .board-part`)];
-        const lights = [...inside("[data-fixture] > .board-hop > .board-part"), ...inside(".board-centre > .board-part")].map((e) => getComputedStyle(e).opacity).join("");
-        const open = [...document.querySelectorAll("[data-fixture] > .board-hop > .board-part > .board-part")].filter((e) => e.style.transform.startsWith("scale(1)")).length;
+        const lights = [...inside("[data-fixture] .board-hop > .board-part"), ...inside(".board-centre > .board-part")].map((e) => getComputedStyle(e).opacity).join("");
+        const open = [...document.querySelectorAll("[data-fixture] .board-hop > .board-part > .board-part")].filter((e) => e.style.transform.startsWith("scale(1)")).length;
         return [open, lights, document.getAnimations().filter((a) => a.effect.target.closest(".board")).length];
       });
     };

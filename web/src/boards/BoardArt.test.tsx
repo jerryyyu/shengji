@@ -127,7 +127,7 @@ it("a small thing hops where it stands, its shadow staying, with what widgets dr
   act(() => root.render(<BoardArt art={art} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} />));
   vi.useFakeTimers();
   const [below, above] = host.querySelectorAll<HTMLElement>('.board-window[data-at="window-br"]');
-  const thing = below.querySelector<HTMLElement>('[data-hop="window-br"]')!;
+  const thing = below.querySelector<HTMLElement>('[data-hop="window-br"] > .board-hop')!;
   expect(thing.previousElementSibling?.matches("img")).toBe(true);
   expect([handle.current!.tap("window-br"), handle.current!.tap("window-br"), handle.current!.tap("window-tl")]).toEqual([true, false, false]);
   // the thing and what lies over it, and nothing else on the board

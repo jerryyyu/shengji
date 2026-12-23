@@ -1,6 +1,8 @@
+/// <reference types="node" />
 // Under the chips on Collection > Tables: your own picture in the ring of the
 // table on the stage, one picture a colour's size that chooses nothing.
 import { act } from "react";
+import { readFileSync } from "node:fs";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { auth } from "../auth";
@@ -32,15 +34,16 @@ const press = (text: string) => act(async () => {
 const ring = () => host.querySelector<SVGElement>(".coll-profile .ring")?.dataset["ring"];
 const pictures = () => [...host.querySelectorAll(".coll-profile .portrait")];
 
-it("wears the ring of the table on the stage, one coming soon too, and none for Classic Felt, whose plain picture keeps the row", async () => {
-  expect([pictures().length, ring()]).toEqual([1, undefined]);
+it("wears the ring of the table on the stage, one coming soon too, and is not there for Classic Felt, which has none, its row kept", async () => {
+  const row = () => host.querySelector(".board-pieces + .coll-profile + .coll-status")?.previousElementSibling?.childElementCount;
+  expect(row()).toBe(0);
   for (const [name, id] of [["Koi Garden", "koi"], ["New Year Courtyard", "newyear"], ["Night Market", "market"], ["Winter Pines", "parlour"]] as const) {
     await press(name);
     await vi.waitFor(() => expect(ring()).toBe(id));
     expect(pictures()).toHaveLength(1);
   }
   await press("Classic Felt");
-  expect([pictures().length, ring()]).toEqual([1, undefined]);
+  expect(row()).toBe(0);
 });
 
 it("is there in both views, at a colour's size", async () => {
@@ -68,4 +71,12 @@ it("stands over one line that says when the table was bought, as a companion's d
   expect(host.querySelector(".coll-status")?.textContent).toBe("Koi Garden · Purchased Nov 27, 2020");
   await press("Winter Pines");
   expect(host.querySelector(".coll-status")?.textContent).toBe("Winter Pines · Coming soon");
+});
+
+it("keeps its row's height with nothing in it, so nothing under it moves with the table", () => {
+  const css = readFileSync("src/companion/collection.css", "utf8");
+  expect(css).toMatch(/\.coll-profile \{[^}]*min-height: 60px;/);
+  expect(css).toMatch(/\.coll-profile-picture \{[^}]*height: 60px;/);
+  // moved as it is drawn alone: a margin or a height would move the button with it
+  expect(css).toMatch(/\.coll-profile:empty \+ \.coll-status \{ translate: 0 -\d+px; \}/);
 });

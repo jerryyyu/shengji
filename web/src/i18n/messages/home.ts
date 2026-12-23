@@ -95,6 +95,14 @@ export const home = defineMessages({
     zh: "此 Apple ID 已为另一个账号购买，请登录该账号使用。",
     hant: "此 Apple ID 已為另一個帳號購買，請登入該帳號使用。",
   },
+  // where the app's own account buys: the same answer in one sentence, a button to the sign-in sheet
+  "home.shopHeld": {
+    en: "Sign in to the account that has your purchases.",
+    zh: "请登录已有这些购买的账号。",
+    hant: "請登入已有這些購買項目的帳號。",
+  },
+  // under Use, on the visit it was bought in, for an account only this device knows
+  "home.keepIt": { en: "Sign in to keep it", zh: "登录，换手机也在", hant: "登入後，換手機也還在" },
   "home.shopReceived": { en: "Purchase received — it'll appear in a moment.", zh: "已收到购买，稍后就会显示。", hant: "已收到購買，稍後就會顯示。" },
   "home.shopRefunded": { en: "This purchase was refunded.", zh: "这笔购买已退款。", hant: "這筆購買已退款。" },
   "home.tabMe": { en: "Me", zh: "我", hant: "我" },

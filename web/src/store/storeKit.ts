@@ -9,6 +9,7 @@
 // account owns. The App Store keeps a transaction unfinished, and hands it
 // over again (`storePending`), until `storeFinish` acknowledges it.
 
+import type { Moment } from "../forAccount";
 import { isNative } from "../native";
 
 export const STORE_PLUGIN = "ShengjiStore";
@@ -86,9 +87,11 @@ export async function storeProducts(ids: readonly string[]): Promise<StoreProduc
     typeof p?.id === "string" && typeof p?.displayName === "string" && typeof p?.displayPrice === "string");
 }
 
-/** Apple's purchase sheet for `id`, bound to the paying account's
- *  `appAccountToken` when given. Rejects when there is no store. */
-export async function storePurchase(id: string, appAccountToken: string | null = null): Promise<PurchaseResult> {
+/** Apple's purchase sheet for `id`, opened for the account of `as`
+ *  (`forAccount.ts`) and bound to its payer token when it has one. Rejects
+ *  when there is no store. */
+export async function storePurchase(as: Moment, id: string): Promise<PurchaseResult> {
+  const appAccountToken = as.user.store_token;
   const fn = method("purchase");
   if (!fn) throw new Error("no store");
   const r = (await fn(appAccountToken ? { id, appAccountToken } : { id })) as { status?: unknown; jws?: unknown; productId?: unknown } | undefined;

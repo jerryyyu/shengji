@@ -51,7 +51,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel
 
-from . import app_update, boards, chat_filter, device_names, device_store, gifts, round_credits, telemetry
+from . import app_update, boards, chat_filter, claims, device_names, device_store, gifts, round_credits, telemetry
 from .eastern import et_day as et_day
 from .ingress import client_ip as client_ip
 from .looks import (
@@ -1456,55 +1456,20 @@ class Store:
                 raise
         return token
 
-    def store_token_owner(self, token: str) -> tuple[str, int] | None:
-        """Who a token was issued for: ``("live", id)`` for an account's own
-        token and ``("merged", id)`` for one that now belongs to the account
-        its device account linked into (both name an account that exists),
-        ``("deleted", id)`` once that account was deleted; None for a token
-        never issued here."""
-        with closing(self._open()) as conn:
-            row = conn.execute("SELECT status, user_id FROM store_tokens WHERE token = ?",
-                               (token.lower(),)).fetchone()
-        return None if row is None else (row["status"], int(row["user_id"]))
-
-    def store_token_account(self, token: str) -> int | None:
-        """The account a token now resolves to, or None (unknown or deleted)."""
-        owner = self.store_token_owner(token)
-        return owner[1] if owner is not None and owner[0] != "deleted" else None
-
-    def claim_entitlement(self, user_id: int | None, txn: Mapping[str, Any], now: float | None = None) -> str:
-        """Record a verified purchase (``purchases.transaction`` fields) for
-        ``user_id``, or bind it to ``user_id`` when no account holds it and it
-        is not revoked. ``"granted"`` when the account now holds it (also when
-        it already did); ``"revoked"`` when Apple refunded or revoked that
-        purchase; ``"held_by_other"`` when another account holds it. A ``user_id``
-        of None records the purchase unheld."""
-        t = time.time() if now is None else now
+    def claim_entitlement(self, user_id: int, txn: Mapping[str, Any], now: float | None = None) -> str:
+        """Settle a verified purchase (``purchases.transaction`` fields)
+        ``user_id`` presents, by the rules of ``claims.claim``; its outcome."""
         with closing(self._open()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
-                conn.execute(
-                    """INSERT INTO entitlements(user_id, product_id, original_transaction_id,
-                           transaction_id, environment, storefront, purchased_at, verified_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                       ON CONFLICT(original_transaction_id) DO NOTHING""",
-                    (user_id, txn["product_id"], txn["original_transaction_id"],
-                     txn["transaction_id"], txn["environment"], txn.get("storefront"),
-                     float(txn["purchased_at"]), t))
-                conn.execute(
-                    """UPDATE entitlements SET user_id = ?
-                       WHERE original_transaction_id = ? AND user_id IS NULL AND revoked_at IS NULL""",
-                    (user_id, txn["original_transaction_id"]))
-                row = conn.execute(
-                    "SELECT user_id, revoked_at FROM entitlements WHERE original_transaction_id = ?",
-                    (txn["original_transaction_id"],)).fetchone()
+                claim = claims.claim(conn, claims.Shown(user_id, txn, time.time() if now is None else now))
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
-        if row["revoked_at"] is not None:
-            return "revoked"
-        return "granted" if row["user_id"] == user_id else "held_by_other"
+        for what, kind in claim.counts:
+            telemetry.store_count(what, kind)
+        return claim.outcome
 
     def revoke_entitlement(self, txn: Mapping[str, Any], revoked_at: float, signed_at: float,
                            companion: str | None, board: str | None = None) -> tuple[int | None, bool]:
@@ -1863,7 +1828,7 @@ class Store:
         (``users.last_seen_at``, written at most every ``DEVICE_SEEN_EVERY``,
         which the cutoffs allow for) and its credential use
         (``device_credentials.last_seen_at``). An account with an unexpired
-        session is never purged. Credentials, sessions, links and blocks go
+        session, or holding a purchase Apple has not refunded, is never purged. Credentials, sessions, links and blocks go
         by cascade, and so do games no other account links. A linked
         account is never touched. Returns the ids, which also join
         ``deleted_ids`` so a live socket holding one reads as signed out."""
@@ -1880,7 +1845,9 @@ class Store:
                            FROM users
                            WHERE google_sub IS NULL AND apple_sub IS NULL
                              AND NOT EXISTS (SELECT 1 FROM sessions s
-                                             WHERE s.user_id = users.id AND s.expires_at > :now))
+                                             WHERE s.user_id = users.id AND s.expires_at > :now)
+                             AND NOT EXISTS (SELECT 1 FROM entitlements e
+                                             WHERE e.user_id = users.id AND e.revoked_at IS NULL))
                        WHERE (rated_rounds = 0 AND used < :since) OR used < :idle""",
                     {"now": t,
                      "since": t - DEVICE_UNRATED_DAYS * 86400 - DEVICE_SEEN_EVERY,
@@ -2747,7 +2714,8 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     player has not been shown, and its ``gift_id``, only while one waits (``gifts.waiting``), ``features.collection`` (``collection_for``),
     ``features.store`` (``store_for``) and ``features.sounds`` (``boards.sounds_for``); only for an account shown the boards, ``features.boards``,
     ``board``, the one in use (``boards.shown_board``), and ``boards_soon``, any it cannot buy yet
-    (``boards.held_back``, by the app ``user_agent`` names), and ``boards_preview``, any being made that it alone may look at (``boards.previews``); and, for an Apple or Google account with the store on, ``store_token``,
+    (``boards.held_back``, by the app ``user_agent`` names), and ``boards_preview``, any being made that it alone may look at
+    (``boards.previews``); and, for an account that may buy (Apple or Google, or ``device_store.may_buy``) with the store on, ``store_token``,
     which the app passes to every purchase so Apple signs who paid."""
     user_id = int(row["id"]) if row.get("id") is not None else None
     shop = store_for(user_id)
@@ -2784,9 +2752,9 @@ async def account_payload(store: "Store", row: Mapping[str, Any], request: Reque
         row = await store.run(store.ensure_look, int(row["id"])) or row
     progress = await store.run(store.look_progress, int(row["id"]))
     owned = await store.run(store.owned_products, int(row["id"]))
-    # a purchase needs an Apple or Google sign-in: a device account gets no token
+    # a device account buys, and so has a token, only once ``device_store.may_buy``
     token = (await store.run(store.store_token, int(row["id"]))
-             if store_for(int(row["id"])) and not is_device_account(row) else None)
+             if store_for(int(row["id"])) and (device_store.may_buy() or not is_device_account(row)) else None)
     recent = await store.run(store.recent_looks, int(row["id"]))
     purchased = await store.run(store.purchase_dates, int(row["id"])) if owned else {}
     given = await store.run(store.given_products, int(row["id"])) if owned else {}
@@ -2815,7 +2783,7 @@ async def auth_config(request: Request) -> dict:
     and whether the Collection is on for everyone (``collection_enabled``), which is what a guest is shown;
     ``store``, ``boards`` and ``boards_soon`` are what it is offered (``boards.guest_fields``), and
     ``classic`` once the default one's lamp and deck are; ``sounds`` once their taps are heard by all; ``app_update``, the
-    app's newer version; ``device_use`` once the app's own account may be made by a Use (``device_store``)."""
+    app's newer version; ``device_use`` and ``device_buy`` once its own account may be made by a Use and may buy (``device_store``)."""
     return {"google_client_id": client_id(), "device_accounts": device_accounts_enabled(), "collection": collection_enabled(), **app_update.fields(),
             **(boards.guest_fields(request.headers.get("user-agent"), store=bool(client_id()) and os.environ.get(STORE_ENV) == "1",
                                    held=not gifts.on_sale({"created_at": time.time()}, request.headers.get("user-agent"))) if collection_enabled() else {}),

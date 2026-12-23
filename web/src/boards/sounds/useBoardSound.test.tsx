@@ -131,7 +131,28 @@ describe("at the table", () => {
     auth.signedIn(account(false));
     await table();
     tap("R");
-    expect([played(), localStorage.getItem("shengji.boardSounds")]).toEqual([[], null]);
+    expect([played(), localStorage.getItem("shengji.boardSounds")]).toEqual([[], "off"]);
+  });
+});
+
+describe("with the switch on for everyone", () => {
+  // no account's own feature, and no board bought: the server's word for everyone is enough
+  const EVERYONE = { clientId: "cid", collection: true, boards: true, sounds: true } as const;
+  it.each([["a guest", { ...EVERYONE, status: "out", user: null }], ["a player signed in", { ...EVERYONE, status: "in", user: account(false) }],
+    ["a player whose account could not be read", { ...EVERYONE, status: "out", user: null, accountUnread: true }]] as const)("%s hears a table and the Collection, a table not owned too, in both views", async (_, state) => {
+    auth.state = state;
+    await table();
+    tap("R");
+    expect(played()).toEqual([["koi", "R/lap"]]);
+    await show(null);
+    for (const view of ["table", "closeUp"] as const) {
+      vi.mocked(player.playSound).mockClear();
+      await show(<BoardStage board={KOI} view={view} />);
+      await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
+      act(() => { host.querySelector<HTMLElement>('[data-taps="R"]')!.click(); });
+      expect([view, played()]).toEqual([view, [["koi", "R/lap"]]]);
+      await show(null);
+    }
   });
 });
 

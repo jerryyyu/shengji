@@ -4,6 +4,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// the whole app is imported afresh by each of these
+vi.setConfig({ testTimeout: 30_000 });
+
 class FakeWS {
   static OPEN = 1;
   static all: FakeWS[] = [];

@@ -1,6 +1,8 @@
 // Whether a tap on a board, a page or the gift is heard: the server's word (`BOARD_SOUNDS`), for
 // the account or for everyone. The app's bundled page has no server to ask, and a
 // failed read is no answer: both take the last sure one this device was given.
+// The bundled page of an app that was never given one is heard: the switch is
+// on for everyone, and no server has said otherwise.
 import { useEffect, useState } from "react";
 import { besideNow, fetchBeside, isMuted, playBeside, startBeside, subscribeMuted } from "../../audio";
 import { useAuth } from "../../auth";
@@ -12,8 +14,8 @@ import { useMuted } from "../../useMuted";
 import { setSoundHost } from "./host";
 import { whenIdle } from "./idle";
 
-const ON = "on";
-const kept = keptChoice("shengji.boardSounds", (raw) => (raw === ON ? ON : ""));
+const [ON, OFF] = ["on", "off"];
+const kept = keptChoice("shengji.boardSounds", (raw) => (raw === ON || raw === OFF ? raw : ""));
 
 const AUDIO = { besideNow, fetchBeside, isMuted, playBeside, startBeside, subscribeMuted };
 
@@ -29,7 +31,8 @@ function answerIn(state: AuthState): boolean | null {
 /** Reads what the device kept, before the first render (`main.tsx`). */
 export const loadBoardSounds = kept.load;
 
-/** Off, unless the last sure answer this device was given was on. */
+/** The last sure answer this device was given; with none ever, off, but for the
+ *  bundled page once the native store has said it holds none. */
 function useSoundsOn(): boolean {
   const answer = answerIn(useAuth());
   const [, readAgain] = useState(0);
@@ -41,10 +44,9 @@ function useSoundsOn(): boolean {
   }, []);
   useEffect(() => {
     // written every time: this origin's copy does not say what the native store holds
-    if (answer === true) kept.remember(ON);
-    else if (answer === false) kept.forget();
+    if (answer !== null) kept.remember(answer ? ON : OFF);
   }, [answer]);
-  return answer ?? kept.value() === ON;
+  return answer ?? (kept.value() === ON || (bundledPage() && kept.empty()));
 }
 
 /** Lets the boards, the pages and the gift be heard while this viewer's are: the

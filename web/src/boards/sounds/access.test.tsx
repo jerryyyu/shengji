@@ -57,13 +57,13 @@ it("is on for an account it names or for everyone, and off without a word", asyn
 
 describe("the bundled page", () => {
   it.each([[true, null], [true, "on"], [false, null], [false, "on"]])("follows a sure answer of %s, whatever the hosted page had kept (%s)", async (sounds, local) => {
-    native.set(KEY, sounds ? "" : "on");
+    native.set(KEY, sounds ? "off" : "on");
     await heard(signedIn(sounds), { local });
     for (const stale of [null, "on"]) expect(await heard(offline, { ...BUNDLED, local: stale })).toBe(sounds);
   });
 
-  it.each([["on", null, true], ["", "on", false], ["on", "on", true]])("is silent until the native read lands, however late, then as it says (%j over a kept %j)", async (value, local, on) => {
-    native.set(KEY, value);
+  it.each([["on", null, true], ["off", "on", false], ["on", "on", true], [null, null, true]])("is silent until the native read lands, however late, then as it says (%j over a kept %j)", async (value, local, on) => {
+    if (value) native.set(KEY, value);
     let land = () => {};
     answer = () => new Promise((r) => { land = () => { r({ value }); }; });
     const p = await page(offline, { ...BUNDLED, local });
@@ -82,8 +82,10 @@ describe("the bundled page", () => {
     expect(await heard(offline, BUNDLED)).toBe(false);
   });
 
-  it("is off where no sure answer was ever kept", async () => {
-    expect(await heard(offline, BUNDLED)).toBe(false);
+  it("is on where no answer was ever given: the app, new or updated, that was never online", async () => {
+    expect(await heard(offline, BUNDLED)).toBe(true);
+    // and it is not taken for an answer the hosted page may go by
+    expect([await heard(UNREAD), native.size]).toEqual([false, 0]);
   });
 });
 
@@ -91,7 +93,7 @@ describe("an answer that is not sure", () => {
   it.each([["the account's read failed", UNREAD], ["nothing could be asked", { status: "error", user: null }], ["not asked yet", { status: "loading", user: null }]])("%s: the last sure one stands, on either page", async (_, state) => {
     for (const sounds of [true, false]) {
       await heard(signedIn(sounds));
-      expect(await heard(state, { local: sounds ? "on" : null })).toBe(sounds);
+      expect(await heard(state, { local: sounds ? "on" : "off" })).toBe(sounds);
       expect(await heard(offline, BUNDLED)).toBe(sounds);
     }
   });
@@ -103,8 +105,8 @@ describe("an answer that is not sure", () => {
   });
 });
 
-it("with no connection, on, a page and a toy play from the bundle's own files", async () => {
-  native.set(KEY, "on");
+it.each([["was on", "on"], ["was never given", null]])("with no connection, where the last answer %s, a page and a toy play from the bundle's own files", async (_, given) => {
+  if (given) native.set(KEY, given);
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const asked: string[] = [];
   const started: string[] = [];

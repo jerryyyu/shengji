@@ -17,7 +17,7 @@ import { takeoverSeats } from "../joinSeats";
 import type { DroppedSeat } from "../joinSeats";
 import type { ChatMsg, Rank, RoomMsg } from "../protocol";
 import type { NearbyJoin } from "../nearbyJoin";
-import { startPressed } from "../pageSound";
+import { startPressed } from "../tapHaptic";
 import { RANKS } from "../protocol";
 import { isZh, t, useT } from "../i18n";
 import Sheet from "./Sheet";

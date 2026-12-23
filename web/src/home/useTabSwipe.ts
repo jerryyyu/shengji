@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { haptic } from "../native";
 import { DUR, prefersReducedMotion } from "../motion";
-import { hapticGiven } from "../pageSound";
+import { hapticGiven } from "../tapHaptic";
 import { openTab } from "./route";
 import type { Tab } from "./route";
 

@@ -2,7 +2,7 @@
 // stepped guide at its first step and `#/howto/<n>` at step n, so the
 // browser's back button walks the steps. Any other hash is not this page.
 import { useEffect, useState } from "react";
-import { pageOpened } from "../pageSound";
+import { pageOpened } from "../tapHaptic";
 
 export type HowtoRoute = { step: number };
 

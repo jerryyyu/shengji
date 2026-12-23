@@ -3,7 +3,7 @@
 // with the app, so a deep link or a reload lands on the page. Inside the app a
 // link moves with pushState, so a game in progress keeps its socket.
 import { useEffect, useState } from "react";
-import { pageOpened } from "../pageSound";
+import { pageOpened } from "../tapHaptic";
 import { syncCanonical } from "../siteOrigin";
 
 export type InfoPage = "support" | "privacy" | "terms";

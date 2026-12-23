@@ -11,14 +11,7 @@ const SOUNDS = {
   hop: { when: ["prop-stool/poke"], at: 290, gain: 1, from: "", peak: -8, takes: [[1900, 100]] },
   win: { when: ["won"], at: 0, gain: 1, from: "", peak: -8, takes: [[2100, 2000]] },
 };
-/** The app's own, which give way to a toy's. */
-const APP = {
-  page: { when: ["page"], at: 0, gain: 1, from: "", peak: -8, takes: [[3000, 60], [3100, 60]] },
-  start: { when: ["start"], at: 0, gain: 1.5, from: "", peak: -8, takes: [[3200, 60]] },
-};
-const GIFT = { air: { when: ["air"], at: -10, gain: 1, from: "", peak: -8, takes: [[3300, 1000]] } };
 const FILE = "/sounds/boards/koi.m4a?v=abc";
-const OURS = new Set([FILE, "/sounds/boards/app.m4a?v=app", "/sounds/boards/gift.m4a?v=gift"]);
 const CLIP_S = 0.4;
 
 class Param {
@@ -54,7 +47,7 @@ class Ctx {
   close() { return Promise.resolve(); }
   become(state: string) { this.state = state; this.onstatechange?.(); }
   decodeAudioData(what: { url: string }) {
-    if (!OURS.has(what.url)) return Promise.resolve({ duration: CLIP_S });
+    if (what.url !== FILE) return Promise.resolve({ duration: CLIP_S });
     const data = new Float32Array(48000);
     data.fill(0.5, Math.round((0.05 + shift) * 48000));
     return Promise.resolve({ board: true, duration: 5, sampleRate: 48000, getChannelData: () => data });
@@ -103,7 +96,7 @@ let shown: DocumentVisibilityState;
 async function page({ unlocked = true } = {}) {
   vi.resetModules();
   vi.doMock("./manifest", async (real) => ({ ...await real<typeof import("./manifest")>(),
-    MANIFEST: { koi: { v: "abc", first: 50, sounds: SOUNDS }, app: { v: "app", first: 50, sounds: APP }, gift: { v: "gift", first: 50, sounds: GIFT } } satisfies Manifest }));
+    MANIFEST: { koi: { v: "abc", first: 50, sounds: SOUNDS } } satisfies Manifest }));
   const audio = await import("../../audio");
   const player = await import("./player");
   (await import("./host")).setSoundHost(audio);
@@ -190,63 +183,6 @@ describe("a tap's sound", () => {
   });
 });
 
-describe("the app's own sounds", () => {
-  async function pageAndToy() {
-    const p = await table();
-    for (const set of ["app", "gift"] as const) await p.loadSounds(set);
-    return p;
-  }
-
-  it("Play is louder than a page by less than 4 dB, and each takes its takes in turn", async () => {
-    const { playSound } = await pageAndToy();
-    for (const when of ["page", "start", "page"]) { playSound("app", when); await pass(500); }
-    expect(boards.map((b) => b.from)).toEqual([3, 3.2, 3.1]);
-    const { MANIFEST } = await vi.importActual<typeof import("./manifest")>("./manifest");
-    const { page: { gain: quiet }, start: { gain: loud } } = MANIFEST.app!.sounds;
-    expect(loud).toBeGreaterThan(quiet);
-    expect(20 * Math.log10(loud / quiet)).toBeLessThanOrEqual(4);
-  });
-
-  it("is started ahead for a moment to come, and dropped after it", async () => {
-    const { playSound } = await pageAndToy();
-    playSound("gift", "air", 40);
-    expect(Math.round((boards[0].at - now()) * 1000)).toBe(30);
-    await pass(3000);
-    playSound("gift", "air", -60);
-    expect(boards).toHaveLength(1);
-  });
-
-  it("does not end a toy's, nor a toy its; the next of its own kind does", async () => {
-    const { playSound, hushSounds } = await pageAndToy();
-    playSound("koi", "won");
-    playSound("app", "page");
-    expect(boards.map((b) => b.stopped)).toEqual([null, null]);
-    hushSounds("koi");
-    expect(boards.map((b) => b.stopped !== null)).toEqual([true, false]);
-    await pass(30);
-    playSound("app", "start");
-    expect(boards[1].stopped).toBeCloseTo(now() + 0.02, 3);
-  });
-
-  it("is the first to go where a call needs the voice, and is not made where a toy has the last to spare", async () => {
-    const { audio, playSound } = await pageAndToy();
-    playSound("koi", "won");
-    playSound("gift", "air");
-    audio.play(["pair"]);
-    await pass();
-    expect([calls.length, boards[0].stopped, boards[1].stopped]).toEqual([1, null, now()]);
-    playSound("app", "page");
-    expect([boards.length, boards[0].stopped]).toEqual([2, null]);
-    await pass(5000);
-    // and a toy takes it from one of these
-    audio.play(["pair"]);
-    await pass();
-    playSound("gift", "air");
-    playSound("koi", "R/lap");
-    expect(boards.slice(2).map((b) => b.stopped)).toEqual([now(), null]);
-  });
-});
-
 describe("a voice call", () => {
   /** When each clip of a call starts, with or without a board's sounds round it. */
   const heard = async (tapping: boolean) => {
@@ -319,8 +255,7 @@ describe("a voice call", () => {
 
   /** A minute at a table by the dice of `seed`: calls, clicks and, if `tapping`, taps on toys. */
   const evening = async (seed: number, tapping: boolean) => {
-    const { audio, playSound, loadSounds } = await table();
-    for (const set of ["app", "gift"] as const) await loadSounds(set);
+    const { audio, playSound } = await table();
     let x = seed;
     const dice = (n: number) => { x = (x * 48271) % 2147483647; return x % n; };
     const [from, first, toy] = [now(), calls.length, boards.length];
@@ -335,8 +270,7 @@ describe("a voice call", () => {
       const [what, which, ms] = [dice(8), dice(5), dice(3) === 0 ? 0 : dice(160)];
       if (what === 0) audio.play([["pair", "H9"], ["tractor"], ["bi"], ["nt"], ["S5"]][which]);
       else if (what < 3) click(audio, 1 + (which % 3));
-      else if (tapping && what < 6) playSound("koi", ["E/on", "R/lap", "E/light", "prop-stool/poke", "won"][which]);
-      else if (tapping) playSound(which < 4 ? "app" : "gift", ["page", "start", "page", "start", "air"][which]);
+      else if (tapping) playSound("koi", ["E/on", "R/lap", "E/light", "prop-stool/poke", "won"][which]);
       look();
       await pass();
       look();

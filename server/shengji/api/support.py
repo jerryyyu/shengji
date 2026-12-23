@@ -10,7 +10,8 @@ success to its sender and is not stored.
 ``index.html``, its canonical link and og:url naming that path, so a deep
 link or a reload lands on the page; the web app picks the screen from the
 path. ``GET /rules``, ``GET /rules/zh`` and ``GET /rules/zh-hant`` answer
-with the static rules pages, which need no script, and ``GET /guides``,
+with the static rules pages, which need no script, ``GET /report`` with the
+tech report, and ``GET /guides``,
 ``/guides/<slug>``, ``/zh/guides``, ``/zh/guides/<slug>``, ``/zh-hant/guides``
 and ``/zh-hant/guides/<slug>`` with the static guide pages built from
 web/content/guides/. A retired guide's address (``MOVED_PAGES``) is a 301 to the page that
@@ -168,6 +169,8 @@ SITE_ORIGIN = "https://playshengji.com"
 INFO_PAGES = ("support", "privacy", "terms")
 RULES_PAGES = {"/rules": "rules/index.html", "/rules/zh": "rules/zh/index.html",
                "/rules/zh-hant": "rules/zh-hant/index.html"}
+# The tech report, one self-contained page (web/scripts/import_report.ts).
+REPORT_PAGE = {"/report": "report/index.html"}
 # Pages whose content lives at another address: links and search results still
 # name the old one.
 MOVED_PAGES = {"/guides/cheat-sheet": "/rules", "/zh/guides/cheat-sheet": "/rules/zh",
@@ -303,7 +306,7 @@ def register_support(app, dist: Path) -> None:
         handler = _app_page(dist / "index.html", f"/{name}")
         for path in (f"/{name}", f"/{name}/"):
             pages.add_api_route(path, handler, methods=["GET", "HEAD"], include_in_schema=False)
-    for path, rel in {**RULES_PAGES, **guide_pages(dist)}.items():
+    for path, rel in {**RULES_PAGES, **REPORT_PAGE, **guide_pages(dist)}.items():
         for variant in (path, path + "/"):
             pages.add_api_route(variant, _static_page(dist / rel), methods=["GET", "HEAD"],
                                 include_in_schema=False)

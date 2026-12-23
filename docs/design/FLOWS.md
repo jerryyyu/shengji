@@ -582,7 +582,7 @@ switch between accounts included, and goes once as whoever that leaves signed in
 
 When enabled, the standalone web page at `/ladder` shows Beta (a gold-wash tag beside the title) and the latest public
 standings. The standings, profile and Build a bot pages share the site frame the guides and rules draw (Jerry 2026-12-21, approving Fable's site nav): the 升级 mark home, the tabs Guides · Rules · Bot ladder with Bot ladder lit, Play as the page's one gold, and a footer of Play · Guides · Rules · Bot ladder and Privacy policy · Terms of use. Full-screen replay keeps the watch controls. The standings are the Leaderboard's rows (medal discs for the top three) with a Rounds column; New bots carry the Leaderboard's New mark
-and follow the ranked field without a rank. Ranks follow the low end of each rating (the rating minus two standard errors), and the line under the table says so. Whole-number ratings show the
+and follow the ranked field without a rank. Ranks follow the low end of each rating (the rating minus two standard errors), and the line under the table says so. Below it one line links the tech report at `/report`, a self-contained page imported by `web/scripts/import_report.ts` with only a link home. Whole-number ratings show the
 95% interval half-width. Fixed anchors omit it. Recent games link
 to the finished game list. The standings always list the house bots the server seats, and only those (a retired house bot, or a bot an operator hides, keeps its page and replays), even
 before any rating update: the fixed anchors (R56, Standard) ranked at their pinned ratings, any other

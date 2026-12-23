@@ -16,11 +16,15 @@ function useRoundsWon(state: GameState | null, team: number): number {
   return won;
 }
 
+interface RingProps { board: string; size: number; state?: GameState | null; team?: number }
+
+function OneRing({ board, size, state = null, team = 0 }: RingProps) {
+  const won = useRoundsWon(state, team);
+  return <RingArt key={won} board={board} size={size} act={won > 0 ? "win" : "sit"} />;
+}
+
 /** A player's ring round their picture. It plays as they sit down, as they put
  *  another board in use, and for each round their team wins at `state`'s table. */
-export default function PlayerRing({ board, size, state = null, team = 0 }: {
-  board: string; size: number; state?: GameState | null; team?: number;
-}) {
-  const won = useRoundsWon(state, team);
-  return <RingArt key={`${board}${won}`} board={board} size={size} act={won > 0 ? "win" : "sit"} />;
+export default function PlayerRing(props: RingProps) {
+  return <OneRing key={props.board} {...props} />;
 }

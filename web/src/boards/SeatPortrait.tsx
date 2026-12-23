@@ -4,7 +4,8 @@ import { Suspense, lazy } from "react";
 import { Portrait } from "../companion/Companion";
 import type { GameState } from "../protocol";
 
-const PlayerRing = lazy(() => import("./Rings"));
+// a file that does not arrive leaves the picture without its ring, and the game as it was
+const PlayerRing = lazy(() => import("./Rings").catch(() => ({ default: () => <></> })));
 
 /** `state` and `team`, at a table in play: the ring answers that team's wins. */
 export function SeatPortrait({ className, look, ring, size, state = null, team = 0 }: {

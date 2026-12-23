@@ -56,6 +56,17 @@ describe("a ring", () => {
     show(game(), "a-later-board");
     expect(host.innerHTML).toBe("");
   });
+
+  it("plays the new board's own sit-down, though the last one had won, and still answers the next win", () => {
+    show(over(1));
+    show(deal);
+    expect(acts()).toBe("ring ring-win");
+    show(deal, "newyear");
+    expect([ring()?.dataset["ring"], acts()]).toEqual(["newyear", "ring ring-sit"]);
+    show(over(1), "newyear");
+    show(deal, "newyear");
+    expect(acts()).toBe("ring ring-win");
+  });
 });
 
 describe("a seat at the table", () => {

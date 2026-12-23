@@ -71,10 +71,12 @@
 .phone-landscape .table-screen:not([data-board]):is(.phase-deal, .phase-declare) .table-emblem { display: block; font-size: 40px; }
 .phone-landscape .table-screen:not([data-board]).phase-deal .table-emblem { letter-spacing: calc(var(--trick-cw) + 28px); text-indent: calc(var(--trick-cw) + 28px); white-space: nowrap; }
 .phone-landscape .table-screen:not([data-board]) .trick-area:has(.declaration:is(.pos-top, .pos-bottom)) .table-emblem { display: none; }
-/* On a tablet held sideways and on desktop the mark is large and the plays lie over parts of it: it has no glow,
-   which would show along a card's edge, and the tags that lie over it are solid, as a phone's are. */
+/* On a tablet held sideways and on desktop the mark is large and the plays lie over parts of it: lit, it is as
+   bright as a phone's, its glow kept to the characters' own edges so none shows along a card's, and the tags that
+   lie over it are solid, as a phone's are. */
 @media not all and (pointer: coarse) and (orientation: portrait) {
-  .tablet-table .table-emblem[data-mark]::after { text-shadow: none; }
+  .tablet-table .table-emblem[data-mark]::after { text-shadow: 0 0 0.035em rgba(var(--lamp-glow-rgb), 0.55); }
+  .tablet-table .board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { opacity: 1; }
   .tablet-table .table-screen:not([data-board]) .lead-tag { background: rgba(var(--felt-ink-rgb), 0.78); color: var(--text); }
   .tablet-table .table-screen:not([data-board]) .declare-tag { background: rgba(var(--felt-ink-rgb), 0.78); }
 }

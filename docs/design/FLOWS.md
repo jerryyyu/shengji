@@ -879,8 +879,8 @@ keeps the table on screen.
     dont see shengji during deal or declare phase"); only a declaration from the top seat or yours, which takes the
     middle tag and all, leaves it no room, and then it is not drawn. A Classic table without the lamp draws none in
     those two phases. On a tablet held sideways and on desktop it is large and the plays lie over parts of it (Jerry
-    2026-12-23: "it doesnt need to fit between the cards"): there the lit mark has no glow, which would show along a
-    card's edge, and the LEAD and declaration tags are solid, as a phone's are. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    2026-12-23: "it doesnt need to fit between the cards"): there the lit mark is as bright as a phone's, its glow kept
+    to the characters' own edges so none shows along a card's, and the LEAD and declaration tags are solid, as a phone's are. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
   - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi

@@ -22,12 +22,14 @@ it("is 90 units tall there whatever lies on it, and the upright tablet takes the
   expect(rule(css, ".table-emblem", upright)).not.toContain("font-size");
 });
 
-it("has no glow there, and the tags that lie over it are solid, on Classic Felt alone", () => {
+it("glows only at its own edges there, as bright as a phone's, and the tags that lie over it are solid, on Classic Felt alone", () => {
   const css = read("./boards.css");
   const at = css.indexOf("@media not all and (pointer: coarse) and (orientation: portrait) {");
   const sideways = css.slice(at, css.indexOf("\n}", at));
   expect(at).toBeGreaterThan(0);
-  expect(sideways).toContain(".tablet-table .table-emblem[data-mark]::after { text-shadow: none; }");
+  // one shadow, a thirtieth of the mark's height or so: a phone's reaches half an em, past a card's edge
+  expect(sideways).toMatch(/\.tablet-table \.table-emblem\[data-mark\]::after \{ text-shadow: 0 0 0\.0\d+em rgba\(var\(--lamp-glow-rgb\), [\d.]+\); \}/);
+  expect(sideways).toContain('.tablet-table .board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { opacity: 1; }');
   for (const tag of [".lead-tag", ".declare-tag"]) {
     expect(sideways).toContain(`.tablet-table .table-screen:not([data-board]) ${tag} { background: rgba(var(--felt-ink-rgb), 0.78);`);
   }

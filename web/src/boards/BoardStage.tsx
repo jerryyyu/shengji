@@ -37,11 +37,9 @@ const windowOf = (view: StageView, [w, h]: readonly [number, number]): { k: numb
 export interface StageHandle { play(slot: TapId): void; ready(): void }
 
 /** The whole frame, `h` of its px tall, at `k` px to its own, its point (x, y) at the box's top left. */
-function Frame({ board, tile = false, k, h = FRAME.h, x = 0, y = 0, sparks = "", handle, onTapped, children }: {
-  board: TableBoard; tile?: boolean; k: number; h?: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; onTapped?: BoardSound["tapped"]; children?: ReactNode;
+function Frame({ board, art, k, h = FRAME.h, x = 0, y = 0, sparks = "", handle, onTapped, children }: {
+  board: TableBoard; art: Art | null; k: number; h?: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; onTapped?: BoardSound["tapped"]; children?: ReactNode;
 }) {
-  const own = useArt(board);
-  const art = useMemo(() => (own && tile ? tiled(own) : own), [own, tile]);
   const felt = useRef<HTMLDivElement>(null);
   const { style, ...props } = boardProps(board);
   const framed: VarStyle = { ...style, "--safe-l": `${SAFE}px`, "--safe-r": `${SAFE}px`, height: h, transform: `scale(${k}) translate(${-x}px, ${-y}px)` };
@@ -71,9 +69,9 @@ function heroOf(art: Art): Art | null {
   return { still: [], widgets: [{ ...drawn, parts: hero.parts.filter((p) => p.at === undefined), start: hero.hero ?? hero.start,
     spot: { side: "left", x: w / 2, y: h / 2, draw, hit: draw, spark, solid: false } }] };
 }
-/** `art` as the middle of its tile shows it: all that has the hero's state in it, where the hero's reaches there. */
-function tiled(art: Art): Art {
-  const state = art.widgets.find((w) => w.heroMiddle)?.hero;
+/** The tile's picture of the middle of the table: where a widget has `heroCentre`, all that has a state of its `Widget.hero`'s name is in it. */
+function middleOf(art: Art): Art {
+  const state = art.widgets.find((w) => w.heroCentre)?.hero;
   if (state === undefined) return art;
   const as = <T extends Pick<Widget, "start" | "states">>(w: T): T => (state in w.states ? { ...w, start: state } : w);
   return { ...art, widgets: art.widgets.map(as), fixtures: (art.fixtures ?? []).map(as) };
@@ -84,9 +82,10 @@ const nowhere = (): Box => [0, 0, 0, 0];
 export function BoardStrip({ board }: { board: TableBoard }) {
   const art = useArt(board);
   const hero = useMemo(() => (art ? heroOf(art) : null), [art]);
+  const middle = useMemo(() => (art ? middleOf(art) : null), [art]);
   return (
     <>
-      <span className="board-strip"><Frame board={board} tile k={0.42} x={FRAME.w / 2} y={150} /></span>
+      <span className="board-strip"><Frame board={board} art={middle} k={0.42} x={FRAME.w / 2} y={150} /></span>
       {hero ? <span className="board-hero"><BoardArt art={hero} u={1} handle={null} boxOf={nowhere} /></span> : null}
     </>
   );
@@ -163,7 +162,7 @@ export function BoardStage({ board, view, ref }: { board: TableBoard; view: Stag
   return (
     <div ref={box} className="coll-felt coll-stage-space board-stage" data-view={view} style={shape} onClick={tap}
          onPointerDown={down} onPointerUp={lift} onPointerLeave={lift} onPointerCancel={lift}>
-      <Frame board={board} k={k} h={tall} x={x} sparks={taps.map((w) => w.slot).join("")} handle={widgets} onTapped={sound.tapped}>
+      <Frame board={board} art={art} k={k} h={tall} x={x} sparks={taps.map((w) => w.slot).join("")} handle={widgets} onTapped={sound.tapped}>
         <StageGame close={view === "closeUp"} lower={tall - FRAME.h} />
         {taps.map((widget) => <WidgetTap key={widget.slot} widget={widget} k={k} />)}
       </Frame>

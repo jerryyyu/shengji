@@ -11,7 +11,7 @@ import { HAND25, LONG_NAMES, base, fakeSocketScript, hand, plays, push } from ".
 import { SEATS, faults } from "./readings.mjs";
 
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
-const one = process.env.BOARD;
+const one = process.env.BOARD || undefined;
 const rep = new Report("boards", { partial: !!only || !!one });
 const wanted = (d) => !only || only.test(d);
 const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);

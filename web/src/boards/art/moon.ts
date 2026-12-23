@@ -74,7 +74,7 @@ const ON: Lit = [["fixture-tea", 900], ["fixture-lantern", 1080], ["fixture-cake
 const OFF_AGAIN: Lit = [["fixture-lantern", 820], ["fixture-tea", 940], ["E", 1100], ["fixture-far", 1380], ["fixture-cakes", 1500]];
 const reached = (all: Lit, how: "glow" | "dim"): Spark[] => all.map(([to, at]) => ({ to, how, at }));
 const rabbit: Widget = {
-  slot: "R", names: { en: "Rabbit", zh: "玉兔", hant: "玉兔" }, plays: ["centre"], hero: "lit", heroMiddle: true,
+  slot: "R", names: { en: "Rabbit", zh: "玉兔", hant: "玉兔" }, plays: ["centre"], hero: "lit", heroCentre: true,
   parts: [
     { id: "glow", at: "centre", ...glow },
     // the moon is drawn clear; what covers it is cut to its disc

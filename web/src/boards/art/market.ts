@@ -190,7 +190,7 @@ const douse: Act = { ms: 1500, rows: {
   ...each(BULBS, "bulb", (n) => fadeOut(1350 - 100 * n, 130)),
   ...goDark(60, 150) } };
 const lights: Widget = {
-  slot: "E", names: { en: "Lights", zh: "灯串", hant: "燈串" },
+  slot: "E", names: { en: "Lights", zh: "灯串", hant: "燈串" }, plays: ["centre", "props"],
   parts: [
     // a copy of the bowl stands on the glow, so the light is behind it
     on("warm", `${radialAt("plate", [[0, "#976c28"], [0.5, "#7a5a2a"], [0.82, "#3f4a3a"], [1, "#3f4a3a", 0]], [0, 14, GLOW])}<circle r="${GLOW}" fill="url(#plate)"/>${BOWL}`, round(100)),

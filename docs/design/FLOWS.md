@@ -810,7 +810,8 @@ keeps the table on screen.
   cards. Entry points touched: the Collection tab only. Surfaces added: 0. Strings under controls: 0.
   - **Collection**: with boards on, one segmented control under the title, Companions · Boards (伙伴 · 桌布). Boards takes
     the companions page's shape: the stage (Table · Close-up, 牌桌 · 近景, at the stage's foot since widgets hang at its
-    top; in Close-up each widget answers a tap, on a board not owned too), one status line, one button (Use, In use, Buy with
+    top; in both views, on a board not owned too, a tap on a widget plays it as at the table, and one on the middle or a
+    prop plays the widget that moves it), one status line, one button (Use, In use, Buy with
     StoreKit's price, Sign in to buy), then Yours (the one in use first), More boards and Coming soon. A board StoreKit has not
     priced, or that cannot be sold here, is Coming soon with no price and no button. A guest has Classic Felt.
   - **At the table**: a tap on bare felt over a widget plays it, for you alone, and your companion hops where it stands;

@@ -26,7 +26,7 @@ const at = ([x, y, w, h]: Box, [ox, oy] = ORIGIN): CSSProperties => ({ left: x -
 
 /** `prop`: a thing standing on the table, which no companion stops on. */
 function Picture({ src, style, className, prop = false }: { src: string; style?: CSSProperties; className?: string; prop?: boolean }) {
-  return <img className={className} data-prop={prop ? "" : undefined} src={src} style={style} alt="" draggable={false} />;
+  return <img className={prop ? "board-prop" : className} src={src} style={style} alt="" draggable={false} />;
 }
 
 /** The still art anchored at `place`. */
@@ -43,7 +43,7 @@ function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly P
     const [x, y, w, h] = box;
     const [ox, oy] = origin ?? [x + w / 2, y + h / 2];
     return (
-      <span key={id} className="board-part" data-prop={prop && n === 0 ? "" : undefined} ref={(el) => keep(id, el)}
+      <span key={id} className={prop && n === 0 ? "board-part board-prop" : "board-part"} ref={(el) => keep(id, el)}
             style={{ ...at(box, from), transformOrigin: `${ox - x}px ${oy - y}px` }}>
         {src ? <Picture src={src} /> : null}
         {inner ? <Parts parts={inner} from={[x, y]} keep={keep} /> : null}
@@ -63,7 +63,7 @@ function Window({ id, children }: { id: WindowId; children: ReactNode }) {
 function PropArt({ prop, keep }: { prop: Prop; keep: Keep }) {
   const [x, y] = prop.box;
   return (
-    <div className="board-press" data-prop="" data-window={prop.at} style={at(prop.box)} ref={(el) => keep("press", el)}>
+    <div className="board-press board-prop" data-window={prop.at} style={at(prop.box)} ref={(el) => keep("press", el)}>
       <Parts parts={propParts(prop)} from={[x, y]} keep={keep} />
     </div>
   );

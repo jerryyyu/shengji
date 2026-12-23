@@ -176,6 +176,9 @@ export interface Widget {
   spot?: Spot;
   /** Spoken in the Collection; never drawn. */
   names: Names;
+  /** What else it sets going: the centre art, or the props standing round it.
+   *  In the Collection, where no game is under the finger, a tap there plays it. */
+  plays?: readonly ("centre" | "props")[];
   still?: string;
   parts: readonly Part[];
   /** The state at a new table. */

@@ -46,7 +46,7 @@ export default function ConfirmSheet({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const lineId = useId();
-  const [pointerOpen, setPointerOpen] = useState(() => cancel === null || lastInputModality() === "pointer");
+  const [pointerOpen, setPointerOpen] = useState(() => lastInputModality() === "pointer");
   const back = () => { if (!busy && cancel !== null) onCancel(); };
 
   useEffect(() => {

@@ -72,9 +72,9 @@ this spec wins.
   app's Play tab shows one row where the website has its badge: "New app version 1.0.8" (App 有新版本 1.0.8), Update, which
   opens the App Store, and × (Not now), which puts it away for 7 days. No row at a table, in the queue, on a join, offline, on the website, or on an iPhone that cannot install that version.
   For an app older than `APP_LEAST`, which no longer works, it is the confirm sheet's centred card instead: "Update the
-  app to keep playing" (更新 App 才能继续玩) with Update alone, on an idle Play only: a game in progress is finished first, and it waits out a
-  code or link being joined, Play or a Duo asked for, a seat being asked back and a table being watched (`joinUnderWay.ts`).
-  The two other asks on Play, the install-source one and the gift, wait for the same.
+  app to keep playing" (更新 App 才能继续玩) with Update alone. One rule (`App.tsx` `idle`) says when Play may show the row, the card, the install-source question
+  or the gift: online, at no table and in no queue, with no code or link being joined, no Play or Duo asked for, no seat
+  being asked back and no table being watched (`joinUnderWay.ts`). A game in progress is finished first.
 - The "Play bots" row is replaced by Casual Play. Create room stays the way to get a code for friends.
 
 **Section 3, one Leave sheet everywhere.** It has a one-line consequence per context and the same buttons.

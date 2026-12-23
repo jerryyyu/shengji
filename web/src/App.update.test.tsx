@@ -1,5 +1,6 @@
-// The card for an app too old to work, through the whole app: it rises on an
-// idle Play, and waits out every way to a table, a join's first look included.
+// What Play asks of its own, through the whole app: an app too old to work gets
+// its card, an older one its row. Both are for an idle Play, and wait out every way
+// to a table, a join's first look and a seat asked back included.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -38,8 +39,12 @@ const STATE = {
 
 let host: HTMLDivElement;
 let root: Root;
+/** The least version the server says still works; null: none, so the row. */
+let least: string | null;
 const card = () => document.querySelector("[role='alertdialog'] h2")?.textContent ?? null;
 const CARD = "Update the app to keep playing";
+const row = () => host.querySelector(".update-row") !== null;
+const key = (k: string) => act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
 const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text)!;
 const tap = (el: HTMLElement) => act(async () => { el.click(); });
 /** Long enough for the card, were it to come. */
@@ -60,6 +65,7 @@ async function start(address = "/"): Promise<void> {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   FakeWS.all = [];
+  least = "1.0.4";
   localStorage.clear();
   vi.stubGlobal("WebSocket", FakeWS);
   vi.stubGlobal("AudioContext", class { state = "running"; resume() { return Promise.resolve(); } });
@@ -67,7 +73,7 @@ beforeEach(() => {
   vi.spyOn(navigator, "userAgent", "get")
     .mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 15_6 like Mac OS X) Mobile/15E148 ShengjiApp/1.0.2");
   vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/api/auth/config")
-    ? { status: 200, json: async () => ({ google_client_id: null, app_update: { to: "1.0.8", ios: "15.0", least: "1.0.4" } }) }
+    ? { status: 200, json: async () => ({ google_client_id: null, app_update: { to: "1.0.8", ios: "15.0", ...(least ? { least } : {}) } }) }
     : { status: 404, json: async () => ({}) }) as Response));
   vi.resetModules();
   host = document.body.appendChild(document.createElement("div"));
@@ -216,4 +222,56 @@ it("the queue holds you: no card over your table", async () => {
   await say({ type: "queue_state", queued: true, elsewhere: true, count: 2, since: Date.now() / 1000 });
   await wait();
   expect(card()).toBeNull();
+});
+
+it("the row: there on an idle Play, away from a typed code's look to its end", async () => {
+  least = null;
+  await start();
+  await open();
+  expect(row()).toBe(true);
+  const { codes } = await import("./codeJoin");
+  await act(async () => { codes.open("WXYZ"); });
+  expect(said("table_peek")).toHaveLength(1);
+  expect(row()).toBe(false);
+  await say({ type: "error", code: "table_not_found", peek: "WXYZ", message: "No table has that code." });
+  expect(row()).toBe(true);
+  await wait();
+  expect(card()).toBeNull();
+});
+
+it("a seat asked back holds the row and the install-source question too, until its answer", async () => {
+  least = null;
+  localStorage.setItem("shengji.heard.round", "1");
+  (await import("./ws")).saveRoom("WXYZ");
+  await start();
+  await open();
+  await wait();
+  const question = () => document.querySelector(".heard-sheet") !== null;
+  expect([row(), question()]).toEqual([false, false]);
+  await say({ type: "error", code: "room_not_found", message: "That table is gone." });
+  expect(row()).toBe(true);
+  await wait();
+  expect(question()).toBe(true);
+});
+
+it("a seat asked back on a socket that dropped: the next one, with no seat to ask for, is idle", async () => {
+  const { saveRoom, clearSavedRoom } = await import("./ws");
+  saveRoom("WXYZ");
+  await start();
+  await open();
+  await act(async () => { ws().close(); clearSavedRoom(); await vi.advanceTimersByTimeAsync(5000); });
+  await open();
+  await wait();
+  expect(card()).toBe(CARD);
+});
+
+it.each([["a key", true], ["a touch", false]])("opened after %s, a focus ring on its button: %s", async (_, ring) => {
+  await start();
+  await open();
+  if (ring) await key("Tab");
+  else await act(async () => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+  await wait();
+  const dialog = document.querySelector("[role='alertdialog']")!;
+  expect(document.activeElement).toBe(dialog.querySelector("button"));
+  expect(dialog.hasAttribute("data-pointer-open")).toBe(!ring);
 });

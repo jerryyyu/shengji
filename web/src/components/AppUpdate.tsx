@@ -5,8 +5,7 @@ import { useAuth } from "../auth";
 import { useT } from "../i18n";
 import { isNative } from "../native";
 import { telemetry } from "../telemetry";
-import { modalOpen } from "../useCalmMoment";
-import { getSavedRoom } from "../ws";
+import { useCalmMoment } from "../useCalmMoment";
 import ConfirmSheet from "./ConfirmSheet";
 
 function useAsk() {
@@ -21,7 +20,7 @@ const counted = () => {
 };
 
 /** The version the Play tab's row offers and the row's ×, or null for no row.
- *  `idle`: Play, online, with no table, queue or join. */
+ *  `idle`: online with nothing going on (App). */
 export function useUpdateRow(idle: boolean): { to: string; later: () => void } | null {
   const found = useAsk();
   const [away, setAway] = useState(() => putOff(Date.now()));
@@ -49,25 +48,18 @@ export function UpdateRow({ to, onLater }: { to: string; onLater: () => void }) 
   );
 }
 
-/** The Play tab has settled before the card rises: a link's code and a saved
- *  seat are looked up as the page opens. */
-export const NEEDED_DELAY_MS = 800;
+/** Sooner than the page's other asks (HEARD_DELAY_MS): this one goes first. */
+export const NEEDED_DELAY_MS = 500;
 
 /** Mounted once by App: the app is too old to work. The confirm sheet's card
- *  with one button and no way past it. It waits for `calm` (App: Play, online,
- *  with no table, queue or join), for a seat this device is asking back, and
- *  for any sheet already open. */
+ *  with one button and no way past it, up while Play is `calm` (App). */
 export function UpdateNeeded({ calm }: { calm: boolean }) {
   const t = useT();
   const found = useAsk();
   const due = calm && found?.ask === "needed";
   const [up, setUp] = useState(false);
-  useEffect(() => {
-    setUp(false);
-    if (!due) return;
-    const timer = setInterval(() => { if (getSavedRoom() === null && !modalOpen()) setUp(true); }, NEEDED_DELAY_MS);
-    return () => clearInterval(timer);
-  }, [due]);
+  useCalmMoment(due, NEEDED_DELAY_MS, () => { setUp(true); return true; });
+  useEffect(() => { if (!due) setUp(false); }, [due]);
   if (!due || !up) return null;
   return (
     <ConfirmSheet title={t("home.updateNeeded")} cancel={null} confirm={t("home.update")} place="card"

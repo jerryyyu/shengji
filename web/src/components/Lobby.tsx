@@ -38,6 +38,8 @@ interface LobbyProps {
   status: ConnStatus;
   /** The room this socket sits in before its game's first state. */
   room?: RoomMsg | null;
+  /** Online with nothing going on (App): when an old app's update may be offered. */
+  idle?: boolean;
 }
 
 /** After this long without a connection the Play tab shows its offline state. */
@@ -125,7 +127,7 @@ export function CodeRow({ disabled, code = "", looking = false, onCode, onJoin, 
   );
 }
 
-export default function Lobby({ status, room = null }: LobbyProps) {
+export default function Lobby({ status, room = null, idle = false }: LobbyProps) {
   const t = useT();
   const stalled = useStalled(status);
   // Offline, the socket talks to the on-device server: Play's controls are
@@ -249,7 +251,7 @@ export default function Lobby({ status, room = null }: LobbyProps) {
   const ranked = account.status === "error" && !room
     ? <RankedUnavailable /> : <RankedSection online={status === "open"} room={room} />;
 
-  const update = useUpdateRow(ready && !(panelUp || seated || offline));
+  const update = useUpdateRow(idle);
   return (
     <div ref={screenRef} className={`screen lobby-screen play-tab${offlineUp || offline ? " play-offline" : ""}${panelUp ? " play-table-up" : ""}`}>
       <div className="panel lobby-panel">

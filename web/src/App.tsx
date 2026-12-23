@@ -98,6 +98,9 @@ export default function App() {
   const seededRef = useRef(false);
   // True from an automatic resume of the saved room until the server answers it.
   const resumingRef = useRef(false);
+  // the same, for what is drawn: from the ask to its answer
+  const [resuming, noteResuming] = useState(false);
+  const setResuming = (on: boolean) => { resumingRef.current = on; noteResuming(on); };
   // A refused move already asked for the seat back once since the last state.
   const reaskedRef = useRef(false);
   // A saved game and its replays, How to play, the info pages and the
@@ -142,13 +145,15 @@ export default function App() {
         savedRoom: getSavedRoom(), savedName: getSavedName() || "Player", savedToken: getResumeToken(),
       }));
       if (!join) return false;
-      resumingRef.current = true;
+      setResuming(true);
       conn.send(join);
       return true;
     };
 
     const unsubStatus = conn.subscribeStatus((s) => {
       setStatus(s);
+      // an answer still out died with the socket; the next one asks again
+      if (s !== "open") noteResuming(false);
       if (s !== "open") return;
       // the on-device server knows no saved room and no link: Play starts there
       if (OFFLINE) return;
@@ -177,12 +182,12 @@ export default function App() {
       });
       if (intent.kind !== "resume") return;   // Lobby owns invite + pending
       const join = intentToJoin(intent);
-      if (join) { resumingRef.current = true; conn.send(join); }
+      if (join) { setResuming(true); conn.send(join); }
     });
     const unsubMsg = conn.subscribe((msg) => {
       switch (msg.type) {
         case "room":
-          resumingRef.current = false;
+          setResuming(false);
           setRoom(msg);
           // "room" comes once, as the room's game starts and ahead of its
           // first state, so any game still rendered is an older one
@@ -190,7 +195,7 @@ export default function App() {
           saveRoom(msg.room);
           break;
         case "state":
-          resumingRef.current = false;
+          setResuming(false);
           reaskedRef.current = false;
           // A seat taken in a game already on gets no "room" frame: its first
           // state is what the device remembers it by, so a reconnect resumes it.
@@ -208,7 +213,7 @@ export default function App() {
           // answer: the flag stays up until that answer arrives
           if (msg.code === "no_room" && resumingRef.current) break;
           const wasResuming = resumingRef.current;
-          resumingRef.current = false;
+          setResuming(false);
           // a link to the seat this answer refused goes on to its peek
           if (wasResuming) codes.resumeRefused();
           // the one ask for a lost seat was refused: the table it showed is
@@ -243,7 +248,7 @@ export default function App() {
             // A silent resume of a room that expired or was dropped by a restart is not news to the
             // player; only a join they asked for gets told.
             if (!wasResuming) showToast(t("roundend.toastGameEnded"));
-            resumingRef.current = false;
+            setResuming(false);
           } else if (msg.code === "ranked_queue_only" && wasResuming) {
             // A saved ranked seat belongs to an account; this socket is a guest
             // (signed out mid-game). The table goes for Play, and the saved
@@ -363,6 +368,10 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", back);
   }, [offline, account.status]);
   const seatedAnywhere = inRoom || q.queued;
+  // online with nothing going on: no table, no queue, no way to one under
+  // way, no seat being asked back. The one rule for what Play may ask or offer.
+  const underWay = useJoinUnderWay();
+  const idle = status === "open" && !offline && !seatedAnywhere && !underWay && !resuming;
   // a newer page build loads only off every table and queue: a closed
   // socket at a round's end leaves the ready quorum, and the next round can
   // start without this player
@@ -370,7 +379,6 @@ export default function App() {
   useEffect(() => { setSeatSafe(seatSafe); }, [seatSafe]);
   // a link to another table while you sit at one asks first
   const link = useCodes();
-  const joining = useJoinUnderWay();
   // a nearby joiner whose host stayed away past its window
   const nearbyUi = useNearbyUi();
   const hostLeft = useNearbyHostLeft();
@@ -440,13 +448,13 @@ export default function App() {
     playNoTable = !seatedAnywhere && account.status !== "error";
     screen = (
       <HomeShell active="play">
-        <Lobby status={status} room={room} />
+        <Lobby status={status} room={room} idle={idle} />
       </HomeShell>
     );
   }
 
-  // the moment for an ask: Play, online, with nothing going on
-  const calm = playNoTable && status === "open" && !offline && !joining;
+  // the moment for an ask of the page's own
+  const calm = playNoTable && idle;
   return (
     <div className={`app${rotated ? " rotated" : ""}${offline ? " offline" : ""}`}>
       {screen}

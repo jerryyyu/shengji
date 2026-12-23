@@ -1134,8 +1134,10 @@ from the App Store); the app keeps App Store search.
 
 One surface is added, `gift/GiftSheet.tsx`, as the approved mock draws it: a wrapped box in the snow with a letter over it
 ("Dear Mei, Thank you for playing Sheng Ji, and happy holidays! ... The Sheng Ji team", by the name the player is shown
-under), then Open. The letter lifts away, the box opens and Winter Pines rises out of it: "A new table: Winter Pines" (新桌布：雪夜松林).
-A tap while it opens stands it open; Reduce Motion fades. On a phone held sideways the letter is beside the box. No existing one could
+under), then Open. The letter lifts away, the ribbon is pulled off by its tail, the lid flies up and away with its snow, and
+Winter Pines rises out of the box: "A new table: Winter Pines" (新桌布：雪夜松林). The ribbon, the lid and the inside of the box
+are solids (Jerry 2026-12-23: "yes the new gift looks awesome").
+A tap while it opens stands it open, and so does leaving the app or turning the phone; Reduce Motion fades. On a phone held sideways the letter is beside the box. No existing one could
 carry it: the confirm sheet asks a question, and the Collection is where the gift leads.
 
 - **When:** an account the server says one waits for (`gift_waiting`), after a round it played to its end at an online
@@ -1149,7 +1151,11 @@ carry it: the confirm sheet asks a question, and the Collection is where the gif
 - **Its last button**, See it in Collection (去看看这张桌布 / 去看看這張桌布), opens Tables with Winter Pines selected, not in use (`#/collection/parlour`).
 - **Looking at it early:** for an account `BOARDS_ACCESS` lists by id (`gift_preview`), three quick taps on Winter Pines'
   tile, once it is selected, play it. It gives nothing, tells the server nothing, and nobody else has it.
-- Its file and pictures load only when it is about to show; if one does not arrive it waits for the next moment.
+- **Heard** (Jerry 2026-12-23: "Yea keep sounds for gift"): the ribbon as its tail is taken up, then air and snow as the lid
+  goes; Reduce Motion has the air alone. It goes by the tables' own switches (`BOARD_SOUNDS`, Sound) and gives way to a voice
+  call. Stood open early or closed, it stops.
+- Its file and pictures load only when it is about to show; if one does not arrive it waits for the next moment. Its sound
+  loads while the letter is read, and one that is not there in time is left out. Nothing moves or draws once it is open.
 
 ## Main action on the right (Jerry 2026-12-08: "Can next round be on the right side", "And leave on left", "Yes flip to main button on right")
 - A row of actions puts its one main action on the right and leave, cancel and other exits on the left (`VISUAL.md`, Buttons); keyboard order follows left to right.

@@ -15,9 +15,10 @@ dialog.gift-backdrop { container-type: size; background: var(--leave-scrim); bac
 .gift-box { grid-area: 1 / 1; position: relative; overflow: hidden; border-radius: var(--r-m);
   width: calc(320px * var(--s)); height: calc((320px + var(--ext) * 1px) * var(--s)); }
 .gift-scene { position: absolute; left: 0; top: calc(var(--ext) * 1px * var(--s)); width: 320px; height: 320px; transform: scale(var(--s)); transform-origin: 0 0; }
-.gift-scene img, .gift-half { position: absolute; display: block; max-width: none; pointer-events: none; }
+.gift-scene img, .gift-scene canvas, .gift-half { position: absolute; display: block; max-width: none; pointer-events: none; }
 .gift-half { left: 0; top: 0; width: 320px; height: 320px; transform-origin: 163px 264px; }
 .gift-scene [data-part]:not([data-part="bg"], [data-part="drift"]), .gift-scene [data-slow] { will-change: transform, opacity; }
+.gift-scene canvas { will-change: transform; }
 .gift-later { opacity: 0; }
 .gift-head { grid-area: 1 / 1; align-self: start; z-index: 1; box-sizing: border-box; width: 100%; min-height: calc(var(--ext) * 1px * var(--s)); padding: 10px 10px 0; display: grid; pointer-events: none; }
 .gift-head > * { grid-area: 1 / 1; }

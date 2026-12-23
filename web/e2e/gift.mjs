@@ -36,9 +36,17 @@ async function shown(browser, { device, lang = "en", name = "Mei", still = false
 const stands = (page) => page.evaluate(() => {
   const box = (e) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom }; };
   const at = (sel) => box(document.querySelector(sel));
+  /** The highest row of the ribbon's canvas with anything on it. */
+  const bowTop = () => {
+    const c = document.querySelector('.gift [data-canvas="cloth"]');
+    const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+    const row = data.findIndex((v, n) => n % 4 === 3 && v > 40) / 4 / c.width;
+    const b = c.getBoundingClientRect();
+    return row < 0 ? NaN : b.top + (Math.floor(row) / c.height) * b.height;
+  };
   const words = (sel) => { const r = document.createRange(); r.selectNodeContents(document.querySelector(sel)); return box(r); };
   const loose = [...document.querySelectorAll(".gift-card p, .gift-title, .gift-act")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className || e.textContent);
-  return { card: at(".gift-card"), bow: at('.gift [data-part="loopL"]'), box: at(".gift-box"), title: words(".gift-title"), board: at('.gift [data-part="board"]'), gift: at(".gift"), loose,
+  return { card: at(".gift-card"), bow: { y: bowTop() }, box: at(".gift-box"), title: words(".gift-title"), board: at('.gift [data-part="board"]'), gift: at(".gift"), loose,
     scroll: document.querySelector(".gift-backdrop").scrollHeight - innerHeight };
 });
 const outside = (d, parts) => Object.entries(parts).filter(([, b]) => b.x < 0 || b.y < 0 || b.r > d.w || b.b > d.h).map(([n, b]) => `${n} is off the screen ${JSON.stringify(b)}`);
@@ -50,6 +58,7 @@ async function closed(page) {
   const s = await stands(page);
   const bad = [await onShow(page, ".gift-act"), await onShow(page, ".gift-x"), ...outside(page.qa.d, { gift: s.gift, card: s.card })];
   // the letter may lie over the sky, never on the bow
+  if (Number.isNaN(s.bow.y)) bad.push("no ribbon is drawn");
   if (!beside(page.qa.d) && s.card.b > s.bow.y + 2) bad.push(`the letter reaches ${Math.round(s.card.b - s.bow.y)}px over the bow`);
   if (s.card.x < s.gift.x || s.card.r > s.gift.r) bad.push("the letter is wider than its card");
   if (s.loose.length || s.scroll > 0) bad.push(JSON.stringify([s.loose, s.scroll]));
@@ -73,6 +82,50 @@ async function gift(browser, { device, lang, name }) {
     await sleep(3500);
     await rep.check(`${what}: open, its title and the way to the Collection fit`, await opened(page), page);
     await keep("open");
+  });
+  await page.context().close();
+}
+
+/** How many frames the page asks for in 300 ms, and how wide each canvas of the gift is. */
+const working = (page) => page.evaluate(async () => {
+  const ask = window.requestAnimationFrame;
+  let asked = 0;
+  window.requestAnimationFrame = (f) => { asked++; return ask.call(window, f); };
+  await new Promise((r) => setTimeout(r, 300));
+  window.requestAnimationFrame = ask;
+  return { asked, widths: [...document.querySelectorAll(".gift canvas")].map((c) => c.width) };
+});
+/** What the open gift's canvases and parts show, as one string. */
+const picture = (page) => page.evaluate(() => JSON.stringify([
+  ...[...document.querySelectorAll(".gift canvas")].map((c) => (c.width ? c.toDataURL() : "")),
+  ...[...document.querySelectorAll(".gift [data-part]")].map((e) => { const s = getComputedStyle(e); return [e.dataset.part, s.transform, s.opacity]; })]));
+
+/** Stood open at any moment, by a tap, by the app going away or by a turned phone, it is the gift that opened by itself. */
+async function anyMoment(browser, device) {
+  const page = await shown(browser, { device });
+  await scenario(rep, `${device} stood open`, page, async () => {
+    await page.locator(".gift-act").click();
+    await sleep(3500);
+    const whole = await picture(page);
+    const bad = [];
+    for (const ms of [0, 120, 400, 800, 950, 1000, 1300, 1900, 2500, 3100]) {
+      await page.locator(".gift-x").click();
+      await page.locator(".gift").waitFor({ state: "detached" });
+      await page.locator(".coll-tile[aria-pressed='true']").evaluate((e) => { for (let n = 0; n < 3; n++) e.click(); });
+      await page.locator(".gift-act").waitFor();
+      await sleep(150);
+      await page.evaluate(async (at) => {
+        const tap = () => document.querySelector(".gift-act").click();
+        tap();
+        await new Promise((r) => setTimeout(r, at));
+        tap();
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+      }, ms);
+      if (await picture(page) !== whole) bad.push(ms);
+    }
+    await rep.check(`${device}: stood open at any moment it is the same open gift`, bad.length ? `not at ${bad} ms` : null, page);
+    const { asked, widths } = await working(page);
+    await rep.check(`${device}: open, it draws no more frames and holds two canvases`, asked === 0 && widths.filter(Boolean).length === 2 ? null : JSON.stringify([asked, widths]), page);
   });
   await page.context().close();
 }
@@ -146,7 +199,7 @@ const LETTERS = Object.entries(NAMES).flatMap(([lang, names]) => names.map((name
 const browser = await launch();
 try {
   for (const device of DEVICES) for (const letter of LETTERS) await gift(browser, { device, ...letter });
-  for (const device of DEVICES.slice(0, 1)) { await moment(browser, device); await hurried(browser, device); await still(browser, device); }
+  for (const device of DEVICES.slice(0, 1)) { await moment(browser, device); await hurried(browser, device); await anyMoment(browser, device); await still(browser, device); }
 } finally {
   await browser.close();
 }

@@ -230,6 +230,19 @@ describe("keyboard focus in the menu", () => {
     v.unmount();
   });
 
+  it("after a tap, focus back on the More button is marked as a finger's, which draws no ring; a key marks it back", () => {
+    const v = render();
+    const press = (el: HTMLElement) => act(() => { el.dispatchEvent(new Event("pointerdown", { bubbles: true })); el.click(); });
+    press(btn(v.host));
+    press(rows(v.host).at(-1)!);
+    press(v.host.querySelector<HTMLElement>(".leave-sheet-stay")!);
+    expect(document.activeElement).toBe(btn(v.host));
+    expect(document.documentElement.dataset.input).toBe("pointer");
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })); });
+    expect(document.documentElement.dataset.input).toBeUndefined();
+    v.unmount();
+  });
+
   it("the leave sheet focuses Stay; Stay returns focus to the More button", () => {
     const v = render();
     act(() => btn(v.host).click());

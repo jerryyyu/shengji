@@ -80,6 +80,13 @@ describe("fields", () => {
   });
 });
 
+describe("the focus ring", () => {
+  it("is not drawn on a button after a tap, wherever focus was moved to, and is after a key", () => {
+    expect(decls(':root[data-input="pointer"] button:focus-visible')).toMatch(/outline: none/);
+    expect(decls(".hud-more-btn:focus-visible")).toMatch(/outline: 2px solid var\(--gold\)/);
+  });
+});
+
 describe("Increase Contrast", () => {
   it("makes the phone header's pills solid and never its bar, which lies over the top seat", () => {
     const from = css.lastIndexOf("@media (prefers-contrast: more)");

@@ -21,6 +21,7 @@ import GuestChip from "./GuestChip";
 import { forgetHomeSession } from "../home/session";
 import { guestLookFor, lookCatalogue } from "../companion/look";
 import { setLanguageChoice } from "../i18n";
+import { clearToast, currentToast } from "../toast";
 
 /** The name line of a look in English, as the stage writes it. */
 const lookNameEn = (id: string) => {
@@ -96,6 +97,16 @@ describe("one page", () => {
     expect(use.textContent).toBe("Use");
     await act(async () => { use.click(); await new Promise((r) => setTimeout(r, 0)); });
     expect(puts).toEqual([{ look: "chick/yellow" }]);
+  });
+
+  it("Use with no connection says so in our words", async () => {
+    authState.current = { status: "in", clientId: "cid", user };
+    await draw();
+    await act(async () => { tile("Chick").click(); });
+    clearToast();
+    globalThis.fetch = vi.fn(async () => { throw new TypeError("Load failed"); }) as unknown as typeof fetch;
+    await act(async () => { host.querySelector<HTMLButtonElement>(".coll-use")!.click(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(currentToast()?.text).toBe("Could not save: no connection.");
   });
 
   it("a link to a character selects it and leaves the plain address, with no history entry", async () => {

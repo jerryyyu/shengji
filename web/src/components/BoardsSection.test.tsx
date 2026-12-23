@@ -7,6 +7,7 @@ import { auth } from "../auth";
 import type { AuthUser } from "../auth";
 import { BOARDS, productOf } from "../boards/registry";
 import { forgetDeliveries } from "../store/shop";
+import { clearToast, currentToast } from "../toast";
 import CollectionPage from "./CollectionPage";
 
 vi.mock("../ws", () => ({ conn: { onlineTransportId: null, reconnect: () => {}, send: () => true } }));
@@ -143,6 +144,17 @@ describe("the Collection's boards", () => {
     expect(tiles(".coll-more")).toEqual(PAID_SOON);
     expect([status(), button()]).toEqual(["Classic Felt", "In use"]);
     expect(host.querySelector<HTMLButtonElement>(".coll-use")!.disabled).toBe(true);
+  });
+
+  it("Use with no connection says so, and the board in use stays", async () => {
+    await draw(user({ products: [NEWYEAR] }));
+    await openBoards();
+    await press("New Year Courtyard");
+    clearToast();
+    globalThis.fetch = vi.fn(async () => { throw new TypeError("Load failed"); }) as unknown as typeof fetch;
+    await press("Use");
+    expect(currentToast()?.text).toBe("Could not save: no connection.");
+    expect([status(), button()]).toEqual(["Classic Felt", "In use"]);
   });
 
   it("a refund takes the board off the table and back on sale", async () => {

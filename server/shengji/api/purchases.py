@@ -315,7 +315,7 @@ async def verify(body: VerifyBody, request: Request) -> dict:
         log.info("store verify refused: %s", outcome)
         raise HTTPException(status_code=409, detail=outcome)
     log.info("store purchase granted: %s %s", txn["product_id"], txn["environment"])
-    return await accounts.account_payload(store, user)
+    return await accounts.account_payload(store, user, request)
 
 
 @router.post("/notify")

@@ -131,15 +131,10 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .boards > .coll-stage-host { aspect-ratio: 3 / 2; }
 .board-view { top: calc((1 + 1.5 * 390 / 844) * 50%); right: auto; left: 10px; translate: 0 -50%; }
 .board-view .segmented { height: 34px; }
-/* the boards' tab stands on the page's own margins, its rows closer than the companions' */
-.boards > .coll-stage-host > .board-stage, .boards .coll-grid { margin-left: 0; margin-right: 0; }
-.boards :is(.coll-section, .coll-status, .coll-use-row) { margin-left: 0; margin-right: 0; }
-.boards .board-stage { margin-top: 0; }
 .boards .coll-status { margin-top: 10px; }
 .board-stage .board-spark { scale: var(--board-mark); }
 .board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .board-tap:focus-visible { outline: 2px solid var(--gold); border-radius: var(--r-s); }
-.coll-tabs { margin: -6px 0; }
 .coll-tile-stage:has(.board-strip) { height: 92px; padding: 0; overflow: hidden; }
 
 /* The game on the stage (StageGame.tsx), in the frame's own px. */

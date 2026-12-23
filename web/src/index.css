@@ -2017,8 +2017,8 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
 
 .card.back {
   background:
-    repeating-linear-gradient(45deg, rgba(var(--white-rgb), 0.09) 0 3px, transparent 3px 8px),
-    repeating-linear-gradient(-45deg, rgba(var(--white-rgb), 0.09) 0 3px, transparent 3px 8px),
+    repeating-linear-gradient(45deg, var(--card-back-line) 0 3px, transparent 3px 8px),
+    repeating-linear-gradient(-45deg, var(--card-back-line) 0 3px, transparent 3px 8px),
     linear-gradient(160deg, var(--card-back-hi) 0%, var(--card-back-lo) 100%);
   border-color: var(--card-back-edge);
 }

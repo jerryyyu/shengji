@@ -289,7 +289,7 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      and `TablePanel.tsx` draws it, with the CASUAL tag on a casual table (the one queue-side panel that keeps
      its tag, since the Ranked / Casual switch shows your choice, not that table's mode) and Enter pressing Join.
 3. **One identity sheet.** The name chip is the only identity control. A guest's chip opens one sheet
-   (`IdentitySheet` in `components/GuestChip.tsx`, mounted once by App): "Your name" with the field and its
+   (`IdentitySheet` in `components/GuestChip.tsx`, mounted once by App): "Your name", or "Sign in" when anything but the chip or Me's name row opened it, with the field and its
    dice (a new guest's name and the dice's draw are "Adjective Noun", or in a Chinese interface a mood and a
    game word, "淡定的庄家" / Traditional "機智的大王", at most six characters, `randomName.ts`; a name already
    given is never renamed when the language changes; Jerry 2026-11-26, decision mocks section 9 B), then the sign-in buttons with one line under them, "By signing in you agree to the Terms of use."
@@ -770,9 +770,10 @@ keeps the table on screen.
   it is not this one ("Russet · Purchased Nov 27", 水墨 · 11月27日购买; `/api/me` `purchased_on`, a date only); one given
   to the account (`STORE_COMP_ACCOUNTS`, `/api/me` `gifts`) and not bought, "Lacquer red · Gift" (赠送, 贈送). A look
   free from the start names what is shown ("Bun · Taro"), with no "Free": every free look in Yours is free, so the
-  word adds nothing. A look worn from before its count was reached names it too. A locked look's line is its colour
-  and what unlocks it ("Jade · Win 50 ranked rounds to unlock · 30 of 50"). The line never wraps: at 320 px the
-  colour's name gives way to an ellipsis first, then the end of a long unlock line. Then **Yours** (the page has no switch; Show companions at the table is in Me's settings), the free companions and the ones bought, as tiles idling on felt
+  word adds nothing. A look worn from before its count was reached names it too. A locked look's line is only
+  what unlocks it ("Win 50 ranked rounds to unlock · 30 of 50"), which with a colour's name before it was cut at both
+  ends on a phone (Jerry 2026-12-23). The line never wraps: at 320 px a
+  colour's name gives way to an ellipsis first. Then **Yours** (the page has no switch; Show companions at the table is in Me's settings), the free companions and the ones bought, as tiles idling on felt
   with their names and a tick on the one in use, ordered by last use (Jerry 2026-11-27: "for yours, can we order by
   last used?"): the one in use first, then the others by when one of their looks was last put in use (the server
   keeps it per look, `/api/me` `recent_looks`), then those never used in Collection order; then, where the store can sell, **More companions**, the store's
@@ -807,9 +808,9 @@ keeps the table on screen.
   mode of the stage, not a surface.
 - **One rule for taps:** a tap on a companion or a colour only shows it (the gold ring is "looking at"); the one
   button puts it in use: Use, In use (inert), for a locked Tractor colour Use (inert, one size) with what unlocks
-  it on the stage's status line ("Win 25 ranked rounds to unlock · 3 of 25", "Win a ranked round to unlock"), for
-  a guest Sign in to use, which opens the
-  identity sheet, and for a store character not owned Buy with StoreKit's price. An unpriced character stays in Coming soon until pricing arrives. A tick marks the companion and the colour in use. A guest sees no counts.
+  it on the stage's status line ("Win 25 ranked rounds to unlock · 3 of 25", "Win a ranked round to unlock"; a guest too, since signing in unlocks no colour), for
+  a guest Sign in to use on any other, which opens the
+  identity sheet, and for a store character not owned Buy with StoreKit's price. An unpriced character stays in Coming soon until pricing arrives. A tick marks the companion and the colour in use. A guest's own counts are none.
 - **The store** (store plumbing, behind `features.store`: the Collection allowlist plus `STORE_ENABLED=1`, or
   for testing purchases before launch, the accounts listed in the `STORE_ACCOUNTS` secret):
   Restore purchases shows only in an app build with the StoreKit plugin, to an account the

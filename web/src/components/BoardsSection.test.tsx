@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth } from "../auth";
 import type { AuthUser } from "../auth";
-import { BOARDS, BOARD_PRODUCTS, productOf } from "../boards/registry";
+import { BOARDS, productOf } from "../boards/registry";
 import { forgetDeliveries } from "../store/shop";
 import CollectionPage from "./CollectionPage";
 
@@ -68,8 +68,8 @@ const tiles = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)].m
 const status = () => host.querySelector(".coll-status")?.textContent;
 const button = () => host.querySelector(".coll-use")?.textContent ?? null;
 
-/** The boards coming, as their tiles read. */
-const SOON = BOARDS.filter((b) => b.sale === "soon").map((b) => `${b.names.en}Soon`);
+/** The boards not owned, as their tiles read where none is sold: none without its art. */
+const PAID_SOON = ["Winter Pines", "New Year Courtyard", "Night Market", "Koi Garden"].map((name) => `${name}Soon`);
 /** The boards on sale after New Year Courtyard, as their tiles read. */
 const OTHERS = BOARDS.filter((b) => productOf(b) !== null && b.id !== "newyear" && b.id !== "parlour").map((b) => `${b.names.en}$3.99`);
 
@@ -84,14 +84,14 @@ describe("the Collection's boards", () => {
     await draw(user());
     await openBoards();
     expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
-    expect(tiles(".coll-more")).toEqual(["Winter Pines$3.99", "New Year Courtyard$3.99", ...OTHERS, ...SOON]);
-    expect(SOON).toHaveLength(BOARDS.length - 1 - BOARD_PRODUCTS.length);
+    expect(tiles(".coll-more")).toEqual(["Winter Pines$3.99", "New Year Courtyard$3.99", ...OTHERS]);
+    expect(host.textContent).not.toMatch(/Teahouse|Moon Rooftop|Ink-wash/);
     expect([status(), button()]).toEqual(["Classic Felt", "In use"]);
     await press("New Year Courtyard");
     expect([status(), button()]).toEqual(["New Year Courtyard", "Buy $3.99"]);
     await press("Buy");
     expect(tiles(".coll-yours")).toEqual(["Classic Felt", "New Year Courtyard"]);
-    expect(tiles(".coll-more")).toEqual(["Winter Pines$3.99", ...OTHERS, ...SOON]);
+    expect(tiles(".coll-more")).toEqual(["Winter Pines$3.99", ...OTHERS]);
     await press("Use");
     expect(puts).toEqual([{ board: "newyear" }]);
     expect(button()).toBe("In use");
@@ -101,7 +101,7 @@ describe("the Collection's boards", () => {
   it("where nothing can be sold a paid board is coming, with no price and nothing to press", async () => {
     await draw(user({ features: { collection: true, boards: true } }), false);
     await openBoards();
-    expect(tiles(".coll-more")).toEqual(BOARDS.filter((b) => b.sale !== "free").map((b) => `${b.names.en}Soon`));
+    expect(tiles(".coll-more")).toEqual(PAID_SOON);
     await press("New Year Courtyard");
     expect([status(), button()]).toEqual(["New Year Courtyard · Coming soon", "Soon"]);
     expect(host.querySelector<HTMLButtonElement>(".coll-use")!.disabled).toBe(true);
@@ -111,7 +111,7 @@ describe("the Collection's boards", () => {
   it("a board the server holds back is coming, with no price and no Buy, until it says otherwise", async () => {
     await draw(user({ boards_soon: ["parlour"] }));
     await openBoards();
-    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS, "Winter PinesSoon", ...SOON]);
+    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS, "Winter PinesSoon"]);
     await press("Winter Pines");
     expect([status(), button()]).toEqual(["Winter Pines · Coming soon", "Soon"]);
     expect(host.querySelector<HTMLButtonElement>(".coll-use")!.disabled).toBe(true);
@@ -121,12 +121,14 @@ describe("the Collection's boards", () => {
     expect([status(), button()]).toEqual(["Winter Pines", "Buy $3.99"]);
   });
 
-  it("a guest has Classic Felt, and every sold board is coming", async () => {
+  it("a guest has Classic Felt, in use, and every sold board is coming", async () => {
     auth.state = { status: "out", clientId: "cid", user: null, collection: true, boards: true };
     await act(async () => { root.render(<CollectionPage />); });
     await openBoards();
     expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
-    expect(tiles(".coll-more")).toEqual(BOARDS.filter((b) => b.sale !== "free").map((b) => `${b.names.en}Soon`));
+    expect(tiles(".coll-more")).toEqual(PAID_SOON);
+    expect([status(), button()]).toEqual(["Classic Felt", "In use"]);
+    expect(host.querySelector<HTMLButtonElement>(".coll-use")!.disabled).toBe(true);
   });
 
   it("a refund takes the board off the table and back on sale", async () => {
@@ -137,6 +139,6 @@ describe("the Collection's boards", () => {
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await settle();
     expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
-    expect(tiles(".coll-more")).toEqual(["Winter Pines$3.99", "New Year Courtyard$3.99", ...OTHERS, ...SOON]);
+    expect(tiles(".coll-more")).toEqual(["Winter Pines$3.99", "New Year Courtyard$3.99", ...OTHERS]);
   });
 });

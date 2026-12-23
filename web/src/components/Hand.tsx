@@ -85,14 +85,18 @@ function recordCards(el: HTMLElement | null, reg: HandRects | undefined, codes: 
   }
 }
 
-/** Slot x within the hand, without any running reflow transform. */
+/** Whether the table is drawn turned a quarter turn: the hand then runs down the screen. */
+const isTurned = (el: Element | null) => !!el?.closest(".app.rotated");
+
+/** Slot x within the hand, along its row, without any running reflow transform. */
 function measureLayout(el: HTMLElement | null, translations?: Map<number, number>): Map<number, number> {
   const next = new Map<number, number>();
   if (!el) return next;
-  const base = el.getBoundingClientRect().left - el.scrollLeft;
+  const edge = isTurned(el) ? "top" : "left";
+  const base = el.getBoundingClientRect()[edge] - el.scrollLeft;
   for (const slot of el.querySelectorAll<HTMLElement>(".hand-slot")) {
     const id = Number(slot.dataset.id);
-    const left = slot.getBoundingClientRect().left;
+    const left = slot.getBoundingClientRect()[edge];
     const dx = currentTranslate(slot).dx;
     next.set(id, left - base - dx);
     translations?.set(id, dx);
@@ -109,16 +113,31 @@ function drawnCardWidth(el: HTMLElement | null): number {
  *  slide; less is a tap on the card it went down on. */
 export const SLIDE_SLOP = 10;
 
-/** The hand slot's card id under a viewport point, if it is in `hand`. */
-function slotIdAt(hand: HTMLElement, x: number, y: number): number | null {
-  const slot = document.elementFromPoint?.(x, y)?.closest<HTMLElement>(".hand-slot");
-  return slot && hand.contains(slot) ? Number(slot.dataset.id) : null;
+/** Whether a viewport point is on a card of `hand`. */
+function onHand(hand: HTMLElement, x: number, y: number): boolean {
+  const slot = document.elementFromPoint?.(x, y)?.closest(".hand-slot");
+  return !!slot && hand.contains(slot);
+}
+
+/** The cards a finger passes on its way to `x` from the card `from` (null: it
+ *  has just come onto the hand), in order, the one now under it last. They
+ *  are read from where the slots rest: the pressed card is drawn over its
+ *  neighbours, so what is on top at `x` is often not the card there. */
+function cardsCrossed(rest: Map<number, number>, from: number | null, x: number): number[] {
+  const ids = [...rest.keys()];
+  // each card lies over the one before, so the last to start by x shows there
+  const to = Math.max(0, ids.findLastIndex((id) => rest.get(id)! <= x));
+  const start = from === null ? -1 : ids.indexOf(from);
+  if (start < 0) return ids.slice(to, to + 1);
+  return start <= to ? ids.slice(start, to + 1) : ids.slice(to, start + 1).reverse();
 }
 
 interface Drag {
   pointerId: number;
   start: number;
-  /** Where the finger went down; a slide starts past SLIDE_SLOP from here. */
+  /** The card last under the finger; null while it is off the hand. */
+  at: number | null;
+  /** Where along the hand the finger went down; a slide starts past SLIDE_SLOP from here. */
   x0: number;
   /** The state every card the finger crosses is set to: the first card's
    *  state flipped. */
@@ -140,6 +159,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
   selectedRef.current = selected;
   const drag = useRef<Drag | null>(null);
   const swallowUntil = useRef(0);
+  const along = (e: PointerEvent) => (isTurned(handRef.current) ? e.clientY : e.clientX);
   const setTo = (id: number, on: boolean) => {
     if (selectedRef.current.has(id) !== on) onToggle(id);
   };
@@ -150,7 +170,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     const slot = (e.target as HTMLElement).closest<HTMLElement>(".hand-slot");
     if (!slot) return;
     const id = Number(slot.dataset.id);
-    drag.current = { pointerId: e.pointerId, start: id, x0: e.clientX, target: !selectedRef.current.has(id), seen: new Set([id]), moved: false };
+    drag.current = { pointerId: e.pointerId, start: id, at: id, x0: along(e), target: !selectedRef.current.has(id), seen: new Set([id]), moved: false };
     setPressed(id);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -158,16 +178,24 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     if (!d || e.pointerId !== d.pointerId || !handRef.current) return;
     // a finger's jitter is still a tap: under SLIDE_SLOP it never reaches
     // a neighbour, however thin the neighbour's sliver
-    if (!d.moved && Math.abs(e.clientX - d.x0) < SLIDE_SLOP) return;
-    const id = slotIdAt(handRef.current, e.clientX, e.clientY);
-    if (id !== null) setPressed(id);
-    if (id === null || d.seen.has(id)) return;
-    if (!d.moved) {
-      d.moved = true;
-      setTo(d.start, d.target);
+    if (!d.moved && Math.abs(along(e) - d.x0) < SLIDE_SLOP) return;
+    const el = handRef.current;
+    if (!onHand(el, e.clientX, e.clientY)) {
+      d.at = null;
+      return;
     }
-    d.seen.add(id);
-    setTo(id, d.target);
+    const base = el.getBoundingClientRect()[isTurned(el) ? "top" : "left"] - el.scrollLeft;
+    for (const id of cardsCrossed(layoutX.current, d.at, along(e) - base)) {
+      d.at = id;
+      if (d.seen.has(id)) continue;
+      if (!d.moved) {
+        d.moved = true;
+        setTo(d.start, d.target);
+      }
+      d.seen.add(id);
+      setTo(id, d.target);
+    }
+    setPressed(d.at);
   };
   const endDrag = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;

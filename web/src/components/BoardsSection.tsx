@@ -34,7 +34,10 @@ function BoardTile({ board, price, soon, worn, selected, arrive, onOpen, onArriv
   );
 }
 
-/** Every board as this viewer may have it: `yours` (the one in use first),
+/** The boards listed: one whose art is not drawn yet has nothing to show. */
+const LISTED = BOARDS.filter((b) => b.drawn.kind !== "undrawn");
+
+/** Every listed board as this viewer may have it: `yours` (the one in use first),
  *  `forSale`, with StoreKit's price, and `soon`, everything else, one the server holds back from them included. */
 function shelves(inUse: TableBoard, user: AuthUser | null, shop: ShopState) {
   const products = user?.products ?? [];
@@ -42,9 +45,9 @@ function shelves(inUse: TableBoard, user: AuthUser | null, shop: ShopState) {
   const priceOf = (b: TableBoard) => (shop.shown && !owns(b) && !user?.boards_soon?.includes(b.id) ? shop.prices[productOf(b) ?? ""] : undefined);
   return {
     priceOf,
-    yours: BOARDS.filter(owns).sort((a, b) => Number(b === inUse) - Number(a === inUse)),
-    forSale: BOARDS.filter(priceOf),
-    soon: BOARDS.filter((b) => !owns(b) && !priceOf(b)),
+    yours: LISTED.filter(owns).sort((a, b) => Number(b === inUse) - Number(a === inUse)),
+    forSale: LISTED.filter(priceOf),
+    soon: LISTED.filter((b) => !owns(b) && !priceOf(b)),
   };
 }
 
@@ -66,14 +69,14 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
     });
   };
   const soon = shelf.soon.includes(board);
-  const mine = inUse ? "equipped" : "owned";
+  const mine = user ? "owned" : "guest";
   return (
     <>
       <p className="coll-status" role="status">
         {soon ? t("home.statusLine", { name, how: t("home.comingSoon") }) : line.text || name}
       </p>
       {soon ? <div className="coll-use-row"><button type="button" className="btn big coll-use done" disabled>{t("home.soon")}</button></div> : null}
-      {shelf.yours.includes(board) ? <UseButton ownership={user ? mine : "guest"} onUse={use} /> : null}
+      {shelf.yours.includes(board) ? <UseButton ownership={inUse ? "equipped" : mine} onUse={use} /> : null}
       {product && !line.hidden ? <BuyFoot product={product} shop={shop} onStatus={line.say} onOwned={onOwned} /> : null}
     </>
   );

@@ -4619,7 +4619,9 @@ body:has(.app.rotated) > .opp-actions-scrim,
 .modal-title { line-height: 1.2; letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
 
 @media (prefers-contrast: more) {
-  .panel, .hud, .hud-menu, .chat-panel, .xray-panel { background: var(--ground); }
+  .panel, :root:not(.phone-landscape) .hud, .hud-menu, .chat-panel, .xray-panel { background: var(--ground); }
+  /* a phone's header has no bar: its box lies over the top seat, so only its pills are solid */
+  .hud { --pill-bg: var(--ground); }
   .modal-backdrop { background: var(--hc-scrim); backdrop-filter: none; }
   .btn, .field input, .field select, .chat-input input,
   .chat-panel, .hud-menu { border-color: var(--hc-border); }

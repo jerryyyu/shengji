@@ -33,6 +33,8 @@ const LOOK_S = 0.5;
 /** A board's file, decoded, and how many ms later than written its takes lie in it. */
 interface Pack { file: SoundFile; buffer: AudioBuffer; shift: number }
 
+const nothing = () => {};
+
 /** Decoded, or on their way; one that failed is not kept. */
 const packs = new Map<SoundSet, Promise<Pack | null>>();
 const ready = new Map<SoundSet, Pack>();
@@ -128,11 +130,12 @@ function outOf(c: AudioContext): GainNode {
   return gain;
 }
 
-function start({ buffer, shift }: Pack, [name, { at, gain, takes }]: readonly [string, Sound], since: number): void {
+/** Returns how to stop it before it is heard. */
+function start({ buffer, shift }: Pack, [name, { at, gain, takes }]: readonly [string, Sound], since: number): () => void {
   const host = attached();
   const c = host?.besideNow();
   const wait = (prefersReducedMotion() ? 0 : at) - (performance.now() - since);
-  if (!host || !c || wait < -LATE_MS) return;
+  if (!host || !c || wait < -LATE_MS) return nothing;
   hushSounds();
   const turn = turns.get(name) ?? 0;
   turns.set(name, turn + 1);
@@ -146,36 +149,42 @@ function start({ buffer, shift }: Pack, [name, { at, gain, takes }]: readonly [s
   playing.set(node, own);
   const lag = Math.min(MOST_LAG_S, c.outputLatency || c.baseLatency || 0);
   const ahead = Math.max(0, wait / 1000 - lag);
-  host.startBeside(node, ahead * 1000 + ms, () => { node.start(c.currentTime + ahead, (from + shift) / 1000, ms / 1000); },
+  const begins = c.currentTime + ahead;
+  host.startBeside(node, ahead * 1000 + ms, () => { node.start(begins, (from + shift) / 1000, ms / 1000); },
     () => { playing.delete(node); own.disconnect(); });
+  return () => { if (playing.has(node) && c.currentTime < begins) node.stop(); };
 }
 
 /** Plays what `board` sounds for `when` (`Sound.when`), whose act starts now or
- *  in `ahead` ms: at its moment, or not at all. */
-export function playSound(board: SoundSet, when: string, ahead = 0): void {
+ *  in `ahead` ms: at its moment, or not at all. Returns how to call it off
+ *  until it is heard; one already heard rings out. */
+export function playSound(board: SoundSet, when: string, ahead = 0): () => void {
   const sound = soundFor(MANIFEST[board], when);
-  if (!sound) return;
+  if (!sound) return nothing;
   const since = performance.now() + ahead;
   const pack = ready.get(board);
   try {
-    if (pack) { start(pack, sound, since); return; }
-  } catch { return; /* silence, never a broken table */ }
+    if (pack) return start(pack, sound, since);
+  } catch { return nothing; /* silence, never a broken table */ }
   const mine = ++asked;
-  loadSounds(board).then((got) => { if (got && mine === asked) start(got, sound, since); }).catch(() => {});
+  let off = false;
+  let unheard = nothing;
+  loadSounds(board).then((got) => { if (got && mine === asked && !off) unheard = start(got, sound, since); }).catch(nothing);
+  return () => { off = true; unheard(); };
 }
-
 
 /** `playSound` for a moment that began at `since` (`performance.now()`), kept
  *  until the calls being made then are over, or dropped where they take too
- *  long or every sound is stopped. Returns how to call off one still waiting. */
+ *  long or every sound is stopped. Called off as `playSound` is. */
 export function playAfterCalls(board: SoundSet, when: string, since: number): () => void {
   attached();
-  if (!ducked) {
-    playSound(board, when, since - performance.now());
-    return () => {};
-  }
+  if (!ducked) return playSound(board, when, since - performance.now());
   const mine = ++asked;
-  const go = () => { if (mine === asked && performance.now() - since <= HOLD_MS) playSound(board, when, CLEAR_MS); };
+  let unheard = nothing;
+  const go = () => { if (mine === asked && performance.now() - since <= HOLD_MS) unheard = playSound(board, when, CLEAR_MS); };
   held = go;
-  return () => { if (held === go) held = null; };
+  return () => {
+    if (held === go) held = null;
+    unheard();
+  };
 }

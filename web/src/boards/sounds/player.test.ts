@@ -47,7 +47,7 @@ class Ctx {
   close() { return Promise.resolve(); }
   become(state: string) { this.state = state; this.onstatechange?.(); }
   decodeAudioData(what: { url: string }) {
-    if (what.url !== FILE) return Promise.resolve({ duration: CLIP_S });
+    if (!what.url.startsWith("/sounds/boards/")) return Promise.resolve({ duration: CLIP_S });
     const data = new Float32Array(48000);
     data.fill(0.5, Math.round((0.05 + shift) * 48000));
     return Promise.resolve({ board: true, duration: 5, sampleRate: 48000, getChannelData: () => data });
@@ -96,7 +96,7 @@ let shown: DocumentVisibilityState;
 async function page({ unlocked = true } = {}) {
   vi.resetModules();
   vi.doMock("./manifest", async (real) => ({ ...await real<typeof import("./manifest")>(),
-    MANIFEST: { koi: { v: "abc", first: 50, sounds: SOUNDS } } satisfies Manifest }));
+    MANIFEST: { koi: { v: "abc", first: 50, sounds: SOUNDS }, round: { v: "abc", first: 50, sounds: { win: SOUNDS.win } } } satisfies Manifest }));
   const audio = await import("../../audio");
   const player = await import("./player");
   (await import("./host")).setSoundHost(audio);
@@ -375,6 +375,82 @@ describe("a sound that waits for the calls", () => {
     then(p, p.playAfterCalls("koi", "won", performance.now()));
     await pass(6000);
     expect(boards).toHaveLength(0);
+  });
+});
+
+describe("a win called off", () => {
+  /** Which sounds of a board were ever heard: a source stopped before its start is not. */
+  const audible = () => boards.filter((b) => b.stopped === null || b.stopped > b.at);
+  /** The file on its way until the returned `arrive`. */
+  const slow = () => {
+    let arrive = () => {};
+    fetchOf = (url) => (url.startsWith("/sounds/boards/") ? new Promise((r) => { arrive = () => { r(ok(url)); }; }) : ok(url));
+    return () => { arrive(); };
+  };
+
+  it("after the call has ended and before its start is never heard; left alone it is", async () => {
+    for (const off of [false, true]) {
+      const { audio, playAfterCalls } = await table();
+      boards = [];
+      audio.play(["pair"]);
+      const callOff = playAfterCalls("koi", "won", performance.now());
+      while (boards.length === 0) await pass(10);
+      expect(boards[0].at).toBeGreaterThan(now() + 0.2);
+      if (off) callOff();
+      await pass(5000);
+      expect([off, audible().length]).toEqual([off, off ? 0 : 1]);
+    }
+  });
+
+  it.each([["with no call", false], ["after a call", true]])("while its file is still on its way, %s, is never heard; left alone it is", async (_, calling) => {
+    for (const off of [false, true]) {
+      const { audio, playAfterCalls, loadSounds } = await page();
+      boards = [];
+      const arrive = slow();
+      void loadSounds("koi");
+      if (calling) audio.play(["pair"]);
+      const callOff = playAfterCalls("koi", "won", performance.now());
+      await pass(calling ? CLIP_S * 1000 + 100 : 20);
+      if (off) callOff();
+      arrive();
+      await pass(5000);
+      expect([off, audible().length]).toEqual([off, off ? 0 : 1]);
+    }
+  });
+
+  it("once heard rings out", async () => {
+    const { playAfterCalls } = await table();
+    const callOff = playAfterCalls("koi", "won", performance.now());
+    await pass(100);
+    callOff();
+    expect(boards[0].stopped).toBeNull();
+  });
+
+  it("by the next deal: a result closed in the gap after the call is not heard over it", async () => {
+    for (const closed of [false, true]) {
+      const { audio, loadSounds } = await page();
+      await loadSounds("round");
+      boards = [];
+      const { act, createElement } = await import("react");
+      const root = (await import("react-dom/client")).createRoot(document.createElement("div"));
+      const { useWinSound } = await import("./useWinSound");
+      const { state } = await import("../../components/tablePhone.testutil");
+      const Round = ({ over }: { over: boolean }) => {
+        useWinSound(state({ round_result: over ? { winner_team: 0, point_scored: false } as never : null }), true);
+        return null;
+      };
+      const show = (over: boolean) => act(async () => { root.render(createElement(Round, { over })); });
+      await show(false);
+      audio.play(["pair"]);
+      await show(true);
+      await vi.dynamicImportSettled();
+      while (boards.length === 0) await pass(10);
+      expect(boards[0].at).toBeGreaterThan(now() + 0.2);
+      if (closed) await show(false);
+      await pass(5000);
+      expect([closed, audible().length]).toEqual([closed, closed ? 0 : 1]);
+      await act(async () => { root.unmount(); });
+    }
   });
 });
 

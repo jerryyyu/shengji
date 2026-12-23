@@ -4,7 +4,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { auth } from "../auth";
+import { auth, identityTurn } from "../auth";
 import type { AuthUser } from "../auth";
 import { COMPANIONS, COMPANION_PRODUCTS } from "../companion/look";
 import type { CompanionKind } from "../companion/look";
@@ -13,7 +13,7 @@ import { INTENT_MS, resetDeviceAccountForTests } from "../deviceAccount";
 import { guestName } from "../guestName";
 import { setLanguageChoice } from "../i18n";
 import { telemetry } from "../telemetry";
-import { forgetDeliveries } from "./shop";
+import { RETRY_FIRST_MS, forgetDeliveries } from "./shop";
 
 /** The socket: none, or (`socket.id` set) one that a sign-in replaces and that opens when told. */
 const socket = vi.hoisted(() => ({ id: null as string | null, listeners: new Set<(s: string) => void>() }));
@@ -93,6 +93,7 @@ beforeEach(() => {
   guestName.getSnapshot();
   vi.clearAllMocks();
   plugin.restore.mockResolvedValue({ transactions: [] });
+  plugin.pending.mockResolvedValue({ transactions: [] });
   secret = null;
   asked = [];
   me = null;
@@ -486,4 +487,174 @@ it("a signed-in account buys as before: no line, and the sentence is not a butto
   await press("Lucky Cat");
   await press("Buy $3.99");
   expect([line(), host.querySelector(".coll-signin-line")]).toEqual([HELD, null]);
+});
+
+describe("which hand-over may move a purchase off another phone's own account", () => {
+  const flags = () => calls("POST /api/store/verify").map((a) => a.body.restore);
+
+  it("the player's own Buy and Restore say so; one the App Store hands over by itself does not", async () => {
+    me = account();
+    plugin.pending.mockResolvedValueOnce({ transactions: [sold(KOI, "8")] });
+    await draw();
+    expect(flags()).toEqual([undefined]);
+    await press("Baby Panda");
+    await press("Buy $3.99");
+    plugin.restore.mockResolvedValueOnce({ transactions: [sold(PANDA)] });
+    await press("Restore purchases");
+    expect(flags()).toEqual([undefined, true, true]);
+  });
+
+  it("nothing says so while the switch is off", async () => {
+    delete config.device_buy;
+    me = account(LINKED);
+    await draw();
+    await press("Baby Panda");
+    await press("Buy $3.99");
+    plugin.restore.mockResolvedValueOnce({ transactions: [sold(PANDA)] });
+    await press("Restore purchases");
+    expect(calls("POST /api/store/verify").map((a) => Object.keys(a.body))).toEqual([["jws", "storefront"], ["jws", "storefront"]]);
+  });
+
+  it("one that moved today is said to have failed, and stays with the App Store", async () => {
+    me = account();
+    verify = () => refuse("moved_recently");
+    plugin.restore.mockResolvedValueOnce({ transactions: [sold(PANDA)] });
+    await draw();
+    await press("Restore purchases");
+    expect(restoreLine()?.textContent).toBe("Couldn't restore purchases.");
+    expect(plugin.finish).not.toHaveBeenCalled();
+  });
+});
+
+describe("somebody else signed in while it was on its way", () => {
+  const B = "33333333-3333-4333-8333-333333333333";
+  const ann = () => account({ ...LINKED, store_token: B });
+  const sent = () => calls("POST /api/store/verify").map((a) => ({ account: a.body.account, restore: a.body.restore }));
+  /** A promise `give`n by hand. */
+  const later = <T,>() => {
+    let give: (v: T) => void = () => {};
+    const wait = new Promise<T>((r) => { give = r; });
+    return { wait, give: (v: T) => act(async () => { give(v); await new Promise((r) => setTimeout(r, 5)); }) };
+  };
+  const switchTo = async (user: AuthUser) => {
+    me = user;
+    await act(async () => { auth.signedIn(user); });
+  };
+  beforeEach(() => { me = account(); });
+
+  it("a purchase they did not make is handed over for its payer, never as their Restore, and says nothing to them", async () => {
+    const sheet = later<unknown>();
+    plugin.purchase.mockImplementationOnce(() => sheet.wait);
+    await draw();
+    await press("Baby Panda");
+    await press("Buy $3.99");
+    await switchTo(ann());
+    verify = () => refuse("held_by_other");
+    await sheet.give({ status: "purchased", ...sold(PANDA) });
+    expect(sent()).toEqual([{ account: B, restore: undefined }]);
+    expect([line(), keep()]).not.toContain(HELD);
+  });
+
+  it.each(["Buy $3.99", "Restore purchases"])("%s, with the switch at any step after Apple answers: nothing asks to move a purchase to the second player", async (tap) => {
+    let moved = 0;
+    for (let step = 0; step < 30; step += 1) {
+      auth.reset();
+      forgetDeliveries();
+      me = account();
+      asked = [];
+      const apple = later<unknown>();
+      (tap === "Buy $3.99" ? plugin.purchase : plugin.restore).mockImplementationOnce(() => apple.wait);
+      verify = () => refuse("held_by_other");
+      await draw();
+      await press("Baby Panda");
+      await press(tap);
+      const answered = apple.give(tap === "Buy $3.99" ? { status: "purchased", ...sold(PANDA) } : { transactions: [sold(PANDA)] });
+      for (let i = 0; i < step; i += 1) await Promise.resolve();
+      await switchTo(ann());
+      await answered;
+      await settle();
+      expect(sent().filter((one) => one.restore && one.account !== TOKEN), `step ${step}`).toEqual([]);
+      moved += sent().filter((one) => one.restore).length;
+      act(() => root.unmount());
+      root = createRoot(host);
+    }
+    expect(moved).toBeGreaterThan(0);                     // the sweep crossed the moment it is sent
+    expect(moved).toBeLessThan(30);
+  });
+
+  it("a Restore stops: nothing the first player asked for is sent as the second", async () => {
+    const list = later<unknown>();
+    plugin.restore.mockImplementationOnce(() => list.wait);
+    await draw();
+    await press("Restore purchases");
+    await switchTo(ann());
+    await list.give({ transactions: [sold(PANDA), sold(KOI, "8")] });
+    expect(sent()).toEqual([]);
+    expect(restoreLine()?.textContent).toBe("");
+  });
+
+  it("a Restore part way through its list stops there, also at one waiting its turn", async () => {
+    const first = later<Response>();
+    plugin.restore.mockResolvedValueOnce({ transactions: [sold(PANDA), sold(KOI, "8")] });
+    const answered = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const answer = await answered(url, init);
+      return url === "/api/store/verify" && calls("POST /api/store/verify").length === 1 ? first.wait : answer;
+    });
+    await draw();
+    await press("Restore purchases");
+    expect(sent()).toEqual([{ account: TOKEN, restore: true }]);
+    await switchTo(ann());
+    await first.give(Response.json(account({ products: [PANDA] })));
+    expect(sent()).toHaveLength(1);
+    expect([auth.state.user?.name, auth.state.user?.products, restoreLine()?.textContent]).toEqual(["Ann", [], ""]);
+  });
+
+  it("a sign-in still on its way counts: its cookie may be here already", async () => {
+    const signIn = later<undefined>();
+    plugin.restore.mockResolvedValueOnce({ transactions: [sold(PANDA)] });
+    await draw();
+    void identityTurn(() => signIn.wait);
+    await press("Restore purchases");
+    expect(sent()).toEqual([]);
+    await signIn.give(undefined);
+  });
+
+  it.each([["linked", LINKED], ["the app's own", {}]])("an account (%s) whose payer token is not here waits: its purchases are handed over once it is read, never unnamed", async (_kind, over) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const whole = account(over);
+    const { store_token: _none, ...bare } = whole;
+    me = bare;
+    plugin.pending.mockResolvedValue({ transactions: [sold(PANDA, "8")] });
+    await draw();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * RETRY_FIRST_MS); });
+    expect(sent()).toEqual([]);
+    expect(plugin.finish).not.toHaveBeenCalled();
+    me = whole;
+    await act(async () => { await vi.advanceTimersByTimeAsync(8 * RETRY_FIRST_MS); });
+    expect(sent().length).toBeGreaterThan(0);
+    expect(new Set(sent().map((one) => one.account))).toEqual(new Set([TOKEN]));
+    expect(plugin.finish).toHaveBeenCalledWith({ transactionId: "8" });
+  });
+
+  it("with the switch off it is handed over as it always was", async () => {
+    delete config.device_buy;
+    const { store_token: _none, ...bare } = account(LINKED);
+    me = bare;
+    plugin.pending.mockResolvedValueOnce({ transactions: [sold(PANDA, "8")] });
+    await draw();
+    expect(calls("POST /api/store/verify").map((a) => Object.keys(a.body))).toEqual([["jws", "storefront"]]);
+  });
+
+  it("one the server says was sent for another account is kept and handed over again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    plugin.pending.mockResolvedValue({ transactions: [sold(PANDA, "8")] });
+    verify = () => refuse("other_account");
+    await draw();
+    expect([sent().length, plugin.finish.mock.calls.length]).toEqual([1, 0]);
+    verify = () => grant(PANDA);
+    await act(async () => { await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS); });
+    expect(sent().length).toBeGreaterThan(1);
+    expect(plugin.finish).toHaveBeenCalledWith({ transactionId: "8" });
+  });
 });

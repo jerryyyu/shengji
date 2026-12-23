@@ -57,6 +57,8 @@ class Till:
                     appAccountToken=self.me(cookie)["store_token"], **over)
 
     def present(self, cookie: str, sale: dict, **body: Any) -> tuple[int, str | None]:
+        """Hand ``sale`` over as ``cookie``'s account, naming it as the app does; ``account=None`` names nobody."""
+        body = {"account": self.me(cookie).get("store_token"), **body}
         self.client.cookies.clear()
         resp = self.client.post("/api/store/verify", headers={"cookie": cookie}, json={"jws": self.chain.sign(sale), **body})
         return resp.status_code, resp.json().get("detail")

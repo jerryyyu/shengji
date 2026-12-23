@@ -28,6 +28,7 @@ import logging
 import time
 from collections.abc import Sequence
 from datetime import datetime, timezone
+from functools import partial
 from typing import Any
 
 from cryptography import x509
@@ -38,7 +39,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from . import accounts, boards, device_store
+from . import accounts, boards, claims, device_store
 
 log = logging.getLogger("shengji.purchases")
 
@@ -249,6 +250,8 @@ ADDRESS_LIMITER = accounts.RateLimiter(limit=600)
 class VerifyBody(BaseModel):
     jws: str
     storefront: str | None = None
+    account: str | None = None   # the ``store_token`` of the account it was sent for
+    restore: bool = False   # a Restore or a Buy of the player's, never a hand-over by itself
 
 
 class GiftBody(BaseModel):
@@ -273,7 +276,12 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     token, or one merged into it) is granted to that account, and refused
     here as ``held_by_other``; one whose payer was deleted is restored onto
     the presenter unless refunded; one with a token never issued here is
-    ``unknown_token``, which settles nothing. The refusal's ``detail`` is its
+    ``unknown_token``, which settles nothing. With ``restore`` (and
+    ``device_store.may_buy``) one held by an account with no sign-in moves to
+    the presenter, at most once a day (409 ``moved_recently``, retryable).
+    One sent for another ``account`` than the session's settles nothing (409
+    ``other_account``, retryable), and one that names none is never given to
+    the presenter for want of a payer (409 ``unknown_token``, retryable). The refusal's ``detail`` is its
     reason; ``PERMANENT_REFUSALS`` are the ones that never become a grant."""
     store = accounts.STORE
     if not ADDRESS_LIMITER.allow(accounts.client_ip(request)):
@@ -304,7 +312,8 @@ async def verify(body: VerifyBody, request: Request) -> dict:
         txn["storefront"] = body.storefront.upper()[:3]
     if txn["revoked_at"] is not None:
         raise HTTPException(status_code=409, detail="revoked")
-    outcome = await store.run(store.claim_entitlement, user_id, txn)
+    asked = claims.Asked(body.account, body.restore, named_only=True) if device_store.may_buy() else claims.PLAINLY
+    outcome = await store.run(partial(store.claim_entitlement, user_id, txn, asked=asked))
     if outcome != "granted":
         log.info("store verify refused: %s", outcome)
         raise HTTPException(status_code=409, detail=outcome)

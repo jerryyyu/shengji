@@ -844,7 +844,7 @@ keeps the table on screen.
   - **Answering the game**: a widget may play for a big trick or a round won, on anyone's turn, on every board but
     Classic Felt. One already playing lets such a flourish go, never playing it late; a change that lasts (lights on for
     a win, off for a new deal) is made as it ends.
-  - **Koi Garden's flowers**: the koi and the willow both open and close the four lilies. What the willow opens lights from
+  - **Koi Garden's flowers** (the lotus is the mock's "Mild", no two petals alike, turning as one flower): the koi and the willow both open and close the four lilies. What the willow opens lights from
     within, and the lotus with it; what the koi open is not lit (Jerry: "for the koi open ones, they dont need to light
     up"). The next pull or lap puts it all out.
 - **The store's characters**, each in its own art with four colours and its own signature reaction: on sale, the

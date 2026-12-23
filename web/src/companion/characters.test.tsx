@@ -232,6 +232,7 @@ describe("the Collection's grid and the character page", () => {
   });
 
   it("a guest's button reads Sign in to use, and no count is shown", async () => {
+    window.localStorage.setItem("shengji.device", "0123456789abcdefghijKL");    // draws the Sparrow, so neither below is in use
     await draw(<CollectionPage />);
     await openTile("Bun");
     expect(use()?.textContent).toBe("Sign in to use");

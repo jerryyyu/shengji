@@ -800,7 +800,8 @@ keeps the table on screen.
   no Restore row. The website sells nothing: there More companions has no prices and a selected one's button is Get the
   app; a guest also keeps the one Get the app row (the App Store link) under the grid. Coming soon is only for what is not on
   sale: the store off, the China mainland storefront, a product Apple gives no price. Until the storefront and the prices
-  have answered, or if asking failed, the grid is Yours alone. More companions waits for StoreKit's
+  have answered, or while either cannot be read, the grid is Yours alone, with no Restore before the storefront is known;
+  both are asked for again on a doubling wait (2 s to 30 s), on reconnecting and on a pull to refresh. More companions waits for StoreKit's
   prices: a store character StoreKit did not price sits under Coming soon (never a Buy with no price), with no price
   at all the grid is Yours then Coming soon with Restore purchases still under it (Restore follows the storefront
   and the account, not the prices), and while any store character is unpriced a pull to refresh asks StoreKit for

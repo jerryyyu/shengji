@@ -680,6 +680,7 @@ class AuthStore {
 
   private async load(): Promise<void> {
     let { sounds } = this.state;
+    const scope = viewerScope(this.state);
     try {
       const cfg = await fetchAuthConfig();
       if (!cfg.unread) ({ sounds } = cfg);
@@ -698,6 +699,8 @@ class AuthStore {
         if (restored.rejected && !cfg.unread) forgetOwn();
       } else {
         const me = relaunched ? { user: relaunched, sure: true } : await readMe();
+        // whoever signed in while this was read stays
+        if (viewerScope(this.state) !== scope) return;
         const user = me.user;
         const sure = me.sure && restored.sure;
         this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device, accountUnread: user || sure ? undefined : true,
@@ -706,6 +709,8 @@ class AuthStore {
         // answer that is not sure (a 5xx, or no answer to the restore) leaves it as it was
         if (!user && sure) forgetOwn();
       }
+      // an account not read is no answer: a later init asks again
+      if (this.state.accountUnread) this.initRun = null;
       // the device's own tables keep only an account the server confirmed
       if (this.state.user) rememberOwn(this.state.user);
       // a socket opened before the restore carries the guest handshake

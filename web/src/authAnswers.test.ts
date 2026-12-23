@@ -4,7 +4,10 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth } from "./auth";
-import { OWN_BOARD_KEY } from "./boards/own";
+import { deviceRing, loadOwnBoard, OWN_BOARD_KEY } from "./boards/own";
+import { deviceLook, loadOwnLook, OWN_LOOK_KEY } from "./companion/own";
+import { guestLookFor } from "./companion/look";
+import { deviceKey } from "./deviceKey";
 import { useBoardSounds } from "./boards/sounds/access";
 import { soundHost } from "./boards/sounds/host";
 import { viewerScope } from "./home/session";
@@ -32,9 +35,13 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); auth.reset(); });
 
 /** The iOS app, where a launch signs in with the Keychain's token. */
-function inTheApp(): void {
+function inTheApp(preferences = new Map<string, string>()): void {
+  const store = {
+    get: async ({ key }: { key: string }) => ({ value: preferences.get(key) }),
+    set: async ({ key, value }: { key: string; value: string }) => { preferences.set(key, value); },
+  };
   const plugin = { get: async () => { if (keychainDown) throw new Error("locked"); return { value: token }; }, set: async () => {}, remove: async () => { token = null; } };
-  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "ios", isPluginAvailable: (n: string) => n === "ShengjiKeychain", registerPlugin: () => plugin });
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "ios", isPluginAvailable: (n: string) => n === "ShengjiKeychain" || n === "Preferences", registerPlugin: (n: string) => n === "Preferences" ? store : plugin });
 }
 const config = (google: string | null) => ({ status: 200, body: { google_client_id: google, device_accounts: true } });
 const signedIn = { status: 200, body: { user: ANN } };
@@ -84,6 +91,24 @@ describe.each([["with Google sign-in", "cid"], ["with none", null]])("in the app
     [keychainDown, token] = [false, null];
     expect((await launch(true, at(signedIn))).sure).toBe(true);
   });
+});
+
+it.each([401, 404, 503])("without Google, only a rejected secret clears both offline choices (device %i)", async (status) => {
+  const preferences = new Map<string, string>();
+  inTheApp(preferences);
+  answers = { "auth/config": config(null), "auth/device": status };
+  for (const [key, value] of [[OWN_BOARD_KEY, "koi"], [OWN_LOOK_KEY, "tractor/jade"]] as const) {
+    localStorage.setItem(key, value);
+    preferences.set(key, value);
+  }
+  await auth.init();
+  const expected = status === 401 ? [undefined, guestLookFor(deviceKey())] : ["koi", "tractor/jade"];
+  expect([deviceRing(), deviceLook()]).toEqual(expected);
+  // The bundled page has its own local storage and reads the shared native store.
+  localStorage.setItem(OWN_BOARD_KEY, "koi");
+  localStorage.setItem(OWN_LOOK_KEY, "tractor/jade");
+  await Promise.all([loadOwnBoard(), loadOwnLook()]);
+  expect([deviceRing(), deviceLook()]).toEqual(expected);
 });
 
 it("a sign-out, a session the server ended and a deleted account are, after a launch that was not", async () => {

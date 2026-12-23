@@ -1,8 +1,8 @@
-// Cuts the sound files (each board's, the app's own, the gift's) from rendered takes and measures them into the manifest.
-//   node scripts/board_sounds.mjs <folder of WAVs> [board, app or gift ...]
+// Cuts the boards' sound files from rendered takes and measures them into the manifest.
+//   node scripts/board_sounds.mjs <folder of WAVs> [board ...]
 // For each sound of src/boards/sounds/manifest.json it reads <from>_0.wav, <from>_1.wav, ... (mono, 44.1 kHz,
-// 32-bit float; `cut`'s part of each), joins a board's takes into public/sounds/boards/<board>.m4a, and writes back where each take lies,
-// how loud the file decodes and its hash. `when`, `at`, `gain`, `from`, `cut` and a file's `kbps` are yours to edit; the rest is written here.
+// 32-bit float), joins a board's takes into public/sounds/boards/<board>.m4a, and writes back where each take lies,
+// how loud the file decodes and its hash. `when`, `at`, `gain`, `from` and a file's `kbps` are yours to edit; the rest is written here.
 // Needs macOS (afconvert). Then: npx vitest run src/boards/sounds
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -71,8 +71,7 @@ for (const [board, file] of Object.entries(manifest)) {
   for (const sound of Object.values(file.sounds)) {
     sound.takes = [];
     for (let n = 0; existsSync(join(from, `${sound.from}_${n}.wav`)); n++) {
-      const [cutAt, long] = sound.cut ?? [0, Infinity];
-      const take = readWav(join(from, `${sound.from}_${n}.wav`)).subarray(samples(cutAt), samples(cutAt + long));
+      const take = readWav(join(from, `${sound.from}_${n}.wav`));
       parts.push([at, take]);
       sound.takes.push([ms(at), ms(take.length)]);
       at += take.length + samples(GAP);

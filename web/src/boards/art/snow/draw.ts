@@ -55,6 +55,8 @@ function pictures() {
 }
 let drawn: ReturnType<typeof pictures> | null = null;
 const PICTURES = () => (drawn ??= pictures());
+/** Draws the flakes' pictures now, so the first shake does not wait for them. */
+export const readyPictures = (): void => { PICTURES(); };
 
 function outline(y: Float32Array): Path2D {
   const path = new Path2D();

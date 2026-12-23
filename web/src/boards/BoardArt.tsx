@@ -1,7 +1,7 @@
 // A board's pictures: its still art and its widgets, edge to edge under
 // everything else on the felt. It takes no taps itself; whoever draws it
 // (the table, the Collection's stage) hears them and tells the runners.
-import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { memo, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import type { Fit } from "./slots";
@@ -136,12 +136,15 @@ export interface BoardHandle {
 /** How each slot is drawn where its own place is taken; null, not at all. */
 export type Fits = Partial<Record<SlotId, Fit | null>>;
 
+interface BoardArtProps { art: Art; u: number; boxOf: (el: Element | null) => Box; fits?: Fits; sparks?: string; handle: Ref<BoardHandle> }
+
 /** The art of a board at `u` px to a unit, its widgets as `fits` has them, and
  *  those in `sparks` show their spark.
- *  `boxOf` measures an element in the felt's own px, for the acts that cross the felt. */
-export function BoardArt({ art, u, boxOf, fits = NONE, sparks = "", handle }: {
-  art: Art; u: number; boxOf: (el: Element | null) => Box; fits?: Fits; sparks?: string; handle: Ref<BoardHandle>;
-}) {
+ *  `boxOf` measures an element in the felt's own px, for the acts that cross the felt.
+ *  Drawn again only when one of these changes: a table draws itself again for every card. */
+export const BoardArt = memo(DrawnBoard);
+
+function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle }: BoardArtProps) {
   const root = useRef<HTMLDivElement>(null);
   const centre = useRef<HTMLDivElement>(null);
   const [els] = useState(() => new Map<string, HTMLElement>());

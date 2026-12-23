@@ -13,7 +13,7 @@ import { optional } from "../optional";
 import { Segmented } from "../home/HomeShell";
 import LargeTitlePage from "../home/LargeTitlePage";
 import { WIDE, settleCollectionItem, useCollectionItem } from "../home/route";
-import { useTabScroll } from "../home/session";
+import { useTabScroll, viewerScope } from "../home/session";
 import { useT } from "../i18n";
 import { isNative } from "../native";
 import { prefersReducedMotion } from "../motion";
@@ -108,6 +108,9 @@ export default function CollectionPage() {
   // every tap on a tile, the selected one's too: each plays its character's way in on the stage
   const [taps, setTaps] = useState(0);
   const who = lookAccount(user);
+  // Restore's answer goes with the session it was for
+  const session = viewerScope(account);
+  useEffect(() => { setRestored(""); }, [session]);
   // the looks new on this visit for this viewer, marked until tapped; another
   // viewer signed in on the open page starts a visit of its own
   const [visit, setVisit] = useState<{ who: string | null; ids: string[] }>(

@@ -838,7 +838,9 @@ keeps the table on screen.
       on it does, in the view you are in, on a board not owned or coming too. The small props have none.
     - Where a companion has its colours, a table has your own picture in the ring it comes with (Jerry 2026-12-23: "Profile
       preview should just follow what we do for companion"), a colour's size, in both views, with no words and nothing to
-      tap. Classic Felt has no ring, so the picture is plain, as it is where a ring does not load.
+      tap. Where a ring does not load the picture is plain. Classic Felt has no ring, so it has no picture (Jerry 2026-12-23:
+      "should we hide the profile picture preview in collection? because theres no ring"): its name stands midway in the
+      space, and the chips, the button and the tiles stay where they are.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Coming soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its
@@ -867,7 +869,11 @@ keeps the table on screen.
     off and on, and by the upper right corner a deck that a tap shuffles and fans. Lit, the lamp lights the middle of
     the table and the 升级 mark there glows warm; off, the middle is in shade and the mark is as faint as it was (Jerry
     2026-12-23: "can we make light brighter or cause the middle shengji text to glow"; "Yes I love look 2"). Only the
-    tap moves it. Cards, pills and layout are as they are without them. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    tap moves it. Cards, pills and layout are as they are without them. The mark stays on the table, under the cards,
+    through every trick and with a declaration up (Jerry 2026-12-23: "i dont see teh shengji text when cards are
+    played"), on a Classic table without the lamp too: it lies in the gap between the top play and yours, as tall as
+    fits there, and keeps its place and size from the empty table through all four plays. A phone draws none while it
+    deals, where the deck stands there, or while trump is declared, where a declaration and its tag take the middle. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
   - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi

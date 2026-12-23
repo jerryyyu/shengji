@@ -175,7 +175,8 @@ const settle = (page) => page.evaluate(() => {
 async function answered(page, [x, y]) {
   const tap = () => (page.qa.d.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   const look = () => page.evaluate(() => ({ board: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length,
-    you: document.querySelector(".tc-walk.tc-mine").style.transform + document.getAnimations().filter((a) => a.effect.target.closest(".tc-walk.tc-mine")).length }));
+    // an open Last trick may leave it nowhere clear to stand: it is not drawn until that closes
+    you: (document.querySelector(".tc-walk.tc-mine")?.style.transform ?? "not drawn") + document.getAnimations().filter((a) => a.effect.target.closest(".tc-walk.tc-mine")).length }));
   const before = await look();
   await tap();
   await sleep(110);

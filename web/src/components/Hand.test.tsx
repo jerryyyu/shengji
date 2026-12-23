@@ -118,6 +118,22 @@ describe("drag-select", () => {
     expect(chosen()).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
+  it.each([false, true])("a slide includes the distance to lift only on release (turned %s)", (vertical) => {
+    turned = vertical;
+    mount();
+    if (turned) host.className = "app rotated";
+    act(() => root.render(<Harness codes={EIGHT} />));
+    const at = (x: number): [number, number] => turned ? [10, x] : [x, 10];
+    finger("pointerdown", cards()[1], at(15));
+    finger("pointermove", cards()[1], at(35));
+    finger("pointerup", cards()[1], at(65));
+    expect(chosen()).toEqual([1, 2, 3, 4, 5, 6]);
+    finger("pointerdown", cards()[6], at(65));
+    finger("pointermove", cards()[6], at(45));
+    finger("pointercancel", cards()[6], at(15));
+    expect(chosen()).toEqual([1, 2, 3]);
+  });
+
   it("sliding back over cards already passed changes none of them again", () => {
     mount();
     act(() => root.render(<Harness codes={EIGHT} />));

@@ -610,3 +610,32 @@ def test_a_merged_device_account_brings_its_looks_last_uses(accounts_on):
     assert store.recent_looks(target) == ["bun/taro", "chick/ink", "sparrow/java"]
     assert store.recent_looks(device) == []
     assert store.user(target)["look_companion"] == "chick"        # the target keeps the look it wears
+
+
+def test_a_new_account_keeps_the_companion_the_app_showed(request, monkeypatch):
+    """The guest's portrait, drawn from the device's key, is the account's too:
+    in the answer, on the table's socket and in the Collection's last used."""
+    a, app = request.getfixturevalue("accounts_on"), request.getfixturevalue("client")
+    monkeypatch.setenv(a.DEVICE_FLAG, "1")
+    # one the account's own id would not have drawn, so the test can fail
+    device = next(d for d in (f"{n:022d}" for n in range(50)) if a.guest_look(d) != a.first_look(1))
+    look = a.guest_look(device)
+    resp = app.post("/api/auth/device", headers={"x-shengji-client": "ios-app"}, json={"name": "Bold Spades", "look": look})
+    user = resp.json()["user"]
+    assert user["look"] == look and user["recent_looks"] == [look]
+    cookie = {"cookie": f"sj_session={resp.cookies['sj_session']}"}
+    assert app.get("/api/me", headers=cookie).json()["look"] == look
+    with app.websocket_connect(f"/ws?device={device}", headers=cookie) as ws:
+        ws.send_json({"type": "create_room", "name": "Bold Spades"})
+        while (msg := ws.receive_json())["type"] != "room":
+            pass
+        assert [p["look"] for p in msg["players"] if p["name"] == "Bold Spades"] == [look]
+
+
+def test_only_a_look_free_from_the_start_is_kept():
+    from shengji.api.looks import kept_look
+
+    assert [kept_look(x) for x in ("bun/plain", "chick/ink")] == ["bun/plain", "chick/ink"]
+    sold, won = "lamb/newyear", "tractor/ink"
+    for refused in (sold, won, "bun/red", "goose/white", "bun", "", 7, None, ["bun/plain"], "bun/plain/x"):
+        assert kept_look(refused) is None, refused

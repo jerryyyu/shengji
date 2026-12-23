@@ -57,7 +57,8 @@ from .ingress import client_ip as client_ip
 from .looks import (
     COMPANION_PRODUCTS as COMPANION_PRODUCTS, DEFAULT_COLOUR as DEFAULT_COLOUR,
     DEFAULT_COMPANION as DEFAULT_COMPANION, DEFAULT_LOOK as DEFAULT_LOOK, LOOK_UNLOCKS as LOOK_UNLOCKS, LOOKS as LOOKS,
-    STORE_BUNDLE_ID as STORE_BUNDLE_ID, first_look as first_look, free_look as free_look, guest_look as guest_look)
+    STORE_BUNDLE_ID as STORE_BUNDLE_ID, first_look as first_look, free_look as free_look, guest_look as guest_look,
+    kept_look as kept_look)
 
 log = logging.getLogger(__name__)
 
@@ -319,16 +320,14 @@ def _free_device_name(taken: Collection[str], rng: random.Random, lang: str | No
 
 
 def _kept_device_name(wanted: Any, taken: Collection[str]) -> str | None:
-    """The stored form of ``wanted`` (the guest name the app played under)
-    when it passes ``validate_display_name`` and no account in ``taken``
-    (casefolded) shows it; None otherwise, and the caller draws a name."""
-    if wanted is None:
-        return None
+    """The stored form of ``wanted`` (the name the app showed) when it passes
+    ``validate_display_name``, numbered when an account in ``taken`` (casefolded)
+    shows it; None for a name the checks refuse, and the caller draws one."""
     try:
         name = validate_display_name(wanted)
     except DisplayNameError:
         return None
-    return None if name.casefold() in taken else name
+    return _numbered_name(name, taken) if name.casefold() in taken else name
 
 
 def _numbered_name(base: str, taken: Collection[str], rng: random.Random | None = None) -> str:
@@ -1623,9 +1622,9 @@ class Store:
                            rng: random.Random | None = None, wanted: Any = None,
                            lang: str | None = None) -> dict:
         """Create a device account (no provider) holding ``token``'s
-        credential; returns the row. It is named ``wanted`` (the guest name
-        the app played under) when that passes ``validate_display_name`` and
-        no account shows it, case-insensitively, checked in the insert's
+        credential; returns the row. It is named ``wanted`` (the name the app
+        showed) when that passes ``validate_display_name``, numbered when an
+        account shows it, case-insensitively, checked in the insert's
         transaction; otherwise an unused generated name, in ``lang``'s
         words for a Chinese interface (``device_names.pool``). Only the token's
         SHA-256 is stored. Raises ``DisplayNameError("taken")`` when no name
@@ -3172,23 +3171,20 @@ async def _device_body(request: Request) -> bytes | None:
     return b"".join(chunks)
 
 
-async def _device_wants(request: Request) -> tuple[Any, str | None]:
-    """The ``name`` and ``lang`` of a device-creation body, each None when
+async def _device_wants(request: Request) -> tuple[Any, str | None, str | None]:
+    """The ``name``, ``lang`` and ``look`` (``kept_look``) of a device-creation body, each None when
     absent: no body, one over ``DEVICE_BODY_MAX`` bytes, one that is not
     UTF-8 JSON, nested too deep to parse, or not a JSON object all read as
-    neither, never as an error. ``lang`` is kept only as "zh-Hans" or
+    none, never as an error. ``lang`` is kept only as "zh-Hans" or
     "zh-Hant", the interfaces with their own generated names."""
-    raw = await _device_body(request)
-    if not raw:
-        return None, None
     try:
-        body = json.loads(raw)
+        body = json.loads(await _device_body(request) or b"")
     except (UnicodeDecodeError, ValueError, RecursionError):
-        return None, None
+        body = None
     if not isinstance(body, dict):
-        return None, None
+        return None, None, None
     lang = body.get("lang")
-    return body.get("name"), lang if lang in ("zh-Hans", "zh-Hant") else None
+    return body.get("name"), lang if lang in ("zh-Hans", "zh-Hant") else None, kept_look(body.get("look"))
 
 
 @router.post("/auth/device")
@@ -3202,11 +3198,11 @@ async def auth_device(request: Request, response: Response) -> dict:
     With ``Authorization: Device <token>``: start a session for the account
     holding that credential and return ``{"user"}``.
 
-    A new account is named the body's ``name`` (JSON ``{"name": ...}``, the
-    guest name the app played under) when it passes the display-name checks
-    and no account shows it; otherwise, or with no usable body, a
+    A new account keeps what the app showed before it (JSON ``{"name": ..., "look": ...}``):
+    the name when it passes the display-name checks, numbered when an account shows it, and a
+    look free from the start. A refused name, or no usable body, gets a
     server-assigned unique name, Chinese when the body's ``lang`` is
-    "zh-Hans" or "zh-Hant" (the app's interface language). A refused name is never an error, and the
+    "zh-Hans" or "zh-Hant" (the app's interface language). A refusal is never an error, and the
     answer says only the name given. A sign-in ignores the body.
 
     404 unless ``SHENGJI_DEVICE_ACCOUNTS=1``. 403 unless the request
@@ -3234,13 +3230,15 @@ async def auth_device(request: Request, response: Response) -> dict:
         return {"user": await account_payload(STORE, user, request)}
     if not DEVICE_HOURLY.allow(ip) or not DEVICE_DAILY.allow(ip):
         raise HTTPException(status_code=429, detail="Too many new accounts; play as a guest for now.")
-    wanted, lang = await _device_wants(request)
+    wanted, lang, look = await _device_wants(request)
     token = secrets.token_urlsafe(32)
     try:
         user, session = await STORE.run(STORE.create_device_account, token, None, None, wanted, lang)
     except DisplayNameError as exc:
         log.warning("device account not created: no free name")
         raise HTTPException(status_code=503, detail="No account available; play as a guest.") from exc
+    if look is not None:
+        user = await STORE.run(STORE.set_look, int(user["id"]), *look.split("/")) or user
     _set_session_cookie(response, request, session)
     return {"token": token, "user": await account_payload(STORE, user, request)}
 

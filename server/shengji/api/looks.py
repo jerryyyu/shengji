@@ -5,8 +5,9 @@ from __future__ import annotations
 
 # Companions a player may equip, each with its colours in the order the
 # Collection lists them. A look travels as ``"<companion>/<colour>"``; an
-# account that chose nothing is given a free one (``first_look``), and a
-# guest shows one drawn from its device key (``guest_look``). The
+# account that chose nothing is given a free one (``first_look``), a
+# guest shows one drawn from its device key (``guest_look``), and the app's own
+# new account keeps that guest's (``kept_look``). The
 # client's ``web/src/companion/palette.ts`` (the Tractor) and
 # ``storePalette.ts`` (every other companion) draw each colour.
 LOOKS: dict[str, tuple[str, ...]] = {
@@ -78,6 +79,15 @@ def free_look(seed: str) -> str:
 def first_look(user_id: int) -> str:
     """The look an account that chose none is given (``Store.ensure_look``)."""
     return free_look(f"account:{user_id}")
+
+
+def kept_look(wanted: object) -> str | None:
+    """``wanted`` (the look the app showed before its account existed) when it
+    is one every account has from the start: known, not sold and not won."""
+    if not isinstance(wanted, str) or wanted in LOOK_UNLOCKS:
+        return None
+    companion, _, colour = wanted.partition("/")
+    return wanted if companion not in COMPANION_PRODUCTS and colour in LOOKS.get(companion, ()) else None
 
 
 def guest_look(device: str) -> str:

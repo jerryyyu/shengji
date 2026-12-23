@@ -6,7 +6,10 @@
  *  back to after a tap; WebKit would draw one there. */
 export type Modality = "pointer" | "keyboard";
 
-let last: Modality = "keyboard";
+/** Before any input: a touch screen's reader is about to touch it. */
+const touchFirst = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: coarse)")?.matches === true;
+
+let last: Modality = touchFirst() ? "pointer" : "keyboard";
 let listening = false;
 
 const onPointer = () => {

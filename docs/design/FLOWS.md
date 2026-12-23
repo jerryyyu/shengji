@@ -67,6 +67,14 @@ this spec wins.
   grey, and gold is Play, the title and the active tab only.
 - **The foot row** (same mock; `components/PlayFoot.tsx`): on the website "Sign in · How to play · Guides" for a guest
   and "How to play · Guides" signed in, over the App Store badge; in the app "How to play · Play offline".
+- **Update the app** (Jerry 2026-12-23: "we can make a please update button in app"; `components/AppUpdate.tsx`, picture
+  approved the same day). When the server names a newer app version (`APP_UPDATE`, unset until he turns it on), an older
+  app's Play tab shows one row where the website has its badge: "New app version 1.0.8" (App 有新版本 1.0.8), Update, which
+  opens the App Store, and × (Not now), which puts it away for 7 days. No row at a table, in the queue, on a join, offline, on the website, or on an iPhone that cannot install that version.
+  For an app older than `APP_LEAST`, which no longer works, it is the confirm sheet's centred card instead: "Update the
+  app to keep playing" (更新 App 才能继续玩) with Update alone. One rule (`App.tsx` `idle`) says when Play may show the row, the card, the install-source question
+  or the gift: online, at no table and in no queue, with no code or link being joined, no Play or Duo asked for, no seat
+  being asked back and no table being watched (`joinUnderWay.ts`). A game in progress is finished first.
 - The "Play bots" row is replaced by Casual Play. Create room stays the way to get a code for friends.
 
 **Section 3, one Leave sheet everywhere.** It has a one-line consequence per context and the same buttons.
@@ -281,7 +289,7 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      and `TablePanel.tsx` draws it, with the CASUAL tag on a casual table (the one queue-side panel that keeps
      its tag, since the Ranked / Casual switch shows your choice, not that table's mode) and Enter pressing Join.
 3. **One identity sheet.** The name chip is the only identity control. A guest's chip opens one sheet
-   (`IdentitySheet` in `components/GuestChip.tsx`, mounted once by App): "Your name" with the field and its
+   (`IdentitySheet` in `components/GuestChip.tsx`, mounted once by App): "Your name", or "Sign in" when anything but the chip or Me's name row opened it, with the field and its
    dice (a new guest's name and the dice's draw are "Adjective Noun", or in a Chinese interface a mood and a
    game word, "淡定的庄家" / Traditional "機智的大王", at most six characters, `randomName.ts`; a name already
    given is never renamed when the language changes; Jerry 2026-11-26, decision mocks section 9 B), then the sign-in buttons with one line under them, "By signing in you agree to the Terms of use."
@@ -762,9 +770,10 @@ keeps the table on screen.
   it is not this one ("Russet · Purchased Nov 27", 水墨 · 11月27日购买; `/api/me` `purchased_on`, a date only); one given
   to the account (`STORE_COMP_ACCOUNTS`, `/api/me` `gifts`) and not bought, "Lacquer red · Gift" (赠送, 贈送). A look
   free from the start names what is shown ("Bun · Taro"), with no "Free": every free look in Yours is free, so the
-  word adds nothing. A look worn from before its count was reached names it too. A locked look's line is its colour
-  and what unlocks it ("Jade · Win 50 ranked rounds to unlock · 30 of 50"). The line never wraps: at 320 px the
-  colour's name gives way to an ellipsis first, then the end of a long unlock line. Then **Yours** (the page has no switch; Show companions at the table is in Me's settings), the free companions and the ones bought, as tiles idling on felt
+  word adds nothing. A look worn from before its count was reached names it too. A locked look's line is only
+  what unlocks it ("Win 50 ranked rounds to unlock · 30 of 50"), which with a colour's name before it was cut at both
+  ends on a phone (Jerry 2026-12-23). The line never wraps: at 320 px a
+  colour's name gives way to an ellipsis first. Then **Yours** (the page has no switch; Show companions at the table is in Me's settings), the free companions and the ones bought, as tiles idling on felt
   with their names and a tick on the one in use, ordered by last use (Jerry 2026-11-27: "for yours, can we order by
   last used?"): the one in use first, then the others by when one of their looks was last put in use (the server
   keeps it per look, `/api/me` `recent_looks`), then those never used in Collection order; then, where the store can sell, **More companions**, the store's
@@ -799,9 +808,9 @@ keeps the table on screen.
   mode of the stage, not a surface.
 - **One rule for taps:** a tap on a companion or a colour only shows it (the gold ring is "looking at"); the one
   button puts it in use: Use, In use (inert), for a locked Tractor colour Use (inert, one size) with what unlocks
-  it on the stage's status line ("Win 25 ranked rounds to unlock · 3 of 25", "Win a ranked round to unlock"), for
-  a guest Sign in to use, which opens the
-  identity sheet, and for a store character not owned Buy with StoreKit's price. An unpriced character stays in Coming soon until pricing arrives. A tick marks the companion and the colour in use. A guest sees no counts.
+  it on the stage's status line ("Win 25 ranked rounds to unlock · 3 of 25", "Win a ranked round to unlock"; a guest too, since signing in unlocks no colour), for
+  a guest Sign in to use on any other, which opens the
+  identity sheet, and for a store character not owned Buy with StoreKit's price. An unpriced character stays in Coming soon until pricing arrives. A tick marks the companion and the colour in use. A guest's own counts are none.
 - **The store** (store plumbing, behind `features.store`: the Collection allowlist plus `STORE_ENABLED=1`, or
   for testing purchases before launch, the accounts listed in the `STORE_ACCOUNTS` secret):
   Restore purchases shows only in an app build with the StoreKit plugin, to an account the
@@ -869,6 +878,9 @@ keeps the table on screen.
     - More tables lists what is on sale, then what is coming, dimmed with Coming soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
       widget. A guest has Classic Felt.
+    - Teahouse, Moon Rooftop and Ink-wash Mountains are being made (Jerry 2026-12-23: "we can also use subagents to start
+      coding the new designs as well"). No list, link, price or App Store request names one, to anybody, until the switch
+      gives it to one account to look at: there it stands in Yours, with Use. Its ring is not sent to a table before it is on sale.
   - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
     snowman, the oranges, envelope, blossoms and coins, the dishes, and the lily pads each hop once when tapped, 5 to 8 px
     for 0.35 s over a shadow that stays, and do nothing else. No mark says so. A widget near one is played first.
@@ -1155,8 +1167,10 @@ from the App Store); the app keeps App Store search.
 
 One surface is added, `gift/GiftSheet.tsx`, as the approved mock draws it: a wrapped box in the snow with a letter over it
 ("Dear Mei, Thank you for playing Sheng Ji, and happy holidays! ... The Sheng Ji team", by the name the player is shown
-under), then Open. The letter lifts away, the box opens and Winter Pines rises out of it: "A new table: Winter Pines" (新桌布：雪夜松林).
-A tap while it opens stands it open; Reduce Motion fades. On a phone held sideways the letter is beside the box. No existing one could
+under), then Open. The letter lifts away, the ribbon is pulled off by its tail, the lid flies up and away with its snow, and
+Winter Pines rises out of the box: "A new table: Winter Pines" (新桌布：雪夜松林). The ribbon, the lid and the inside of the box
+are solids (Jerry 2026-12-23: "yes the new gift looks awesome").
+A tap while it opens stands it open, and so does leaving the app or turning the phone; Reduce Motion fades. On a phone held sideways the letter is beside the box. No existing one could
 carry it: the confirm sheet asks a question, and the Collection is where the gift leads.
 
 - **When:** an account the server says one waits for (`gift_waiting`), after a round it played to its end at an online
@@ -1170,7 +1184,11 @@ carry it: the confirm sheet asks a question, and the Collection is where the gif
 - **Its last button**, See it in Collection (去看看这张桌布 / 去看看這張桌布), opens Tables with Winter Pines selected, not in use (`#/collection/parlour`).
 - **Looking at it early:** for an account `BOARDS_ACCESS` lists by id (`gift_preview`), three quick taps on Winter Pines'
   tile, once it is selected, play it. It gives nothing, tells the server nothing, and nobody else has it.
-- Its file and pictures load only when it is about to show; if one does not arrive it waits for the next moment.
+- **Heard** (Jerry 2026-12-23: "Yea keep sounds for gift"): the ribbon as its tail is taken up, then air and snow as the lid
+  goes; Reduce Motion has the air alone. It goes by the tables' own switches (`BOARD_SOUNDS`, Sound) and gives way to a voice
+  call. Stood open early or closed, it stops.
+- Its file and pictures load only when it is about to show; if one does not arrive it waits for the next moment. Its sound
+  loads while the letter is read, and one that is not there in time is left out. Nothing moves or draws once it is open.
 
 ## Main action on the right (Jerry 2026-12-08: "Can next round be on the right side", "And leave on left", "Yes flip to main button on right")
 - A row of actions puts its one main action on the right and leave, cancel and other exits on the left (`VISUAL.md`, Buttons); keyboard order follows left to right.

@@ -335,6 +335,7 @@ describe("a guest's Sign in to buy", () => {
       act(() => guestName.open("shop"));
       await settle();
       const s = sheet()!;
+      expect(s.textContent).toMatch(/^Sign in/);
       expect(s.querySelector("[data-testid='google-signin']")).not.toBeNull();
       expect(focused).not.toHaveBeenCalled();
       expect(document.activeElement?.tagName).not.toBe("INPUT");
@@ -467,5 +468,23 @@ describe("the linking conflict", () => {
     expect(document.querySelector(".switch-account-confirm")?.textContent)
       .toContain("This account is suspended.");
     expect(signedIn).not.toHaveBeenCalled();
+  });
+});
+
+describe("the sheet's title", () => {
+  const OUT_STATE: AuthState = { status: "out", clientId: "cid", user: null };
+  const IN_STATE: AuthState = { status: "in", clientId: "cid", user: DEVICE };
+  it.each([["the guest's", OUT_STATE], ["the app's own account's", IN_STATE]] as const)("%s says Sign in from every way to sign in, and Your name from the name", async (_, state) => {
+    iosShell(true);
+    authState.current = state;
+    await render(null);
+    const title = (from?: Parameters<typeof guestName.open>[0]) => {
+      act(() => guestName.open(from));
+      const said = document.querySelector(".identity-sheet h2, .identity-sheet [class*=title]")?.textContent;
+      act(() => guestName.close());
+      return said;
+    };
+    for (const from of ["shop", "me_signin", "collection", "leaderboard_row", "round_end", "play_line", "lapsed", "report", "moved"] as const) expect(title(from), from).toBe("Sign in");
+    for (const from of ["chip", "me_row", undefined] as const) expect(title(from), String(from)).toBe("Your name");
   });
 });

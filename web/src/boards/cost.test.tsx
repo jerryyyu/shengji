@@ -11,11 +11,12 @@ import type { GameState } from "../protocol";
 import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 import TableBoard from "./TableBoard";
-import { BOARDS, playable } from "./registry";
+import { BOARDS } from "./registry";
 import type { TableBoard as Board } from "./registry";
 import type { BoardArt as Art, Box, Cue } from "./types";
 
-const PLAYED = BOARDS.filter(playable);
+/** Every board with art here, one still being made too. */
+const PLAYED = BOARDS.filter((b) => b.drawn.kind !== "undrawn");
 const LONG = 20_000;
 /** The moves asked for: when each is over, by itself or cancelled. */
 const moves = new Map<object, number>();

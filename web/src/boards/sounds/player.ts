@@ -1,14 +1,13 @@
-// Plays the sound of a board's toy beside the voice calls, in their context.
+// Plays the sound of a board's toy, or of the gift's opening, beside the voice calls, in their context.
 // A call always wins: this ducks while one is made (`Beside`), and audio.ts,
 // which starts every sound, cuts this one wherever it would leave no voice free.
 // One sound is heard at a time, and one that is late is dropped.
 import type { Beside } from "../../audio";
 import { prefersReducedMotion } from "../../motion";
-import type { BoardId } from "../registry";
 import { soundHost } from "./host";
 import type { SoundHost } from "./host";
 import { MANIFEST, fileOf, soundFor } from "./manifest";
-import type { Sound, SoundFile } from "./manifest";
+import type { Sound, SoundFile, SoundSet } from "./manifest";
 
 /** A sound that could only start this long after its moment is dropped. */
 const LATE_MS = 50;
@@ -31,9 +30,9 @@ const LOOK_S = 0.5;
 interface Pack { file: SoundFile; buffer: AudioBuffer; shift: number }
 
 /** Decoded, or on their way; one that failed is not kept. */
-const packs = new Map<BoardId, Promise<Pack | null>>();
-const ready = new Map<BoardId, Pack>();
-const failed = new Map<BoardId, number>();
+const packs = new Map<SoundSet, Promise<Pack | null>>();
+const ready = new Map<SoundSet, Pack>();
+const failed = new Map<SoundSet, number>();
 /** The next take of each sound. */
 const turns = new Map<string, number>();
 /** What is heard or about to be. */
@@ -69,7 +68,7 @@ function shiftOf(buffer: AudioBuffer, first: number): number {
 
 /** Fetches and decodes `board`'s file once; null, and nothing fetched, with
  *  Sound off or for a board with none. Never rejects. */
-export function loadSounds(board: BoardId): Promise<Pack | null> {
+export function loadSounds(board: SoundSet): Promise<Pack | null> {
   const file = MANIFEST[board];
   const known = packs.get(board);
   if (known) return known;
@@ -140,12 +139,12 @@ function start({ buffer, shift }: Pack, [name, { at, gain, takes }]: readonly [s
     () => { playing.delete(node); own.disconnect(); });
 }
 
-/** Plays what `board` sounds for `when` (`Sound.when`), asked now: at its
- *  moment, or not at all. */
-export function playSound(board: BoardId, when: string): void {
+/** Plays what `board` sounds for `when` (`Sound.when`), whose act starts now or
+ *  in `ahead` ms: at its moment, or not at all. */
+export function playSound(board: SoundSet, when: string, ahead = 0): void {
   const sound = soundFor(MANIFEST[board], when);
   if (!sound) return;
-  const since = performance.now();
+  const since = performance.now() + ahead;
   const pack = ready.get(board);
   try {
     if (pack) { start(pack, sound, since); return; }

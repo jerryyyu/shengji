@@ -274,6 +274,7 @@ jobs:
           tests/test_health_activity.py
           tests/test_accounts.py
           tests/test_look.py
+          tests/test_app_update.py
           tests/test_boards.py
           tests/test_guest_store.py
           tests/test_gifts.py
@@ -1204,4 +1205,6 @@ jobs:
         run: python3 ../server/scripts/check_lint_ratchet.py --tool oxlint
       - run: npm test
       - run: npm run build
+      - name: Check the build against the oldest iOS the app installs on
+        run: node scripts/check_ios_support.mjs
       - run: node scripts/audit.mjs

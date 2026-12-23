@@ -116,11 +116,13 @@ export function provenanceLine(t: ReturnType<typeof useT>, entry: Pick<LookEntry
 }
 
 /** The stage's one status line, in two parts: the colour's name and how it was got ("Russet",
- *  "Purchased Nov 27"), or what unlocks a locked one; a look with nothing to add names the look alone. */
+ *  "Purchased Nov 27"); a look with nothing to add names the look alone, and a locked one says only what
+ *  unlocks it, a line as long as a phone is wide. */
 export function statusParts(t: ReturnType<typeof useT>, entry: LookEntry, inUse: string, user: AuthUser | null,
   today = new Date()): { name: string; how: string } {
   const { kind, colour } = parseLook(entry.id);
-  const how = ownershipOf(entry, inUse, user) === "locked" ? unlockLine(t, entry, user) : provenanceLine(t, entry, user, today);
+  if (ownershipOf(entry, inUse, user) === "locked") return { name: unlockLine(t, entry, user), how: "" };
+  const how = provenanceLine(t, entry, user, today);
   return how ? { name: colourName(kind, colour), how } : { name: lookName(t, entry.id), how: "" };
 }
 
@@ -138,8 +140,9 @@ export function StatusLine({ text = "", name, how }: { text?: string | undefined
 /** What the one button may do for `entry` when `inUse` is worn. */
 export function ownershipOf(entry: LookEntry, inUse: string, user: AuthUser | null): Ownership {
   if (entry.product && !entry.unlocked) return "store";
-  if (!user) return entry.id === inUse ? "equipped" : "guest";
+  // signing in does not unlock a colour, so a guest too is told what does
   if (!entry.unlocked) return "locked";
+  if (!user) return entry.id === inUse ? "equipped" : "guest";
   return entry.id === inUse ? "equipped" : "owned";
 }
 
@@ -196,7 +199,7 @@ export function Swatches({ entries, shown, inUse, user, size, className = "", fr
 
 /** The one button, one size whatever it says: Use, In use (inert), Use
  *  inert for a locked look (what unlocks it is the status line's), or for a
- *  guest Sign in to use on any but the one in use. */
+ *  guest Sign in to use on any other but the one in use. */
 export function UseButton({ ownership, onUse, price }: {
   ownership: Ownership; onUse: () => void; price?: ReactNode;
 }) {

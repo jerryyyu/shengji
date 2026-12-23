@@ -1,4 +1,5 @@
 import type { AuthUser } from "./auth";
+import { parseUpdate, type AppUpdate } from "./appUpdate";
 import { COMPANION_MODES } from "./companion/look";
 import type { CompanionMode } from "./companion/look";
 
@@ -45,6 +46,7 @@ export function toUser(body: Partial<AuthUser> & { name: string; email: string }
     ...(typeof body.store_token === "string" && body.store_token ? { store_token: body.store_token } : {}),
     ...(typeof body.board === "string" ? { board: body.board } : {}),
     ...(Array.isArray(body.boards_soon) ? { boards_soon: body.boards_soon.filter((b) => typeof b === "string") } : {}),
+    ...(Array.isArray(body.boards_preview) ? { boards_preview: body.boards_preview.filter((b) => typeof b === "string") } : {}),
     ...featuresOf(body.features),
   };
 }
@@ -52,10 +54,11 @@ export function toUser(body: Partial<AuthUser> & { name: string; email: string }
 /** What `/api/auth/config` may say is on for everyone, guests included: the
  *  Collection; the store; the table boards, and those not on sale yet; Classic
  *  Felt's lamp and deck; and the sound a toy on a board makes when it is
- *  tapped. What it does not say is undefined, so a later answer takes back an
+ *  tapped; and the app version to update to. What it does not say is undefined, so a later answer takes back an
  *  earlier one. */
 const EVERYONE = ["collection", "store", "boards", "classic", "sounds"] as const;
-export type ForEveryone = Partial<Record<(typeof EVERYONE)[number], true | undefined>> & { boards_soon?: string[] | undefined };
+export type ForEveryone = Partial<Record<(typeof EVERYONE)[number], true | undefined>> & { boards_soon?: string[] | undefined; app_update?: AppUpdate | undefined };
 export const forEveryone = (raw: Partial<Record<string, unknown>>): ForEveryone =>
   ({ ...Object.fromEntries(EVERYONE.map((f) => [f, raw[f] === true || undefined])),
-     boards_soon: Array.isArray(raw.boards_soon) ? raw.boards_soon.filter((b) => typeof b === "string") : undefined });
+     boards_soon: Array.isArray(raw.boards_soon) ? raw.boards_soon.filter((b) => typeof b === "string") : undefined,
+     app_update: parseUpdate(raw.app_update) });

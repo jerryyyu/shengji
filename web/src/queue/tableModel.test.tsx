@@ -5,7 +5,7 @@
 // and how the markup changed.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, describe, expect, it, vi } from "vitest";
 import { WIDE } from "../home/HomeShell";
 import { SHORT_VIEWPORT } from "../phoneLayout";
 import { GUARD_MS } from "./useKindGuard";
@@ -377,6 +377,12 @@ const QUEUES: Fixture[] = [
     [["taken", "Mei"], ["taken", "Li", true], ["open", null], ["open", null]], { mode: "ranked" })] },
   { name: "join code: a link mid-peek", link: "/?code=4N5Z", frames: () => [] },
 ];
+
+// jsdom's dialog has no showModal; the panel's page is a browser that has it
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value(this: HTMLElement) { this.setAttribute("open", ""); } });
+  return () => { delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).showModal; };
+});
 
 describe("the table panel, fixture by fixture", () => {
   for (const f of QUEUES) {

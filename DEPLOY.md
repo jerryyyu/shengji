@@ -607,6 +607,19 @@ fly secrets set STORE_COMP_ACCOUNTS=<id>,<id> -a shengji   # gift every sold com
 fly secrets unset STORE_COMP_ACCOUNTS -a shengji           # take every gift away
 ```
 
+### The app's update prompt
+
+`APP_UPDATE=<version>:<oldest iOS>`, as in `1.0.8:15.0`, shows older iOS apps a row on Play with a link to the App Store
+(`server/shengji/api/app_update.py`). Unset, nobody. Set it only when this prints the setting and exits 0, the day after
+the release:
+
+```bash
+python3 server/scripts/check_app_update.py 1.0.8
+```
+
+`APP_LEAST=<version>` beside it stops every older app with a card that has no way past. Use it only for a version that no
+longer works. Setting either restarts the machine, so it is a deploy decision (Jerry's).
+
 ### Table boards: one switch
 
 `BOARDS_ACCESS` decides who is shown the illustrated table boards (`server/shengji/api/boards.py`). Unset, nobody: no
@@ -614,10 +627,11 @@ payload, page or App Store request names a board. `<id>,<id>` turns them on for 
 the Collection is on for. `app:1.0.7` turns them on in the iOS app from that version up and nowhere else: its guests,
 and each account that opens it, on any device until the next restart. It lets App Review see what a version brings
 while the version on sale and the website stay as they are; entries combine, as in `<id>,classic,app:1.0.7`. An
-account also needs the store on to buy one. Turning it off puts every table back on Classic Felt; the board each account
+account also needs the store on to buy one. A table still being made (`"soon"` in `boards.BOARDS`) is told to nobody, `all`
+included; `inkwash:<id>` beside the rest gives it to that one account, to look at and use, never to buy. Turning it off puts every table back on Classic Felt; the board each account
 chose, and what it bought, stay stored. An open page follows at its next account read (opening the Collection, or a reload). Setting it restarts the machine, so it is a deploy decision (Jerry's).
 
-`BOARD_SOUNDS` decides whose taps on a board are heard, apart from who is shown one: unset, nobody's; `<id>,<id>`, those
+`BOARD_SOUNDS` decides whose taps on a board, and whose opening of Winter Pines' gift, are heard, apart from who is shown one: unset, nobody's; `<id>,<id>`, those
 accounts'; `all`, everyone's, guests too. It shows nobody a board. Off, no sound file is fetched; an app that was never online since it had these sounds (build 16) is heard all the same, until it is told otherwise. New audio:
 `node web/scripts/board_sounds.mjs <folder of WAVs>` (macOS), then `npx vitest run src/boards/sounds` in `web/`.
 While it is set, `STORE_COMP_ACCOUNTS` gifts the sold boards too.

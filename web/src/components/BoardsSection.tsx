@@ -6,7 +6,7 @@ import { BoardStage, BoardStrip } from "../boards/BoardStage";
 import type { StageHandle } from "../boards/BoardStage";
 import { nameOf } from "../boards/names";
 import { ringOf } from "../boards/own";
-import { BOARDS, productOf } from "../boards/registry";
+import { BOARDS, playable, previewed, productOf } from "../boards/registry";
 import type { TableBoard } from "../boards/registry";
 import { useBoard } from "../boards/use";
 import { previewGift } from "../gift/moment";
@@ -40,22 +40,23 @@ function BoardTile({ board, price, soon, worn, selected, arrive, onOpen, onArriv
   );
 }
 
-/** The boards listed: one whose art is not drawn yet has nothing to show. */
-const LISTED = BOARDS.filter((b) => b.drawn.kind !== "undrawn");
+/** The boards listed for `user`: one still being made is in nobody's list but an account's given it to look at. */
+const listedFor = (user: AuthUser | null) => BOARDS.filter((b) => playable(b) || previewed(b, user?.boards_preview));
 
 /** Every listed board as this viewer may have it: `yours` (the one in use first),
  *  `forSale`, with StoreKit's price or, on the website, in the app, and `soon`, everything else, one the
  *  server holds back (`held`) included. While the store has not settled, only those held back are known to be coming. */
 function shelves(inUse: TableBoard, user: AuthUser | null, shop: ShopState, held: readonly string[] = []) {
   const products = user?.products ?? [];
-  const owns = (b: TableBoard) => b.sale === "free" || products.some((p) => p === productOf(b));
+  const listed = listedFor(user);
+  const owns = (b: TableBoard) => b.sale === "free" || b.sale === "soon" || products.some((p) => p === productOf(b));
   const priceOf = (b: TableBoard) => (shop.shown && !owns(b) && !held.includes(b.id) ? shop.prices[productOf(b) ?? ""] : undefined);
   const sold = (b: TableBoard) => !!priceOf(b) || (shop.inApp && !owns(b) && !held.includes(b.id));
   return {
     priceOf,
-    yours: LISTED.filter(owns).sort((a, b) => Number(b === inUse) - Number(a === inUse)),
-    forSale: LISTED.filter(sold),
-    soon: LISTED.filter((b) => !owns(b) && !sold(b) && (shop.settled || held.includes(b.id))),
+    yours: listed.filter(owns).sort((a, b) => Number(b === inUse) - Number(a === inUse)),
+    forSale: listed.filter(sold),
+    soon: listed.filter((b) => !owns(b) && !sold(b) && (shop.settled || held.includes(b.id))),
   };
 }
 
@@ -115,11 +116,12 @@ export default function BoardsSection({ user, shop, start, onPick }: {
 }) {
   const t = useT();
   const inUse = useBoard();
-  const [picked, setPicked] = useState<TableBoard | null>(BOARDS.find((b) => b.id === start) ?? null);
+  const [picked, setPicked] = useState<TableBoard | null>(listedFor(user).find((b) => b.id === start) ?? null);
   const [view, setView] = useState<StageView>("inGame");
   const stage = useRef<StageHandle>(null);
   const [arrived, setArrived] = useState<string | null>(null);
-  const board = picked ?? inUse;
+  // one no longer given to look at leaves the stage with its tile
+  const board = listedFor(user).find((b) => b === picked) ?? inUse;
   const ring = ringOf(board.id);
   const account = useAuth();
   const shelf = shelves(inUse, user, shop, (user ?? account).boards_soon);

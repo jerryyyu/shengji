@@ -51,7 +51,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel
 
-from . import boards, chat_filter, device_names, gifts, round_credits, telemetry
+from . import app_update, boards, chat_filter, device_names, gifts, round_credits, telemetry
 from .eastern import et_day as et_day
 from .ingress import client_ip as client_ip
 from .looks import (
@@ -2744,7 +2744,7 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     player has not been shown, and its ``gift_id``, only while one waits (``gifts.waiting``), ``features.collection`` (``collection_for``),
     ``features.store`` (``store_for``) and ``features.sounds`` (``boards.sounds_for``); only for an account shown the boards, ``features.boards``,
     ``board``, the one in use (``boards.shown_board``), and ``boards_soon``, any it cannot buy yet
-    (``boards.held_back``, by the app ``user_agent`` names); and, for an Apple or Google account with the store on, ``store_token``,
+    (``boards.held_back``, by the app ``user_agent`` names), and ``boards_preview``, any being made that it alone may look at (``boards.previews``); and, for an Apple or Google account with the store on, ``store_token``,
     which the app passes to every purchase so Apple signs who paid."""
     user_id = int(row["id"]) if row.get("id") is not None else None
     shop = store_for(user_id)
@@ -2812,9 +2812,9 @@ async def auth_config(request: Request) -> dict:
     as the account it will make, and whether the Collection is on for
     everyone (``collection_enabled``), which is what a guest is shown;
     ``store``, ``boards`` and ``boards_soon`` are what it is offered (``boards.guest_fields``), and
-    ``classic`` once the default one's lamp and deck are; ``sounds`` once their taps are heard by all."""
+    ``classic`` once the default one's lamp and deck are; ``sounds`` once their taps are heard by all; ``app_update``, the app's newer version."""
     return {"google_client_id": client_id(), "device_accounts": device_accounts_enabled(),
-            "collection": collection_enabled(),
+            "collection": collection_enabled(), **app_update.fields(),
             **(boards.guest_fields(request.headers.get("user-agent"), store=bool(client_id()) and os.environ.get(STORE_ENV) == "1",
                                    held=not gifts.on_sale({"created_at": time.time()}, request.headers.get("user-agent"))) if collection_enabled() else {}),
             **({"classic": True} if boards.classic_enabled() else {}), **({"sounds": True} if boards.sounds_for(None) else {})}
@@ -2900,9 +2900,9 @@ async def _check_board(user_id: int, board: str | None) -> None:
         return
     if not boards_for(user_id):
         raise HTTPException(status_code=404, detail="Not found.")
-    if not boards.usable(board):
+    if not boards.usable(board) and board not in boards.previews(user_id):
         raise HTTPException(status_code=400, detail="unknown_board")
-    if not boards.owns(board, await STORE.run(STORE.owned_products, user_id)):
+    if not boards.owns(board, await STORE.run(STORE.owned_products, user_id), boards.previews(user_id)):
         raise HTTPException(status_code=403, detail="locked")
 
 

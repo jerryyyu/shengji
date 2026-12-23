@@ -47,6 +47,7 @@ const sheet = () => document.querySelector("dialog");
 beforeEach(async () => {
   await import("./GiftSheet");
   drawable = true;
+  HTMLCanvasElement.prototype.getContext = () => null;
   HTMLImageElement.prototype.decode = async () => { if (!drawable) throw new Error("no picture"); };
   vi.useFakeTimers();
   localStorage.clear();

@@ -34,7 +34,7 @@ export type TapId =
   | "offer_join" | "offer_wait" | "offer_chip" | "next_round" | "round_end_leave"
   | "menu_leave" | "chip_leave" | "leave_confirm" | "leave_keep" | "howto_open" | "guides_open" | "ladder_open"
   | "signin_open" | "coach_on" | "coach_off" | "invite_share" | "copy_code" | "app_store_badge"
-  | "hint_preselect" | "rejoin_duo"
+  | "hint_preselect" | "rejoin_duo" | "app_update" | "app_update_later"
   | "companions_on" | "companions_off" | "look_use" | "collection_tile" | "board_use" | "board_tile"
   // a legacy wire value the server still accepts, which no control emits
   | "try_on";

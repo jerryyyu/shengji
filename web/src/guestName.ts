@@ -25,8 +25,8 @@ function writeChosenMark(chosen: boolean): void {
 export interface GuestNameView {
   name: string;
   editing: boolean;
-  /** The sheet was opened by a Sign in row: its sign-in buttons come first
-   *  in view, with no keyboard over them. */
+  /** The sheet was opened to sign in: it says so, and its sign-in buttons
+   *  come first in view, with no keyboard over them. */
   toSignIn: boolean;
 }
 
@@ -91,11 +91,11 @@ class GuestNameStore {
   }
 
   /** Open the identity sheet; `from` names the entry point for telemetry.
-   *  Me's Sign in row, the Shop's Sign in to buy and the domain move's one
-   *  ask open it at Sign in. */
+   *  The chip and Me's name row open it at the name; everything else that
+   *  opens it is a way to sign in. */
   open(from?: SigninFrom): void {
     if (from) telemetry.signinOpen(from);
-    this.set({ editing: true, toSignIn: from === "me_signin" || from === "shop" || from === "moved" });
+    this.set({ editing: true, toSignIn: from !== undefined && from !== "chip" && from !== "me_row" });
   }
 
   close(): void {

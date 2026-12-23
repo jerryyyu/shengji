@@ -28,6 +28,11 @@ export const CLASSIC: TableBoard = LIST[0];
 /** Whether `raw` names a board. */
 export const isBoard = (raw: unknown): raw is BoardId => BOARDS.some((b) => b.id === raw);
 
+/** Whether `b` is one still being made that the server gives this account to
+ *  look at (`previews`, its `boards_preview`), and its art is here. */
+export const previewed = (b: TableBoard, previews: readonly string[] = []): boolean =>
+  b.sale === "soon" && b.drawn.kind !== "undrawn" && previews.includes(b.id);
+
 /** Whether this client can put `b` in use: on offer, and with its art here. */
 export const playable = (b: TableBoard): boolean => b.sale !== "soon" && b.drawn.kind !== "undrawn";
 
@@ -41,8 +46,9 @@ export const productOf = (b: TableBoard): string | null =>
   b.sale === "sold" && playable(b) ? `com.jerryyu.shengji.board.${PRODUCT_NAMES[b.id] ?? b.id}` : null;
 
 /** The board an id draws here: Classic for none, for one this client does
- *  not know (a newer server's) and for one it has no art for. */
-export const parseBoard = (raw: unknown): TableBoard =>
-  BOARDS.find((b) => b.id === raw && playable(b)) ?? CLASSIC;
+ *  not know (a newer server's) or has no art for, and for one still being
+ *  made that is not among `previews`. */
+export const parseBoard = (raw: unknown, previews?: readonly string[]): TableBoard =>
+  BOARDS.find((b) => b.id === raw && (playable(b) || previewed(b, previews))) ?? CLASSIC;
 
 export const BOARD_PRODUCTS: readonly string[] = BOARDS.map(productOf).filter((p) => p !== null);

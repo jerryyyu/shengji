@@ -25,7 +25,8 @@ export function boardsShown(state: AuthState): boolean {
 export const classicDressed = (state: AuthState): boolean => state.classic === true || boardsShown(state) || bundledPage();
 
 /** Keeps the board of an account the server has just confirmed. Classic is
- *  kept as nothing, so an account that never chose one stores nothing. */
+ *  kept as nothing, so an account that never chose one stores nothing; nor is
+ *  one still being made kept, which only the server may show. */
 export function rememberOwnBoard(user: AuthUser): void {
   const board = user.features?.boards === true ? parseBoard(user.board) : CLASSIC;
   if (board === CLASSIC) forgetOwnBoard();
@@ -50,7 +51,7 @@ export const deviceRing = (): string | undefined => ringOf(kept.value());
  *  one kept on the device (a bundled offline page); Classic for a guest. */
 export function ownBoard(state: AuthState): TableBoard {
   if (state.status === "in" && state.user) {
-    return state.user.features?.boards === true ? parseBoard(state.user.board) : CLASSIC;
+    return state.user.features?.boards === true ? parseBoard(state.user.board, state.user.boards_preview) : CLASSIC;
   }
   return parseBoard(kept.value());
 }

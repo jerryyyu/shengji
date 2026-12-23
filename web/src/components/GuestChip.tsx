@@ -47,7 +47,7 @@ export default function GuestChip({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** A guest's one identity sheet: the name field with its random-name die,
+/** A guest's one identity sheet, titled Sign in when it was opened to: the name field with its random-name die,
  *  then the sign-in buttons (Google, and Apple where the app offers it) with
  *  the one line that signing in agrees to the Terms of use, then Done, which keeps the name for next time. App mounts it once, and the
  *  chip, Me's Edit name and every Sign in open it with `guestName.open()`;
@@ -144,7 +144,7 @@ function GuestSheet({ account }: { account: AuthState }) {
     guestName.close();
   };
   return (
-    <Sheet title={t("home.nameSheetTitle")} onClose={done} cancel={null} className="identity-sheet">
+    <Sheet title={t(toSignIn ? "home.signIn" : "home.nameSheetTitle")} onClose={done} cancel={null} className="identity-sheet">
       <div className="q-sheet-pad guest-name-sheet">
         <NameField name={name} onChange={(n) => guestName.setName(n)} onDone={done} focus={!toSignIn} />
         <SignInBlock account={account} done={done} toSignIn={toSignIn} />
@@ -186,7 +186,7 @@ function DeviceSheet({ account, user }: { account: AuthState; user: AuthUser }) 
       .finally(() => setSaving(false));
   };
   return (
-    <Sheet title={t("home.nameSheetTitle")} onClose={close} cancel={null} className="identity-sheet">
+    <Sheet title={t(toSignIn ? "home.signIn" : "home.nameSheetTitle")} onClose={close} cancel={null} className="identity-sheet">
       <div className="q-sheet-pad guest-name-sheet">
         <NameField name={name} onChange={(n) => { setName(n); setError(null); }} onDone={done} error={error}
                    focus={!toSignIn} />

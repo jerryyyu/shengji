@@ -85,7 +85,7 @@ function lily(id: FixtureId, at: Fixture["at"], { x, y, r, pad }: { x: number; y
     states: {
       closed: { pose: pose(CLOSED, 0), on: { sparked: { act: "open", to: "open" }, glow: { act: "openLit", to: "lit" } } },
       open: { pose: pose(OPEN, 0), on: { sparked: { act: "close", to: "closed" }, glow: { act: "close", to: "primed" } } },
-      lit: { pose: pose(OPEN, 1), on: { sparked: { act: "closeLit", to: "closed" }, dim: { act: "dimmed", to: "open" } } },
+      lit: { pose: pose(OPEN, 1), on: { sparked: { act: "closeLit", to: "closed" }, glow: { act: "closeLit", to: "primed" }, dim: { act: "dimmed", to: "open" } } },
       // the willow's light came while it was still to be opened by the koi: they open it lit
       primed: { pose: pose(CLOSED, 0), on: { sparked: { act: "openLit", to: "lit" }, glow: { act: "openLit", to: "lit" }, dim: { act: "dimmed", to: "closed" } } },
     },

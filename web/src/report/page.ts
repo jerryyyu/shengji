@@ -43,7 +43,7 @@ const PUBLISHED = "2026-12-22";
 
 /** Each font file, its content's hash and its face. The hash is in the
  *  address, so a browser may keep a file for good (server.py WebFiles). */
-export interface FontFile { file: string; hash: string }
+export interface HashedFile { file: string; hash: string }
 const FACES: readonly { file: string; family: string; style?: "italic"; weight: string }[] = [
   { file: "schibsted-grotesk.woff2", family: "Schibsted Grotesk", weight: "500 800" },
   { file: "newsreader.woff2", family: "Newsreader", weight: "400 600" },
@@ -59,12 +59,21 @@ const FONT_LINK = /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com
 const OPEN = "<!-- the report, as built -->\n";
 const CLOSE = "\n<!-- /the report -->";
 
+/** A film or picture as the fragment names it: beside the page, wherever that
+ *  is. */
+const BESIDE = /(\s(?:src|poster)=")report\/media\/([\w.-]+)"/g;
+
 /** The fragment's own part: its styles and its article, without the title,
- *  the host's meta tag and the font link the document replaces. */
-export function reportContent(fragment: string): string {
+ *  the host's meta tag and the font link the document replaces. Its films and
+ *  pictures get this site's address for them, with their hash. */
+export function reportContent(fragment: string, media: readonly HashedFile[] = []): string {
   const content = fragment.replace(LEAD, "").replace(FONT_LINK, "").trim();
   if (content === fragment.trim()) throw new ReportError("the report starts with its <title>");
-  return content;
+  return content.replace(BESIDE, (_, attribute: string, file: string) => {
+    const found = media.find((m) => m.file === file);
+    if (!found) throw new ReportError(`put this in public/report/media/ first: ${file}`);
+    return `${attribute}/report/media/${file}?v=${found.hash}"`;
+  });
 }
 
 /** The content of a built page. */
@@ -75,9 +84,9 @@ export function contentOf(page: string): string {
 }
 
 const count = (content: string, re: RegExp) => content.match(re)?.length ?? 0;
-const PAIRED = ["style", "script", "main", "section", "svg", "details", "figure", "table", "div", "button"];
+const PAIRED = ["style", "script", "main", "section", "svg", "details", "figure", "table", "div", "button", "video"];
 /** Pictures and films the report shows live beside it, in public/report/media/. */
-const MEDIA = /^\/report\/media\/([\w.-]+)(?:\?v=\w+)?$/;
+const MEDIA = /^\/report\/media\/([\w.-]+)\?v=(\w+)$/;
 const CSS_LOADED = /@import\s*([^;]*)|url\(\s*["']?([^)"']*)["']?\s*\)|image-set\(\s*["']([^"']*)/g;
 /** Elements that would move the page's addresses or hold a page of their own. */
 const FOREIGN = "base,meta,iframe,frame,object,embed,portal";
@@ -102,8 +111,8 @@ function loads(root: ParentNode): string[] {
 }
 
 /** The files in public/report/media/ the content shows. */
-export function mediaFiles(content: string): string[] {
-  return loads(parse(content)).flatMap((u) => MEDIA.exec(u)?.[1] ?? []);
+export function mediaFiles(content: string): HashedFile[] {
+  return loads(parse(content)).flatMap((u) => { const m = MEDIA.exec(u); return m ? [{ file: m[1], hash: m[2] }] : []; });
 }
 
 function unclosed(content: string): string[] {
@@ -174,7 +183,7 @@ function siteBar(lang: ReportLang): string {
   return `<nav class="site-bar"><a href="/"><b lang="zh-Hans">升级</b> <span>Sheng Ji</span></a><span class="langs">${langs.join("")}</span></nav>`;
 }
 
-export function reportPage(lang: ReportLang, content: string, fonts: readonly FontFile[]): string {
+export function reportPage(lang: ReportLang, content: string, fonts: readonly HashedFile[]): string {
   const edition = EDITIONS[lang], url = reportUrl(lang), image = SITE_ORIGIN + edition.image;
   const bad = problems(content);
   if (bad.length) throw new ReportError(bad.join("; "));

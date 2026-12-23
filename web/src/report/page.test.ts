@@ -19,7 +19,8 @@ const PAGES = REPORT_LANGS.map((lang) => {
 const [{ content }, { content: chinese }] = PAGES;
 interface Replay { title: string; plays: unknown[]; belief: unknown; cands: unknown; stakes: { att: number[] }; hand: unknown; tricks: unknown }
 const replaysOf = (html: string): Replay[] => JSON.parse(/<script type="application\/json" id="rp-data">([\s\S]*?)<\/script>/.exec(html)![1]);
-const fonts = FONT_FILES.map((file) => ({ file, hash: createHash("sha256").update(readFileSync(join(PUBLIC, "report", "fonts", file))).digest("hex").slice(0, 8) }));
+const hashOf = (folder: string, file: string) => createHash("sha256").update(readFileSync(join(PUBLIC, "report", folder, file))).digest("hex").slice(0, 8);
+const fonts = FONT_FILES.map((file) => ({ file, hash: hashOf("fonts", file) }));
 
 describe.each(PAGES)("the committed report at $edition.path", ({ lang, page, content, edition }) => {
   it("is what the import writes from its own content and the fonts beside it", () => {
@@ -36,7 +37,6 @@ describe.each(PAGES)("the committed report at $edition.path", ({ lang, page, con
     expect(replays.length).toBeGreaterThanOrEqual(4);
     for (const r of replays) expect(r.plays.length, r.title).toBeGreaterThan(1);
     expect(content).toContain(reportUrl("en"));
-    for (const file of mediaFiles(content)) expect(existsSync(join(PUBLIC, "report", "media", file)), file).toBe(true);
     for (const [, js] of content.matchAll(/<script>([\s\S]*?)<\/script>/g)) expect(() => new Function(js)).not.toThrow();
   });
 
@@ -51,6 +51,23 @@ describe.each(PAGES)("the committed report at $edition.path", ({ lang, page, con
     const byline = /<p class="by">([^<]*)<\/p>/.exec(content)![1];
     for (const { name } of article.author) expect(byline).toContain(name);
     expect(readFileSync(join(PUBLIC, edition.image)).subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+  });
+
+  it("names each film and picture by the hash of the file beside it, so it can be cached for good", () => {
+    const shown = mediaFiles(content);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown).toEqual(shown.map(({ file }) => ({ file, hash: hashOf("media", file) })));
+    expect(new Set(shown.map((m) => m.file))).toEqual(new Set(readdirSync(join(PUBLIC, "report", "media"))));
+  });
+
+  it("plays a film only when asked: controls, a poster, a fixed shape, words for it, and nothing fetched before", () => {
+    const films = content.match(/<video[^>]*>/g) ?? [];
+    expect(films).toHaveLength(1);
+    for (const film of films) {
+      for (const part of [" controls", " playsinline", ' preload="none"', ' poster="', ' width="1600" height="900"']) expect(film).toContain(part);
+      expect(film).not.toMatch(/ (?:autoplay|loop)\b/);
+      expect(/ aria-label="([^"]+)"/.exec(film)![1].length).toBeGreaterThan(80);
+    }
   });
 
   it("loads only its own fonts, each with its licence beside it", () => {
@@ -123,17 +140,21 @@ describe("the import", () => {
 
   it("takes a film and its poster from the report's own media folder, and from nowhere else", () => {
     const film = (src: string, poster: string) => small.replace("</main>", `<video controls preload="none" poster="${poster}"><source src="${src}" type="video/mp4"></video></main>`);
-    const own = film("/report/media/loop.mp4?v=1", "/report/media/loop.jpg");
+    const own = film("/report/media/loop.mp4?v=1a", "/report/media/loop.jpg?v=2b");
     expect(problems(own)).toEqual([]);
-    expect(mediaFiles(own)).toEqual(["loop.jpg", "loop.mp4"]);
-    expect(problems(film("https://example.com/loop.mp4", "/report/media/loop.jpg"))).toHaveLength(1);
-    expect(problems(film("/report/media/loop.mp4", "//example.com/loop.jpg"))).toHaveLength(1);
+    expect(mediaFiles(own)).toEqual([{ file: "loop.jpg", hash: "2b" }, { file: "loop.mp4", hash: "1a" }]);
+    const written = `<title>T</title>\n${film("report/media/loop.mp4", "report/media/loop.jpg")}`;
+    expect(reportContent(written, [{ file: "loop.mp4", hash: "1a" }, { file: "loop.jpg", hash: "2b" }])).toBe(own);
+    expect(() => reportContent(written, [{ file: "loop.mp4", hash: "1a" }])).toThrow(ReportError);
+    expect(problems(film("/report/media/loop.mp4", "/report/media/loop.jpg?v=2b")), "no hash").toHaveLength(1);
+    expect(problems(film("https://example.com/loop.mp4", "/report/media/loop.jpg?v=2b"))).toHaveLength(1);
+    expect(problems(film("/report/media/loop.mp4?v=1a", "//example.com/loop.jpg"))).toHaveLength(1);
   });
 
   it.each([
     ["a single-quoted picture", "<img src='https://example.com/x.png'>"],
     ["an unquoted picture", "<img src=https://example.com/x.png>"],
-    ["a sharper picture in srcset", '<img src="/report/media/x.png" srcset="/report/media/x.png 1x, https://example.com/x.png 2x">'],
+    ["a sharper picture in srcset", '<img src="/report/media/x.png?v=1" srcset="/report/media/x.png?v=1 1x, https://example.com/x.png 2x">'],
     ["only a srcset", '<img srcset="https://example.com/x.png 2x">'],
     ["a poster", "<video poster='https://example.com/x.jpg'></video>"],
     ["a picture in a style attribute", `<p style='background:url("https://example.com/x.png")'>x</p>`],

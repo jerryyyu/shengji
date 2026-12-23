@@ -337,7 +337,7 @@ async def gift_seen(body: GiftBody, request: Request) -> dict:
     refused (409 ``other_gift``) and marks nothing. An account not shown the
     boards is told of none (404)."""
     store = accounts.STORE
-    if not accounts.LIMITER.allow(accounts.client_ip(request)):
+    if not accounts.LOOK_LIMITER.allow(accounts.client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
     user = await store.run(store.session_user, request.cookies.get(accounts.COOKIE))
     if user is None:

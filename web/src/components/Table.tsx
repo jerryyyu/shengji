@@ -796,7 +796,7 @@ function TableContent({ state }: { state: GameState }) {
           winner={showingLast && shownLastTrick ? shownLastTrick.winner : null}
           declaration={showingLast ? null : declaration}
           handRects={handRects}
-          sweepAfterMs={showingLast ? SWEEP_AFTER_MS : null}
+          sweepAfterMs={showingLast ? SWEEP_AFTER_MS : null} mark={!dressed}
         />
 
         <div className="you-area">

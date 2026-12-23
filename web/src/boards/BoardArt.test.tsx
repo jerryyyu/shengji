@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import classic from "./art/classic";
 import art from "./art/standIn";
+import { setLanguageChoice } from "../i18n/locale";
 import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 
@@ -94,22 +95,45 @@ it("left alone, the bell lights the lamp once, partway", () => {
   expect([started, live.size, vi.getTimerCount()]).toEqual([3, 0, 0]);
 });
 
-it("Classic Felt's lamp tells the board's own element whether it is lit, as it is tapped, and lights the table's middle", () => {
+it("Classic Felt's mark is its centre art: faint on the felt always, and warm over that as far as the lamp lights it", () => {
   const handle = createRef<BoardHandle>();
-  act(() => root.render(<div className="board-host"><BoardArt art={classic} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} /></div>));
+  act(() => root.render(<BoardArt art={classic} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} />));
   vi.useFakeTimers();
-  const said = () => host.querySelector<HTMLElement>(".board-host")!.dataset["lamp"];
-  const shown = () => [...host.querySelectorAll<HTMLElement>(".board > .board-centre .board-part")].map((el) => el.style.opacity);
-  // the shade over the middle, then the light on it
-  expect([said(), shown()]).toEqual(["lit", ["0", ""]]);
+  const centre = () => [...host.querySelectorAll<HTMLElement>(".board > .board-centre .board-part")];
+  const shown = () => centre().map((el) => el.style.opacity);
+  // the shade over the middle, the light on it, the mark, and the mark warmed
+  const [LIT, DARK] = [["0", "", "", "0.7"], ["", "0", "", "0"]];
+  expect(centre().map((el) => el.querySelector(".board-words")?.textContent ?? "")).toEqual(["", "", "升级", "升级"]);
+  expect(shown()).toEqual(LIT);
   handle.current!.tap("E");
-  expect(said()).toBe("dark");
   vi.advanceTimersByTime(1000);
-  expect([said(), shown()]).toEqual(["dark", ["", "0"]]);
+  expect(shown()).toEqual(DARK);
   handle.current!.tap("E");
-  expect(said()).toBe("lit");
   vi.advanceTimersByTime(1000);
-  expect([said(), shown(), live.size, vi.getTimerCount()]).toEqual(["lit", ["0", ""], 0, 0]);
+  expect([shown(), live.size, vi.getTimerCount()]).toEqual([LIT, 0, 0]);
+});
+
+it("Classic Felt's mark changes script with the language while the board is drawn, and the lamp stays as it was", () => {
+  const handle = createRef<BoardHandle>();
+  setLanguageChoice("zh-Hans");
+  try {
+    act(() => root.render(<BoardArt art={classic} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} />));
+    vi.useFakeTimers();
+    const words = () => [...host.querySelectorAll(".board-words")].map((el) => el.textContent);
+    const lamp = () => [...host.querySelectorAll<HTMLElement>(".board > .board-centre .board-part")].map((el) => el.style.opacity);
+    const parts = [...host.querySelectorAll(".board-part")];
+    handle.current!.tap("E");
+    vi.advanceTimersByTime(1000);
+    const dark = lamp();
+    expect([words(), dark]).toEqual([["升级", "升级"], ["", "0", "", "0"]]);
+    act(() => setLanguageChoice("zh-Hant"));
+    // the same parts, still dark, in the other script; and nothing was started by it
+    expect([words(), lamp(), [...host.querySelectorAll(".board-part")].every((el, n) => el === parts[n]), live.size]).toEqual([["升級", "升級"], dark, true, 0]);
+    act(() => setLanguageChoice("en"));
+    expect(words()).toEqual(["升级", "升级"]);
+  } finally {
+    act(() => setLanguageChoice("system"));
+  }
 });
 
 it("a widget lifts under the finger while a tap would be taken", () => {

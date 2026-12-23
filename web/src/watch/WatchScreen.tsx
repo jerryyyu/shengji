@@ -627,7 +627,7 @@ export default function WatchScreen({ mode, ladder }: {
         ))}
         <TrickArea state={state} trick={state.trick}
                    winner={beat.kind === "play" || beat.kind === "end" ? frame.winner : null}
-                   declaration={null} handRects={handRects} />
+                   declaration={null} handRects={handRects} mark={!dressed} />
         <div className="you-area">
           <div className="watch-tabs-row">
             <div className="watch-controls">

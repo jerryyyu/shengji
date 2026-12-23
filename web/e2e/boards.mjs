@@ -293,8 +293,8 @@ async function early(browser, device, { board, slot, lit }) {
 }
 
 /** Each small thing hops when tapped, its foot too and however often, with what lies over it and nothing else: no light, lily or toy changes, a second tap adds
- *  nothing, its shadow stays, and all is as it was after. */
-async function hops(browser, device, board, still = false) {
+ *  nothing, its shadow stays, and all is as it was after. `all`: none of them stands under anything. */
+async function hops(browser, device, board, { still = false, all = false } = {}) {
   const page = await open(browser, device, { ...OPTIONS, still, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([phases(TABLES_OF.bots).theirs]) });
   await scenario(rep, `${device} ${board} hops`, page, async () => {
     await until(page, () => document.querySelectorAll(".board-slot").length === 2);
@@ -331,9 +331,70 @@ async function hops(browser, device, board, still = false) {
       }
       return { covered, things: wrong };
     });
-    const ok = got.things.length + got.covered === (board === "parlour" ? 5 : 4) && got.things.length > 0
+    const ok = got.things.length + got.covered === (board === "parlour" ? 5 : 4) && got.things.length > 0 && !(all && got.covered)
       && got.things.every(([, moving, only, rise, after, same]) => (still ? moving === 0 : moving > 0 && moving <= 2 && only && rise > 2) && after === 0 && same);
     await rep.check(`${device} ${board}${still ? ", Reduce Motion" : ""}: each small thing ${still ? "stays still" : "hops once"} and leaves the board as it was`, ok ? null : JSON.stringify(got), page);
+  });
+  await page.context().close();
+}
+
+/** The table as it is seen, against each of the two middle plays: how the card's face and the winning ring's gold stand
+ *  against what lies just outside the play (WCAG's ratio), over the wreath and the glass in it. */
+async function outside(page) {
+  const png = (await page.screenshot()).toString("base64");
+  return page.evaluate(async (png) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+    pen.drawImage(bitmap, 0, 0);
+    const k = bitmap.width / innerWidth;
+    const lum = (rgb) => rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const near = (x, y) => {
+      const { data } = pen.getImageData(Math.round((x - 1.6) * k), Math.round((y - 1.6) * k), Math.round(3.2 * k), Math.round(3.2 * k));
+      const sum = [0, 0, 0];
+      for (let i = 0; i < data.length; i++) if (i % 4 < 3) sum[i % 4] += data[i];
+      return lum(sum.map((v) => v / (data.length / 4)));
+    };
+    const [face, gold] = [lum([250, 249, 242]), lum([242, 193, 78])];
+    const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const cards = [...document.querySelectorAll(".trick-play .card")].map((e) => e.getBoundingClientRect());
+    const middle = document.querySelector(".board-centre");
+    const { left: cx, top: cy } = middle.getBoundingClientRect();
+    const reach = 100 * new DOMMatrix(getComputedStyle(middle).transform).a;
+    const got = { face: [], gold: [] };
+    for (const play of document.querySelectorAll(".trick-play.pos-top, .trick-play.pos-bottom")) {
+      const all = [...play.querySelectorAll(".card")].map((e) => e.getBoundingClientRect());
+      const [l, t, r, b] = [Math.min(...all.map((c) => c.left)), Math.min(...all.map((c) => c.top)), Math.max(...all.map((c) => c.right)), Math.max(...all.map((c) => c.bottom))];
+      for (const [name, off] of [["face", 4.2], ["gold", 5.4]]) {
+        const spots = [];
+        for (let x = l + 5; x < r - 4; x += 4) spots.push([x, t - off], [x, b + off]);
+        for (let y = t + 5; y < b - 4; y += 4) spots.push([l - off, y], [r + off, y]);
+        const bare = ([x, y]) => Math.hypot(x - cx, y - cy) <= reach && !cards.some((c) => x > c.left - 3 && x < c.right + 3 && y > c.top - 3 && y < c.bottom + 3);
+        got[name].push(...spots.filter(bare).map(([x, y]) => ratio(name === "face" ? face : gold, near(x, y))));
+      }
+    }
+    return { edge: Math.round(Math.min(...got.face) * 100) / 100, ring: Math.round((100 * got.gold.filter((c) => c >= 2.7).length) / got.gold.length) };
+  }, png);
+}
+/** Winter Pines, dark and lit: every card in the middle keeps its edge, and the winning ring shows round it, whatever is played. */
+async function readable(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("parlour")), fakeSocket: fakeSocketScript([THEIRS]) });
+  await scenario(rep, `${device} parlour readable`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    const wrong = [];
+    for (const lit of [false, true]) {
+      if (lit) {
+        const { cx, cy } = (await seen(page)).slots.E;
+        await (page.qa.d.touch ? page.touchscreen.tap(cx, cy) : page.mouse.click(cx, cy));
+        await sleep(3300);
+      }
+      for (const cards of [1, 2, 4]) {
+        await push(page, frame({ turn: 1, trick: { leader: 1, plays: plays(1, 4, cards) } }));
+        await sleep(900);
+        const got = await outside(page);
+        if (got.edge < 3 || got.ring < 97) wrong.push([lit ? "lit" : "dark", cards, got]);
+      }
+    }
+    await rep.check(`${device} parlour: dark or lit, a play in the middle keeps its edge and its ring`, wrong.length ? JSON.stringify(wrong) : null, page);
   });
   await page.context().close();
 }
@@ -696,8 +757,11 @@ try {
     await early(browser, d, { board: "market", slot: "E", lit: 2400 });
     await willow(browser, d);
     for (const board of Object.keys(BOARDS)) await hops(browser, d, board);
-    await hops(browser, d, "newyear", true);
+    await hops(browser, d, "newyear", { still: true });
   }
+  // upright, an iPad's left seat has its card where the snowman's foot would be
+  for (const d of ["ipad-mini-port", "ipad11-port", "ipad13-port"].filter(wanted)) await hops(browser, d, "parlour", { all: true });
+  for (const d of ["phone-land-app", "phone-land", "phone-land-max", "ipad11-land", "desktop"].filter(wanted)) await readable(browser, d);
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {
     await plain(browser, d, account("classic", false), "Classic");

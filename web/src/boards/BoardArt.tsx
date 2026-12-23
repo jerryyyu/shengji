@@ -48,11 +48,11 @@ type KeepOf = (of: TapId | FixtureId) => Keep;
 
 /** `prop`: the first of them is a thing standing on the table (`Picture`). */
 function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly Part[]; from?: Point; keep: Keep; prop?: boolean }) {
-  return parts.map(({ id, box, origin, src, words, parts: inner }, n) => {
+  return parts.map(({ id, box, origin, src, words, on, parts: inner }, n) => {
     const [x, y, w, h] = box;
     const [ox, oy] = origin ?? [x + w / 2, y + h / 2];
     return (
-      <span key={id} className={prop && n === 0 ? "board-part board-prop" : "board-part"} ref={(el) => keep(id, el)}
+      <span key={id} className={prop && n === 0 ? "board-part board-prop" : "board-part"} ref={(el) => keep(id, el)} data-on={on}
             style={{ ...at(box, from), transformOrigin: `${ox - x}px ${oy - y}px` }}>
         {src ? <Picture src={src} /> : null}
         {words ? <Words words={words} tall={h} /> : null}
@@ -244,7 +244,7 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle, onTapped 
 
   const transform = scaled(u);
   return (
-    <div className="board" ref={root} aria-hidden="true">
+    <div className="board" ref={root} aria-hidden="true" style={art.ground === undefined ? undefined : { background: art.ground }}>
       <Ground art={art} u={u} keep={keep} />
       <div className="board-centre" style={{ transform }} ref={centre}>
         {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === "centre")} keep={keep(w.slot)} />)}

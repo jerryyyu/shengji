@@ -864,7 +864,8 @@ keeps the table on screen.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Coming soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its
-      snow lies deeper with each shake and is thrown out on the fifth.
+      snow lies deeper with each shake and is thrown out on the fifth. Its lights bring frost over the glass and light the
+      crystal on it.
     - Winter Pines is a gift to every account made before one moment, and sold like the others after it (Jerry 2026-12-23:
       "gifts can be given out to players who have accounts made before the day we have the gift go out", "otherwise it can be
       3.99 in store"; the `WINTER_GIFT_AT` setting, unset, so nobody has it). Until then it is coming, dimmed with Coming soon, to

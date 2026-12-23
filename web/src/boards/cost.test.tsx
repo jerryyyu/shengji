@@ -155,7 +155,7 @@ describe("what a board loads", () => {
   }
   const MODULES = { classic: "classic", parlour: "winter", newyear: "newyear", market: "market", koi: "koi" } as const;
   /** The most each board's own files may take, compressed, in kB: its code as written and its pictures. */
-  const MOST: Record<keyof typeof MODULES, number> = { classic: 6, parlour: 115, newyear: 16, market: 14, koi: 24 };
+  const MOST: Record<keyof typeof MODULES, number> = { classic: 6, parlour: 225, newyear: 16, market: 14, koi: 24 };
   /** What every table with a board loads, whichever it is. */
   const shared = loads(join(HERE, "TableBoard.tsx"));
   const own = (name: string) => [...loads(join(HERE, "art", `${name}.ts`))].filter((f) => !shared.has(f));

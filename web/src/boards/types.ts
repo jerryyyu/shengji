@@ -121,6 +121,8 @@ export interface Part {
   /** The point it turns and scales about, in the box's own frame; its middle by default. */
   origin?: readonly [number, number];
   at?: "centre" | WindowId;
+  /** The small thing it lies on, where a table that stands that elsewhere must take this along (boards.css). */
+  on?: PropId;
   src?: string;
   /** Words painted in the box in the player's own script, one line about its middle and as tall as the box. */
   words?: { text: Names; ink: string; glow?: string };
@@ -234,6 +236,8 @@ export interface Fixture extends Pick<Widget, "start" | "states" | "acts"> {
 }
 
 export interface BoardArt {
+  /** Pictures laid over the whole mat, under all else: a CSS background. They load with the art, not with the page. */
+  ground?: string;
   still: readonly Still[];
   /** Drawn over the still art and under every widget. */
   fixtures?: readonly Fixture[];

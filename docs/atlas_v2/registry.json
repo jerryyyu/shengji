@@ -6081,6 +6081,38 @@
    "takeaway": "The screen's +0.0154 did not repeat: +0.0020 [-0.0068, +0.0111] on 7,840 fresh deals, FAIL. Parked.",
    "note": "Read once by read_s213_confirm.py (sha256 a2930957) on terminal f489f8a6: n 7840, mean +0.00204, CI95 [-0.00682, +0.01110], sd 0.4046; blocks from -0.013 to +0.017; 0 play timeouts and 0 belief recoveries over 499,100 decisions per side; refinement changed the winner in 27,411. Decision p90 0.259 s vs 0.098 s on the Mini (information only). An earlier attempt on 2026-12-10 aborted on a fallback with no outcome read. Archive readouts/s213-confirm-r3/ (SHA256SUMS bedbac70).",
    "ref": "https://github.com/jerryyyu/shengji/issues/1263#issuecomment-7944389644"
+  },
+  {
+   "status": "sealed",
+   "box": "ultra",
+   "form": "card play",
+   "instrument_kind": "matched-deals",
+   "confidence": null,
+   "date": "2026-12-22",
+   "id": "s217c2",
+   "title": "S217 C2 pooled declare vs R57 (strength PASS, too slow)",
+   "candidate": "Release 57 as served, with its declaration value moved from the older G3 A package to the unified RT5 A value on one shared pool of 64 worlds (udv-pool); play and bury unchanged",
+   "comparator": "release 57 as served (manifest r57.json), head to head on the same deals",
+   "vs": 55,
+   "vs_group": "release 57 as served, NOT release 55 (releases 56 and 57 have no Atlas baseline row): paired seat-swapped duel on 3,920 fresh deals",
+   "named_comparator": "release 57 as served",
+   "instrument": "Paired seat-swapped rank-mixed deals on the M5 Ultra; 3,920 deals from 3217000000; predeclared noninferiority: one-sided 95% lower bound > -0.010, and at most 0.0001 of plays may be recorded faults",
+   "seeds": "3217000000 (ultra)",
+   "family": "a consolidation test: noninferiority, not a search for a gain",
+   "results": [
+    {
+     "arm": "c2 pooled",
+     "label": "C2 pooled declare vs R57, 3,920 (noninferior)",
+     "role": "primary",
+     "confidence": 0.95,
+     "point": -0.0037,
+     "lo": -0.0097,
+     "hi": 0.00242
+    }
+   ],
+   "takeaway": "As strong as R57 within the margin: -0.0037 [-0.0097, +0.0024]. Too slow on Fly, so parked.",
+   "note": "Read once on terminal 29c7e56b: n 3920, mean -0.00370, one-sided 95% lower bound -0.00880, sd 0.1925; 0 declarations on an older hand in 12,355 commits. Speed is a separate test on a Fly performance-1x guest with three rooms: it stopped for futility after 6 of 54 pairs, mid-deal declare p99 1,667 ms against 756 ms for R57 (1,055 against 198 ms without queueing), bar 150 ms. Archives readouts/s217-c2-screen/ (SHA256SUMS 55aba6d2) and readouts/s217-c2-fly-v3/ (SHA256SUMS ddd1bf69).",
+   "ref": "https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7967130241"
   }
  ],
  "context_screens": [

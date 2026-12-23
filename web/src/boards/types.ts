@@ -176,6 +176,8 @@ export interface Widget {
   spot?: Spot;
   /** Spoken in the Collection; never drawn. */
   names: Names;
+  /** Its state in the picture on its board's tile, where that is not its first. */
+  hero?: string;
   /** What else it sets going: the centre art, or the props standing round it.
    *  In the Collection, where no game is under the finger, a tap there plays it. */
   plays?: readonly ("centre" | "props")[];
@@ -214,10 +216,11 @@ export interface BoardArt {
 }
 
 /** How a board is drawn: `table`, the table as it is, nothing added;
- *  `undrawn`, no art yet, so it is never drawn, sold or put in use; `art`. */
+ *  `undrawn`, no art yet, so it is shown in the Collection at most by its
+ *  colours, and never sold or put in use; `art`. */
 export type Drawn =
   | { kind: "table" }
-  | { kind: "undrawn" }
+  | { kind: "undrawn"; tokens?: BoardTokens }
   | { kind: "art"; tokens: BoardTokens; load: () => Promise<{ default: BoardArt }> };
 
 export interface Board {

@@ -77,6 +77,7 @@
   --card-face: #f7f6ee;
   --card-face-hi: #fdfdf7;
   --card-face-lo: #f1f0e6;
+  --card-back-line: rgba(var(--white-rgb), 0.09);
   --card-back-hi: #33538b;
   --card-back-lo: #253d67;
   --card-back-edge: #4a679c;

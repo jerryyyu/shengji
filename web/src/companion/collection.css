@@ -1,10 +1,12 @@
-/* The Collection tab: one page round a corner of felt. */
+/* The Collection tab: one page round a corner of felt. Everything on it stands
+   on the page's own side margins, in line with the title and the tabs. */
+/* the two tabs, and under each the same rows at the same distances */
+.coll-tabs { margin: -6px 0; }
 .coll-felt {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin: 8px 16px 0;
   padding: 20px 16px 12px;
   border-radius: 18px;
   background: radial-gradient(ellipse at 50% 35%, #2f7a52 0%, #1d5638 60%, #123a26 100%);
@@ -25,7 +27,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin: 16px 16px 24px;
+  margin: 16px 0 24px;
 }
 .coll-swatch {
   appearance: none;
@@ -105,10 +107,10 @@
 /* a character's page: the live figure, its states, its colours, its portraits, its foot */
 .char-stage { padding-top: 36px; overflow: hidden; }
 /* one line of chips whatever the fonts: a narrow phone gives up the chips' own padding first */
-.char-poses { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; margin: 12px 16px 0; }
-/* an iPhone SE's width: a narrower edge and gap */
+.char-poses { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; margin: 12px 0 0; }
+/* an iPhone SE's width: a narrower gap */
 @media (max-width: 380px) {
-  .char-poses { gap: 4px; margin-left: 8px; margin-right: 8px; }
+  .char-poses { gap: 4px; }
 }
 .char-move {
   appearance: none;
@@ -127,13 +129,12 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-/* the stage's Stage · Table switch over its top right (the stage's 8px
-   margin plus 4px, its 16px side plus 8px): the app's segmented control,
+/* the stage's Stage · Table switch over its top right: the app's segmented control,
    compact on the felt (24px segments), each tap area stretched to 44px. It
    is the page's, not the stage's, so the stage's clipped corner cannot trim
    it */
 .coll-stage-host { position: relative; }
-.char-view { position: absolute; top: 12px; right: 24px; z-index: 3; }
+.char-view { position: absolute; top: 4px; right: 8px; z-index: 3; }
 .char-view .segmented { height: 30px; padding: 2px; background: rgba(16, 19, 26, 0.78); }
 .char-view .segmented-btn { flex: none; padding: 0 12px; font-size: var(--fs-13, 13px); }
 .char-view .segmented-btn::before { inset: -10px 0; }
@@ -173,15 +174,15 @@
 }
 .coll-tick circle { fill: var(--gold); }
 .coll-tick path { fill: none; stroke: #14171e; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.coll-use-row { display: flex; margin: 12px 16px 0; }
+.coll-use-row { display: flex; margin: 12px 0 0; }
 .coll-use { flex: 1; }
 .coll-use.done:disabled { opacity: 1; }
 .coll-mode-line { min-height: 1.4em; margin: 8px 0 0; color: var(--text-dim, #9aa3b2); font-size: var(--fs-13, 13px); text-align: center; }
 
 /* The grid: Yours, then More companions. Two tiles across on a phone, three
    or four on a wide layout. */
-.coll-section { margin: 24px 16px 8px; font-size: var(--fs-17); font-weight: 700; color: var(--text); }
-.coll-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 16px; }
+.coll-section { margin: 24px 0 8px; font-size: var(--fs-17); font-weight: 700; color: var(--text); }
+.coll-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (min-width: 700px) and (min-height: 501px) {
   .coll-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
@@ -250,9 +251,9 @@
 @media (prefers-reduced-motion: reduce) {
   .coll-tile.arrive { animation: none; }
 }
-.coll-restore-row { margin: 24px 16px 0; }
-.coll-grid-status { margin: 8px 16px 0; padding-bottom: 104px; }
-.store-price { margin: 8px 16px 0; text-align: center; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.coll-restore-row { margin: 24px 0 0; }
+.coll-grid-status { margin: 8px 0 0; padding-bottom: 104px; }
+.store-price { margin: 8px 0 0; text-align: center; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* on a grid tile, "New" sits inside the felt's top-left corner, across from the tick */
 .coll-tile-stage .coll-new { top: 8px; left: 8px; transform: none; }
 

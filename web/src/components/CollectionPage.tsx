@@ -335,7 +335,7 @@ export default function CollectionPage() {
       ) : null}
       {boards ? (
         <Suspense fallback={null}><BoardsSection user={user} shop={shop} onPick={() => setScrollUp((n) => n + 1)} /></Suspense>
-      ) : <>
+      ) : <div className="coll-companions">
       {/* the Stage · Table switch rides over the stage, outside the stage each tile swaps in, so it stays put */}
       <div className="coll-stage-host">
         {!selectedPreview ? <ViewSwitch view={view} onView={setView} /> : null}
@@ -370,7 +370,7 @@ export default function CollectionPage() {
           </div>
         </>
       ) : null}
-      </>}
+      </div>}
       {/* Restore follows the storefront and the account, not StoreKit's prices */}
       {shop.restore ? (
         <>

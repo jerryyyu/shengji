@@ -50,4 +50,5 @@ export const WINTER: BoardTokens = {
   tag: "rgba(5, 10, 28, 0.82)",
   emblem: "transparent",
   cardBack: ["#f1f4f8", "#dfe5ee", "#2c4484"],
+  cardBackLine: "rgba(44, 90, 168, 0.36)",
 };

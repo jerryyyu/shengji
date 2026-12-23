@@ -32,6 +32,8 @@ export interface BoardTokens {
   emblem?: string;
   /** Card back: top, bottom, border. */
   cardBack?: readonly [string, string, string];
+  /** The lines crossed over it, white unless the back is pale. */
+  cardBackLine?: string;
   /** A CSS background drawn 64 x 58 behind every companion, where one could match the mat. */
   companionLight?: string;
 }

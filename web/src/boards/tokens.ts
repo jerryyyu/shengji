@@ -13,7 +13,7 @@ function properties(t: BoardTokens): VarStyle {
     "--felt-1": t.mat[0], "--felt-2": t.mat[1], "--felt-3": t.mat[2], "--felt-ink-rgb": t.ink, "--felt-text-dim": t.textDim,
     "--board-pill-a": t.pillAlpha, "--board-surface": t.surface, "--board-vignette": t.vignette,
     "--board-tag": t.tag, "--board-emblem": t.emblem, "--board-companion-light": t.companionLight,
-    "--card-back-hi": backHi, "--card-back-lo": backLo, "--card-back-edge": backEdge,
+    "--card-back-hi": backHi, "--card-back-lo": backLo, "--card-back-edge": backEdge, "--card-back-line": t.cardBackLine,
   };
 }
 

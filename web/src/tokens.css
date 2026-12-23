@@ -175,6 +175,9 @@
   --bar-rgb: 28, 33, 41;              /* the glass tab bar and top bar */
   --nav-bar-rgb: 22, 26, 34;
   --felt-ink-rgb: 8, 20, 14;          /* the dark green under pills and tags on the felt */
+  --lamp-mark-rgb: 255, 238, 204;     /* Classic Felt's mark under its lit lamp, */
+  --lamp-glow-rgb: 255, 214, 150;     /* its glow close in */
+  --lamp-glow-far-rgb: 255, 196, 120; /* and further out */
   --guide-good-rgb: 63, 157, 107;
 
   /* Radius: pick by what the element is */

@@ -52,12 +52,12 @@
   content: attr(data-mark);
   position: absolute;
   inset: 0;
-  color: rgba(255, 238, 204, 0.3);
-  text-shadow: 0 0 0.14em rgba(255, 214, 150, 0.4), 0 0 0.5em rgba(255, 196, 120, 0.22);
+  color: rgba(var(--lamp-mark-rgb), 0.3);
+  text-shadow: 0 0 0.14em rgba(var(--lamp-glow-rgb), 0.4), 0 0 0.5em rgba(var(--lamp-glow-far-rgb), 0.22);
   opacity: 0;
-  transition: opacity 180ms ease-out;
+  transition: opacity var(--dur-resize) ease-out;
 }
-.board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { opacity: 0.7; transition: opacity 380ms ease-out 40ms; }
+.board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { opacity: 0.7; transition: opacity var(--dur-lift) ease-out; }
 .phone-landscape .board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   .table-emblem[data-mark]::after, .board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { transition: none; }

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { BOARDS, playable } from "../registry";
+import { BOARDS } from "../registry";
 import { hopsOf } from "../props";
 import { MANIFEST } from "./manifest";
 import type { SoundFile, SoundSet } from "./manifest";
@@ -73,7 +73,7 @@ describe.each(FILES)("%s", (board, file) => {
   });
 
   it.skipIf(board === "gift")("names acts a tap starts on this board, one sound to each", async () => {
-    const { drawn } = BOARDS.filter(playable).find((b) => b.id === board)!;
+    const { drawn } = BOARDS.find((b) => b.id === board)!;
     if (drawn.kind === "undrawn") throw new Error("no art");
     const art = (await drawn.load()).default;
     const taps = new Set(["won", ...hopsOf(art).map((h) => `${h.id}/poke`),

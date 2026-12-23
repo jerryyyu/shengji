@@ -46,6 +46,7 @@ export function toUser(body: Partial<AuthUser> & { name: string; email: string }
     ...(typeof body.store_token === "string" && body.store_token ? { store_token: body.store_token } : {}),
     ...(typeof body.board === "string" ? { board: body.board } : {}),
     ...(Array.isArray(body.boards_soon) ? { boards_soon: body.boards_soon.filter((b) => typeof b === "string") } : {}),
+    ...(Array.isArray(body.boards_preview) ? { boards_preview: body.boards_preview.filter((b) => typeof b === "string") } : {}),
     ...featuresOf(body.features),
   };
 }

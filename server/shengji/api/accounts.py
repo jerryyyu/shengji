@@ -2744,7 +2744,7 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     player has not been shown, and its ``gift_id``, only while one waits (``gifts.waiting``), ``features.collection`` (``collection_for``),
     ``features.store`` (``store_for``) and ``features.sounds`` (``boards.sounds_for``); only for an account shown the boards, ``features.boards``,
     ``board``, the one in use (``boards.shown_board``), and ``boards_soon``, any it cannot buy yet
-    (``boards.held_back``, by the app ``user_agent`` names); and, for an Apple or Google account with the store on, ``store_token``,
+    (``boards.held_back``, by the app ``user_agent`` names), and ``boards_preview``, any being made that it alone may look at (``boards.previews``); and, for an Apple or Google account with the store on, ``store_token``,
     which the app passes to every purchase so Apple signs who paid."""
     user_id = int(row["id"]) if row.get("id") is not None else None
     shop = store_for(user_id)
@@ -2900,9 +2900,9 @@ async def _check_board(user_id: int, board: str | None) -> None:
         return
     if not boards_for(user_id):
         raise HTTPException(status_code=404, detail="Not found.")
-    if not boards.usable(board):
+    if not boards.usable(board) and board not in boards.previews(user_id):
         raise HTTPException(status_code=400, detail="unknown_board")
-    if not boards.owns(board, await STORE.run(STORE.owned_products, user_id)):
+    if not boards.owns(board, await STORE.run(STORE.owned_products, user_id), boards.previews(user_id)):
         raise HTTPException(status_code=403, detail="locked")
 
 

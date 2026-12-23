@@ -875,6 +875,9 @@ keeps the table on screen.
     - More tables lists what is on sale, then what is coming, dimmed with Coming soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
       widget. A guest has Classic Felt.
+    - Teahouse, Moon Rooftop and Ink-wash Mountains are being made (Jerry 2026-12-23: "we can also use subagents to start
+      coding the new designs as well"). No list, link, price or App Store request names one, to anybody, until the switch
+      gives it to one account to look at: there it stands in Yours, with Use. Its ring is not sent to a table before it is on sale.
   - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
     snowman, the oranges, envelope, blossoms and coins, the dishes, and the lily pads each hop once when tapped, 5 to 8 px
     for 0.35 s over a shadow that stays, and do nothing else. No mark says so. A widget near one is played first.

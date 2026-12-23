@@ -288,6 +288,68 @@ def test_a_stored_board_not_owned_or_not_offered_draws_classic(stored):
     assert boards.shown_board(stored, frozenset()) == "classic"
 
 
+BEING_MADE = ("teahouse", "moon", "inkwash")
+# a companion's colour is called moon too, as part of a longer id
+THEIR_NAMES = re.compile(r'"(?:teahouse|moon|inkwash)"|board\.(?:teahouse|moon|inkwash)|teahouse|moon rooftop|ink.?wash|boards_preview|茶|中秋|水墨', re.IGNORECASE)
+
+
+@pytest.mark.parametrize("access", ["", "1", "1,classic,app:1.0.7", "app:1.0.7", "all", "inkwash", "inkwash:", "inkwash:2,1", "2:inkwash,1"])
+@pytest.mark.parametrize("agent", ["Mozilla/5.0 Safari", "Mozilla/5.0 (iPhone) ShengjiApp/1.0.6", "Mozilla/5.0 (iPhone) ShengjiApp/1.0.7"])
+def test_a_board_being_made_is_told_to_nobody_until_the_switch_gives_it(
+        accounts_on, client, shop, monkeypatch, access, agent):  # noqa: F811
+    """Every answer that speaks of boards, to a guest and an account, with one
+    of the three stored as the account's choice and every sold board its own."""
+    from shengji.api import rings
+
+    monkeypatch.setenv("COLLECTION_ENABLED", "1")
+    monkeypatch.setenv("BOARDS_ACCESS", access)
+    monkeypatch.setenv("STORE_COMP_ACCOUNTS", "1")
+    monkeypatch.setattr(boards, "app_accounts", set())
+    who = {**shop, "user-agent": agent}
+    shown = access == "all" or "1" in access.split(",") or ("app:" in access and agent.endswith("1.0.7"))
+    for board in BEING_MADE:
+        accounts_on.STORE.set_board(1, board)
+        me = client.get("/api/me", headers=who)
+        assert me.json().get("board") == ("classic" if shown else None)
+        refused = _put(client, who, board=board)
+        assert refused.status_code == (400 if shown else 404)
+        assert rings.account_ring(1) is None
+        with client.websocket_connect("/ws", headers=who) as ws:
+            ws.send_json({"type": "create_room"})
+            frame = _drain(ws, "state")
+        everything = [me, refused, client.get("/api/auth/config", headers={"user-agent": agent}), client.get("/api/leaderboard", headers=who)]
+        text = "\n".join([*(r.text for r in everything), json.dumps(frame, default=str, ensure_ascii=False)])
+        assert not THEIR_NAMES.search(text), text
+
+
+def test_a_board_being_made_is_no_product(accounts_on, client, shop, chain, monkeypatch):  # noqa: F811
+    """The products the server grants, the app asks Apple for and Xcode's
+    store lists are the four boards on sale, whatever the switch says."""
+    monkeypatch.setenv("BOARDS_ACCESS", "1,teahouse:1,moon:1,inkwash:1")
+    assert not boards.RINGS & set(BEING_MADE)
+    for board in BEING_MADE:
+        assert boards.BOARDS[board] == "soon" and board not in boards.BOARD_PRODUCTS
+        assert _buy(client, shop, chain, boards.PRODUCT_PREFIX + board).status_code != 200
+        assert f"board.{board}" not in STOREKIT.read_text()
+
+
+def test_the_switch_gives_one_account_one_board_being_made(accounts_on, client, shop, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("BOARDS_ACCESS", "all,inkwash:1,moon:2")
+    assert boards.boards_enabled() and [boards.previews(u) for u in (1, 2, 3, None)] == [["inkwash"], ["moon"], [], []]
+    me = client.get("/api/me", headers=shop).json()
+    assert (me["boards_preview"], me["board"]) == (["inkwash"], "classic")
+    assert [_put(client, shop, board=b).status_code for b in ("moon", "teahouse", "koi")] == [400, 400, 403]
+    used = _put(client, shop, board="inkwash").json()
+    assert (used["board"], used["products"]) == ("inkwash", me["products"])
+    from shengji.api import rings
+    assert rings.account_ring(1) is None                    # nobody at the table is told of it
+    monkeypatch.setenv("BOARDS_ACCESS", "inkwash:1")        # gives a board, not the boards
+    assert not {"board", "boards_preview"} & set(client.get("/api/me", headers=shop).json())
+    monkeypatch.setenv("BOARDS_ACCESS", "all")
+    back = client.get("/api/me", headers=shop).json()
+    assert back["board"] == "classic" and "boards_preview" not in back
+
+
 def test_the_table_is_sent_a_boards_ring_and_nothing_else_of_it(accounts_on, client, shop, on, monkeypatch):  # noqa: F811
     from shengji.api import ratings
     from shengji.api import server as srv

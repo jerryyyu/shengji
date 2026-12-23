@@ -16,6 +16,10 @@ included, the default board's lamp and deck and nothing else. ``app:1.0.7`` in
 it turns the boards on in the iOS app from that version up: for its guests, and
 for each account seen in one since this process started (``saw_app``), wherever
 that account then plays. Apple reviews a build this way before anyone else has it.
+``inkwash:13`` in it shows account 13, where the boards are on for it, that one
+``soon`` board, to look at and put in use for nothing (``previews``). A ``soon``
+board is named to nobody else, by any response, and is no product: nobody is
+sold one, and its ring is not sent to a table.
 """
 from __future__ import annotations
 
@@ -29,7 +33,8 @@ from .telemetry import app_version
 
 DEFAULT_BOARD = "classic"
 # Each board's sale state, in Collection order: ``free``, ``sold`` (one
-# non-consumable App Store product) or ``soon`` (listed, never put in use).
+# non-consumable App Store product) or ``soon`` (being made: shown to nobody
+# but an account the switch gives it to, ``previews``).
 BOARDS: dict[str, str] = {
     "classic": "free",
     "parlour": "sold",
@@ -55,7 +60,7 @@ ACCESS_ENV = "BOARDS_ACCESS"
 SOUNDS_ENV = "BOARD_SOUNDS"
 # The clips' type, for the static files: a slim image has no system type table, and Python 3.12's own has no .m4a.
 mimetypes.add_type("audio/mp4", ".m4a")
-# The boards that put a ring round their player's picture.
+# The boards that put a ring round their player's picture, as others see it: none that is ``soon``.
 RINGS = frozenset({"parlour", "newyear", "market", "koi"})
 # The ring of each account this process has seen, so a seat needs no database read.
 seen_rings: dict[int, str] = {}
@@ -70,7 +75,7 @@ def _listed() -> set[str]:
 
 def boards_enabled() -> bool:
     """The boards are on for everyone the Collection is on for."""
-    return os.environ.get(ACCESS_ENV, "").strip() == "all"
+    return "all" in _listed()
 
 
 def boards_listed(user_id: int) -> bool:
@@ -81,6 +86,11 @@ def boards_listed(user_id: int) -> bool:
 def named(user_id: int) -> bool:
     """Whether the switch lists ``user_id`` by its own id."""
     return str(user_id) in _listed()
+
+
+def previews(user_id: int | None) -> list[str]:
+    """The ``soon`` boards the switch gives ``user_id`` to look at (``inkwash:13``)."""
+    return [b for b, sale in BOARDS.items() if sale == "soon" and f"{b}:{user_id}" in _listed()]
 
 
 def held_back(user_id: int, owned: Collection[str]) -> list[str]:
@@ -147,24 +157,28 @@ def usable(board: object) -> bool:
     return isinstance(board, str) and BOARDS.get(board, "soon") != "soon"
 
 
-def owns(board: str, owned: Collection[str]) -> bool:
-    """Whether an account holding the products ``owned`` may use ``board``."""
-    return usable(board) and (board not in BOARD_PRODUCTS or BOARD_PRODUCTS[board] in owned)
+def owns(board: str, owned: Collection[str], given: Collection[str] = ()) -> bool:
+    """Whether an account holding the products ``owned``, and ``given`` those
+    ``previews``, may use ``board``."""
+    return board in given or (usable(board) and (board not in BOARD_PRODUCTS or BOARD_PRODUCTS[board] in owned))
 
 
-def shown_board(stored: object, owned: Collection[str]) -> str:
+def shown_board(stored: object, owned: Collection[str], given: Collection[str] = ()) -> str:
     """The board an account's stored choice draws: ``DEFAULT_BOARD`` for none,
-    one no longer offered, or a sold one whose product is not in ``owned``."""
-    return stored if isinstance(stored, str) and owns(stored, owned) else DEFAULT_BOARD
+    one no longer offered, or a sold one whose product is not in ``owned``, or
+    one being made that is not among the ``previews`` it is ``given``."""
+    return stored if isinstance(stored, str) and owns(stored, owned, given) else DEFAULT_BOARD
 
 
 def account_fields(row: Mapping[str, object], owned: Collection[str], *, held: bool) -> dict[str, object]:
     """What ``/api/me`` says of boards to the account ``row``, which is shown
-    them: the one in use, any it cannot buy yet, while ``held``, and for one
-    the switch lists by id the board whose gift it may look at early."""
-    soon = held_back(int(str(row["id"])), owned) if held else []
-    return {"board": shown_board(row.get("board"), owned), **({"boards_soon": soon} if soon else {}),
-            **({"gift_preview": GIFT_BOARD} if named(int(str(row["id"]))) else {})}
+    them: the one in use, any it cannot buy yet, while ``held``, for one
+    the switch lists by id the board whose gift it may look at early, and
+    those being made that it may look at (``previews``)."""
+    user_id = int(str(row["id"]))
+    soon, given = held_back(user_id, owned) if held else [], previews(user_id)
+    return {"board": shown_board(row.get("board"), owned, given), **({"boards_soon": soon} if soon else {}),
+            **({"gift_preview": GIFT_BOARD} if named(user_id) else {}), **({"boards_preview": given} if given else {})}
 
 
 def board_of(product_id: str) -> str | None:

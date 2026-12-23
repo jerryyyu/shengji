@@ -35,7 +35,7 @@ from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from ..ladder.house import HOUSE_POLICIES
 from ..ladder.pages import ladder_page
-from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, saved_games, spectate, support, tables, telemetry
+from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, support, tables, telemetry
 from .web_assets import accepted_encodings
 from .model_serving import run_model_search
 from .table_view import CardForm, round_core
@@ -1104,7 +1104,8 @@ def _room_round_result(room: Room, seat: int, core: dict[str, Any] | None, *,
     return out
 
 
-def state_for(room: Room, seat: int) -> dict[str, Any]:
+def state_for(room: Room, seat: int, *, to: rings.Holder | None = None) -> dict[str, Any]:
+    """``seat``'s frame; ``to`` names who is sent it where that is not the seat's holder."""
     game = room.game
     rnd = room.round
     assert game is not None and rnd is not None
@@ -1120,6 +1121,7 @@ def state_for(room: Room, seat: int) -> dict[str, Any]:
     # queue-matched table, rated or not
     guest_seat = guest or (room.matched and not me.is_bot and me.user_id is None)
     viewer = block_key(me)
+    shown = rings.seen_by((to or me).user_id)
     return {
         "type": "state",
         "room": room.code,
@@ -1131,7 +1133,7 @@ def state_for(room: Room, seat: int) -> dict[str, Any]:
         "phase": phase,
         "players": [{
             "seat": s, "name": room.seats[s].name, "is_bot": room.seats[s].is_bot,
-            "look": seat_look(room.seats[s]),
+            "look": seat_look(room.seats[s]), **rings.field(room.seats[s], shown=shown),
             **({"home": list(room.companion_homes[s])} if s in room.companion_homes
                and seat_look(room.seats[s]) is not None else {}),
             "connected": room.seats[s].connected or room.seats[s].is_bot,
@@ -1562,7 +1564,7 @@ async def broadcast(room: Room) -> None:
         # but holds none of its hidden cards until the seat is theirs: a
         # join abandoned before the handover must not have shown the hand.
         for i, pj in list(room.pending_joins.items()):
-            pj.conn.push({**state_for(room, i), "joining_you": True,
+            pj.conn.push({**state_for(room, i, to=pj.conn), "joining_you": True,
                           "hand": [], "declare_options": []})
 
 

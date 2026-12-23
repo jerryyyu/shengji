@@ -215,6 +215,10 @@ interface GameState {
   players: {
     seat: number; name: string; is_bot: boolean; connected: boolean;
     team: 0 | 1;                  // seat % 2
+    ring?: string;                // the board whose ring the person's picture wears ("parlour",
+                                  // "newyear", "market", "koi"). Sent only to a viewer the boards'
+                                  // switch covers; absent for none, a bot and a seat left by choice.
+                                  // Nothing else of a board is ever sent to the table
     cards_left: number;
     is_banker: boolean;
     controller: "human" | "bot" | "bot_cover";  // bot_cover = a bot covering a dropped human
@@ -370,6 +374,7 @@ it; a room's client does not read it yet. Design and field mapping:
   `"open"` (empty; a bot fills it when the game starts), `"held"` (kept for
   a Duo opener's friend) or `"bot"` (a bot plays it in the game; `left`
   when its owner pressed Leave). An open or held seat has `name: null`.
+  A waiting table's seat may also have `ring`, as in `state`.
   `ready`, `since`, `sit`, `pair` and `leader` are `queue_state.table`'s
   seat fields (`ready` is null in a room; `sit` null alone and in a room);
   `reconnecting` is a person's seat whose socket is gone.

@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { effectiveName, useAuth } from "../auth";
-import { Portrait } from "../companion/Companion";
+import { SeatPortrait } from "../boards/SeatPortrait";
+import { ownRing } from "../boards/own";
 import { ownLook } from "../companion/own";
 import { useCollection } from "../companion/feature";
 import { useGuestName } from "../guestName";
@@ -31,14 +32,14 @@ import "./tablePanel.css";
 
 export type { SeatItem } from "./tableModel";
 
-/** Your own initial (of the account's name, or a guest's) and look (the
- *  account's, or for a guest the one its device draws). */
-function useMine(): { initial: string; look: string | null } {
+/** Your own initial (of the account's name, or a guest's), look (the
+ *  account's, or for a guest the one its device draws) and board's ring. */
+function useMine(): { initial: string; look: string | null; ring: string | undefined } {
   const account = useAuth();
   const guest = useGuestName();
   const user = account.status === "in" ? account.user : null;
   const name = user ? effectiveName(user) : guest.name.trim();
-  return { initial: name.slice(0, 1).toUpperCase(), look: ownLook(user) };
+  return { initial: name.slice(0, 1).toUpperCase(), look: ownLook(user), ring: ownRing(account) };
 }
 
 /** A seat's avatar and words; an open seat with no name is its "+" alone,
@@ -54,9 +55,8 @@ function SeatBody({ s }: { s: SeatItem }) {
   return (
     <>
       {person ? (
-        <span className="tp-av tp-av-portrait" aria-hidden="true">
-          <Portrait look={s.look === "you" ? mine.look : s.companion} size={24} />
-        </span>
+        <SeatPortrait className="tp-av tp-av-portrait" size={24}
+                      look={s.look === "you" ? mine.look : s.companion} ring={s.look === "you" ? mine.ring : s.ring} />
       ) : <span className="tp-av" aria-hidden="true">{av}</span>}
       <span className="tp-seat-text" aria-hidden="true">
         <span className="tp-seat-name">{s.name}{s.tick ? <span className="tp-tick"> ✓</span> : null}</span>

@@ -1,5 +1,5 @@
-// The board this device's player sees. It is the account's own view: no
-// message to a table, a room or another player carries it.
+// The board this device's player sees. It is the account's own view: all a
+// table is told of it is the ring round their picture.
 import type { AuthState, AuthUser } from "../auth";
 import { keptChoice } from "../companion/kept";
 import { CLASSIC, parseBoard } from "./registry";
@@ -34,6 +34,11 @@ export function rememberOwnBoard(user: AuthUser): void {
 export function forgetOwnBoard(): void {
   if (!kept.empty()) kept.forget();
 }
+
+/** The boards that put a ring round their player's picture (the server's `boards.RINGS`). */
+const RINGS: readonly string[] = ["parlour", "newyear", "market", "koi"];
+/** The board whose ring your own picture wears, if any. */
+export const ownRing = (state: AuthState): string | undefined => RINGS.find((id) => id === ownBoard(state).id);
 
 /** The board in use: the signed-in account's; with no account loaded the
  *  one kept on the device (a bundled offline page); Classic for a guest. */

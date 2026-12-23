@@ -1,6 +1,6 @@
 """The table boards (``shengji.api.boards``): their one switch, the choice
 stored on the account, what owning one takes, purchase and refund, and that
-no message about a table, a seat or another player ever carries one."""
+a table is told of one only by its player's ring (``test_rings.py``)."""
 from __future__ import annotations
 
 import json
@@ -189,7 +189,7 @@ def test_a_stored_board_not_owned_or_not_offered_draws_classic(stored):
     assert boards.shown_board(stored, frozenset()) == "classic"
 
 
-def test_no_other_player_is_ever_sent_a_board(accounts_on, client, shop, on, monkeypatch):  # noqa: F811
+def test_the_table_is_sent_a_boards_ring_and_nothing_else_of_it(accounts_on, client, shop, on, monkeypatch):  # noqa: F811
     from shengji.api import ratings
     from shengji.api import server as srv
 
@@ -200,11 +200,15 @@ def test_no_other_player_is_ever_sent_a_board(accounts_on, client, shop, on, mon
         text = json.dumps(payload, default=str)
         assert '"board"' not in text and "koi" not in text, text
 
+    def only_a_ring(state) -> None:
+        assert state["players"][0].pop("ring") == "koi"
+        silent(state)
+
     with client.websocket_connect("/ws", headers=shop) as own:
         own.send_json({"type": "create_room"})
         room = _drain(own, "room")
         silent(room)
-        silent(_drain(own, "state"))
+        only_a_ring(_drain(own, "state"))
         silent(srv.room_table_frame(srv.rooms[room["room"]], 0))
     row = accounts_on.STORE.user(1)
     assert "koi" not in accounts_on.shown_look(row, accounts_on.STORE.owned_products(1))

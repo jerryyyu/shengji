@@ -45,6 +45,9 @@ round or game start is checked against the new holder.
   `test_a_mid_round_claimant_does_not_change_the_round_for_the_others`.
 - `test_ranked_bots.py`: `test_a_guest_seat_resumed_as_a_1200_account_promotes`
   and `test_a_guest_who_signs_in_during_the_opening_deal_is_read_as_the_account` (#1781);
+  a seat's ring follows its holder, and a newcomer waiting for a seat is sent rings as
+  themselves: `test_rings.py`,
+  `test_a_newcomer_waiting_for_a_seat_sees_rings_as_themselves_not_as_the_player_who_left`;
   a holder check overlapping a later round's rise read, in both completion orders:
   `test_the_rise_settle_is_authoritative_over_an_overlapping_seat_check`.
 
@@ -56,6 +59,8 @@ still behaves correctly without it.
 
 - `web/src/nearbyRestart.test.ts`: `phone(t, { oldHost: true })`, as in the
   "an older host" cases (#1769).
+- `test_rings.py`: `test_with_the_switch_off_or_not_covering_the_viewer_no_byte_changes`; in the
+  app, `web/src/boards/Rings.test.tsx`, a seat with a field this build has never heard of.
 
 ## 5. Crash or retry before confirmation
 

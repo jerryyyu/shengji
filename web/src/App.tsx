@@ -52,6 +52,7 @@ import { useNearbyHostLeft, useNearbyUi } from "./nearbyGate";
 import { setSeatSafe, startReloadGate } from "./reloadGate";
 import { rounds } from "./roundTelemetry";
 import { countScreenshots, screenshotScreen } from "./screenshots";
+import { useBoardSounds } from "./boards/sounds/access";
 import { boardUsage } from "./boards/usage";
 import { companionUsage } from "./companion/usage";
 import WatchScreen from "./watch/WatchScreen";
@@ -319,6 +320,7 @@ export default function App() {
   useEffect(() => { startShell(); }, []);
   // the audio context costs a long task to create: make it before any tap
   useEffect(() => { prewarmAudio(); }, []);
+  useBoardSounds();
   // Offline is a state of this page: the socket swaps servers in place.
   const offline = useOffline();
   // one config + me round trip, once the page is online; a server without

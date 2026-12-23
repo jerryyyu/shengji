@@ -86,6 +86,38 @@ function invalidate(): void {
   epoch++;
   queue.length = 0;
   for (const cancel of [...live]) cancel();
+  tellBeside((b) => b.stop());
+}
+
+/** What plays beside the calls and always gives way to them (a board's
+ *  sounds, `boards/sounds/player.ts`). It is told and never asked, so nothing
+ *  of its own can hold up, refuse or fail a call, and its nodes are never in `live`. */
+export interface Beside {
+  /** Calls are waiting or being made (true), or none is left (false). */
+  calling: (on: boolean) => void;
+  /** A voice is about to start, leaving `free` of the voices to others. */
+  room: (free: number) => void;
+  /** Every sound stops now: the context was held or replaced, or the page hidden. */
+  stop: () => void;
+}
+let beside: Beside | null = null;
+
+function tellBeside(tell: (b: Beside) => void): void {
+  if (beside === null) return;
+  try { tell(beside); } catch { /* its own trouble, never a call's */ }
+}
+
+export function playBeside(b: Beside): void {
+  beside = b;
+  tellBeside((to) => to.calling(pumping));
+}
+
+/** The context as it stands and the voices left in it, for a sound beside the
+ *  calls; null while none may start. It asks nothing of the context and
+ *  invalidates nothing, so a call waiting for it is left as it was. */
+export function besideNow(): { c: AudioContext; free: number } | null {
+  if (muted || ctx === null || ctx.state !== "running" || heldAfterRun.has(ctx)) return null;
+  return document.visibilityState === "visible" ? { c: ctx, free: MAX_VOICES - live.size } : null;
 }
 
 /** Counts `node` as a live voice until it ends or is cancelled. `release` and
@@ -108,6 +140,7 @@ function addVoice(
     release();
   };
   live.add(cancel);
+  tellBeside((b) => b.room(MAX_VOICES - live.size));
   node.onended = release;
   const guard = window.setTimeout(cancel, durationMs + END_GRACE_MS);
   return cancel;
@@ -297,7 +330,7 @@ function unlockHandler(): void {
   if (ctx !== null && isStuck(ctx)) replaceCtx(true);
   void ensureRunning(true).then((c) => {
     if (c.state === "running") disarmUnlock();
-  });
+  }).catch(() => { /* no audio here */ });
 }
 
 armUnlock();
@@ -413,7 +446,18 @@ function loadClip(name: string, speculative = false): Promise<AudioBuffer | null
 }
 
 function fetchClip(name: string, speculative: boolean): Promise<AudioBuffer | null> {
-  const p = fetch(`/sounds/${name}.mp3?v=${SOUNDS_VERSION}`)
+  const p = fetchSound(`/sounds/${name}.mp3?v=${SOUNDS_VERSION}`)
+    .catch(() => {
+      if (speculative) retryable.add(name);
+      return null; // 404 / decode failure: silently skip
+    });
+  clipCache.set(name, p);
+  return p;
+}
+
+/** The decoded file at `url`, under /sounds/; it rejects for one missing or not read. */
+export function fetchSound(url: string): Promise<AudioBuffer> {
+  return fetch(url)
     .then((r) => {
       // Capacitor serves bundled MP3s with a non-HTTP URLResponse. WebKit
       // exposes the bytes with status zero even when the file exists.
@@ -421,13 +465,7 @@ function fetchClip(name: string, speculative: boolean): Promise<AudioBuffer | nu
       if (!r.ok && !bundled) throw new Error(String(r.status));
       return r.arrayBuffer();
     })
-    .then((ab) => ensureCtx().decodeAudioData(ab))
-    .catch(() => {
-      if (speculative) retryable.add(name);
-      return null; // 404 / decode failure: silently skip
-    });
-  clipCache.set(name, p);
-  return p;
+    .then((ab) => ensureCtx().decodeAudioData(ab));
 }
 
 /** Plays `buffer` now; false when it was dropped instead. */
@@ -494,6 +532,7 @@ export function play(names: string[]): void {
 async function pump(): Promise<void> {
   if (pumping) return;
   pumping = true;
+  tellBeside((b) => b.calling(true));
   try {
     for (;;) {
       const seq = queue.shift();
@@ -510,6 +549,7 @@ async function pump(): Promise<void> {
     }
   } finally {
     pumping = false;
+    tellBeside((b) => b.calling(false));
   }
 }
 

@@ -2740,8 +2740,8 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     the date each of those was bought (``Store.purchase_dates``), ``gifts``,
     the owned ones it holds only as a gift (``comp_products``, ``given``:
     ``Store.given_products``), ``gift_waiting``, the board of a given one its
-    player has not been shown, and its ``gift_id``, only while one waits (``gifts.waiting``), ``features.collection`` (``collection_for``)
-    and ``features.store`` (``store_for``); only for an account shown the boards, ``features.boards``,
+    player has not been shown, and its ``gift_id``, only while one waits (``gifts.waiting``), ``features.collection`` (``collection_for``),
+    ``features.store`` (``store_for``) and ``features.sounds`` (``boards.sounds_for``); only for an account shown the boards, ``features.boards``,
     ``board``, the one in use (``boards.shown_board``), and ``boards_soon``, any it cannot buy yet
     (``boards.held_back``); and, for an Apple or Google account with the store on, ``store_token``,
     which the app passes to every purchase so Apple signs who paid."""
@@ -2768,7 +2768,7 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
             **({"store_token": store_token} if shop and store_token else {}),
             **(boards.account_fields(row, owned, held=not gifts.on_sale(row)) if boards_for(user_id) else {}),
             "features": {"collection": collection_for(user_id) if user_id is not None else False,
-                         "store": shop, **({"boards": True} if boards_for(user_id) else {})}}
+                         "store": shop, **boards.features(user_id, shown=boards_for(user_id))}}
 
 
 async def account_payload(store: "Store", row: Mapping[str, Any], request: Request) -> dict:
@@ -2811,12 +2811,12 @@ async def auth_config(request: Request) -> dict:
     as the account it will make, and whether the Collection is on for
     everyone (``collection_enabled``), which is what a guest is shown;
     ``boards`` is there only once the table boards are on for everyone, or in the app that asks, and
-    ``classic`` once the default one's lamp and deck are."""
+    ``classic`` once the default one's lamp and deck are; ``sounds`` once their taps are heard by all."""
     return {"google_client_id": client_id(), "device_accounts": device_accounts_enabled(),
             "collection": collection_enabled(),
             **({"boards": True} if collection_enabled() and (
                 boards.boards_enabled() or boards.app_covered(request.headers.get("user-agent"))) else {}),
-            **({"classic": True} if boards.classic_enabled() else {})}
+            **({"classic": True} if boards.classic_enabled() else {}), **({"sounds": True} if boards.sounds_for(None) else {})}
 
 
 @router.post("/auth/google")

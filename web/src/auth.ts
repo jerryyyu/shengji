@@ -15,7 +15,8 @@ import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import type { MessageKey } from "./i18n";
 import { failed } from "./refusal";
-import { firstName, toUser } from "./features";
+import { firstName, forEveryone, toUser } from "./features";
+import type { ForEveryone } from "./features";
 import { forgetOwn, rememberOwn } from "./ownKept";
 import type { CompanionMode, LookEntry } from "./companion/look";
 
@@ -65,7 +66,7 @@ export interface AuthUser {
    *  signs which account paid; sent only where the store is on. */
   store_token?: string | undefined;
   /** What the server has turned on for this account. */
-  features?: { collection?: boolean; store?: boolean; boards?: boolean };
+  features?: { collection?: boolean; store?: boolean; boards?: boolean; sounds?: boolean };
   /** The table board in use (`boards/registry.ts`), sent only to an account shown the boards. */
   board?: string;
   /** The sold boards not on sale to this account yet, sent only while there is one. */
@@ -77,19 +78,13 @@ export interface AuthUser {
  *  sign-in exists is unknown and its controls show as unavailable. */
 export type AuthStatus = "loading" | "off" | "error" | "out" | "in";
 
-export interface AuthState {
+export interface AuthState extends ForEveryone {
   status: AuthStatus;
   clientId: string | null;
   user: AuthUser | null;
   /** Set only in the iOS app with the Keychain, when the server has device
    *  accounts on: the first online Play makes this device's account. */
   deviceAccounts?: true;
-  /** The server shows the Collection to everyone, guests included. */
-  collection?: true;
-  /** The table boards are on for everyone, guests included. */
-  boards?: true;
-  /** Classic Felt has its lamp and deck for everyone, guests included. */
-  classic?: true;
   /** The server's word on this socket's `heartbeat_ready`: whether this
    *  account is shown the Collection now. Set, it overrides `collection`
    *  and the account's `features`, read once at load, so a secret change
@@ -140,19 +135,18 @@ const offline = (key: MessageKey) => (): never => { throw new Error(t(key)); };
  *  5xx. A server without the route (404) has no sign-in, which is "off". */
 export class AuthConfigUnavailable extends Error {}
 
-export async function fetchAuthConfig(): Promise<{ google_client_id: string | null; device_accounts?: true; collection?: true; boards?: true; classic?: true }> {
-  let got: { status: number; body: { google_client_id: string | null; device_accounts?: unknown; collection?: unknown; boards?: unknown; classic?: unknown } | null };
+export async function fetchAuthConfig(): Promise<ForEveryone & { google_client_id: string | null; device_accounts?: true }> {
+  type Config = Partial<Record<string, unknown>> & { google_client_id: string | null };
+  let got: { status: number; body: Config | null };
   try {
-    got = await api<{ google_client_id: string | null; device_accounts?: unknown; collection?: unknown; boards?: unknown; classic?: unknown }>("/api/auth/config");
+    got = await api<Config>("/api/auth/config");
   } catch {
     throw new AuthConfigUnavailable("no connection");
   }
   const { status, body } = got;
   if (status >= 500) throw new AuthConfigUnavailable(`status ${status}`);
   if (status !== 200 || !body) return { google_client_id: null };
-  return { google_client_id: body.google_client_id ?? null, ...(body.device_accounts === true ? { device_accounts: true as const } : {}),
-           ...(body.collection === true ? { collection: true as const } : {}),
-           ...(body.boards === true ? { boards: true as const } : {}), ...(body.classic === true ? { classic: true as const } : {}) };
+  return { google_client_id: body.google_client_id ?? null, ...(body.device_accounts === true ? { device_accounts: true as const } : {}), ...forEveryone(body) };
 }
 
 export async function fetchMe(): Promise<AuthUser | null> {
@@ -686,9 +680,7 @@ class AuthStore {
       const relaunched = deviceAccountsApply() ? await reauthFromKeychain() : null;
       const device = {
         ...(cfg.device_accounts === true && deviceAccountsAvailable() ? { deviceAccounts: true as const } : {}),
-        ...(cfg.collection === true ? { collection: true as const } : {}),
-        ...(cfg.boards === true ? { boards: true as const } : {}),
-        ...(cfg.classic === true ? { classic: true as const } : {}),
+        ...forEveryone(cfg),
       };
       if (!cfg.google_client_id) {
         this.set(relaunched ? { status: "in", clientId: null, user: relaunched, ...device, collectionLive: undefined }

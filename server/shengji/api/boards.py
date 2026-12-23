@@ -1,11 +1,11 @@
 """The table boards: which exist, which are sold, and who is shown them.
 
 A board is how one player's own screen draws the table. It is stored on the
-account (``users.board``) and sent only to that account (``/api/me``). The
-table sees one thing of it, the ring its player's picture wears (``RINGS``):
-the board's name on their seat, to viewers the switch covers too
-(``rings.py``). Its art and its taps are nobody else's, and no watcher,
-replay or leaderboard is told of either. ``web/src/boards/registry.ts``
+account (``users.board``) and sent only to that account (``/api/me``).
+Others see one thing of it, the ring its player's picture wears (``RINGS``):
+the board's name on their seat and their leaderboard row, to viewers the
+switch covers too (``rings.py``). Its art and its taps are nobody else's, and
+no watcher, replay or leaderboard is told of either. ``web/src/boards/registry.ts``
 mirrors ``BOARDS`` by hand and ``tests/test_boards.py`` holds the two equal.
 
 ``BOARDS_ACCESS`` is the one switch: unset or empty, no account is shown a

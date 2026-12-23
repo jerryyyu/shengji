@@ -1,4 +1,4 @@
-// The rings of the players at a table: loaded once one of them has one.
+// The rings round players' pictures: loaded once one drawn has one.
 import { useEffect, useRef, useState } from "react";
 import type { GameState } from "../protocol";
 import { RingArt } from "./art/rings";
@@ -16,15 +16,15 @@ function useRoundsWon(state: GameState | null, team: number): number {
   return won;
 }
 
-interface RingProps { board: string; size: number; state?: GameState | null; team?: number }
+interface RingProps { board: string; size: number; state?: GameState | null; team?: number; still?: boolean }
 
-function OneRing({ board, size, state = null, team = 0 }: RingProps) {
+function OneRing({ board, size, state = null, team = 0, still = false }: RingProps) {
   const won = useRoundsWon(state, team);
-  return <RingArt key={won} board={board} size={size} act={won > 0 ? "win" : "sit"} />;
+  return <RingArt key={won} board={board} size={size} act={still ? "rest" : won > 0 ? "win" : "sit"} />;
 }
 
 /** A player's ring round their picture. It plays as they sit down, as they put
- *  another board in use, and for each round their team wins at `state`'s table. */
+ *  another board in use, and for each round their team wins at `state`'s table; a `still` one never does. */
 export default function PlayerRing(props: RingProps) {
   return <OneRing key={props.board} {...props} />;
 }

@@ -721,8 +721,8 @@ keeps the table on screen.
   look still travels on seats and leaderboard rows, and only a viewer shown the Collection draws it.
 - **A person's picture is their companion's portrait** wherever a person is shown: the leaderboard rows, the Me
   header, the account chip, the Me tab icon, the waiting-table seats, the seat labels at the table, the round-end
-  title and chat lines. A bot keeps its initial (or no picture where it had none). No ring on a portrait: the ring
-  is the move clock. The portrait replaces the Google picture too, so every player looks the same way to everyone.
+  title and chat lines. A bot keeps its initial (or no picture where it had none). The only ring on a
+  portrait is its player's board's (Rings, under Table boards). The portrait replaces the Google picture too, so every player looks the same way to everyone.
 - **The Collection tab** (伙伴 in Chinese; Jerry 2026-11-26 took the red team's call: 收藏 reads as Favourites,
   and the gamer words 装备 and 待机 are gone, the button reading 使用 / 使用中) is the third of four, its icon four
   small tiles with one filled when selected. It is one page (Jerry 2026-11-27: "clicking a character should just
@@ -814,7 +814,9 @@ keeps the table on screen.
     views, so nothing under it moves with the switch.
     - The stage shows the board with a game on it, a still picture: Table is the whole table at its own shape, full width,
       with the switch (近景 · 牌桌) under it on the page; Close-up is its upper right corner, filling the space, with the
-      switch over it in the same place. In both, on a board not owned too, a tap
+      switch over it in the same place. You sit there with your own companion, as you wear it now (Jerry 2026-12-23: "can we
+      load your actual companion"), and none of the other three is the same one; a guest has the Bun, and with companions
+      off nobody has one. In both, on a board not owned too, a tap
       on a widget plays it as at the table, one on the middle plays the widget that moves it, and a small prop hops.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy, or Soon, which cannot be pressed and says so
       where a companion coming has no button at all.
@@ -846,6 +848,9 @@ keeps the table on screen.
     down and once for a round their team wins, and is otherwise still, always so under Reduce Motion. It keeps clear of
     the crown, the name and the turn colour. Before launch only players the switch covers are sent anyone's; at `all`
     everyone is, guests too. A bot, a seat its player left, a watched table and a rerun have none.
+    It is also round a player's picture beside their name off the table (Jerry 2026-12-23: "i dont see my profile border in
+    the leaderboard"): every leaderboard row, to the same viewers and only while its player owns the board, and your own on
+    Play's name chip and Me. There it is always still, and one that does not load is simply not drawn.
     At a Nearby table each phone sends its own with its companion, so every phone there sees them, in the lobby too; an
     older version sends and shows none. The app's bundled offline page draws the board and companion you last had in
     use, everyone's rings, and Classic Felt with its lamp and deck; it has no Collection tab.

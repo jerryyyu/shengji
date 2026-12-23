@@ -17,6 +17,8 @@ import AccountChip from "../components/AccountChip";
 import { useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import GuestChip from "../components/GuestChip";
+import { ownRing } from "../boards/own";
+import { SeatPortrait } from "../boards/SeatPortrait";
 import { Portrait } from "../companion/Companion";
 import { ownLook } from "../companion/own";
 import { lookAccount, useNewLook } from "../companion/seen";
@@ -26,16 +28,18 @@ import { refreshAccount } from "../companion/writes";
 export { WIDE };
 
 /** A person's picture: where the Collection is shown, the portrait of their
- *  equipped companion (a guest's is the one its device draws); elsewhere the account's
+ *  equipped companion (a guest's is the one its device draws) in their own
+ *  board's ring; elsewhere the account's
  *  picture, or its initial on a plain disc, and a guest's disc carries the
  *  initial of the name they play under. */
 export function Avatar({ user, size = "sm", guestName = "" }: {
   user: AuthUser | null; size?: "sm" | "lg"; guestName?: string;
 }) {
   const companions = useCompanions();
+  const ring = ownRing(useAuth());
   const cls = `avatar avatar-${size}`;
   if (companions) {
-    return <span className={`${cls} avatar-portrait`}><Portrait look={ownLook(user)} size={size === "lg" ? 64 : 28} /></span>;
+    return <SeatPortrait className={`${cls} avatar-portrait`} look={ownLook(user)} ring={ring} size={size === "lg" ? 64 : 28} still />;
   }
   if (!user) {
     const initial = guestName.trim().slice(0, 1).toUpperCase();

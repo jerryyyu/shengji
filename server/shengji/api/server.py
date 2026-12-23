@@ -35,7 +35,7 @@ from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from ..ladder.house import HOUSE_POLICIES
 from ..ladder.pages import ladder_page
-from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, support, tables, telemetry
+from . import accounts, blocks, boards, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, support, tables, telemetry
 from .web_assets import accepted_encodings
 from .model_serving import run_model_search
 from .table_view import CardForm, round_core
@@ -3697,7 +3697,9 @@ async def _ws_session(ws: WebSocket, ip: str) -> None:
     # the iOS app's version, kept only as a bare number for telemetry; a
     # socket stand-in without headers (the offline fixtures) has none
     headers = getattr(ws, "headers", None)
-    telemetry.handshake(conn, headers.get("user-agent") if headers is not None else None)
+    agent = headers.get("user-agent") if headers is not None else None
+    telemetry.handshake(conn, agent)
+    boards.saw_app(user_id, agent)
     LIVE_CONNS.add(conn)
     # The same device's guest id, when this socket is signed in: the guest
     # signed in here. Its queue, waiting-table seat, pair and pending Join

@@ -12,14 +12,19 @@ mirrors ``BOARDS`` by hand and ``tests/test_boards.py`` holds the two equal.
 board, sold one or told that they exist; ``all`` turns them on for everyone
 the Collection is on for; a comma-separated list of account ids, for those
 accounts alone. The word ``classic`` in that list gives everyone, guests
-included, the default board's lamp and deck and nothing else.
+included, the default board's lamp and deck and nothing else. ``app:1.0.7`` in
+it turns the boards on in the iOS app from that version up: for its guests, and
+for each account seen in one since this process started (``saw_app``), wherever
+that account then plays. Apple reviews a build this way before anyone else has it.
 """
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Collection, Mapping
 
 from .looks import STORE_BUNDLE_ID
+from .telemetry import app_version
 
 DEFAULT_BOARD = "classic"
 # Each board's sale state, in Collection order: ``free``, ``sold`` (one
@@ -41,6 +46,9 @@ ACCESS_ENV = "BOARDS_ACCESS"
 RINGS = frozenset({"parlour", "newyear", "market", "koi"})
 # The ring of each account this process has seen, so a seat needs no database read.
 seen_rings: dict[int, str] = {}
+APP_ENTRY = re.compile(r"app:(\d{1,4}(?:\.\d{1,4}){1,2})")
+# The accounts this process has seen in an app version the switch covers.
+app_accounts: set[int] = set()
 
 
 def _listed() -> set[str]:
@@ -54,7 +62,33 @@ def boards_enabled() -> bool:
 
 def boards_listed(user_id: int) -> bool:
     """Whether the switch covers ``user_id``: on for all, or its id listed."""
-    return boards_enabled() or str(user_id) in _listed()
+    return boards_enabled() or str(user_id) in _listed() or by_app(user_id)
+
+
+def _parts(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in version.split("."))
+
+
+def _least_app() -> tuple[int, ...] | None:
+    """The lowest app version the switch turns the boards on in; None for no app."""
+    return min((_parts(m.group(1)) for entry in _listed() if (m := APP_ENTRY.fullmatch(entry))), default=None)
+
+
+def app_covered(user_agent: str | None) -> bool:
+    """Whether ``user_agent`` is an app the switch turns the boards on in."""
+    version, least = app_version(user_agent), _least_app()
+    return version is not None and least is not None and _parts(version) >= least
+
+
+def by_app(user_id: int | None) -> bool:
+    """Whether the switch covers ``user_id`` for the app it was met in, as it does App Review's."""
+    return user_id in app_accounts and _least_app() is not None
+
+
+def saw_app(user_id: int | None, user_agent: str | None) -> None:
+    """Remember an account met in an app the switch covers."""
+    if user_id is not None and app_covered(user_agent):
+        app_accounts.add(user_id)
 
 
 def classic_enabled() -> bool:

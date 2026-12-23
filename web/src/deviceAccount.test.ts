@@ -29,7 +29,8 @@ import {
   NameRejected, updateDisplayName,
 } from "./auth";
 import { beforeOnlineSetup, lastSetupOutcome, resetDeviceAccountForTests } from "./deviceAccount";
-import { guestName, NAME_CHOSEN_KEY } from "./guestName";
+import { ownLook } from "./companion/own";
+import { guestName } from "./guestName";
 import { telemetry } from "./telemetry";
 import { setLanguageChoice } from "./i18n";
 
@@ -173,7 +174,7 @@ describe("the first online Play in the app", () => {
     beforeOnlineSetup(action);
     await flush();
     const [call] = deviceCalls();
-    expect(call.headers).toEqual({ "X-Shengji-Client": "ios-app" });
+    expect(call.headers).toEqual({ "X-Shengji-Client": "ios-app", "Content-Type": "application/json" });
     expect(keychain.value).toBe("tok-new");
     expect(auth.state).toMatchObject({ status: "in", user: { name_shown: "Gentle Tractor" } });
     expect(reconnect).toHaveBeenCalledTimes(1);
@@ -201,9 +202,7 @@ describe("the first online Play in the app", () => {
     opens();
     await flush();
     const [call] = deviceCalls();
-    expect(call.headers).toEqual(call.body === undefined
-      ? { "X-Shengji-Client": "ios-app" }
-      : { "X-Shengji-Client": "ios-app", "Content-Type": "application/json" });
+    expect(call.headers).toEqual({ "X-Shengji-Client": "ios-app", "Content-Type": "application/json" });
     return call.body;
   };
   /** What the name sheet does: the guest types `name`, then taps Done. */
@@ -212,47 +211,26 @@ describe("the first online Play in the app", () => {
     guestName.keep(guestName.name);
   };
 
-  it("a new account asks for the name the guest typed, even one the random fill could give", async () => {
-    expect(await creationBody(() => typeAndKeep("Lucky Tractor"))).toEqual({ name: "Lucky Tractor" });
-    expect(localStorage.getItem(NAME_CHOSEN_KEY)).toBe("1");
-    expect(await creationBody(() => typeAndKeep("  Mei Lin "))).toEqual({ name: "Mei Lin" });
+  it("a new account is asked to keep the name and the companion on the screen, typed or filled", async () => {
+    expect(await creationBody(() => typeAndKeep("  Mei Lin "))).toEqual({ name: "Mei Lin", look: ownLook(null) });
+    expect(await creationBody(() => guestName.fill("Lucky Tractor"))).toEqual({ name: "Lucky Tractor", look: ownLook(null) });
+    expect(await creationBody(() => localStorage.setItem("shengji.name", "Quiet Spades")))
+      .toEqual({ name: "Quiet Spades", look: ownLook(null) });
+    expect(ownLook(null)).toMatch(/^(tractor|bun|chick|sparrow)\//);
   });
 
-  it("a random fill asks for no name, also when it replaces a typed one", async () => {
-    expect(await creationBody(() => guestName.fill("Lucky Tractor"))).toBeUndefined();
-    expect(localStorage.getItem(NAME_CHOSEN_KEY)).toBe("0");
-    expect(await creationBody(() => {
-      typeAndKeep("Mei Lin");
-      guestName.setName("");
-      guestName.fill("Quiet Spades");
-    })).toBeUndefined();
-    // a later keep of the filled name, as Play does, leaves it unchosen
-    expect(await creationBody(() => {
-      guestName.fill("Quiet Spades");
-      guestName.keep(guestName.name);
-    })).toBeUndefined();
+  it("with no name on the screen only the companion goes", async () => {
+    expect(await creationBody(() => {})).toEqual({ look: ownLook(null) });
+    expect(await creationBody(() => localStorage.setItem("shengji.name", "   "))).toEqual({ look: ownLook(null) });
   });
 
-  it("a name saved with no mark is sent unless the random fill could have given it", async () => {
-    expect(await creationBody(() => localStorage.setItem("shengji.name", "  Mei Lin "))).toEqual({ name: "Mei Lin" });
-    for (const saved of [null, "   ", "Lucky Spades"]) {
-      expect(await creationBody(() => {
-        if (saved !== null) localStorage.setItem("shengji.name", saved);
-      })).toBeUndefined();
-    }
-  });
-
-  it("in a Chinese interface the server is asked for a Chinese name; a chosen name still goes", async () => {
+  it("a Chinese interface says so, for the name drawn when the shown one is refused", async () => {
     setLanguageChoice("zh-Hans");
     try {
-      expect(await creationBody(() => guestName.fill("淡定的庄家"))).toEqual({ lang: "zh-Hans" });
-      expect(await creationBody(() => typeAndKeep("小明"))).toEqual({ name: "小明", lang: "zh-Hans" });
-      // a Chinese random name saved before the chosen mark existed counts as the fill's
-      expect(await creationBody(() => localStorage.setItem("shengji.name", "机智的大王"))).toEqual({ lang: "zh-Hans" });
+      expect(await creationBody(() => guestName.fill("淡定的庄家"))).toEqual({ name: "淡定的庄家", look: ownLook(null), lang: "zh-Hans" });
     } finally {
       setLanguageChoice("system");
     }
-    expect(await creationBody(() => guestName.fill("Lucky Tractor"))).toBeUndefined();
   });
 
   it("a sign-in with the Keychain's secret never sends a name", async () => {
@@ -299,7 +277,7 @@ describe("the first online Play in the app", () => {
     expect(reconnect).not.toHaveBeenCalled();
     beforeOnlineSetup(action);
     await flush();
-    expect(deviceCalls()[1].headers).toEqual({ "X-Shengji-Client": "ios-app" });
+    expect(deviceCalls()[1].headers).toEqual({ "X-Shengji-Client": "ios-app", "Content-Type": "application/json" });
     expect(keychain.value).toBe("tok-fresh");
     opens();
     await flush();

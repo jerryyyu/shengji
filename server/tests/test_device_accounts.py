@@ -308,6 +308,9 @@ def test_the_chinese_lists_match_the_web_client():
         lists = re.findall(r"(moods|words): \[([^\]]*)\]", block)[:2]
         got = {k: tuple(re.findall(r'"([^"]+)"', v)) for k, v in lists}
         assert got == {"moods": moods, "words": words}, lang
+    for const, words in (("NAME_ADJECTIVES", device_names.ADJECTIVES), ("NAME_NOUNS", device_names.NOUNS)):
+        block = src[src.index(f"{const} = ["):]
+        assert tuple(re.findall(r'"([^"]+)"', block[:block.index("]")])) == words, const
 
 
 def test_a_chinese_interface_gets_a_chinese_name_and_falls_back_to_english(device_on, client, monkeypatch):
@@ -381,7 +384,6 @@ def test_a_new_account_keeps_a_free_valid_guest_name(device_on, client):
 
 
 @pytest.mark.parametrize("wanted", [
-    "MEI LIN",                  # shown by another account, in another case
     "Bot",                      # reserved
     "Bot 3",                    # bot-like
     "Big shit",                 # refused by the chat filter
@@ -396,9 +398,6 @@ def test_an_unusable_guest_name_falls_back_to_a_generated_one(device_on, client,
     from shengji.api import chat_filter, device_names
 
     assert chat_filter.contains("Big shit")
-    store = device_on.STORE
-    other = store.upsert_user({"sub": "g", "email": "g@example.com", "name": "G"})
-    store.set_display_name(other["id"], "Mei Lin")
     resp = _create_named(client, wanted)
     assert resp.status_code == 200
     body = resp.json()
@@ -461,12 +460,12 @@ def _streamed(chunk: bytes, headers=()):
 
 
 @pytest.mark.parametrize("body, wants", [
-    (b'{"lang": "zh-Hans"}', (None, "zh-Hans")),
-    (b'{"name": "Mei", "lang": "zh-Hant"}', ("Mei", "zh-Hant")),
-    (b'{"lang": "fr"}', (None, None)),
-    (b'{"lang": ["zh-Hans"]}', (None, None)),
-    (b'{"lang": {"a": 1}}', (None, None)),
-    (b'["zh-Hans"]', (None, None)),
+    (b'{"lang": "zh-Hans"}', (None, "zh-Hans", None)),
+    (b'{"name": "Mei", "lang": "zh-Hant"}', ("Mei", "zh-Hant", None)),
+    (b'{"lang": "fr"}', (None, None, None)),
+    (b'{"lang": ["zh-Hans"]}', (None, None, None)),
+    (b'{"lang": {"a": 1}}', (None, None, None)),
+    (b'["zh-Hans"]', (None, None, None)),
 ])
 def test_only_a_chinese_lang_is_kept(device_on, body, wants):
     import asyncio
@@ -485,7 +484,7 @@ def test_a_streamed_body_over_the_cap_stops_at_the_cap(device_on):
 
     chunk = b"x" * 1000
     request, sent = _streamed(chunk)
-    assert asyncio.run(device_on._device_wants(request)) == (None, None)
+    assert asyncio.run(device_on._device_wants(request)) == (None, None, None)
     assert sent["n"] == device_on.DEVICE_BODY_MAX // len(chunk) + 1
 
 
@@ -493,7 +492,7 @@ def test_a_declared_length_over_the_cap_is_never_read(device_on):
     import asyncio
 
     request, sent = _streamed(b"x", headers=[(b"content-length", b"4097")])
-    assert asyncio.run(device_on._device_wants(request)) == (None, None)
+    assert asyncio.run(device_on._device_wants(request)) == (None, None, None)
     assert sent["n"] == 0
 
 
@@ -544,7 +543,9 @@ def test_the_kept_name_is_checked_in_the_insert_transaction(device_on):
     a = store.create_device_user("a" * 43, wanted="Mei Lin")
     b = store.create_device_user("b" * 43, wanted="mei lin")
     assert a["display_name"] == "Mei Lin"
-    assert b["display_name"] != "mei lin" and b["display_name"].casefold() != "mei lin"
+    assert b["display_name"] == "mei lin 2"
+    assert store.create_device_user("c" * 43, wanted="淡定的庄家")["display_name"] == "淡定的庄家"
+    assert store.create_device_user("d" * 43, wanted="淡定的庄家")["display_name"] == "淡定的庄家 2"
 
 
 def test_a_blocklisted_guest_name_falls_back(device_on, monkeypatch):

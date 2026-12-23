@@ -1,6 +1,6 @@
 /* A table board: its colours over the table's own (the custom properties
    `tokens.ts` sets on the table), and its art under everything on the
-   felt. Classic Felt sets no [data-board], so none of this reaches it. */
+   felt. Classic Felt sets no [data-board]: it has the table's own colours, and of this only its art's rules. */
 [data-board] {
   --board-pill-a: 0.72;
   --board-surface: linear-gradient(transparent, transparent);

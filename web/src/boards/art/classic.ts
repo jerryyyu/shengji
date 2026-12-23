@@ -1,6 +1,6 @@
-// Classic Felt's two things: a lamp over the table's edge, lit, and a deck
-// that shuffles. The lamp lights the middle of the table and its mark; the
-// rest of the table is as it is without them. Every player
+// Classic Felt: the table's mark, 升级, painted in its middle, a lamp over the
+// table's edge, lit, that lights the middle and the mark, and a deck that
+// shuffles. The rest of the table is as it is without them. Every player
 // has this board, so nothing here moves unless it is tapped: neither answers
 // anything the game does.
 import { ball, drawn, radial } from "../drawing";
@@ -24,15 +24,13 @@ const TABLE = over("light", [360, 200, -12], WARM, [[0, PEAK], [0.3, PEAK * 0.7]
 const NIGHT = over("night", [420, 240, 0], "#04140c", [[0, 0.26], [0.55, 0.17], [1, 0]]);
 const HALO = `${radial("halo", [[0, "#fff0cf", 0.42], [0.4, WARM, 0.16], [1, WARM, 0]])}<ellipse cx="20" cy="12" rx="62" ry="50" fill="url(#halo)"/>`;
 const BULB = `${radial("bloom", [[0, "#fff4d8", 0.8], [1, WARM, 0]])}<ellipse cx="20" cy="12.4" rx="17" ry="4.6" fill="url(#bloom)"/><ellipse cx="20" cy="11.2" rx="12" ry="1.5" fill="#fff6de"/>`;
-// TEMP (design sheet only): the mark's height and how bright it is lit.
-const pick = (key: string, otherwise: number) => Number((globalThis as { localStorage?: Storage }).localStorage?.getItem(key) ?? otherwise);
 /** The table's mark, 升级, is this board's centre art as the lotus is Koi Garden's: painted on the felt about the
  *  middle of the trick cross, one size, and everything on the table lies over it. */
 const MARK: Names = { en: "升级", zh: "升级", hant: "升級" };
 /** Its height. */
-const TALL = pick("mark.tall", 48);
+const TALL = 72;
 /** How bright the lamp makes it, of the warm mark at its fullest. */
-const LIT = pick("mark.lit", 1);
+const LIT = 0.7;
 const MARKED: Box = [-1.6 * TALL, -TALL / 2, 3.2 * TALL, TALL];
 /** Faint on the felt always, and over it the same words as the lamp warms them: a glow close in, and a fainter one about them. */
 const marks: Part[] = [

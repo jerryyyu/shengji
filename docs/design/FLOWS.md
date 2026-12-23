@@ -871,16 +871,15 @@ keeps the table on screen.
     off and on, and by the upper right corner a deck that a tap shuffles and fans. Lit, the lamp lights the middle of
     the table and the 升级 mark there glows warm; off, the middle is in shade and the mark is as faint as it was (Jerry
     2026-12-23: "can we make light brighter or cause the middle shengji text to glow"; "Yes I love look 2"). Only the
-    tap moves it. Cards, pills and layout are as they are without them. The mark stays on the table, under the cards,
-    through every trick and with a declaration up (Jerry 2026-12-23: "i dont see teh shengji text when cards are
-    played"), on a Classic table without the lamp too, and keeps its place and size from the empty table through all
-    four plays. On a phone it lies in the gap between the top play and yours, as tall as fits there. Through a phone's
-    deal it stands either side of the deck, 升 and 级, and whole again while trump is declared (Jerry 2026-12-23: "i
-    dont see shengji during deal or declare phase"); only a declaration from the top seat or yours, which takes the
-    middle tag and all, leaves it no room, and then it is not drawn. A Classic table without the lamp draws none in
-    those two phases. On a tablet held sideways and on desktop it is large and the plays lie over parts of it (Jerry
-    2026-12-23: "it doesnt need to fit between the cards"): there the lit mark is as bright as a phone's, its glow kept
-    to the characters' own edges so none shows along a card's, and the LEAD and declaration tags are solid, as a phone's are. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    tap moves it. Cards, pills and layout are as they are without them. 升级 is this table's centre art, as the
+    lotus is Koi Garden's (Jerry 2026-12-23: "shengji should just be like a middle part of the board similar to
+    centerpiece of other boards"): painted on the felt about the centre every board's art stands about, 72 units tall
+    (72 px on a phone, 115 on an 11-inch iPad), in the player's own script, and always there, from the empty table
+    through the deal, declaring, burying, play and the round's end. The deck, the cards, the tags and every panel lie
+    over it ("its ok for the deal card to cover teh shengji"); nothing hides, splits, moves or resizes it. Lit, the
+    lamp warms it to seven tenths of its full glow; off, it is the faint mark alone. The LEAD and declaration tags
+    are solid on this table at every size, so one lying on the mark reads. A Classic table without the lamp, and one
+    under Increase Contrast, where no board is drawn, keeps the plain faint mark between the top play and yours. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
   - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi

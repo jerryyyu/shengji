@@ -634,60 +634,51 @@ async function boardStyles() {
   const assets = path.join(path.dirname(fileURLToPath(import.meta.url)), "../dist/assets");
   return fs.readdirSync(assets).filter((f) => f.endsWith(".css")).map((f) => fs.readFileSync(path.join(assets, f), "utf8")).filter((css) => css.includes(".board-host")).join("\n");
 }
-/** Classic Felt's mark as the page draws it: whether it is there, how bright and how far its glow reaches (in its
- *  own height), the LEAD tag's ground, and whether a play's cards or the deck lie on it. */
+/** Classic Felt's mark as the page draws it: the painted one's box and its middle from the board's centre, how bright
+ *  its warm copy is, whether the plain mark a table with no board draws shows, and the tags' ground. */
 const markSeen = (page) => page.evaluate(() => {
-  const mark = document.querySelector(".table-emblem");
-  const [own, lit] = [getComputedStyle(mark), getComputedStyle(mark, "::after")];
-  const box = (e) => e.getBoundingClientRect();
-  const m = box(mark);
-  const over = (e) => { const b = box(e); return b.width > 0 && b.left < m.right && m.left < b.right && b.top < m.bottom && m.top < b.bottom; };
-  const glow = lit.textShadow === "none" ? 0 : Math.max(...lit.textShadow.split(/,(?![^(]*\))/).map((one) => parseFloat(one.trim().split(" ").pop())));
-  const deck = document.querySelector(".deal-deck-stack");
-  return { shown: own.display !== "none", hosts: document.querySelectorAll(".board-host").length, bright: Number(lit.opacity), glow: Number((glow / parseFloat(own.fontSize)).toFixed(3)),
-    tag: getComputedStyle(document.querySelector(".trick-play .lead-tag") ?? document.body).backgroundColor.replace(/\s/g, ""),
-    covered: [...document.querySelectorAll(".trick-play .trick-cards")].some(over), lines: Math.round(m.height / parseFloat(own.fontSize)),
-    flanks: deck ? box(deck).width > 0 && m.left < box(deck).left - 8 && m.right > box(deck).right + 8 : null };
+  const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 10) / 10); };
+  const [painted, warm] = [...document.querySelectorAll(".board-words")];
+  const plain = document.querySelector(".table-emblem");
+  const centre = document.querySelectorAll(".board-centre")[1]?.getBoundingClientRect();
+  const ground = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).backgroundColor.replace(/\s/g, "") : null; };
+  const at = painted ? box(painted) : null;
+  return { hosts: document.querySelectorAll(".board-host").length, at, off: at && centre ? [at[0] + at[2] / 2 - centre.left, at[1] + at[3] / 2 - centre.top].map(Math.round) : null,
+    warm: warm ? Number(getComputedStyle(warm.parentElement).opacity) : null, words: painted?.textContent ?? null,
+    plain: plain ? getComputedStyle(plain).display !== "none" && Number(getComputedStyle(plain).opacity) > 0 : false,
+    lead: ground(".trick-play .lead-tag"), declared: ground(".trick-play .declare-tag") };
 });
 const [SOLID, CLEAR] = ["rgba(8,20,14,0.78)", "rgba(255,255,255,0.14)"];
-/** The lamp's mark where one layout's rules end and the next one's begin, and on a table with no lamp once the
- *  boards' styles are in the page. */
+/** Classic Felt's mark is its board's centre art: in one place and at one size from the deal to the play, on every
+ *  table, the layouts' edges among them; and a table with no lamp has none of it, the boards' styles loaded or not. */
 async function mark(browser) {
   const dressed = (yes) => async (page) => {
     await page.route("**/api/**", (r) => r.fulfill({ status: 404, json: { detail: "none" } }));
     await page.route("**/api/auth/config", (r) => r.fulfill({ json: { google_client_id: "cid", collection: true, classic: yes } }));
   };
   const { deal, declare, theirs } = phases(TABLES_OF.bots);
-  const declared = (seat) => ({ ...declare, current_declaration: { seat, cards: ["H2", "H2"] } });
-  /** Under the plays: as bright as a phone's, a glow that stays at the characters, solid tags. Clear of them: the wide glow, see-through tags. */
-  const LAID = { bright: 1, tight: true, tag: SOLID };
-  const FREE = { bright: 0.7, tight: false, tag: CLEAR };
-  for (const [device, want] of [["ipad11-land", LAID], ["touch-820x850", LAID], ["desktop", LAID], ["ipad-mini-port", FREE], ["ipad11-port", FREE], ["desktop-1280x700", FREE]]) {
-    const page = await open(browser, device, { ...OPTIONS, setup: dressed(true), fakeSocket: fakeSocketScript([theirs]) });
-    await scenario(rep, `${device} Classic's mark`, page, async () => {
-      await until(page, () => document.querySelector('.board-host[data-lamp="lit"]') && document.querySelector(".trick-play .lead-tag"));
-      await sleep(700);
-      const got = await markSeen(page);
-      const ok = got.shown && got.bright === want.bright && (got.glow <= 0.05) === want.tight && got.tag === want.tag && (want.tight || !got.covered);
-      await rep.check(`${device} Classic's lit mark: ${want.tight ? "under the plays it glows only at its own edges, and the tags over it are solid" : "clear of the plays it keeps its wide glow and the tags stay see-through"}`, ok ? null : JSON.stringify(got), page);
-    });
-    await page.context().close();
-  }
+  const frames = [["deal", deal], ["declaring", { ...declare, current_declaration: { seat: 2, cards: ["H2", "H2"] } }], ["play", theirs]];
   const css = await boardStyles();
-  for (const lamp of [true, false]) {
-    const page = await open(browser, "phone-land", { ...OPTIONS, setup: dressed(lamp), fakeSocket: fakeSocketScript([deal]) });
-    await scenario(rep, `phone-land Classic's mark through the deal, ${lamp ? "with the lamp" : "with no lamp"}`, page, async () => {
-      await until(page, () => document.querySelector(".deal-deck-stack"));
-      // a table with no lamp, in a page that drew a board before: its styles stay
-      if (!lamp) await page.addStyleTag({ content: css });
-      const seen = {};
-      for (const [name, frame] of [["deal", deal], ["declaring", declared(1)], ["top seat's declaration", declared(2)]]) { await push(page, frame); await sleep(600); seen[name] = await markSeen(page); }
-      const { deal: d, declaring: c, "top seat's declaration": t } = seen;
-      const ok = lamp ? d.hosts === 1 && d.shown && d.flanks && d.lines === 1 && c.shown && !c.covered && !t.shown
-        : css.includes(".board-host") && d.hosts === 0 && !d.shown && !c.shown && !t.shown;
-      await rep.check(`phone-land Classic's mark, ${lamp ? "with the lamp: either side of the deck, whole while declaring, gone for the top seat's declaration" : "with no lamp: not drawn in the deal or while declaring, the boards' styles loaded or not"}`, ok ? null : JSON.stringify(seen), page);
-    });
-    await page.context().close();
+  for (const device of ["phone-land", "phone-land-se", "ipad11-land", "touch-820x850", "ipad-mini-port", "desktop", "desktop-1280x700"]) {
+    for (const lamp of [true, false]) {
+      const page = await open(browser, device, { ...OPTIONS, setup: dressed(lamp), fakeSocket: fakeSocketScript([deal]) });
+      await scenario(rep, `${device} Classic's mark, ${lamp ? "with the lamp" : "with no lamp"}`, page, async () => {
+        await until(page, () => document.querySelector(".hand .card") && (document.querySelector(".board-words") || !document.querySelector(".board-host")));
+        // a table with no lamp, in a page that drew a board before: its styles stay
+        if (!lamp) await page.addStyleTag({ content: css });
+        const seen = {};
+        for (const [name, frame] of frames) { await push(page, frame); await sleep(700); seen[name] = await markSeen(page); }
+        const all = Object.values(seen);
+        const still = all.every((s) => JSON.stringify(s.at) === JSON.stringify(all[0].at));
+        const ok = lamp
+          ? all.every((s) => s.hosts === 1 && s.words === "升级" && s.warm === 0.7 && !s.plain && s.off[0] === 0 && s.off[1] === 0) && still
+            && seen.play.lead === SOLID && seen.declaring.declared === SOLID
+          : css.includes(".board-host") && all.every((s) => s.hosts === 0 && s.at === null) && seen.play.plain
+            && (seen.play.lead === CLEAR) === !/^phone/.test(device);
+        await rep.check(`${device} Classic's mark, ${lamp ? "with the lamp: painted at the board's centre, in one place and at one size from the deal to the play, lit as far as the lamp's one strength, its tags solid" : "with no lamp: none is painted, the plain mark and the tags are the table's own, the boards' styles loaded or not"}`, ok ? null : JSON.stringify(seen), page);
+      });
+      await page.context().close();
+    }
   }
 }
 

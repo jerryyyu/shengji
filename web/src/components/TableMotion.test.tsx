@@ -333,7 +333,7 @@ it("keeps the table's mark where it is, under every play and a declaration, from
   const mark = area.querySelector(".table-emblem");
   /** The one mark, still the element it was, drawn before everything else there. */
   const under = () => area.querySelectorAll(".table-emblem").length === 1 && area.firstElementChild === mark;
-  expect([mark?.getAttribute("data-mark"), under()]).toEqual([mark?.textContent, true]);
+  expect([mark?.textContent !== "", under()]).toEqual([true, true]);
   for (const n of [1, 2, 4]) {
     view.rerender(makeState({ trick: trick(3, four.slice(0, n)) }));
     expect([n, plays(view.container).length, under()]).toEqual([n, n, true]);

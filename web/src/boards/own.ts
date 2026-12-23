@@ -18,6 +18,10 @@ export function boardsShown(state: AuthState): boolean {
   return state.boards === true || (state.status === "in" && state.user?.features?.boards === true);
 }
 
+/** Whether this viewer's Classic Felt has its lamp and deck: with the boards,
+ *  or by the server's word for everyone. */
+export const classicDressed = (state: AuthState): boolean => state.classic === true || boardsShown(state);
+
 /** Keeps the board of an account the server has just confirmed. Classic is
  *  kept as nothing, so an account that never chose one stores nothing. */
 export function rememberOwnBoard(user: AuthUser): void {

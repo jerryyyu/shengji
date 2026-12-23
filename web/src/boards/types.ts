@@ -229,12 +229,15 @@ export interface BoardArt {
   /** Drawn over the still art and under every widget. */
   fixtures?: readonly Fixture[];
   widgets: readonly Widget[];
+  /** Nothing the game does sets a widget off while the cards are dealt or on your turn. */
+  quiet?: true;
 }
 
-/** How a board is drawn: `table`, the table as it is, nothing added;
- *  `undrawn`, no art yet, so it is never drawn, sold or put in use; `art`. */
+/** How a board is drawn: `table`, the table's own colours and layout, with
+ *  widgets for those shown them (`own.ts`); `undrawn`, no art yet, so it is
+ *  never drawn, sold or put in use; `art`. */
 export type Drawn =
-  | { kind: "table" }
+  | { kind: "table"; load: () => Promise<{ default: BoardArt }> }
   | { kind: "undrawn" }
   | { kind: "art"; tokens: BoardTokens; load: () => Promise<{ default: BoardArt }> };
 

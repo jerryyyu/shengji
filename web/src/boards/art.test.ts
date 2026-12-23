@@ -62,11 +62,11 @@ function movesProblems(w: Moves, parts: readonly Part[], asked: "tap" | "sparked
 }
 
 /** Every drawn board, and the one the tests draw, which has a part of every kind. */
-const DRAWN = [...BOARDS, { id: "the stand-in", drawn: { kind: "art", load: async () => ({ default: standIn }) } } as const].filter((b) => b.drawn.kind === "art");
+const DRAWN = [...BOARDS, { id: "the stand-in", drawn: { kind: "art", load: async () => ({ default: standIn }) } } as const].filter((b) => b.drawn.kind !== "undrawn");
 
 describe.each(DRAWN)("$id's art", ({ drawn }) => {
   const load = async (): Promise<BoardArt> => {
-    if (drawn.kind !== "art") throw new Error("no art");
+    if (drawn.kind === "undrawn") throw new Error("no art");
     return (await drawn.load()).default;
   };
 

@@ -126,9 +126,13 @@ def test_the_switch_lists_accounts_or_turns_on_for_all(accounts_on, monkeypatch)
 def test_guests_are_told_only_once_the_boards_are_on_for_everyone(client, monkeypatch):  # noqa: F811
     monkeypatch.setenv("COLLECTION_ENABLED", "1")
     monkeypatch.setenv("BOARDS_ACCESS", "1")
-    assert "boards" not in client.get("/api/auth/config").json()
+    assert not {"boards", "classic"} & set(client.get("/api/auth/config").json())
     monkeypatch.setenv("BOARDS_ACCESS", "all")
     assert client.get("/api/auth/config").json()["boards"] is True
+    monkeypatch.setenv("BOARDS_ACCESS", "classic, 7")
+    config = client.get("/api/auth/config").json()
+    assert config["classic"] is True and "boards" not in config
+    assert boards.boards_listed(7) and not boards.boards_listed(8)
 
 
 def test_a_choice_is_checked_and_stored(accounts_on, client, shop, on):  # noqa: F811

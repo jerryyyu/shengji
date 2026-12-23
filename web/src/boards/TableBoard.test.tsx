@@ -89,6 +89,40 @@ describe("a tap on the felt", () => {
     expect(taken(".over", 741, 86)).toBe(false);         // a control over it wins
   });
 
+  describe("Classic Felt's deck and lamp", () => {
+    const classic = parseBoard("classic");
+    const show = (state: GameState) => act(async () => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={classic} state={state} /></div></div>);
+    });
+    /** Counts the moves started from now on. */
+    const count = () => {
+      let n = 0;
+      for (const el of host.querySelectorAll<HTMLElement>(".board-part")) el.animate = (() => { n++; return { cancel: () => {} }; }) as unknown as typeof el.animate;
+      return () => n;
+    };
+    const big = (turn: number) => game({ turn, tricks_done: 4, last_trick: { winner: turn, points: 20, leader: 0, plays: [] } });
+    it.each([
+      ["a new deal", game({ phase: "round_end", turn: null, round_result: { winner_team: 1 } }), game({ phase: "deal", turn: null }), false],
+      ["a round won", game({ phase: "round_end", turn: null, round_result: { winner_team: 0 } }), game({ phase: "deal", turn: null }), false],
+      ["your own big trick, yours to lead", game(), big(0), false],
+      ["your partner's big trick", game(), big(2), true],
+    ])("%s sets them off: %#", async (_, before, after, moves) => {
+      await show(before);
+      await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
+      const moved = count();
+      await show(after);
+      expect(moved() > 0).toBe(moves);
+    });
+
+    it.each([["the deal", { phase: "deal", turn: null }], ["your turn", { turn: 0 }]])("play when tapped in %s", async (_, over) => {
+      await show(game(over));
+      await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
+      const moved = count();
+      expect(taken(".felt", 741, 72)).toBe(true);
+      expect(moved()).toBeGreaterThan(0);
+    });
+  });
+
   describe("New Year's firecrackers", () => {
     const show = (state: GameState) => act(() => {
       root.render(<div className="table-screen"><div className="felt"><TableBoard board={board} state={state} /></div></div>);

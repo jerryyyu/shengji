@@ -19,6 +19,8 @@ const BOARDS = {
   market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
   koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
 };
+/** And the table every player has, which nothing stands in the middle of. */
+const ALL = ["classic", ...Object.keys(BOARDS)];
 
 const account = (board, boards = true) => ({
   name: "Ann", email: "ann@x", picture: null, display_name: null, name_shown: "Ann", linked: true, look: "bun/plain",
@@ -157,7 +159,7 @@ const things = (page) => page.evaluate(() => {
   const at = (e, step = 9) => { const [x, y] = mid(e); return [[0, 0], [step, 0], [-step, 0], [0, step], [0, -step]].map(([a, b]) => [x + a, y + b]); };
   // round the medallion, inside its rim
   const ring = [30, 60, 85].flatMap((r) => Array.from({ length: 12 }, (_, n) => [cx + r * k * Math.cos((n * Math.PI) / 6), cy + r * k * Math.sin((n * Math.PI) / 6)]));
-  const all = [...document.querySelectorAll(".board-slot")].map((e) => [`widget ${e.dataset.slot}`, at(e)]).concat([...document.querySelectorAll(".board-prop")].map((e, n) => [`prop ${n}`, at(e, 6)]), [["middle", ring]]);
+  const all = [...document.querySelectorAll(".board-slot")].map((e) => [`widget ${e.dataset.slot}`, at(e)]).concat([...document.querySelectorAll(".board-prop")].map((e, n) => [`prop ${n}`, at(e, 6)]), document.querySelector("[data-board]") ? [["middle", ring]] : []);
   // the trick area lets a touch through, so a card on it is known by where it is
   const cards = [...document.querySelectorAll(".trick-play .card, .trick-play .trick-tag > *")].map((e) => e.getBoundingClientRect());
   const under = (b, x, y) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
@@ -330,8 +332,34 @@ async function plain(browser, device, user, name) {
   await scenario(rep, `${device} ${name}`, page, async () => {
     await until(page, () => document.querySelector(".hand .card"));
     await sleep(500);
-    const got = await page.evaluate(() => [document.querySelectorAll("[data-board], [class^=board]").length, document.querySelector(".table-screen").getAttribute("style")]);
+    const got = await page.evaluate((what) => [document.querySelectorAll(what).length, document.querySelector(".table-screen").getAttribute("style")], user.features.boards ? "[data-board]" : "[data-board], [class^=board]");
     await rep.check(`${device} ${name}: nothing of a board on the table`, got[0] === 0 && !/--(felt|board|card)/.test(got[1] ?? "") ? null : JSON.stringify(got), page);
+  });
+  await page.context().close();
+}
+
+/** Classic Felt with its lamp and deck, for a player shown no board: its own colours, both at rest, and neither starting by itself in the deal or on your turn. */
+async function classic(browser, device) {
+  const user = account("classic", false);
+  const setup = async (page) => { await signedIn(user)(page); await page.route("**/api/auth/config", (r) => r.fulfill({ json: { google_client_id: "cid", collection: true, classic: true } })); };
+  const { deal, theirs } = phases(TABLES_OF.bots);
+  const page = await open(browser, device, { ...OPTIONS, setup, fakeSocket: fakeSocketScript([theirs]) });
+  await scenario(rep, `${device} Classic dressed`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    await sleep(900);
+    const got = await page.evaluate(() => [document.querySelectorAll("[data-board]").length, document.querySelector(".table-screen").getAttribute("style")]);
+    await rep.check(`${device} Classic dressed: the table's own colours`, got[0] === 0 && !/--(felt|board|card)/.test(got[1] ?? "") ? null : JSON.stringify(got), page);
+    await page.evaluate(() => {
+      window.__moved = 0;
+      const real = Element.prototype.animate;
+      Element.prototype.animate = function (...args) { if (this.closest(".board")) window.__moved++; return real.apply(this, args); };
+    });
+    const end = base({ phase: "round_end", turn: null, trick: null, hand: [], attacker_points: 50, last_trick: { leader: 0, plays: plays(0, 4, 1), winner: 0, points: 10 },
+      round_result: { attacker_points: 50, kitty_points: 15, kitty_cards: ["S5"], winner_team: 0, level_change: 2, next_banker: 2, new_levels: ["4", "2"], games_won: [0, 0], point_scored: false, game_over: false } }, { ...TABLES_OF.bots, banker: 3 });
+    const won = base({ turn: 0, tricks_done: 9, trick: { leader: 0, plays: [] }, last_trick: { leader: 1, plays: plays(1, 4, 1), winner: 0, points: 25 } }, { ...TABLES_OF.bots, banker: 3 });
+    for (const f of [won, end, deal]) { await push(page, f); await sleep(900); }
+    const moved = await page.evaluate(() => window.__moved);
+    await rep.check(`${device} Classic dressed: a big trick yours to lead, a round won and a new deal start nothing`, moved === 0 ? null : String(moved), page);
   });
   await page.context().close();
 }
@@ -493,8 +521,8 @@ async function seated(browser, device, board) {
 
 const browser = await launch();
 try {
-  for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of Object.keys(BOARDS)) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
-  for (const d of SEATED) for (const board of Object.keys(BOARDS)) await seated(browser, d, board);
+  for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of ALL) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
+  for (const d of SEATED) for (const board of ALL) await seated(browser, d, board);
   for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);
   for (const d of TABLES.slice(0, 1)) {
     await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });
@@ -503,7 +531,8 @@ try {
   }
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {
-    await plain(browser, d, account("classic"), "Classic");
+    await plain(browser, d, account("classic", false), "Classic");
+    await classic(browser, d);
     await plain(browser, d, account("newyear", false), "the switch off");
     await plain(browser, d, account("a-later-board"), "a board this build does not know");
   }

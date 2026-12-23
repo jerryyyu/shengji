@@ -11,6 +11,9 @@ const BIG_TRICK = 20;
  *  for a watcher, but not under the round's result. */
 export const widgetsOn = (state: GameState): boolean => state.phase !== "round_end";
 
+/** A moment a `quiet` board lets pass: the deal, and your turn. */
+export const busy = (state: GameState): boolean => state.phase === "deal" || state.turn === state.you;
+
 const yourTeam = (state: GameState) => state.players.find((p) => p.seat === state.you)?.team;
 
 /** Your team took a trick worth 20 or more on this frame. */

@@ -48,7 +48,7 @@ import { atRest } from "./atRest";
 import { useCue, useFlairLayer } from "./flairHooks";
 import type { FlairLayer, Tag } from "./flairLayer";
 import type { Beat, Facing, TableMove } from "./beats";
-import { NOT_FELT, PANELS, framed, framedPoint } from "./feltTap";
+import { NOT_FELT, PANELS, framed, framedPoint, onPlayed } from "./feltTap";
 import { HAND_LIFT, LIFT, clear, figureBox, nearest, nearestClear, nextSpot, pathClear, TAPPED_HIGH, TAPPED_WIDE, zoneAround, zonesFor } from "./seatZones";
 import type { Layout, Rect, SeatPos, Spot, Zone } from "./seatZones";
 import { useT } from "../i18n";
@@ -1520,6 +1520,8 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
       if (!at.layout || !at.mine || !(at.home ?? at.mine.home ?? at.out) || !target || target.closest(NOT_FELT) || prefersReducedMotion()) return;
       // a tap while a menu or panel is open closes it, or is for it: yours stays
       if (panelAtDown || document.querySelector(PANELS)) return;
+      // a played card keeps its own tap
+      if (onPlayed(felt, e as globalThis.MouseEvent)) return;
       const now = Date.now();
       if (now - at.last < TAP_THROTTLE_MS) return;
       const f = framed(felt, felt.getBoundingClientRect());

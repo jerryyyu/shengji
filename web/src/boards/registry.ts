@@ -4,7 +4,7 @@
 import { KOI, MARKET, NEWYEAR, WINTER } from "./art/palettes";
 import type { Board, BoardArt, BoardTokens, Drawn } from "./types";
 
-const TABLE: Drawn = { kind: "table" };
+const TABLE: Drawn = { kind: "table", load: () => import("./art/classic") };
 const UNDRAWN: Drawn = { kind: "undrawn" };
 const drawn = (tokens: BoardTokens, load: () => Promise<{ default: BoardArt }>): Drawn => ({ kind: "art", tokens, load });
 

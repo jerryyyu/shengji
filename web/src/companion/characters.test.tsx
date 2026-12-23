@@ -877,6 +877,19 @@ describe("the table", () => {
       expect(spotOf(0)).toEqual(end);
     });
 
+    it("a tap on a played card is the card's: yours stays", async () => {
+      await render(state());
+      const card = document.createElement("div");
+      card.className = "card";
+      host.querySelector(".trick-play")!.append(card);
+      const size = vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 180, 40, 60));
+      tap(felt(), 420, 220);
+      expect(walks("0")).toHaveLength(0);
+      size.mockReturnValue(new DOMRect(0, 0, 0, 0));
+      tap(felt(), 420, 220);
+      expect(walks("0")).toHaveLength(1);
+    });
+
     // every spot yours walks to from the walks numbered `from` on
     const stops = (from: number) => walks("0").slice(from).map((w) => {
       const [x, y] = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(String(w.frames[1].transform))!.slice(1).map(Number);

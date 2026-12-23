@@ -2,13 +2,13 @@
 // land on a widget and the moments of the game each widget answers. Loaded
 // only when the board in use has art. Nothing here is sent anywhere.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { NOT_FELT, PANELS, framed, framedPoint } from "../companion/feltTap";
+import { NOT_FELT, PANELS, framed, framedPoint, onPlayed } from "../companion/feltTap";
 import { haptic } from "../native";
 import type { GameState } from "../protocol";
 import { BoardArt } from "./BoardArt";
 import type { BoardHandle, Fits } from "./BoardArt";
 import { satAt, sparked, tapped } from "./cues";
-import { cueOf, widgetsOn } from "./moments";
+import { busy, cueOf, widgetsOn } from "./moments";
 import { propsOf } from "./props";
 import type { TableBoard as Board } from "./registry";
 import { boardScale, fitAmong, hitArea, isPhoneFelt, meets, spotOf } from "./slots";
@@ -104,13 +104,6 @@ const takesOwn = (target: Element): boolean => {
   const other = target.closest(NOT_FELT);
   return other !== null && !other.matches(".deal-deck") && !(other === target && other.matches(OVER_ART));
 };
-/** The played and declared cards and their labels. The trick area lets a touch
- *  through to the felt, so one on them is told by where they are drawn. */
-const PLAYED = ".trick-play .card, .trick-play .trick-tag > *";
-const onPlayed = (felt: Element, { clientX: x, clientY: y }: MouseEvent): boolean => [...felt.querySelectorAll(PLAYED)].some((el) => {
-  const b = el.getBoundingClientRect();
-  return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
-});
 /** Hears taps on bare felt; `on` answers one at a point with whether the
  *  board took it, and `press` hears where a finger is down on the felt, then
  *  null as it lifts. It runs before the companions' own listener on the felt,
@@ -193,8 +186,8 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
     const cue = cueOf(state, prev.current);
     prev.current = state;
     // a watcher steps back and forward through the round, so its moments are not theirs to answer
-    if (cue && !watching) widgets.current?.cue(cue);
-  }, [state, watching]);
+    if (cue && !watching && !(art.quiet && busy(state))) widgets.current?.cue(cue);
+  }, [state, watching, art]);
 
   const hidden = art.widgets.map((w) => w.slot).filter((slot) => fits[slot] === null).join("");
   const off = hidden + blockedOn(state, size.h);

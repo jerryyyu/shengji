@@ -8,7 +8,8 @@ mirrors ``BOARDS`` by hand and ``tests/test_boards.py`` holds the two equal.
 ``BOARDS_ACCESS`` is the one switch: unset or empty, no account is shown a
 board, sold one or told that they exist; ``all`` turns them on for everyone
 the Collection is on for; a comma-separated list of account ids, for those
-accounts alone.
+accounts alone. The word ``classic`` in that list gives everyone, guests
+included, the default board's lamp and deck and nothing else.
 """
 from __future__ import annotations
 
@@ -35,6 +36,10 @@ BOARD_PRODUCTS: dict[str, str] = {b: PRODUCT_PREFIX + b for b, sale in BOARDS.it
 ACCESS_ENV = "BOARDS_ACCESS"
 
 
+def _listed() -> set[str]:
+    return {p.strip() for p in os.environ.get(ACCESS_ENV, "").split(",")}
+
+
 def boards_enabled() -> bool:
     """The boards are on for everyone the Collection is on for."""
     return os.environ.get(ACCESS_ENV, "").strip() == "all"
@@ -42,8 +47,12 @@ def boards_enabled() -> bool:
 
 def boards_listed(user_id: int) -> bool:
     """Whether the switch covers ``user_id``: on for all, or its id listed."""
-    ids = {p.strip() for p in os.environ.get(ACCESS_ENV, "").split(",")}
-    return boards_enabled() or str(user_id) in ids
+    return boards_enabled() or str(user_id) in _listed()
+
+
+def classic_enabled() -> bool:
+    """The default board's own widgets are on for everyone, whoever is shown the others."""
+    return boards_enabled() or DEFAULT_BOARD in _listed()
 
 
 def usable(board: object) -> bool:

@@ -131,6 +131,8 @@ export interface Part {
   flip?: Flip;
   /** What it is drawn as in place of that on a table larger than a phone's, for one at the `zone`. */
   large?: { box: Box; src: string };
+  /** Words painted in the box in the player's own script, one line about its middle and as tall as the box. */
+  words?: { text: Names; ink: string; glow?: string };
   parts?: readonly Part[];
 }
 

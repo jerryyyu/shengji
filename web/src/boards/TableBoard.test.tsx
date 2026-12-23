@@ -313,18 +313,19 @@ describe("a tap on the felt", () => {
     expect(boardProps(parseBoard("classic"))).toEqual({});
   });
 
-  it("Classic Felt's lit lamp is not left on the table when another board, already loaded, takes its place", async () => {
+  it("each board is drawn on an element of its own: Classic Felt's mark goes with it when another, already loaded, takes its place", async () => {
     const classic = parseBoard("classic");
     await loadAhead(board);
     const table = (of: typeof board) => act(async () => {
       root.render(<div className="table-screen" {...boardProps(of)}><div className="felt"><TableBoard board={of} state={game()} /></div></div>);
     });
-    const lamp = () => host.querySelector<HTMLElement>(".board-host")?.dataset["lamp"];
+    const drawn = () => [host.querySelector(".board-host"), host.querySelectorAll(".board-words").length] as const;
     await table(classic);
-    await vi.waitFor(() => expect(lamp()).toBe("lit"));
+    await vi.waitFor(() => expect(drawn()[1]).toBe(2));
+    const [first] = drawn();
     await table(board);
-    expect([host.querySelector(".table-screen")!.getAttribute("data-board"), host.querySelectorAll(".board-slot").length, lamp()]).toEqual(["newyear", 2, undefined]);
+    expect([host.querySelector(".table-screen")!.getAttribute("data-board"), host.querySelectorAll(".board-slot").length, drawn()[1], drawn()[0] === first]).toEqual(["newyear", 2, 0, false]);
     await table(classic);
-    expect(lamp()).toBe("lit");
+    expect(drawn()[1]).toBe(2);
   });
 });

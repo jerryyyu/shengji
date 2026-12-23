@@ -884,11 +884,19 @@ keeps the table on screen.
     off and on, and by the upper right corner a deck that a tap shuffles and fans. Lit, the lamp lights the middle of
     the table and the 升级 mark there glows warm; off, the middle is in shade and the mark is as faint as it was (Jerry
     2026-12-23: "can we make light brighter or cause the middle shengji text to glow"; "Yes I love look 2"). Only the
-    tap moves it. Cards, pills and layout are as they are without them. The mark stays on the table, under the cards,
-    through every trick and with a declaration up (Jerry 2026-12-23: "i dont see teh shengji text when cards are
-    played"), on a Classic table without the lamp too: it lies in the gap between the top play and yours, as tall as
-    fits there, and keeps its place and size from the empty table through all four plays. A phone draws none while it
-    deals, where the deck stands there, or while trump is declared, where a declaration and its tag take the middle. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    tap moves it. Cards, pills and layout are as they are without them. 升级 is this table's centre art, as the
+    lotus is Koi Garden's (Jerry 2026-12-23: "shengji should just be like a middle part of the board similar to
+    centerpiece of other boards"): painted on the felt about the centre every board's art stands about, 72 units tall
+    (72 px on a phone, 115 on an 11-inch iPad), in the player's own script, and always there, from the empty table
+    through the deal, declaring, burying, play and the round's end. The deck, the cards, the tags and every panel lie
+    over it ("its ok for the deal card to cover teh shengji"); nothing hides, splits, moves or resizes it. Lit, the
+    lamp warms it to seven tenths of its full glow; off, it is the faint mark alone. The LEAD and declaration tags
+    are solid on this table at every size, so one lying on the mark reads. A Classic table without the lamp keeps the
+    plain faint mark between the top play and yours. A table that draws a board never draws that plain mark, not
+    while the board's art is still loading at the start of a game, so nothing gives way to the painted one at
+    another size, and not under Increase Contrast, where no board is drawn and the table has no mark; one whose art
+    cannot be read is the plain felt, whole and with no mark. A change of language while a table is open changes the
+    painted mark's script at once and leaves the lamp as it was. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
   - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi

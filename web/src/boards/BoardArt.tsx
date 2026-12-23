@@ -5,6 +5,8 @@ import { memo, useImperativeHandle, useLayoutEffect, useRef, useState } from "re
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import type { Fit } from "./slots";
+import { useLocale } from "../i18n/locale";
+import { nameOf } from "./names";
 import { hopping, hopsOf } from "./props";
 import { WidgetRunner, movesOf, settleAll } from "./runner";
 import type { RunnerDeps } from "./runner";
@@ -35,18 +37,26 @@ function Stills({ art, place }: { art: Art; place: Still["at"] }) {
     <Picture key={s.src} src={s.src} flip={s.flip} prop={s.at.startsWith("window-")} style={{ ...at(s.box), ...(s.opacity === undefined ? {} : { opacity: s.opacity }) }} />));
 }
 
+/** Words a part paints, in the player's script as it is now: a change of language redraws them alone, so what the
+ *  board holds (a lamp lit or not) stays as it was. */
+function Words({ words, tall }: { words: NonNullable<Part["words"]>; tall: number }) {
+  useLocale();
+  return <span className="board-words" style={{ fontSize: tall, color: words.ink, textShadow: words.glow }}>{nameOf(words.text)}</span>;
+}
+
 type Keep = (id: string, el: HTMLElement | null) => void;
 type KeepOf = (of: TapId | FixtureId) => Keep;
 
 /** `prop`: the first of them is a thing standing on the table (`Picture`). */
 function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly Part[]; from?: Point; keep: Keep; prop?: boolean }) {
-  return parts.map(({ id, box, origin, src, flip, parts: inner }, n) => {
+  return parts.map(({ id, box, origin, src, flip, words, parts: inner }, n) => {
     const [x, y, w, h] = box;
     const [ox, oy] = origin ?? [x + w / 2, y + h / 2];
     return (
       <span key={id} className={prop && n === 0 ? "board-part board-prop" : "board-part"} ref={(el) => keep(id, el)}
             style={{ ...at(box, from), transformOrigin: `${ox - x}px ${oy - y}px` }}>
         {src ? <Picture src={src} flip={flip} /> : null}
+        {words ? <Words words={words} tall={h} /> : null}
         {inner ? <Parts parts={inner} from={[x, y]} keep={keep} /> : null}
       </span>
     );

@@ -7,7 +7,13 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameState, LastTrick, StatePlayer, Trick } from "../protocol";
 import { DUR } from "../motion";
+import { parseBoard } from "../boards/registry";
+import type { TableBoard } from "../boards/registry";
 import Table from "./Table";
+
+/** The board whose art this table draws; none, as a table with no account has it. */
+const dressed = vi.hoisted((): { board: TableBoard | null } => ({ board: null }));
+vi.mock("../boards/use", async (real) => ({ ...(await real<typeof import("../boards/use")>()), useDressed: () => dressed.board }));
 
 interface Call { el: HTMLElement; frames: Keyframe[]; opts: KeyframeAnimationOptions; anim: { cancel: ReturnType<typeof vi.fn> } }
 let calls: Call[] = [];
@@ -333,7 +339,7 @@ it("keeps the table's mark where it is, under every play and a declaration, from
   const mark = area.querySelector(".table-emblem");
   /** The one mark, still the element it was, drawn before everything else there. */
   const under = () => area.querySelectorAll(".table-emblem").length === 1 && area.firstElementChild === mark;
-  expect([mark?.getAttribute("data-mark"), under()]).toEqual([mark?.textContent, true]);
+  expect([mark?.textContent !== "", under()]).toEqual([true, true]);
   for (const n of [1, 2, 4]) {
     view.rerender(makeState({ trick: trick(3, four.slice(0, n)) }));
     expect([n, plays(view.container).length, under()]).toEqual([n, n, true]);
@@ -341,6 +347,20 @@ it("keeps the table's mark where it is, under every play and a declaration, from
   view.rerender(makeState({ phase: "declare", trick: null, current_declaration: { seat: 2, cards: ["H2", "H2"] } }));
   expect([view.container.querySelectorAll(".trick-play.declaration").length, under()]).toEqual([1, true]);
   view.unmount();
+});
+
+it("a table that draws a board draws no plain mark, from its first frame, while the board's art is still to come", () => {
+  dressed.board = parseBoard("classic");
+  try {
+    const view = renderTable(makeState({ turn: 3 }));
+    const drawn = () => [".table-emblem", ".board-host"].map((sel) => view.container.querySelectorAll(sel).length);
+    expect(drawn()).toEqual([0, 0]);
+    view.rerender(makeState({ trick: trick(3, [[3, "S9"]]) }));
+    expect([plays(view.container).length, ...drawn()]).toEqual([1, 0, 0]);
+    view.unmount();
+  } finally {
+    dressed.board = null;
+  }
 });
 
 describe("trick sweep", () => {

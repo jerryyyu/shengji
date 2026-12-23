@@ -310,11 +310,19 @@ def _replay_deal(world: Round) -> None:
     assert replay.banker is not None and replay.banker == world.banker
     if world.buried:
         replay.bury(replay.banker, world.buried)
-    for trick in [*world.history, world.trick]:
+    # Replaying just the forced cards would accept a world where the throw stood.
+    refusal = observe_refusal(world)
+    if world.notice and world.notice["kind"] == "failed_throw":
+        assert refusal is not None
+    for index, trick in enumerate([*world.history, world.trick]):
         if trick is None:
             continue
         for play in trick.plays:
-            replay.play(play.seat, list(play.cards))
+            if refusal is not None and index == refusal.trick_index and play.seat == refusal.seat:
+                replay.play(play.seat, list(refusal.attempted))
+            else:
+                replay.play(play.seat, list(play.cards))
+    assert observe_refusal(replay) == refusal
     assert list(map(Counter, replay.hands)) == list(map(Counter, world.hands))
 
 
@@ -580,6 +588,7 @@ def test_a_posted_failed_throw_still_fails_in_the_rebuilt_world():
     view = seat_view(table, 0)
     for draw in [3, *range(40)]:
         world = view_to_round(view, random.Random(draw))
+        _replay_deal(world)
         forced, message = _lead_check(world, world.hands)
         assert Counter(forced) == Counter(["HQ"]) and message is not None, draw
 
@@ -747,4 +756,5 @@ def test_a_view_the_rejection_draw_missed_rebuilds_on_every_seed(case):
     assert _breaks(view, case["true_hands"], case["true_buried"]) == []
     for draw in range(30):
         world = view_to_round(view, random.Random(draw))
+        _replay_deal(world)
         assert _breaks(view, world.hands, world.buried) == [], draw

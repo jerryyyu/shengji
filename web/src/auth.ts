@@ -107,8 +107,12 @@ export interface AuthState {
   deviceAccounts?: true;
   /** The server shows the Collection to everyone, guests included. */
   collection?: true;
+  /** The store is on for everyone, so someone signed out is offered what it sells. */
+  store?: true;
   /** The table boards are on for everyone, guests included. */
   boards?: true;
+  /** Those of them not on sale yet. */
+  boards_soon?: string[];
   /** Classic Felt has its lamp and deck for everyone, guests included. */
   classic?: true;
   /** The server's word on this socket's `heartbeat_ready`: whether this
@@ -157,10 +161,15 @@ async function api<T>(path: string, init?: RequestInit): Promise<{ status: numbe
  *  5xx. A server without the route (404) has no sign-in, which is "off". */
 export class AuthConfigUnavailable extends Error {}
 
-export async function fetchAuthConfig(): Promise<{ google_client_id: string | null; device_accounts?: true; collection?: true; boards?: true; classic?: true }> {
-  let got: { status: number; body: { google_client_id: string | null; device_accounts?: unknown; collection?: unknown; boards?: unknown; classic?: unknown } | null };
+/** What the server offers someone signed out: the store, and the boards not on sale yet. */
+const offeredToAll = (raw: { store?: unknown; boards_soon?: unknown }): Pick<AuthState, "store" | "boards_soon"> => ({
+  ...(raw.store === true ? { store: true as const } : {}),
+  ...(Array.isArray(raw.boards_soon) ? { boards_soon: raw.boards_soon.filter((b) => typeof b === "string") } : {}) });
+
+export async function fetchAuthConfig(): Promise<{ google_client_id: string | null; device_accounts?: true; collection?: true; store?: true; boards?: true; boards_soon?: string[]; classic?: true }> {
+  let got: { status: number; body: { google_client_id: string | null; device_accounts?: unknown; collection?: unknown; store?: unknown; boards?: unknown; boards_soon?: unknown; classic?: unknown } | null };
   try {
-    got = await api<{ google_client_id: string | null; device_accounts?: unknown; collection?: unknown; boards?: unknown; classic?: unknown }>("/api/auth/config");
+    got = await api<{ google_client_id: string | null; device_accounts?: unknown; collection?: unknown; store?: unknown; boards?: unknown; boards_soon?: unknown; classic?: unknown }>("/api/auth/config");
   } catch {
     throw new AuthConfigUnavailable("no connection");
   }
@@ -169,6 +178,7 @@ export async function fetchAuthConfig(): Promise<{ google_client_id: string | nu
   if (status !== 200 || !body) return { google_client_id: null };
   return { google_client_id: body.google_client_id ?? null, ...(body.device_accounts === true ? { device_accounts: true as const } : {}),
            ...(body.collection === true ? { collection: true as const } : {}),
+           ...offeredToAll(body),
            ...(body.boards === true ? { boards: true as const } : {}), ...(body.classic === true ? { classic: true as const } : {}) };
 }
 
@@ -712,6 +722,7 @@ class AuthStore {
         ...(cfg.device_accounts === true && deviceAccountsAvailable() ? { deviceAccounts: true as const } : {}),
         ...(cfg.collection === true ? { collection: true as const } : {}),
         ...(cfg.boards === true ? { boards: true as const } : {}),
+        ...offeredToAll(cfg),
         ...(cfg.classic === true ? { classic: true as const } : {}),
       };
       if (!cfg.google_client_id) {

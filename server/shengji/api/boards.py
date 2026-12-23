@@ -114,6 +114,15 @@ def classic_enabled() -> bool:
     return boards_enabled() or DEFAULT_BOARD in _listed()
 
 
+def guest_fields(user_agent: str | None, *, store: bool, held: bool) -> dict[str, object]:
+    """What ``/api/auth/config`` says is offered to someone signed out: that the
+    ``store`` is on, and, where the boards are shown to everyone or in the app
+    asking, the boards and those not on sale yet, while ``held``."""
+    shown = boards_enabled() or app_covered(user_agent)
+    return {**({"store": True} if store else {}), **({"boards": True} if shown else {}),
+            **({"boards_soon": list(HELD)} if shown and held else {})}
+
+
 def usable(board: object) -> bool:
     """Whether ``board`` names one that can be put in use (free or sold)."""
     return isinstance(board, str) and BOARDS.get(board, "soon") != "soon"

@@ -179,8 +179,8 @@ describe("the grid's sections", () => {
   it("is hidden without the plugin; a web guest gets one Get the app row instead", async () => {
     authState.current = { status: "in", clientId: "cid", user };
     await draw();
-    expect(host.querySelector(".coll-more")).toBeNull();
-    expect(host.querySelector(".coll-get-app")).toBeNull();        // signed in on the web: nothing
+    expect(names(".coll-more")).toEqual(STORE_NAMES);              // on the web: in the app, with no price
+    expect(host.querySelector(".coll-get-app")).toBeNull();
     authState.current = { status: "out", clientId: "cid", user: null };
     await draw();
     expect(names(".coll-yours")).toEqual(FREE_TILES);
@@ -1409,12 +1409,12 @@ describe("no Buy without StoreKit's price", () => {
     expect(blankBuy()).toEqual([]);
   });
 
-  it("no price at all shows Coming soon, and asking StoreKit again on refresh brings the store back", async () => {
+  it("prices that could not be asked for call nothing coming, and asking StoreKit again on refresh brings the store back", async () => {
     nativeShell();
     plugin.products.mockImplementationOnce(async () => { throw new Error("offline"); });
     authState.current = { status: "in", clientId: "cid", user };
     await draw();
-    expect(sections()).toEqual(["Yours", "Coming soon"]);
+    expect(sections()).toEqual(["Yours"]);
     expect(host.querySelector(".coll-more")).toBeNull();
     expect(blankBuy()).toEqual([]);
     const { reloadShopPrices } = await import("./shop");
@@ -1480,7 +1480,7 @@ describe("no Buy without StoreKit's price", () => {
     authState.current = { status: "in", clientId: "cid", user };
     const { BuyFoot } = await import("../components/StoreFoot");
     await act(async () => {
-      root.render(<BuyFoot product={LAMB} shop={{ shown: true, prices: {}, settled: true, restore: true }} onOwned={() => {}} onStatus={() => {}} />);
+      root.render(<BuyFoot product={LAMB} shop={{ shown: true, prices: {}, settled: true, restore: true, inApp: false }} onOwned={() => {}} onStatus={() => {}} />);
     });
     const b = host.querySelector<HTMLButtonElement>(".coll-use.gold")!;
     expect(b.textContent).toBe("Loading…");

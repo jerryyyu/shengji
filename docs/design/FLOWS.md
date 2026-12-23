@@ -509,6 +509,10 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
   "Guest" with the chevron at its end, one tap target that opens the same sheet, so the name shows once (the
   separate name row under it is gone). Under it the three stat tiles a ranked round fills ("rounds won",
   "levels / round", "best streak"), each a dash for now; no new words.
+  Since 2026-12-23 (Jerry: "I don't see a CTA for logged out users to sign in for profile") one gold Sign in
+  (登录 / 登入) stands between the name row and the numbers, for a guest and for the iOS app's own account, whose
+  separate Sign in row in the settings it replaces. It opens the same identity sheet at its sign-in buttons, is gone
+  once signed in, and is not drawn where the server has no sign-in or the page is offline.
 - **Me's rating history (Jerry 2026-11-24, item 5):** above the stat tiles on Stats, a sparkline of the
   rating after each recent round (the stats call's `history`): one gold line, a faint fill, the latest point
   marked. Its accessible name reads "Rating over your last N rounds, from A to B". Fewer than two rounds draw
@@ -789,9 +793,14 @@ keeps the table on screen.
   identity sheet, and for a store character not owned Buy with StoreKit's price. An unpriced character stays in Coming soon until pricing arrives. A tick marks the companion and the colour in use. A guest sees no counts.
 - **The store** (store plumbing, behind `features.store`: the Collection allowlist plus `STORE_ENABLED=1`, or
   for testing purchases before launch, the accounts listed in the `STORE_ACCOUNTS` secret):
-  More companions and Restore purchases show only in an app build with the StoreKit plugin, to an account the
-  store is on for, off the China mainland storefront; elsewhere the grid is Yours then Coming soon, and a guest on
-  the website also gets one Get the app row (the App Store link) under it. More companions waits for StoreKit's
+  Restore purchases shows only in an app build with the StoreKit plugin, to an account the
+  store is on for, off the China mainland storefront. More companions shows there too, and in the app to someone signed
+  out (Jerry 2026-12-23: "For logged out users, it says coming soon. That's wrong, we should say it's for logged in
+  users"; `/api/auth/config` `store`): the same tiles and prices, with Sign in to buy as for the app's own account and
+  no Restore row. The website sells nothing: there More companions has no prices and a selected one's button is Get the
+  app; a guest also keeps the one Get the app row (the App Store link) under the grid. Coming soon is only for what is not on
+  sale: the store off, the China mainland storefront, a product Apple gives no price. Until the storefront and the prices
+  have answered, or if asking failed, the grid is Yours alone. More companions waits for StoreKit's
   prices: a store character StoreKit did not price sits under Coming soon (never a Buy with no price), with no price
   at all the grid is Yours then Coming soon with Restore purchases still under it (Restore follows the storefront
   and the account, not the prices), and while any store character is unpriced a pull to refresh asks StoreKit for
@@ -818,11 +827,11 @@ keeps the table on screen.
       load your actual companion"), and none of the other three is the same one; a guest has the Bun, and with companions
       off nobody has one. In both, on a board not owned too, a tap
       on a widget plays it as at the table, one on the middle plays the widget that moves it, and a small prop hops.
-    - The button is Use, In use, Buy with StoreKit's price, Sign in to buy, or Soon, which cannot be pressed and says so
+    - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought. Winter Pines is a snow globe: its
       snow lies deeper with each shake and is thrown out on the fifth. It is a paid board not on sale yet, so it is
-      coming, dimmed with Soon, to everyone but the accounts `BOARDS_ACCESS` lists by id (`/api/me` `boards_soon`).
+      coming, dimmed with Soon, to everyone but the accounts `BOARDS_ACCESS` lists by id (`/api/me` `boards_soon`, a guest's in `/api/auth/config`).
     - More tables lists what is on sale, then what is coming, dimmed with Soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
       widget. A guest has Classic Felt.

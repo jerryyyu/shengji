@@ -274,6 +274,7 @@ jobs:
           tests/test_accounts.py
           tests/test_look.py
           tests/test_boards.py
+          tests/test_guest_store.py
           tests/test_rings.py
           tests/test_leaderboard_rings.py
           tests/test_companion_share.py

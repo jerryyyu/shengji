@@ -97,6 +97,13 @@ export interface LookEntry {
   product?: string | null;
 }
 
+/** The sold companions' looks as the server lists them to an account that
+ *  owns none: what someone signed out is shown where they are on sale. */
+export const SOLD_LOOKS: readonly LookEntry[] = COMPANION_KINDS.flatMap((kind) => {
+  const product = COMPANION_PRODUCTS[kind];
+  return product ? COMPANIONS[kind].map((colour) => ({ id: `${kind}/${colour}`, unlocked: false, needs: null, product })) : [];
+});
+
 /** Every look with whether `progress` has unlocked it: the server's list
  *  when it sent one, else this client's own reading of the same rules (a
  *  guest, an older server, no connection). A sold companion is listed only

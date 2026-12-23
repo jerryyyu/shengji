@@ -7,15 +7,9 @@ import type { Cue } from "./types";
 /** A trick worth this many points is a `trick20`. */
 const BIG_TRICK = 20;
 
-/** Whether the table leaves you free to play with it: nothing is being
- *  dealt, no play, declaration or bury waits on you, and the round's result
- *  is not up. A watcher has no turn. */
-export function widgetsOn(state: GameState, watching: boolean): boolean {
-  if (state.phase === "round_end" || state.phase === "deal") return false;
-  if (watching || state.joining_you === true) return true;
-  if (state.phase === "declare") return state.passed.includes(state.you);
-  return state.turn !== state.you && !(state.phase === "bury" && state.banker === state.you);
-}
+/** Whether a board's widgets take taps: in every phase, on anyone's turn and
+ *  for a watcher, but not under the round's result. */
+export const widgetsOn = (state: GameState): boolean => state.phase !== "round_end";
 
 const yourTeam = (state: GameState) => state.players.find((p) => p.seat === state.you)?.team;
 

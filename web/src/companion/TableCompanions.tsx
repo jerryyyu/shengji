@@ -1502,8 +1502,7 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   // a preview's taps are no table's: they walk it, uncounted
   const previewing = useRef(preview !== null);
   previewing.current = preview !== null;
-  const tapState = useRef({ layout: roam, mine, home, out, px: myPx, last: -Infinity, n: 0, seat: state.you });
-  tapState.current.seat = watching ? WATCHER : state.you;
+  const tapState = useRef({ layout: roam, mine, home, out, px: myPx, last: -Infinity, n: 0 });
   tapState.current.out = out;
   tapState.current.layout = roam;
   tapState.current.mine = mine;
@@ -1515,12 +1514,8 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
     const tap = (e: Event) => {
       const at = tapState.current;
       const target = e.target as Element | null;
-      // the board's widget took this tap: yours hops where it stands
-      if (e.defaultPrevented) {
-        const seat = at.seat;
-        if (!prefersReducedMotion()) setPoses((p) => ((p[seat] ?? "idle") === "idle" ? { ...p, [seat]: "hop" } : p));
-        return;
-      }
+      // the board took this tap: yours stays as it is
+      if (e.defaultPrevented) return;
       // under Reduce Motion nothing walks: yours stays at home
       if (!at.layout || !at.mine || !(at.home ?? at.mine.home ?? at.out) || !target || target.closest(NOT_FELT) || prefersReducedMotion()) return;
       // a tap while a menu or panel is open closes it, or is for it: yours stays

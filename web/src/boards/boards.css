@@ -81,11 +81,10 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-press[data-hangs] { transform-origin: 50% 0; }
 .board-press[data-pressed] { scale: 1.06; translate: 0 -2px; transition-duration: var(--dur-instant); }
 .board-press[data-hangs][data-pressed] { translate: none; }
-.board-spark { opacity: 0.9; transition: opacity var(--dur-fast) linear; }
-[data-resting] .board-spark { opacity: 0.35; }
+.board-spark { opacity: 0.9; }
 @media (prefers-reduced-motion: reduce) {
   .board-press[data-pressed] { scale: none; translate: none; }
-  .board-press, .board-spark { transition: none; }
+  .board-press { transition: none; }
 }
 
 @media (prefers-contrast: more) {

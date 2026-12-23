@@ -3270,15 +3270,14 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     background: rgba(var(--felt-ink-rgb), 0.78);
   }
 
+  /* the mark lies in the gap between the top play and yours, as tall as fits there, so neither covers it */
   .table-emblem {
-    top: 50%;
-    font-size: 48px;
+    top: calc(50% + var(--side-dy));
+    font-size: min(48px, calc((var(--dy-top) + var(--dy-bottom) - var(--trick-ch)) * 0.9));
   }
 
   /* --- The deal: a deck in the middle, your share counting up --- */
-  .phase-deal .table-emblem {
-    display: none;
-  }
+  .phase-deal .table-emblem { display: none; }
 
   /* level with the side slots' cards, so over their tag line: a side
      declaration never reaches it, however long the name in its tag */
@@ -4053,8 +4052,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   }
 
   .table-emblem {
-    top: var(--cross-mid);
-    font-size: calc(90 * var(--u));
+    top: calc(50% - 2px - 10 * var(--u));
+    font-size: min(calc(90 * var(--u)), calc((min(var(--cross-avail), var(--tcw) * 4.4 + var(--row-free)) - var(--tcw) * 2.8 - 4px - 20 * var(--u)) * 0.9));
   }
 
   /* One row above the hand, laid out as the phone's (the row under "Your
@@ -4253,6 +4252,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
     .table-emblem {
       top: calc(var(--l1-side-t) + var(--l1-side-h) / 2);
+      font-size: calc(90 * var(--u));
     }
 
     /* a toast stands under the top play */

@@ -159,6 +159,8 @@ export default function TrickArea({ state, trick, winner, declaration, handRects
   const winning = winner === null && trick ? winningSeat(trick.plays, state.trump) : null;
   return (
     <div className="trick-area" ref={areaRef}>
+      {/* The table's mark, first so that every play and declaration lies over it. */}
+      <div className="table-emblem" data-mark={t("common.mark")}>{t("common.mark")}</div>
       {trick?.plays.map((play) => {
         const pos = seatPos(play.seat, state.you);
         const isLeader = play.seat === trick.leader;
@@ -195,8 +197,6 @@ export default function TrickArea({ state, trick, winner, declaration, handRects
           </div>
         </div>
       ) : null}
-
-      {!trick?.plays.length && !declaration ? <div className="table-emblem" data-mark={t("common.mark")}>{t("common.mark")}</div> : null}
 
       {/* The deck the deal comes from, with your share so far. Only the
           phone layout draws it; dealt cards fly into the hand from here. */}

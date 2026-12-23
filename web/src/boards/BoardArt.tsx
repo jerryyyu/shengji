@@ -109,6 +109,7 @@ function Ground({ art, u, keep }: { art: Art; u: number; keep: (spot: TapId | Fi
         {art.still.filter((s) => s.at === "zone").map((s) => <Picture key={s.src} className="board-field" src={s.src} />)}
         {CORNERS.map((c) => <div key={c} className={`board-corner ${c}`} style={{ transform }}><Stills art={art} place={c} />{fixtures(c)}</div>)}
       </div>
+      <div className="board-top" style={{ transform }}><Stills art={art} place="top" /></div>
       <div className="board-centre" style={{ transform }}>
         <Stills art={art} place="centre" />
         {fixtures("centre")}
@@ -156,7 +157,7 @@ export function BoardArt({ art, u, boxOf, fits = NONE, sparks = "", handle }: {
   useLayoutEffect(() => {
     const own = runners.current;
     for (const w of art.widgets) {
-      const part = (id: string) => els.get(`${w.slot}/${id}`) ?? null;
+      const part = (id: string) => els.get(id.includes("/") ? id : `${w.slot}/${id}`) ?? null;
       /** Px to one of this widget's own units. */
       const unit = () => measure.current.u * (measure.current.fits[w.slot]?.k ?? 1);
       const place = (): Place => {

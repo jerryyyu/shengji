@@ -61,7 +61,8 @@ function heroOf(art: Art): Art | null {
   if (!hero) return null;
   const { draw, spark } = spotOf(hero);
   const [w, h] = draw;
-  return { still: [], widgets: [{ ...hero, parts: hero.parts.filter((p) => p.at === undefined), start: hero.hero ?? hero.start,
+  const { live: _live, ...drawn } = hero;
+  return { still: [], widgets: [{ ...drawn, parts: hero.parts.filter((p) => p.at === undefined), start: hero.hero ?? hero.start,
     spot: { side: "left", x: w / 2, y: h / 2, draw, hit: draw, spark, solid: false } }] };
 }
 const nowhere = (): Box => [0, 0, 0, 0];
@@ -124,7 +125,7 @@ export function BoardStage({ board, view }: { board: TableBoard; view: BoardView
   const [x, y, w] = WINDOW[view];
   const k = (width || w) / w;
   // the tap marks keep a size that can be seen however small the table is drawn
-  const shape: VarStyle = { background: board.drawn.kind !== "table" ? board.drawn.tokens?.mat[2] : undefined, "--board-mark": Math.max(1, Math.min(2, 0.9 / k)) };
+  const shape: VarStyle = { background: board.drawn.kind === "art" ? board.drawn.tokens.mat[2] : undefined, "--board-mark": Math.max(1, Math.min(2, 0.9 / k)) };
   const taps = art?.widgets ?? [];
   const under = (e: MouseEvent<HTMLElement>): SlotId | null => {
     // a key presses the button it is on, from no place on the stage

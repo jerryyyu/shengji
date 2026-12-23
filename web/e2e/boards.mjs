@@ -14,6 +14,7 @@ const PAGES = ["phone-port", "phone-port-se", "ipad11-port", "ipad11-land", "des
 const PRODUCT = "com.jerryyu.shengji.board.newyear";
 /** Each drawn board: the page's ground, how long its corner widget plays, and whether that leaves it changed. */
 const BOARDS = {
+  parlour: { ground: "rgb(12, 22, 54)", ms: 3500, changes: true },
   newyear: { ground: "rgb(71, 10, 17)", ms: 2760, changes: true },
   market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
   koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
@@ -266,7 +267,8 @@ async function early(browser, device, { board, slot, lit }) {
       const b = document.querySelector(`.board-slot[data-slot="${s}"]`).getBoundingClientRect();
       const at = [b.left + b.width / 2, b.top + b.height / 2];
       const tap = () => document.elementFromPoint(...at).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: at[0], clientY: at[1] }));
-      const props = [...document.querySelectorAll(".board-window > .board-part")].filter((e) => e.style.width === "48px" && e.style.height === "48px");
+      // a window's lights lie over what else it has
+      const props = [...document.querySelectorAll(".board-window")].flatMap((w) => [...w.querySelectorAll(":scope > .board-part")].filter((e) => e.style.width === "48px" && e.style.height === "48px").slice(-1));
       const look = () => props.map((e) => Number(getComputedStyle(e).opacity));
       tap();
       await new Promise((r) => setTimeout(r, ms + 320));
@@ -337,6 +339,7 @@ async function plain(browser, device, user, name) {
 /** What a tap lands on in the Collection's stage, in the frame's own px. */
 const PLACES = { middle: [500, 175], "upper right prop": [550, 67], "lower right prop": [550, 240], felt: [602, 165] };
 const STAGE = {
+  "Winter Pines": { "snow globe": [741, 72], lights: [650, 22], ...PLACES },
   "New Year Courtyard": { lanterns: [741, 72], firecrackers: [602, 45], ...PLACES },
   "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
   "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
@@ -411,7 +414,7 @@ async function collection(browser, device) {
   const press = page.qa.d.touch ? "tap" : "click";
   await scenario(rep, `${device} Collection boards`, page, async () => {
     await page.locator(".coll-tabs .segmented-btn", { hasText: "Tables" })[press]();
-    await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 2);
+    await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 3);
     await stage(page, device, press);
     await page.locator(".coll-yours .coll-tile", { hasText: "New Year Courtyard" })[press]();
     await page.locator(".coll-use")[press]();
@@ -495,6 +498,7 @@ try {
   for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);
   for (const d of TABLES.slice(0, 1)) {
     await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });
+    await early(browser, d, { board: "parlour", slot: "E", lit: 1700 });
     await early(browser, d, { board: "market", slot: "E", lit: 2400 });
   }
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);

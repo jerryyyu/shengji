@@ -22,10 +22,10 @@ DEFAULT_BOARD = "classic"
 # non-consumable App Store product) or ``soon`` (listed, never put in use).
 BOARDS: dict[str, str] = {
     "classic": "free",
+    "parlour": "free",
     "newyear": "sold",
     "market": "sold",
     "koi": "sold",
-    "parlour": "soon",
     "teahouse": "soon",
     "moon": "soon",
     "inkwash": "soon",

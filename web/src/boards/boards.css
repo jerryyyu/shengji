@@ -67,8 +67,9 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 }
 .phone-landscape .board-zone { width: calc((var(--board-cw) * 4.2 + var(--space-s)) * 2); }
 .board .board-field { inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.board-centre, .board-corner { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
+.board-centre, .board-corner, .board-top { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
 .board-centre { top: var(--board-mid); left: 50%; }
+.board-top { top: 0; left: 50%; }
 .board-corner.tr, .board-corner.br { left: 100%; }
 .board-corner.bl, .board-corner.br { top: 100%; }
 /* a window's middle; a phone's upper two are lower, under where the top seat's companion stands beside its card */
@@ -76,6 +77,7 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .phone-landscape .table-screen .board-window[data-at^="window-t"] { translate: 0 16px; }
 .board-slot, .board-part { position: absolute; }
 .board-part { display: block; }
+.board-part > img { width: 100%; height: 100%; }
 /* a widget lifts under the finger; the one that hangs swells from its hook */
 .board-press { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 100%; transition: scale var(--dur-fast) ease-out, translate var(--dur-fast) ease-out; }
 .board-press[data-hangs] { transform-origin: 50% 0; }
@@ -161,3 +163,7 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .stage-cards { display: flex; }
 .stage-cards .card + .card { margin-left: var(--lap); }
 .stage-cards .lead-tag { position: absolute; left: 50%; top: calc(100% + 4px); translate: -50% 0; }
+
+/* What code draws while an act plays (art/snow/live.ts): over the whole of its part, round in the globe. */
+.board-live { position: absolute; display: block; left: 0; top: 0; }
+.board-part > .board-live:only-child { width: 100%; height: 100%; border-radius: 50%; }

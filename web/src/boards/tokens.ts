@@ -19,4 +19,4 @@ function properties(t: BoardTokens): VarStyle {
 
 /** What `board` adds to the table's root element: nothing at all for the table as it is. */
 export const boardProps = (board: TableBoard): { "data-board"?: string; style?: VarStyle } =>
-  board.drawn.kind !== "table" && board.drawn.tokens ? { "data-board": board.id, style: properties(board.drawn.tokens) } : {};
+  board.drawn.kind === "art" ? { "data-board": board.id, style: properties(board.drawn.tokens) } : {};

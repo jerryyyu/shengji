@@ -32,6 +32,7 @@ from shengji.engine.round import Round, actual_play_after
 from shengji.harvest.legal import enumerate_legal
 from shengji.ladder import view as ladder_view
 from shengji.ladder.actions import autoplay
+from shengji.ladder.model_worker import rebuild
 from shengji.ladder.view import (DEAL_CARDS, LadderSeat, Strikes, Unreconstructable, seat_view,
                                  view_to_round)
 

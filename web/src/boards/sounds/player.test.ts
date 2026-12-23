@@ -142,6 +142,15 @@ describe("a tap's sound", () => {
     expect(boards[3].at).toBe(now());
   });
 
+  it("handed over ahead of its moment starts at it, and one handed over too late is dropped", async () => {
+    const { playSound } = await table();
+    playSound("koi", "R/lap", 60);
+    expect(boards[0].at - now()).toBeCloseTo(0.06, 3);
+    await pass(1000);
+    playSound("koi", "R/lap", -60);
+    expect(boards).toHaveLength(1);
+  });
+
   it("makes up for the output's delay, up to 50 ms, and for silence the decoder put in front", async () => {
     shift = 0.048;
     const { playSound } = await table();

@@ -164,5 +164,33 @@
     ]
    }
   }
+ },
+ "gift": {
+  "v": "f4963d3b25",
+  "first": 135.8,
+  "sounds": {
+   "ribbon": {
+    "when": ["ribbon"],
+    "at": -10,
+    "gain": 1,
+    "from": "gift_c",
+    "cut": [140, 700],
+    "peak": -14.5,
+    "takes": [
+     [50, 700]
+    ]
+   },
+   "air": {
+    "when": ["air"],
+    "at": -10,
+    "gain": 1,
+    "from": "gift_c",
+    "cut": [975, 1150],
+    "peak": -17.3,
+    "takes": [
+     [810, 1150]
+    ]
+   }
+  }
  }
 }

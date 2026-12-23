@@ -562,7 +562,7 @@ describe("the Keychain failing", () => {
     expect(calls.find((c) => c.url === "/api/auth/logout")!.headers).toEqual({ Authorization: "Device tok-mei" });
     expect(keychain.value).toBeNull();
     routes.set("POST /api/auth/device", { status: 200, body: { user: MEI } });
-    expect(await reauthFromKeychain()).toBeNull();
+    expect(await reauthFromKeychain()).toEqual({ user: null, sure: true });
     expect(deviceCalls()).toEqual([]);
   });
 

@@ -65,8 +65,11 @@ let pumping = false;
 /** Bumped whenever the context stops running, is replaced or the page hides:
  *  requests from an older epoch never play. */
 let epoch = 0;
-/** Cancels (stop, disconnect, free the slot) of every live source node. */
+/** Cancels (stop, disconnect, free the slot) of every live source node: the
+ *  clips and the clicks. */
 const live = new Set<() => void>();
+/** And of every node beside them, one fading out included, the oldest first. */
+const besideLive = new Set<() => void>();
 /** Contexts that have reached "running" at least once. */
 const ranOnce = new WeakSet<AudioContext>();
 /** Ran-once contexts that have left "running" since. */
@@ -85,20 +88,65 @@ function now(): number {
 function invalidate(): void {
   epoch++;
   queue.length = 0;
-  for (const cancel of [...live]) cancel();
+  for (const cancel of [...live, ...besideLive]) cancel();
+  tellBeside((b) => b.stop());
+}
+
+/** What plays beside the calls and always gives way to them (a board's
+ *  sounds, `boards/sounds/player.ts`). It is told and never asked, so nothing
+ *  of its own can hold up, refuse or fail a call, and `addVoice` alone says how
+ *  many nodes it keeps. */
+export interface Beside {
+  /** Calls are waiting or being made (true), or none is left (false). */
+  calling: (on: boolean) => void;
+  /** Every sound was stopped: the context was held or replaced, or the page hidden. */
+  stop: () => void;
+}
+let beside: Beside | null = null;
+
+function tellBeside(tell: (b: Beside) => void): void {
+  if (beside === null) return;
+  try { tell(beside); } catch { /* its own trouble, never a call's */ }
+}
+
+export function playBeside(b: Beside): void {
+  beside = b;
+  tellBeside((to) => to.calling(pumping));
+}
+
+/** The context as it stands, for a sound beside the calls; null while none may start. It asks nothing of the context and
+ *  invalidates nothing, so a call waiting for it is left as it was. */
+export function besideNow(): AudioContext | null {
+  if (muted || ctx === null || ctx.state !== "running" || heldAfterRun.has(ctx)) return null;
+  return document.visibilityState === "visible" ? ctx : null;
+}
+
+/** Counts `node` beside the calls for `durationMs` from now, then has `start`
+ *  start it, unless there was no voice to spare. */
+export function startBeside(node: AudioScheduledSourceNode, durationMs: number, start: () => void, onFree: () => void): void {
+  const cancel = addVoice(node, durationMs, () => { try { onFree(); } catch { /* as above */ } }, besideLive);
+  try {
+    if (besideLive.has(cancel)) start();
+  } catch {
+    cancel();
+  }
 }
 
 /** Counts `node` as a live voice until it ends or is cancelled. `release` and
  *  `cancel` are idempotent: the slot is freed exactly once, however many of
- *  onended, the guard timer and an invalidation arrive. */
+ *  onended, the guard timer and an invalidation arrive.
+ *
+ *  Every sound starts through here (a clip, a click, a board's sound), so the
+ *  reserve is kept here for all of them: once this one is counted, what is
+ *  beside the calls is cut, the oldest first, until one voice is free. */
 function addVoice(
-  node: AudioScheduledSourceNode, durationMs: number, onFree?: () => void,
+  node: AudioScheduledSourceNode, durationMs: number, onFree?: () => void, among = live,
 ): () => void {
   let freed = false;
   const release = () => {
     if (freed) return;
     freed = true;
-    live.delete(cancel);
+    among.delete(cancel);
     window.clearTimeout(guard);
     onFree?.();
   };
@@ -107,9 +155,10 @@ function addVoice(
     try { node.disconnect(); } catch { /* already disconnected */ }
     release();
   };
-  live.add(cancel);
+  among.add(cancel);
   node.onended = release;
   const guard = window.setTimeout(cancel, durationMs + END_GRACE_MS);
+  for (const cut of [...besideLive].slice(0, Math.max(0, besideLive.size + live.size + 1 - MAX_VOICES))) cut();
   return cancel;
 }
 let muted = localStorage.getItem(MUTE_KEY) === "1"; // default: unmuted
@@ -297,7 +346,7 @@ function unlockHandler(): void {
   if (ctx !== null && isStuck(ctx)) replaceCtx(true);
   void ensureRunning(true).then((c) => {
     if (c.state === "running") disarmUnlock();
-  });
+  }).catch(() => { /* no audio here */ });
 }
 
 armUnlock();
@@ -413,14 +462,7 @@ function loadClip(name: string, speculative = false): Promise<AudioBuffer | null
 }
 
 function fetchClip(name: string, speculative: boolean): Promise<AudioBuffer | null> {
-  const p = fetch(`/sounds/${name}.mp3?v=${SOUNDS_VERSION}`)
-    .then((r) => {
-      // Capacitor serves bundled MP3s with a non-HTTP URLResponse. WebKit
-      // exposes the bytes with status zero even when the file exists.
-      const bundled = r.status === 0 && r.url.startsWith("capacitor://localhost/sounds/");
-      if (!r.ok && !bundled) throw new Error(String(r.status));
-      return r.arrayBuffer();
-    })
+  const p = fetchFile(`/sounds/${name}.mp3?v=${SOUNDS_VERSION}`)
     .then((ab) => ensureCtx().decodeAudioData(ab))
     .catch(() => {
       if (speculative) retryable.add(name);
@@ -428,6 +470,27 @@ function fetchClip(name: string, speculative: boolean): Promise<AudioBuffer | nu
     });
   clipCache.set(name, p);
   return p;
+}
+
+/** The bytes at `url`, under /sounds/; it rejects for a file that is missing. */
+function fetchFile(url: string): Promise<ArrayBuffer> {
+  return fetch(url)
+    .then((r) => {
+      // Capacitor serves bundled MP3s with a non-HTTP URLResponse. WebKit
+      // exposes the bytes with status zero even when the file exists.
+      const bundled = r.status === 0 && r.url.startsWith("capacitor://localhost/sounds/");
+      if (!r.ok && !bundled) throw new Error(String(r.status));
+      return r.arrayBuffer();
+    });
+}
+
+/** The decoded file at `url`, for a sound beside the calls. It makes no context
+ *  and asks none to resume: it rejects where there is none yet. */
+export function fetchBeside(url: string): Promise<AudioBuffer> {
+  return fetchFile(url).then((ab) => {
+    if (ctx === null) throw new Error("no context");
+    return ctx.decodeAudioData(ab);
+  });
 }
 
 /** Plays `buffer` now; false when it was dropped instead. */
@@ -494,6 +557,7 @@ export function play(names: string[]): void {
 async function pump(): Promise<void> {
   if (pumping) return;
   pumping = true;
+  tellBeside((b) => b.calling(true));
   try {
     for (;;) {
       const seq = queue.shift();
@@ -510,6 +574,7 @@ async function pump(): Promise<void> {
     }
   } finally {
     pumping = false;
+    tellBeside((b) => b.calling(false));
   }
 }
 

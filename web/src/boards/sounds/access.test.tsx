@@ -1,0 +1,109 @@
+// Whose taps are heard: the server's last sure answer, which the app's bundled
+// page, a second origin with no server, reads from the native store.
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forEveryone, featuresOf } from "../../features";
+
+const KEY = "shengji.boardSounds";
+/** The native store, and how its next read answers. */
+let native: Map<string, string>;
+let answer: () => Promise<unknown>;
+const stored = () => Promise.resolve({ value: native.get(KEY) ?? null });
+
+beforeEach(() => {
+  localStorage.clear();
+  native = new Map();
+  answer = stored;
+  const store = { get: () => answer(), set: ({ key, value }: { key: string; value: string }) => { native.set(key, value); return Promise.resolve(); } };
+  vi.stubGlobal("Capacitor", { isNativePlatform: () => true, isPluginAvailable: (n: string) => n === "Preferences", registerPlugin: () => store });
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.doUnmock("../../auth"); });
+
+/** A page as main.tsx opens it on `protocol`'s origin, which kept `local`; `on` says whether its boards are heard. */
+async function page(state: object, { protocol = "https:", local = null as string | null, settle = false } = {}) {
+  localStorage.clear();
+  if (local) localStorage.setItem(KEY, local);
+  vi.resetModules();
+  vi.stubGlobal("location", { protocol });
+  vi.doMock("../../auth", () => ({ useAuth: () => state }));
+  const { useBoardSounds, loadBoardSounds } = await import("./access");
+  const { soundHost } = await import("./host");
+  const read = loadBoardSounds();
+  if (settle) await read;
+  const Probe = () => { useBoardSounds(); return null; };
+  const root = createRoot(document.createElement("div"));
+  await act(async () => { root.render(<Probe />); });
+  return { on: () => soundHost() !== null, close: () => act(() => root.unmount()) };
+}
+async function heard(...of: Parameters<typeof page>): Promise<boolean> {
+  const p = await page(...of);
+  p.close();
+  return p.on();
+}
+const signedIn = (sounds: boolean) => ({ status: "in", user: { features: { boards: true, ...(sounds ? { sounds } : {}) } } });
+const OUT = { status: "out", user: null };
+const UNREAD = { ...OUT, accountUnread: true };
+const BUNDLED = { protocol: "capacitor:" };
+const offline = { status: "off", user: null };
+
+it("is on for an account it names or for everyone, and off without a word", async () => {
+  expect(await heard(signedIn(true))).toBe(true);
+  expect(await heard({ ...OUT, sounds: true })).toBe(true);
+  expect(await heard(signedIn(false))).toBe(false);
+  expect(await heard(OUT)).toBe(false);
+  expect(await heard({ ...UNREAD, sounds: true })).toBe(true);
+});
+
+describe("the bundled page", () => {
+  it.each([[true, null], [true, "on"], [false, null], [false, "on"]])("follows a sure answer of %s, whatever the hosted page had kept (%s)", async (sounds, local) => {
+    native.set(KEY, sounds ? "" : "on");
+    await heard(signedIn(sounds), { local });
+    for (const stale of [null, "on"]) expect(await heard(offline, { ...BUNDLED, local: stale })).toBe(sounds);
+  });
+
+  it.each([["on", null, true], ["", "on", false], ["on", "on", true]])("is silent until the native read lands, however late, then as it says (%j over a kept %j)", async (value, local, on) => {
+    native.set(KEY, value);
+    let land = () => {};
+    answer = () => new Promise((r) => { land = () => { r({ value }); }; });
+    const p = await page(offline, { ...BUNDLED, local });
+    expect(p.on()).toBe(false);
+    await act(async () => { land(); });
+    expect(p.on()).toBe(on);
+    p.close();
+  });
+
+  it("follows a sure off even where the hosted page could not read what was kept, and has nothing of its own", async () => {
+    native.set(KEY, "on");
+    answer = () => Promise.reject(new Error("no answer"));
+    const p = await page(signedIn(false), { settle: true });
+    p.close();
+    answer = stored;
+    expect(await heard(offline, BUNDLED)).toBe(false);
+  });
+
+  it("is off where no sure answer was ever kept", async () => {
+    expect(await heard(offline, BUNDLED)).toBe(false);
+  });
+});
+
+describe("an answer that is not sure", () => {
+  it.each([["the account's read failed", UNREAD], ["nothing could be asked", { status: "error", user: null }], ["not asked yet", { status: "loading", user: null }]])("%s: the last sure one stands, on either page", async (_, state) => {
+    for (const sounds of [true, false]) {
+      await heard(signedIn(sounds));
+      expect(await heard(state, { local: sounds ? "on" : null })).toBe(sounds);
+      expect(await heard(offline, BUNDLED)).toBe(sounds);
+    }
+  });
+
+  it("a sign-out is one that is", async () => {
+    await heard(signedIn(true));
+    expect(await heard(OUT, { local: "on" })).toBe(false);
+    expect(await heard(offline, BUNDLED)).toBe(false);
+  });
+});
+
+it("is read from what the server sends, and only from a plain yes", () => {
+  expect(forEveryone({ sounds: true, boards: true, classic: "yes", other: true })).toEqual({ sounds: true, boards: true });
+  expect(featuresOf({ sounds: true })).toEqual({ features: { sounds: true } });
+});

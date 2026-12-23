@@ -11,6 +11,8 @@ import { StageGame } from "./StageGame";
 import { nameOf } from "./names";
 import type { TableBoard } from "./registry";
 import { FRAME, edgeOf, spotOf } from "./slots";
+import { useBoardSound } from "./sounds/useBoardSound";
+import type { BoardSound } from "./sounds/useBoardSound";
 import { boardProps } from "./tokens";
 import type { VarStyle } from "./tokens";
 import type { BoardArt as Art, Box, TapId, Widget } from "./types";
@@ -27,8 +29,8 @@ export type BoardView = "table" | "closeUp";
 const WINDOW: Record<BoardView, readonly [number, number]> = { table: [0, FRAME.w], closeUp: [560, 252] };
 
 /** The whole frame at `k` px to its own, its point (x, y) at the box's top left. */
-function Frame({ board, k, x = 0, y = 0, sparks = "", handle, children }: {
-  board: TableBoard; k: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; children?: ReactNode;
+function Frame({ board, k, x = 0, y = 0, sparks = "", handle, onTapped, children }: {
+  board: TableBoard; k: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; onTapped?: BoardSound["tapped"]; children?: ReactNode;
 }) {
   const art = useArt(board);
   const felt = useRef<HTMLDivElement>(null);
@@ -43,7 +45,7 @@ function Frame({ board, k, x = 0, y = 0, sparks = "", handle, children }: {
     <div className="board-frame" {...props} style={framed}>
       <div className="felt" ref={felt}>
         {board.drawn.kind === "undrawn" ? null : <div className="table-emblem" aria-hidden="true">升级</div>}
-        {art ? <BoardArt art={art} u={1} sparks={sparks} handle={handle ?? null} boxOf={boxOf} /> : null}
+        {art ? <BoardArt art={art} u={1} sparks={sparks} handle={handle ?? null} boxOf={boxOf} onTapped={onTapped} /> : null}
         {children}
       </div>
     </div>
@@ -133,11 +135,18 @@ export function BoardStage({ board, view }: { board: TableBoard; view: BoardView
     const spot = under(e);
     if (spot && widgets.current?.tap(spot) && taps.some((w) => w.slot === spot)) haptic("board");
   };
+  const sound = useBoardSound(board.id, "collection");
+  const down = (e: MouseEvent<HTMLElement>) => {
+    const spot = under(e);
+    widgets.current?.press(spot);
+    // the finger is down before the tap is made: the file sets off a little ahead of its first sound
+    if (spot) sound.load();
+  };
   const lift = () => { widgets.current?.press(null); };
   return (
     <div ref={box} className="coll-felt board-stage" data-view={view} style={shape} onClick={tap}
-         onPointerDown={(e) => { widgets.current?.press(under(e)); }} onPointerUp={lift} onPointerLeave={lift} onPointerCancel={lift}>
-      <Frame board={board} k={k} x={x} sparks={taps.map((w) => w.slot).join("")} handle={widgets}>
+         onPointerDown={down} onPointerUp={lift} onPointerLeave={lift} onPointerCancel={lift}>
+      <Frame board={board} k={k} x={x} sparks={taps.map((w) => w.slot).join("")} handle={widgets} onTapped={sound.tapped}>
         <StageGame close={view === "closeUp"} />
         {taps.map((widget) => <WidgetTap key={widget.slot} widget={widget} k={k} />)}
       </Frame>

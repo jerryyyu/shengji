@@ -35,6 +35,8 @@ export interface RunnerDeps {
   spark: (spark: Spark) => void;
   /** Where the middle of one stands, in board units from this widget's slot box. */
   middleOf: (to: Spark["to"]) => readonly [number, number];
+  /** The player's own tap has started this act; nothing else that starts one says so. */
+  tapped?: (act: string) => void;
 }
 
 /** What a runner plays: a widget's states and acts, or a prop's one move. */
@@ -170,6 +172,7 @@ export class WidgetRunner {
     // a tap is still answered at once after an act the player did not ask for
     this.play(this.widget.acts[step.act], setOff(name) ? 0 : this.widget.cooldown, place);
     if (this.playing && !prefersReducedMotion()) this.live?.play(step.act);
+    if (name === "tap") this.deps.tapped?.(step.act);
     return true;
   }
 

@@ -138,6 +138,17 @@ def test_guests_are_told_only_once_the_boards_are_on_for_everyone(client, monkey
     assert boards.boards_listed(7) and not boards.boards_listed(8)
 
 
+@pytest.mark.parametrize("value, account, guest", [("", False, False), ("all", True, True), ("7, 1", True, False), ("7", False, False), ("None", False, False)])
+def test_the_sounds_have_a_switch_of_their_own_and_show_nobody_a_board(
+        accounts_on, client, shop, monkeypatch, value, account, guest):  # noqa: F811
+    monkeypatch.setenv("COLLECTION_ENABLED", "1")
+    monkeypatch.delenv("BOARDS_ACCESS", raising=False)
+    monkeypatch.setenv("BOARD_SOUNDS", value)
+    config, features = client.get("/api/auth/config").json(), client.get("/api/me", headers=shop).json()["features"]
+    assert (features.get("sounds") is True, config.get("sounds") is True) == (account, guest)
+    assert not {"boards", "classic"} & {*config, *features}
+
+
 IPHONE = "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 ShengjiApp/"
 
 

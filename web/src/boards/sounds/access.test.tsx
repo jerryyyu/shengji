@@ -82,6 +82,28 @@ describe("the bundled page", () => {
     expect(await heard(offline, BUNDLED)).toBe(false);
   });
 
+  it.each([["is rejected", () => Promise.reject(new Error("bridge unavailable"))], ["answers nothing that can be read", () => Promise.resolve(undefined)]])("is silent when the native read %s, over an off, over an on it kept itself, and with nothing kept", async (_, bad) => {
+    for (const [sounds, local] of [[false, null], [false, "on"], [true, null]] as const) {
+      answer = stored;
+      await heard(signedIn(sounds));
+      answer = bad;
+      expect(await heard(offline, { ...BUNDLED, local, settle: true })).toBe(false);
+      // the next read that lands is followed
+      answer = stored;
+      expect(await heard(offline, { ...BUNDLED, local, settle: true })).toBe(sounds);
+    }
+    native.clear();
+    answer = bad;
+    expect(await heard(offline, { ...BUNDLED, settle: true })).toBe(false);
+    answer = stored;
+    expect(await heard(offline, { ...BUNDLED, settle: true })).toBe(true);
+  });
+
+  it("is silent where there is no native store to ask", async () => {
+    vi.stubGlobal("Capacitor", { isNativePlatform: () => true, isPluginAvailable: () => false });
+    expect(await heard(offline, { ...BUNDLED, settle: true })).toBe(false);
+  });
+
   it("is on where no answer was ever given: the app, new or updated, that was never online", async () => {
     expect(await heard(offline, BUNDLED)).toBe(true);
     // and it is not taken for an answer the hosted page may go by

@@ -31,8 +31,14 @@ function answerIn(state: AuthState): boolean | null {
 /** Reads what the device kept, before the first render (`main.tsx`). */
 export const loadBoardSounds = kept.load;
 
-/** The last sure answer this device was given; with none ever, off, but for the
- *  bundled page once the native store has said it holds none. */
+/** What the bundled page goes by: on, or never given an answer, by the native
+ *  store's own word. A store that did not answer may hold an off, so it is silent. */
+function bundledOn(): boolean {
+  const said = kept.heard();
+  return said === ON || (said === null && kept.value() !== OFF);
+}
+
+/** The server's answer now, else the last sure one this device was given; with none ever, off. */
 function useSoundsOn(): boolean {
   const answer = answerIn(useAuth());
   const [, readAgain] = useState(0);
@@ -46,7 +52,7 @@ function useSoundsOn(): boolean {
     // written every time: this origin's copy does not say what the native store holds
     if (answer !== null) kept.remember(answer ? ON : OFF);
   }, [answer]);
-  return answer ?? (kept.value() === ON || (bundledPage() && kept.empty()));
+  return answer ?? (bundledPage() ? bundledOn() : kept.value() === ON);
 }
 
 /** Lets the boards, the pages and the gift be heard while this viewer's are: the

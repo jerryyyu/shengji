@@ -868,7 +868,7 @@ keeps the table on screen.
     player and a watched game are silent, as is a hop. The Sound switch covers it. A voice call always wins: a toy's
     sound is quieter under one, is left out if it would take the last voice, and one that would be late is not played.
     A sound for a round won is not approved: no board's file has one. With no connection the app goes by the last answer
-    it was given, and one never given an answer is heard (Jerry 2026-12-23: "Turn table sounds for everyone").
+    it was given, and one whose own store says it was never given an answer is heard (Jerry 2026-12-23: "Turn table sounds for everyone").
   - **The app's own sounds** (Jerry 2026-12-23: "nav sounds are good / Can we use nav sound for play also"; the same
     `BOARD_SOUNDS` secret and Sound switch; surfaces added 0, strings 0): the flick of a card's edge for each page a tap
     opens (another tab, a swipe to one, How to play, a saved game and its replay, a table watched, Support, Privacy, Terms), and the

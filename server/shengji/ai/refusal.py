@@ -205,7 +205,8 @@ class RefusalLedger:
         """Read the posted notice (if any) and return the round's refusals;
         a new round (a different deck) starts an empty ledger, and an entry
         the record no longer supports is dropped."""
-        key = tuple(rnd.deck)
+        # Rebuilt seat views resample the deck on every decision.
+        key = getattr(rnd, "refusal_round_key", None) or tuple(rnd.deck)
         if key != self.key:
             self.key = key
             self.refusals = []

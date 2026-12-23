@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { BotGate, type DecisionRequest } from "./pybot";
 import { VirtualClock } from "./clock";
 
@@ -35,3 +35,28 @@ for (const failure of ["reject", "throw", "late-reject"] as const) {
     expect(requests[3].settle).toEqual([]);
   });
 }
+
+it("keeps verdicts distinct when the page reloads into a different bot level", async () => {
+  const sent: DecisionRequest[] = [];
+  const remote = { ready: () => true, decide: async (request: DecisionRequest) => {
+    sent.push(request);
+    return null;
+  } };
+  const req: DecisionRequest = { v: 1, kind: "declare", seat: 1, deck: [], trump_rank: "2", banker: null, log: [["deal", 4]] };
+  // The native interpreter still holds a copy whose verdict left with the old page.
+  const before = new BotGate(remote, new VirtualClock());
+  const old = await before.ask({ ...req, level: "advanced" });
+  if (!old.ok) throw new Error("missing advanced decision");
+  before.commit(old.token);
+
+  vi.resetModules();
+  const { BotGate: FreshGate } = await import("./pybot");
+  const after = new FreshGate(remote, new VirtualClock());
+  const live = await after.ask({ ...req, level: "standard" });
+  if (!live.ok) throw new Error("missing standard decision");
+  after.commit(live.token);
+  await after.ask({ ...req, level: "standard", seat: 2 });
+  expect(sent[1].settle).toEqual([]);
+  expect(sent[2].settle).toEqual([[live.token, true]]);
+  expect(live.token).not.toBe(old.token);
+});

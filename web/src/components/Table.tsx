@@ -41,7 +41,7 @@ import LeaveSheet from "./LeaveSheet";
 import { SeatHeldPill } from "./ConnectionPill";
 import { useAnyTapIsBack } from "./seatHeld";
 import { useFirstGameHint } from "./useFirstGameHint";
-import { Portrait } from "../companion/Companion";
+import { SeatPortrait } from "../boards/SeatPortrait";
 import { useCollection } from "../companion/feature";
 import TableCompanions from "../companion/TableCompanions";
 import { boardProps } from "../boards/tokens";
@@ -220,7 +220,7 @@ export function OpponentPanel({ player, state, readOnly = false }: { player: Sta
         ) : null}
         {/* a watcher's table carries no looks, so its seats keep their names alone */}
         {!companions || readOnly || player.is_bot || player.left ? null : (
-          <span className="opp-portrait" aria-hidden="true"><Portrait look={player.look} size={20} /></span>
+          <SeatPortrait className="opp-portrait" look={player.look} ring={player.ring} size={20} state={state} team={player.team} />
         )}
         {/* a seat whose owner left is the bot's now: "Bot (Alice left)" is its name */}
         <span className={`opp-name-text${player.left ? " left-tag" : ""}`}>{player.left ? status : shownName}</span>

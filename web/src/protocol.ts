@@ -133,6 +133,9 @@ export interface StatePlayer {
   is_bot: boolean;
   /** A person's companion, `"<companion>/<colour>"`; null for a bot, absent from older servers. */
   look?: string | null;
+  /** The board whose ring their picture wears; absent for none, from older
+   *  servers, and to a viewer who is not shown the boards. */
+  ring?: string;
   /** Where its person parked the companion (a `companion` home), from 0 to 1 across the felt's safe area; absent when never parked. */
   home?: [number, number];
   connected: boolean;

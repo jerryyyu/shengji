@@ -805,8 +805,8 @@ keeps the table on screen.
   failed restore the grid's. A transaction the server has not settled stays with the App Store and is delivered
   again when the Collection opens or the account signs in.
 - **Table boards** (Jerry 2026-12-22: "im good to build them after your changes"; behind the `BOARDS_ACCESS` secret, off,
-  so nobody sees any of this): a board is your own view of the table. It is stored on your account, sent to no one
-  else, and draws the mat, its rail, art in the middle of the trick cross and up to four small widgets under the
+  so nobody sees any of this): a board is your own view of the table. It is stored on your account; the table sees the
+  ring it puts round your picture, never its art or your taps on it. It draws the mat, its rail, art in the middle of the trick cross and up to four small widgets under the
   cards. Entry points touched: the Collection tab only. Surfaces added: 0. Strings under controls: 0.
   - **Collection** (as the approved mock draws it; Jerry 2026-12-22: "i thought the collection we mocked and aligned look
     like this"): with boards on, one segmented control under the title, Companions · Tables (伙伴 · 桌布). Tables is one
@@ -834,6 +834,12 @@ keeps the table on screen.
     are without them. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
+  - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi
+    Garden has that board's ring round their picture, on their name card at the table and their seat at a waiting table;
+    on your own screen your seat at a waiting table has yours. It shows which board they use. It plays once as they sit
+    down and once for a round their team wins, and is otherwise still, always so under Reduce Motion. It keeps clear of
+    the crown, the name and the turn colour. Before launch only players the switch covers are sent anyone's; at `all`
+    everyone is, guests too. A bot, a seat its player left, a watched table and a rerun have none.
   - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
   - **Koi Garden's flowers**: the koi and the willow both open and close the four lilies. What the willow opens lights from
     within, and the lotus with it; what the koi open is not lit (Jerry: "for the koi open ones, they dont need to light

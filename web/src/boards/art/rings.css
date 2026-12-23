@@ -1,0 +1,43 @@
+/* A player's ring (rings.tsx): over the picture, which it frames, and never a
+   tap's. Every part rests as drawn and each act ends there, so nothing of it
+   runs between acts. */
+.ringed { position: relative; }
+.tp-seat .tp-av.tp-av-portrait.ringed { overflow: visible; }
+.ring { position: absolute; left: 50%; top: 50%; translate: -50% -50%; overflow: visible; pointer-events: none; }
+.ring :is(.ring-fl, .ring-wake) { opacity: 0; }
+.ring :is(.ring-lan, .ring-cup, .ring-lilyf) { transform-box: fill-box; }
+.ring .ring-lan { transform-origin: 50% 0; }
+.ring .ring-cup { transform-origin: 50% 100%; }
+.ring .ring-lilyf { transform-origin: 50% 50%; }
+.ring .ring-koi { transform-origin: 0 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ring .ring-fl { animation: ring-flake 1500ms ease-in calc(var(--i) * 160ms) backwards; }
+  .ring .ring-lan { animation: ring-swing 1300ms ease-in-out; }
+  .ring .ring-lanlit { animation: ring-fade 500ms ease-out backwards; }
+  .ring .ring-koi { animation: ring-lap 3200ms cubic-bezier(0.45, 0.05, 0.4, 1); }
+  .ring .ring-tail { animation: ring-tail 400ms ease-in-out 8; }
+  .ring .ring-wake { animation: ring-wake 3200ms linear; }
+  .ring .ring-lilyf { animation: ring-open 3200ms ease-out; }
+  .ring .ring-seg { animation: ring-strike 700ms linear var(--d) backwards; }
+  .ring .ring-sl { animation: ring-fade 260ms ease-out calc(520ms + var(--i) * 170ms) backwards; }
+  .ring .ring-cup { animation: ring-rock 900ms ease-in-out 1400ms; }
+  .ring-win .ring-sl { animation: ring-chase 1900ms linear calc(520ms + var(--i) * 150ms) backwards; }
+  .ring-win .ring-cup { animation: ring-rock 700ms ease-in-out 1500ms 2; }
+}
+@keyframes ring-flake {
+  0% { transform: translate(0, 0); opacity: 0; }
+  12%, 80% { opacity: 1; }
+  100% { transform: translate(var(--dx, 1px), 15px); opacity: 0; }
+}
+@keyframes ring-swing { 25% { transform: rotate(16deg); } 60% { transform: rotate(-11deg); } 82% { transform: rotate(5deg); } }
+@keyframes ring-fade { 0% { opacity: 0; } }
+@keyframes ring-lap { 100% { transform: rotate(360deg); } }
+@keyframes ring-tail { 50% { transform: rotate(16deg); } }
+@keyframes ring-wake { 12%, 82% { opacity: 0.9; } }
+@keyframes ring-open { 0%, 14% { transform: scale(0.35); } 30% { transform: scale(1.12); } 40%, 100% { transform: scale(1); } }
+@keyframes ring-strike { 0% { opacity: 0; } 8% { opacity: 1; } 17% { opacity: 0.12; } 31% { opacity: 0.9; } 43% { opacity: 0.3; } 56%, 100% { opacity: 1; } }
+@keyframes ring-chase { 0% { opacity: 0; } 12%, 42% { opacity: 1; } 52% { opacity: 0.15; } 64%, 100% { opacity: 1; } }
+@keyframes ring-rock { 25% { transform: rotate(-12deg); } 55% { transform: rotate(9deg); } 80% { transform: rotate(-4deg); } }
+/* a phone's crown stands close to the picture: a lily or a bulb keeps off it */
+.phone-landscape .banker-crown + .ringed { margin-left: 3px; }

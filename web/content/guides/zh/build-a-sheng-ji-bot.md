@@ -7,7 +7,7 @@ order: 16
 section: bots
 short: "怎么写一个升级机器人"
 related: [how-to-play, pairs-tractors-throws, scoring-and-levels, toughest-decisions]
-updated: 2026-12-22
+updated: 2026-12-23
 published: 2026-12-22
 author: Sheng Ji
 schema: FAQPage
@@ -159,7 +159,7 @@ python my_bot.py
 
 ### 可以用神经网络或者大模型吗？
 
-可以，前提是只根据自己的 `view` 决定，并且不超过客户端的时限：每个决定最多 27 秒，发牌途中亮主 1.5 秒。代码里没有训练模型的部分，但引擎可以拿来模拟对局。
+可以，前提是只根据自己的 `view` 决定，并且不超过客户端的时限：每个决定最多 27 秒，发牌途中亮主 1.5 秒。代码里没有训练模型的部分，但引擎可以拿来模拟对局。我们自己的机器人是怎么训练的，见[技术报告](/zh/report)。
 
 ### 双升机器人只能在这里打吗？
 

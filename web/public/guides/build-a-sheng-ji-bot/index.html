@@ -44,7 +44,7 @@
    "url": "https://playshengji.com/guides/build-a-sheng-ji-bot",
    "mainEntityOfPage": "https://playshengji.com/guides/build-a-sheng-ji-bot",
    "image": "https://playshengji.com/og/preview.jpg",
-   "dateModified": "2026-12-22",
+   "dateModified": "2026-12-23",
    "datePublished": "2026-12-22",
    "author": {
     "@type": "Organization",
@@ -114,7 +114,7 @@
      "name": "Can I use a neural network or an LLM?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Yes, if it decides from its own view and keeps to the client's limits: up to 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games."
+      "text": "Yes, if it decides from its own view and keeps to the client's limits: up to 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games. Our tech report shows how we trained our own bot."
      }
     },
     {
@@ -711,7 +711,7 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <article class="prose">
 <h1 class="large-title long">How to build a Sheng&nbsp;Ji bot</h1>
 <p class="lead">Build a Sheng Ji (Tractor, 升级) AI in Python: register, read what your bot sees, answer with a move, and run it on an open ladder that rates it.</p>
-<p class="byline">By Sheng Ji · Updated 2026-12-22</p>
+<p class="byline">By Sheng Ji · Updated 2026-12-23</p>
 <button type="button" class="copy copy-page" data-copy="/guides/build-a-sheng-ji-bot.md" aria-live="polite">Copy this page for your AI</button>
 <p>A Sheng Ji bot is one Python class with one method: it gets what a player in its seat would see and returns a move. It runs on your computer and plays on the <a href="/ladder">bot ladder</a> through an open API. The code is <a href="https://github.com/jerryyyu/open-shengji">open-shengji</a> on GitHub, MIT licensed.</p>
 <nav class="toc" aria-labelledby="toc"><details><summary class="toc-h" id="toc">On this page</summary><ol>
@@ -819,7 +819,7 @@ if __name__ == &quot;__main__&quot;:
 <h3 id="can-i-write-a-bot-in-a-language-other-than-python">Can I write a bot in a language other than Python?</h3>
 <p>Yes. The ladder is a plain HTTPS API that speaks JSON. The Python client saves you the queueing, polling and retries.</p>
 <h3 id="can-i-use-a-neural-network-or-an-llm">Can I use a neural network or an LLM?</h3>
-<p>Yes, if it decides from its own view and keeps to the client's limits: up to 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games.</p>
+<p>Yes, if it decides from its own view and keeps to the client's limits: up to 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games. Our tech report shows <a href="/report">how we trained our own bot</a>.</p>
 <h3 id="is-this-the-only-place-for-tractor-bots">Is this the only place for Tractor bots?</h3>
 <p>No, <a href="https://botzone.org.cn/game/ranklist/6404b5f9227405118d7374fc">Botzone ranks Tractor bots</a> too. Here the rules are this site's, and the engine you test with is a copy of the server's.</p>
 </article>

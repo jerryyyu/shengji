@@ -692,8 +692,21 @@ describe("the site frame", () => {
       const heads = [...html.matchAll(/<h2 class="grp-head">([^<]+)<\/h2>/g)].map((m) => m[1]);
       expect(heads.length, lang).toBe(new Set(mine.map((s) => /^section: (\w+)$/m.exec(s.text)![1])).size);
       const rows = [...html.matchAll(/<a class="grp-row two" href="[^"]+"><span class="grp-label">([^<]+)<small>/g)].map((m) => m[1]);
-      expect(rows.length, lang).toBe(mine.length);
+      expect(rows.length, lang).toBe(mine.length + 1);   // the report's
       for (const s of mine) expect(rows, s.path).toContain(esc(/^short: "(.*)"$/m.exec(s.text)![1]));
+    }
+  });
+
+  it("lists the tech report under the bot guide, in the rows and to search engines, and says when it is in Simplified", () => {
+    for (const [lang, report] of [["en", "/report"], ["zh", "/zh/report"], ["hant", "/zh/report"]] as const) {
+      const html = built.get(`${GUIDE_DIRS[lang]}/index.html`)!;
+      const rows = [...html.matchAll(/<a class="grp-row two" href="([^"]+)">/g)].map((m) => m[1]);
+      const page = ld(html)["@graph"][0] as unknown as { mainEntity: { itemListElement: { position: number; url: string }[] } };
+      const items = page.mainEntity.itemListElement;
+      const listed = items.map((i) => i.url.replace(SITE_ORIGIN, ""));
+      for (const list of [rows, listed]) expect(list[list.indexOf(`/${GUIDE_DIRS[lang]}/build-a-sheng-ji-bot`) + 1], lang).toBe(report);
+      expect([[...listed].sort(), items.map((i) => i.position)], lang).toEqual([[...rows].sort(), rows.map((_, i) => i + 1)]);
+      expect([existsSync(join(PUBLIC, report, "index.html")), html.includes("（簡體）")], lang).toEqual([true, lang === "hant"]);
     }
   });
 

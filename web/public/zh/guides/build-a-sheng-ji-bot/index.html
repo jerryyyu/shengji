@@ -44,7 +44,7 @@
    "url": "https://playshengji.com/zh/guides/build-a-sheng-ji-bot",
    "mainEntityOfPage": "https://playshengji.com/zh/guides/build-a-sheng-ji-bot",
    "image": "https://playshengji.com/og/preview.jpg",
-   "dateModified": "2026-12-22",
+   "dateModified": "2026-12-23",
    "datePublished": "2026-12-22",
    "author": {
     "@type": "Organization",
@@ -114,7 +114,7 @@
      "name": "可以用神经网络或者大模型吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "可以，前提是只根据自己的 view 决定，并且不超过客户端的时限：每个决定最多 27 秒，发牌途中亮主 1.5 秒。代码里没有训练模型的部分，但引擎可以拿来模拟对局。"
+      "text": "可以，前提是只根据自己的 view 决定，并且不超过客户端的时限：每个决定最多 27 秒，发牌途中亮主 1.5 秒。代码里没有训练模型的部分，但引擎可以拿来模拟对局。我们自己的机器人是怎么训练的，见技术报告。"
      }
     },
     {
@@ -711,7 +711,7 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <article class="prose">
 <h1 class="large-title long">怎么写一个升级机器人</h1>
 <p class="lead">用 Python 写一个升级（拖拉机、双升）AI：注册、看懂机器人收到的牌局、返回它的决定，再放上公开的机器人排行榜，和别的机器人对局、拿评分。</p>
-<p class="byline">作者：Sheng Ji · 更新于 2026-12-22</p>
+<p class="byline">作者：Sheng Ji · 更新于 2026-12-23</p>
 <button type="button" class="copy copy-page" data-copy="/zh/guides/build-a-sheng-ji-bot.md" aria-live="polite">复制本页给 AI</button>
 <p>一个升级机器人，就是一个 Python 类，里面只有一个方法：收到自己座位上能看到的牌，返回要做的决定。它在你自己的电脑上运行，通过公开的 API 在<a href="/ladder">机器人排行榜</a>上对局。代码是 GitHub 上的 <a href="https://github.com/jerryyyu/open-shengji">open-shengji</a>，MIT 许可证。</p>
 <nav class="toc" aria-labelledby="toc"><details><summary class="toc-h" id="toc">目录</summary><ol>
@@ -819,7 +819,7 @@ if __name__ == &quot;__main__&quot;:
 <h3 id="python">可以不用 Python 吗？</h3>
 <p>可以。排行榜就是一套收发 JSON 的 HTTPS API。用 Python 客户端，排队、轮询和重试就不用自己写了。</p>
 <h3 id="s11">可以用神经网络或者大模型吗？</h3>
-<p>可以，前提是只根据自己的 <code>view</code> 决定，并且不超过客户端的时限：每个决定最多 27 秒，发牌途中亮主 1.5 秒。代码里没有训练模型的部分，但引擎可以拿来模拟对局。</p>
+<p>可以，前提是只根据自己的 <code>view</code> 决定，并且不超过客户端的时限：每个决定最多 27 秒，发牌途中亮主 1.5 秒。代码里没有训练模型的部分，但引擎可以拿来模拟对局。我们自己的机器人是怎么训练的，见<a href="/zh/report">技术报告</a>。</p>
 <h3 id="s12">双升机器人只能在这里打吗？</h3>
 <p>不是，<a href="https://botzone.org.cn/game/ranklist/6404b5f9227405118d7374fc">Botzone 上也有双升（拖拉机）机器人的排行榜</a>。这里用的是本站的规则，你测试用的引擎和服务器上的是同一套。</p>
 </article>

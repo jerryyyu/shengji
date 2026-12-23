@@ -64,6 +64,14 @@ describe.each(["inGame", "closeUp"] as const)("the %s view", (view) => {
     }
   });
 
+  it("the only cards are your hand's, and nothing speaks of a trick", async () => {
+    await draw("newyear", view);
+    const game = host.querySelector(".stage-game")!;
+    expect(game.querySelectorAll(".card")).toHaveLength(12);
+    expect(game.querySelectorAll(".stage-cards")).toHaveLength(1);
+    expect(game.textContent).not.toMatch(/LEAD|Last trick/i);
+  });
+
   it("bare felt plays nothing and keeps nothing from the page", async () => {
     const tap = await draw("newyear", view);
     expect(tap(660, 140)).toEqual([false, false]);

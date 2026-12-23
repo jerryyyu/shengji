@@ -828,7 +828,9 @@ keeps the table on screen.
       the stage, one height for every companion, table and view; the switch, Close-up · In game (近景 · 牌局中),
       centred under it; the chips; the profile pictures; the one line, a name and how it was got; the button. No height
       changes with the tab, the item or the view, save below the line where a buyer has a price over the button.
-    - The stage shows the board with a game on it, a still picture: In game is the whole table, full width, on felt as tall
+    - The stage shows the board with your hand on it and nothing played, a still picture (Jerry 2026-12-23: "remove the cards
+      played- we can show the board with just the cards in hand"), so nothing covers the art in the middle, and there is no
+      LEAD tag, Last trick button or player on turn: In game is the whole table, full width, on felt as tall
       as the stage; Close-up is its upper right corner. You sit there with your own companion, as you wear it now (Jerry
       2026-12-23: "can we load your actual companion"), and none of the other three is the same one; a guest has the Bun, and
       with companions off nobody has one. In both, on a board not owned too, a tap on a widget plays it as at the table, one

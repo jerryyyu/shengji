@@ -175,14 +175,11 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .stage-points { gap: 0; color: var(--text-dim); font-weight: 400; }
 .stage-points b { color: var(--team0); font-size: 16px; }
 .stage-round { width: 40px; font-size: 20px; padding: 0; justify-content: center; }
-.stage-last { width: 85px; padding: 0; justify-content: center; border-radius: var(--r-s); font-size: 13px; }
 .stage-seat { width: 100px; padding: 0 10px 0 6px; }
-.stage-seat.on { box-shadow: 0 0 0 2px var(--gold); }
 .stage-seat .banker-crown { color: var(--gold); font-size: 13px; }
 .stage-you { position: absolute; left: 50%; bottom: 100%; translate: -50% 0; padding: 0 6px; border-radius: var(--r-pill); background: rgba(var(--felt-ink-rgb), var(--board-pill-a, 0.72)); font-size: 10px; font-weight: 700; line-height: 15px; }
 .stage-cards { display: flex; }
 .stage-cards .card + .card { margin-left: var(--lap); }
-.stage-cards .lead-tag { position: absolute; left: 50%; top: calc(100% + 4px); translate: -50% 0; }
 
 /* What code draws while an act plays (art/snow/live.ts): over the whole of its part, round in the globe. */
 .board-live { position: absolute; display: block; left: 0; top: 0; }

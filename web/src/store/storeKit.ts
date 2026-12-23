@@ -99,12 +99,15 @@ export async function storePurchase(id: string, appAccountToken: string | null =
   return { status: "unverified" };
 }
 
-async function signedList(name: "restore" | "entitlements" | "pending"): Promise<SignedTransaction[]> {
-  const fn = method(name);
-  if (!fn) return [];
-  const r = (await fn()) as { transactions?: unknown } | undefined;
-  return (Array.isArray(r?.transactions) ? r.transactions : []).filter(isSigned).map(signed);
+/** The transactions the plugin lists that can be read, and whether that is
+ *  all of them: false with no list, or with one that cannot be read. */
+async function readList(name: "restore" | "entitlements" | "pending"): Promise<{ list: SignedTransaction[]; whole: boolean }> {
+  const r = (await method(name)?.()) as { transactions?: unknown } | undefined;
+  const all = Array.isArray(r?.transactions) ? r.transactions : null;
+  const list = (all ?? []).filter(isSigned).map(signed);
+  return { list, whole: list.length === all?.length };
 }
+const signedList = async (name: "entitlements" | "pending") => (await readList(name)).list;
 
 /** Every transaction the App Store holds unfinished: handed over before and
  *  not yet acknowledged, so the server may not have it. */
@@ -118,8 +121,9 @@ export async function storeFinish(transactionId: string): Promise<void> {
 }
 
 /** Restore purchases: syncs with the App Store (it may ask the player to
- *  sign in to their Apple account), then lists what the Apple account owns. */
-export const storeRestore = () => signedList("restore");
+ *  sign in to their Apple account), then lists what the Apple account owns,
+ *  with whether all of it could be read (`whole`). */
+export const storeRestore = () => readList("restore");
 
 /** What the Apple account owns, without asking anything of the player. */
 export const storeEntitlements = () => signedList("entitlements");

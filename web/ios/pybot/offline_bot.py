@@ -56,6 +56,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import os
 import sys
 import time
@@ -326,7 +327,11 @@ def _apply(rnd, entry, bot) -> None:
         # the server shows the committed bot every committed play's public notice
         observe = getattr(bot, "observe_public", None)
         if observe is not None:
-            observe(rnd)
+            try:
+                observe(rnd)
+            except Exception as exc:  # noqa: BLE001 - isolate all optional bot observer failures
+                # The play already committed. Rebuilding would hit the same notice again.
+                logging.warning("offline observe_public failed: %s", type(exc).__name__)
 
 
 def _round_for(req: dict, bot):

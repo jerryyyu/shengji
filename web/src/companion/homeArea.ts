@@ -117,6 +117,18 @@ export function standsAt(a: Area, p: Pt): boolean {
   return inside(a, p) && standable(a, cellOf(a, p));
 }
 
+/** Whether the figure may stand in both the felt's left and its right two fifths. */
+export function bothSides(a: Area): boolean {
+  let left = false, right = false;
+  for (let k = 0; k < a.region.length && !(left && right); k++) {
+    if (!standable(a, k)) continue;
+    const { x } = centre(a, k);
+    left ||= x < a.w * 0.4;
+    right ||= x > a.w * 0.6;
+  }
+  return left && right;
+}
+
 /** Its spot, on your side of the felt beside your hand: of the cells it may stand in with its feet in the
  *  felt's lowest `LOW` and off the middle `MIDDLE` (under your plays), the one farthest from any it may not, and
  *  of those the lowest, then the one nearest the felt's middle across; else the same of all it may stand in. */

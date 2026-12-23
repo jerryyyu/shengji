@@ -161,6 +161,34 @@ def test_replay_is_incremental_and_rebuilds_on_a_different_round(mc_games):
     assert rnd.turn == first["seat"] and rnd.phase == "play"
 
 
+def test_failed_public_observation_keeps_committed_plays(mc_games, monkeypatch, caplog):
+    from shengji.engine.legal import IllegalPlay
+
+    requests = [r["request"] for r in mc_games[0] if r["request"]["kind"] == "play"][:4]
+    bot = make_bot("mc", seed=BOT_SEED)
+    expected = _replay([{"request": req} for req in requests], copy.deepcopy(bot))
+    seen = []
+
+    def observe(self, rnd):
+        seen.append(rnd)
+        raise RuntimeError("private diagnostic")
+
+    monkeypatch.setattr(type(bot), "observe_public", observe, raising=False)
+    offline_bot.start_session(bot)
+    for i, req in enumerate(requests):
+        verdicts = [[str(i - 1), True]] if i else []
+        assert _ask({**req, "settle": verdicts}, str(i))["cards"] == expected[i]
+    assert len(seen) == sum(entry[0] == "play" for entry in requests[-1]["log"]) > 0
+    assert all(rnd is offline_bot._STATE["replay"]["round"] for rnd in seen)
+    assert "observe_public" in caplog.text and "private diagnostic" not in caplog.text
+
+    last = requests[-1]
+    wrong_turn = ["play", (last["seat"] + 1) % 4, ["S2"]]
+    with pytest.raises(IllegalPlay, match="Not your turn"):
+        _ask({**last, "log": [*last["log"], wrong_turn]}, "invalid")
+    assert "replay" not in offline_bot._STATE
+
+
 def test_a_request_for_a_seat_not_on_turn_is_refused(mc_games):
     req = copy.deepcopy(next(r["request"] for r in mc_games[0] if r["request"]["kind"] == "play"))
     req["seat"] = (req["seat"] + 1) % 4

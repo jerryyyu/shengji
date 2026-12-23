@@ -31,8 +31,10 @@ cd server
 ```
 
 The room records the actual decisions, including value methods installed on
-individual bots. A fresh interpreter loads the staged app and commits each
-decision in order. Both levels must declare, bury and play. Require the full
+individual bots. A fresh interpreter calls the staged app through the Python bridge. Each
+request carries the previous verdict and checks that the session adopted
+the exact bot that searched. The last decision stays pending until exit.
+Both levels must declare, bury and play. Require the full
 release name, all native modules, the Standard scorer and exact cards.
 A different decision with a deadline flag still fails this check. Inspect
 both clocks before attributing a mismatch to the policy.

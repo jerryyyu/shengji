@@ -307,7 +307,18 @@ describe("placeFigure and its free area", () => {
     }
   });
 
-  it("is smaller only where its natural size has nowhere to stand, and shows none where nothing fits", () => {
+  it("on a small phone's felt takes a size that can cross, before a larger one kept to one side", () => {
+    // the way across the middle is 45px high: the natural 40 does not pass, a smaller figure does
+    const a = placeFigure(333, 120, { off: [{ x0: 150, y0: 45, x1: 183, y1: 120 }], cards: [] })!;
+    expect(a.size).toBeLessThan(40);
+    expect(nearest(a, { x: 313, y: 60 }).x).toBeGreaterThan(200);
+    expect(nearest(a, { x: 20, y: 60 }).x).toBeLessThan(133);
+    // no size crosses: the largest on the side there is, and a felt too low for four fifths of it still has one
+    expect(placeFigure(333, 120, { off: [{ x0: 150, y0: 0, x1: 183, y1: 120 }], cards: [] })!.size).toBe(40);
+    expect(placeFigure(333, 46, { off: [], cards: [] })?.size).toBe(30);
+  });
+
+  it("is its natural size where that has ground, smaller where it has none, and shows none where nothing fits", () => {
     expect(placeFigure(FELT.w, FELT.h, GROUND)!.size).toBe(42);
     // a felt only a little taller than the figure: a smaller one
     const low = placeFigure(FELT.w, 52, { off: [], cards: [] });

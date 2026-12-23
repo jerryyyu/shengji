@@ -17,6 +17,8 @@ export function useOpening(gift: RefObject<HTMLElement | null>): { phase: Phase;
   const now = useRef<Phase>("closed");
   const live = useRef<Live | null>(null);
   const finish = useRef<(() => void) | null>(null);
+  /** Whether it opens by its moves, which end closer to the board, or fades. */
+  const moves = useRef(false);
   const go = useCallback((next: Phase) => { now.current = next; setPhase(next); }, []);
   const settle = useCallback(() => {
     if (now.current !== "opening") return;
@@ -39,7 +41,7 @@ export function useOpening(gift: RefObject<HTMLElement | null>): { phase: Phase;
       if (next === layout) return;
       layout = next;
       settle();
-      if (now.current === "open") standOpen(el);
+      if (now.current === "open") standOpen(el, moves.current);
     };
     const seen = () => { if (document.visibilityState === "hidden") settle(); else drawing?.again(); };
     window.addEventListener("resize", turned);
@@ -57,6 +59,7 @@ export function useOpening(gift: RefObject<HTMLElement | null>): { phase: Phase;
     if (now.current === "open" || !gift.current) return;
     go("opening");
     const still = prefersReducedMotion() || live.current === null;
+    moves.current = !still;
     const hush = openingHeard(still);
     const stand = open(gift.current, { live: live.current, still }, () => { finish.current = null; go("open"); });
     finish.current = () => { hush(); stand(); };

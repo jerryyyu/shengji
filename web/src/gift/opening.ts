@@ -98,11 +98,11 @@ function comeCloser(gift: Element): Animation[] {
 }
 const finish = (runs: readonly Animation[]) => { for (const run of runs) run.finish(); };
 
-/** Stands the open gift as it is laid out now. */
-export function standOpen(gift: Element): void {
+/** Stands the open gift as it is laid out now: as `closer` as the opening came, or as far as Reduce Motion leaves it. */
+export function standOpen(gift: Element, closer: boolean): void {
   if (!canMove) return;
   const before = [...named(gift, "part"), ...gift.querySelectorAll(".gift-scene")].flatMap((el) => el.getAnimations());
-  finish(play(gift));
+  finish([...play(gift), ...(closer ? comeCloser(gift) : [])]);
   for (const run of before) run.cancel();
 }
 
@@ -118,7 +118,7 @@ export function open(gift: Element, { live, still }: { live: Live | null; still:
     return () => { clearTimeout(end); finish(runs); live.stand(); };
   }
   const fade = (from: number, duration: number) => named(gift, "fades").map((el) => el.animate([{ opacity: from }, { opacity: 1 - from }], { duration, ...HELD }));
-  const stand = () => { standOpen(gift); live?.stand(); };
+  const stand = () => { standOpen(gift, false); live?.stand(); };
   fade(1, FADE_OUT_MS);
   let end = setTimeout(() => {
     stand();

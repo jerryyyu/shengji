@@ -90,7 +90,15 @@ it("a phone turned on the way, or after, has it open as it is laid out there; a 
   turn("upright");
   expect([gift.phase, vi.mocked(opening.standOpen).mock.calls.length]).toEqual(["open", 1]);
   turn("sideways");
-  expect(opening.standOpen).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(opening.standOpen).mock.calls).toEqual([[host, true], [host, true]]);
+});
+
+it("one that faded open is turned without the closer view it never came to", () => {
+  still = true;
+  press();
+  act(() => { vi.mocked(opening.open).mock.calls[0][2](); });
+  turn("sideways");
+  expect(vi.mocked(opening.standOpen).mock.calls).toEqual([[host, false]]);
 });
 
 it("closed on the way, it stops, is quiet and gives back its canvases", () => {

@@ -95,8 +95,9 @@ const working = (page) => page.evaluate(async () => {
   window.requestAnimationFrame = ask;
   return { asked, widths: [...document.querySelectorAll(".gift canvas")].map((c) => c.width) };
 });
-/** What the open gift's canvases and parts show, as one string. */
+/** What the open gift's canvases and parts show, and where its scene lies in its box, as one string. */
 const picture = (page) => page.evaluate(() => JSON.stringify([
+  (([s, b]) => [s.left - b.left, s.top - b.top, s.width, s.height].map((v) => v.toFixed(1)))([".gift-scene", ".gift-box"].map((q) => document.querySelector(q).getBoundingClientRect())),
   ...[...document.querySelectorAll(".gift canvas")].map((c) => (c.width ? c.toDataURL() : "")),
   ...[...document.querySelectorAll(".gift [data-part]")].map((e) => { const s = getComputedStyle(e); return [e.dataset.part, s.transform, s.opacity]; })]));
 
@@ -129,6 +130,8 @@ async function interrupted(browser, device, turned) {
     const after = await picture(page);
     await again(page);
     await rep.check(`${device}: turned as it opens, it is open as ${turned} has it`, after === await whole() ? null : "another picture", page);
+    await rotate(page, device);
+    await rep.check(`${device}: turned back once open, it is as it was there`, await picture(page) === upright ? null : "another picture", page);
   });
   await page.context().close();
 }

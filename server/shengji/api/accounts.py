@@ -2770,10 +2770,11 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
                          "store": shop, **({"boards": True} if boards_for(user_id) else {})}}
 
 
-async def account_payload(store: "Store", row: Mapping[str, Any]) -> dict:
+async def account_payload(store: "Store", row: Mapping[str, Any], request: Request) -> dict:
     """``public_user`` with the account's counts and purchases read off the
     loop, after giving an account that chose no look its first one
-    (``Store.ensure_look``)."""
+    (``Store.ensure_look``). ``request`` says which app asks (``boards.saw_app``)."""
+    boards.saw_app(int(row["id"]), request.headers.get("user-agent"))
     if row.get("look_companion") is None:
         row = await store.run(store.ensure_look, int(row["id"])) or row
     progress = await store.run(store.look_progress, int(row["id"]))
@@ -2802,16 +2803,17 @@ def _clear_session_cookie(response: Response, request: Request) -> None:
 
 
 @router.get("/auth/config")
-async def auth_config() -> dict:
+async def auth_config(request: Request) -> dict:
     """Whether Google sign-in exists (its public client id, or null) and
     whether device accounts are on, so the app can draw its first Play tab
     as the account it will make, and whether the Collection is on for
     everyone (``collection_enabled``), which is what a guest is shown;
-    ``boards`` is there only once the table boards are on for everyone, and
+    ``boards`` is there only once the table boards are on for everyone, or in the app that asks, and
     ``classic`` once the default one's lamp and deck are."""
     return {"google_client_id": client_id(), "device_accounts": device_accounts_enabled(),
             "collection": collection_enabled(),
-            **({"boards": True} if collection_enabled() and boards.boards_enabled() else {}),
+            **({"boards": True} if collection_enabled() and (
+                boards.boards_enabled() or boards.app_covered(request.headers.get("user-agent"))) else {}),
             **({"classic": True} if boards.classic_enabled() else {})}
 
 
@@ -2842,7 +2844,7 @@ async def auth_google(body: GoogleLogin, request: Request, response: Response) -
         token = await STORE.run(STORE.create_session, user["id"])
     _set_session_cookie(response, request, token)
     telemetry.signin_count("google", new)
-    return sign_in_payload(await account_payload(STORE, user), device_token)
+    return sign_in_payload(await account_payload(STORE, user, request), device_token)
 
 
 @router.get("/me")
@@ -2850,7 +2852,7 @@ async def me(request: Request) -> dict:
     user = await STORE.run(STORE.session_user, request.cookies.get(COOKIE))
     if user is None:
         raise HTTPException(status_code=401, detail="Not signed in.")
-    return await account_payload(STORE, user)
+    return await account_payload(STORE, user, request)
 
 
 @router.patch("/me")
@@ -2888,7 +2890,7 @@ async def patch_me(body: DisplayNamePatch, request: Request) -> dict:
             hook(int(updated["id"]), shown)
         except Exception:           # noqa: BLE001 - the rename is stored either way
             log.exception("account-rename hook failed")
-    return await account_payload(STORE, updated)
+    return await account_payload(STORE, updated, request)
 
 
 async def _check_board(user_id: int, board: str | None) -> None:
@@ -2946,7 +2948,7 @@ async def put_look(body: LookPut, request: Request) -> dict:
     updated = await _set_board(updated, body.board)
     if updated is None:
         raise HTTPException(status_code=401, detail="Not signed in.")
-    return await account_payload(STORE, updated)
+    return await account_payload(STORE, updated, request)
 
 
 # Called on the event loop with the id and the new effective name, after the
@@ -3229,7 +3231,7 @@ async def auth_device(request: Request, response: Response) -> dict:
         refuse_suspended(user)
         assert session is not None
         _set_session_cookie(response, request, session)
-        return {"user": await account_payload(STORE, user)}
+        return {"user": await account_payload(STORE, user, request)}
     if not DEVICE_HOURLY.allow(ip) or not DEVICE_DAILY.allow(ip):
         raise HTTPException(status_code=429, detail="Too many new accounts; play as a guest for now.")
     wanted, lang = await _device_wants(request)
@@ -3240,7 +3242,7 @@ async def auth_device(request: Request, response: Response) -> dict:
         log.warning("device account not created: no free name")
         raise HTTPException(status_code=503, detail="No account available; play as a guest.") from exc
     _set_session_cookie(response, request, session)
-    return {"token": token, "user": await account_payload(STORE, user)}
+    return {"token": token, "user": await account_payload(STORE, user, request)}
 
 
 def detach_purged(user_ids: list[int]) -> None:

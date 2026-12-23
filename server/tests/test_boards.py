@@ -135,6 +135,57 @@ def test_guests_are_told_only_once_the_boards_are_on_for_everyone(client, monkey
     assert boards.boards_listed(7) and not boards.boards_listed(8)
 
 
+IPHONE = "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 ShengjiApp/"
+
+
+@pytest.fixture
+def in_the_new_app(monkeypatch):
+    monkeypatch.setenv("COLLECTION_ENABLED", "1")
+    monkeypatch.setenv("BOARDS_ACCESS", "9,classic,app:1.0.7")
+    monkeypatch.setattr(boards, "app_accounts", set())
+
+
+@pytest.mark.parametrize("agent, covered", [
+    (IPHONE + "1.0.7", True), (IPHONE + "1.0.10", True), (IPHONE + "1.1", True), (IPHONE + "2.0.0", True),
+    (IPHONE + "1.0.5", False), (IPHONE + "1.0", False), (IPHONE + "1.0.7beta", False), ("Mozilla/5.0 Safari", False), (None, False)])
+def test_the_switch_covers_an_app_from_a_version_up(in_the_new_app, monkeypatch, agent, covered):
+    assert boards.app_covered(agent) is covered
+    boards.saw_app(5, agent)
+    boards.saw_app(None, agent)
+    assert boards.boards_listed(5) is covered and boards.boards_listed(9) and not boards.boards_listed(6)
+    assert not boards.boards_enabled() and boards.classic_enabled()
+    for off in ("", "9,classic", "app:", "app:x", "app:1"):
+        monkeypatch.setenv("BOARDS_ACCESS", off)
+        assert not boards.app_covered(agent) and not boards.boards_listed(5)
+
+
+def test_a_reviewer_in_the_new_app_sees_and_buys_a_board_and_nobody_else_is_told(
+        accounts_on, client, shop, chain, in_the_new_app):  # noqa: F811
+    """App Review's way: a guest, then signed in, in the submitted version, with the account on no list."""
+    new, old = ({"user-agent": IPHONE + v} for v in ("1.0.7", "1.0.5"))
+    assert client.get("/api/auth/config", headers=new).json()["boards"] is True
+    for other in (old, {}):
+        assert "boards" not in client.get("/api/auth/config", headers=other).json()
+        me = client.get("/api/me", headers={**shop, **other}).json()
+        assert "board" not in me and "boards" not in me["features"]
+    assert _buy(client, shop, chain).status_code == 400
+    me = client.get("/api/me", headers={**shop, **new}).json()
+    assert me["board"] == "classic" and me["features"]["boards"] is True and me["features"]["store"] is True
+    assert NEWYEAR in _buy(client, {**shop, **new}, chain).json()["products"]
+    assert _put(client, {**shop, **new}, board="newyear").json()["board"] == "newyear"
+
+
+def test_a_socket_of_the_new_app_shows_its_account_the_boards_again_after_a_restart(
+        accounts_on, client, shop, in_the_new_app):  # noqa: F811
+    for agent, covered in (("1.0.5", False), ("1.0.7", True)):
+        with client.websocket_connect("/ws?heartbeat=1", headers={**shop, "user-agent": IPHONE + agent}) as ws:
+            ws.receive_json()
+            ws.send_json({"type": "ping", "nonce": 1})
+            while ws.receive_json()["type"] != "pong":
+                pass
+        assert accounts_on.boards_for(1) is covered
+
+
 def test_a_choice_is_checked_and_stored(accounts_on, client, shop, on):  # noqa: F811
     me = client.get("/api/me", headers=shop).json()
     assert me["board"] == "classic" and me["features"]["boards"] is True

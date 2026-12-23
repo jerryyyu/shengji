@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { useAuth } from "../auth";
 import { guestName } from "../guestName";
+import { viewerScope } from "../home/session";
 import { useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { clearDelivery, refusalMessage, useDelivery } from "./shop";
@@ -15,15 +17,16 @@ function deliveryLine(delivery: ReturnType<typeof useDelivery>): MessageKey | nu
 
 /** What the stage's one status line says of buying `product` (undefined
  *  while nothing on sale is on the stage), and whether Buy is taken away.
- *  Buy's answer belongs to the product it was for, so a late one never
- *  reaches another stage. A purchase received while the server was out of
- *  reach is said from its delivery, which outlasts a tile change; one that
- *  needs a sign-in opens it. */
+ *  Buy's answer belongs to the product and the session it was for (`say` keeps
+ *  those of the tap), so a late one never reaches another stage or session. A
+ *  purchase received while the server was out of reach is said from its
+ *  delivery, which outlasts a tile change; one that needs a sign-in opens it. */
 export function useBuyLine(product: string | null | undefined): {
   text: string; hidden: boolean; say: (text: string, hide?: boolean) => void; clear: () => void;
 } {
   const t = useT();
-  const [bought, setBought] = useState<{ product: string; text: string; hide?: boolean | undefined } | null>(null);
+  const [bought, setBought] = useState<{ product: string; session: string; text: string; hide?: boolean | undefined } | null>(null);
+  const session = viewerScope(useAuth());
   const delivery = useDelivery(product);
   useEffect(() => {
     if (product && delivery?.state === "refused" && refusalMessage(delivery.err, "buy") === null) {
@@ -32,11 +35,11 @@ export function useBuyLine(product: string | null | undefined): {
     }
   }, [delivery, product]);
   const said = deliveryLine(delivery);
-  const mine = bought?.product === product ? bought : null;
+  const mine = bought?.product === product && bought?.session === session ? bought : null;
   return {
     text: said ? t(said) : mine?.text ?? "",
     hidden: !!mine?.hide || (said !== null && NO_RETRY.has(said)),
-    say: (text, hide) => { if (product) setBought({ product, text, hide }); },
+    say: (text, hide) => { if (product) setBought({ product, session, text, hide }); },
     clear: () => setBought(null),
   };
 }

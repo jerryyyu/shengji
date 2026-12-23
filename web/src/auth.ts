@@ -452,7 +452,7 @@ export async function deviceAuth(token: string | null, name: string | null = nul
  *  next launch. `user` is null when there is no secret or no sign-in, and
  *  `sure` when that is an answer: no secret, a 401, or a server with device
  *  accounts off (404), and not a Keychain or a server that could not be read. */
-export async function reauthFromKeychain(): Promise<{ user: AuthUser | null; sure: boolean }> {
+export async function reauthFromKeychain(): Promise<{ user: AuthUser | null; sure: boolean; rejected?: boolean }> {
   if (!(await settleKeychain())) return { user: null, sure: false };
   let token: string | null = null;
   try {
@@ -464,7 +464,7 @@ export async function reauthFromKeychain(): Promise<{ user: AuthUser | null; sur
   const got = await deviceAuth(token);
   if (got.status === 401) await forgetDeviceSecret();
   telemetry.deviceAccount(got.user ? "restored" : "fell_back_guest");
-  return { user: got.user, sure: [200, 401, 404].includes(got.status) };
+  return { user: got.user, sure: [200, 401, 404].includes(got.status), rejected: got.status === 401 };
 }
 
 // Signing in and out, by any path (the device's account, Apple or Google, a
@@ -693,6 +693,9 @@ class AuthStore {
       if (!cfg.google_client_id) {
         this.set(relaunched ? { status: "in", clientId: null, user: relaunched, ...device, collectionLive: undefined }
           : { status: "off", clientId: null, user: null, ...device, accountUnread: restored.sure && !cfg.unread ? undefined : true });
+        // A rejected secret ends the device account. Disabled sign-in
+        // or an unread config leaves the last confirmed choices intact.
+        if (restored.rejected && !cfg.unread) forgetOwn();
       } else {
         const me = relaunched ? { user: relaunched, sure: true } : await readMe();
         const user = me.user;

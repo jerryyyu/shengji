@@ -14,7 +14,7 @@
 import { scrollActiveTabToTop } from "./home/session";
 
 export type ScreenKind = "lobby" | "game";
-export type HapticKind = "select" | "turn" | "clock" | "declare" | "won" | "game" | "error" | "refresh" | "tab" | "sheet" | "board";
+export type HapticKind = "select" | "turn" | "clock" | "declare" | "won" | "game" | "error" | "refresh" | "tab" | "sheet" | "board" | "page";
 
 interface PluginProxy {
   [method: string]: ((opts?: Record<string, unknown>) => Promise<unknown>) | undefined;
@@ -163,13 +163,14 @@ export async function lockFor(screen: ScreenKind): Promise<void> {
  *  arriving (light), five seconds left on your move timer (light), a declare chance (medium, it is racing), your team
  *  winning the round (success), your team winning the whole game (success,
  *  then a medium impact: `GAME_WON_FOLLOW`) and a refused action (error). A card select
- *  is a selection tick; your own play and a won trick are silent. A pull to
+ *  and a page opened by a tap are selection ticks; your own play and a won trick are silent. A pull to
  *  refresh ticks lightly as it passes the point where letting go reloads,
  *  a swipe that lands on the next home tab ticks lightly too, and so does a
  *  sheet dragged down past the point where letting go dismisses it, and a
  *  tap a table board's widget answers. */
 export function hapticCall(kind: HapticKind): { method: string; opts?: Record<string, unknown> } {
   switch (kind) {
+    case "page":
     case "select": return { method: "selectionChanged" };
     case "turn":
     case "clock":

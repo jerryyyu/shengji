@@ -1,4 +1,4 @@
-// Whether a tap on a board is heard: the server's word (`BOARD_SOUNDS`), for
+// Whether a tap on a board, a page or the gift is heard: the server's word (`BOARD_SOUNDS`), for
 // the account or for everyone. The app's bundled page has no server to ask, and a
 // failed read is no answer: both take the last sure one this device was given.
 import { useEffect, useState } from "react";
@@ -7,7 +7,10 @@ import { useAuth } from "../../auth";
 import type { AuthState } from "../../auth";
 import { bundledPage } from "../../bundledPage";
 import { keptChoice } from "../../companion/kept";
+import { readyAppSounds } from "../../pageSound";
+import { useMuted } from "../../useMuted";
 import { setSoundHost } from "./host";
+import { whenIdle } from "./idle";
 
 const ON = "on";
 const kept = keptChoice("shengji.boardSounds", (raw) => (raw === ON ? ON : ""));
@@ -44,8 +47,11 @@ function useSoundsOn(): boolean {
   return answer ?? kept.value() === ON;
 }
 
-/** Lets the boards be heard while this viewer's are: the page calls it once. */
+/** Lets the boards, the pages and the gift be heard while this viewer's are: the
+ *  page calls it once. The pages' own file is fetched once it is idle, with Sound on. */
 export function useBoardSounds(): void {
   const on = useSoundsOn();
+  const [muted] = useMuted();
   useEffect(() => { setSoundHost(on ? AUDIO : null); }, [on]);
+  useEffect(() => (on && !muted ? whenIdle(readyAppSounds) : undefined), [on, muted]);
 }

@@ -26,6 +26,8 @@ const KOI = parseBoard("koi");
 const RECTS: Record<string, readonly [number, number, number, number]> = { R: [715, 46, 52, 52], E: [577, 7, 44, 76] };
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+/** The boards' files asked for; the page's own is fetched beside them. */
+const files = () => vi.mocked(player.loadSounds).mock.calls.filter(([set]) => set !== "app");
 const played = () => vi.mocked(player.playSound).mock.calls;
 
 beforeEach(() => {
@@ -101,9 +103,9 @@ describe("at the table", () => {
   it("asks for its board's file once the table has settled, and lets go of it when it is left", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await table();
-    expect(player.loadSounds).not.toHaveBeenCalled();
+    expect(files()).toEqual([]);
     await act(async () => { vi.advanceTimersByTime(20_000); });
-    expect(vi.mocked(player.loadSounds).mock.calls).toEqual([["koi"]]);
+    expect(files()).toEqual([["koi"]]);
     await show(null);
     expect(player.hushSounds).toHaveBeenCalled();
   });
@@ -113,7 +115,7 @@ describe("at the table", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await table();
     await act(async () => { vi.advanceTimersByTime(20_000); });
-    expect(player.loadSounds).not.toHaveBeenCalled();
+    expect(files()).toEqual([]);
   });
 
   it("asks for it when Sound is turned on there", async () => {
@@ -122,7 +124,7 @@ describe("at the table", () => {
     await table();
     act(() => { setMuted(false); });
     await act(async () => { vi.advanceTimersByTime(20_000); });
-    expect(player.loadSounds).toHaveBeenCalledTimes(1);
+    expect(files()).toEqual([["koi"]]);
   });
 
   it("with the switch off a tap plays the toy and no sound", async () => {
@@ -138,8 +140,8 @@ it("in the Collection a tap sounds, and its file is asked for as the finger firs
   await show(<BoardStage board={KOI} view="table" />);
   await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
   await act(async () => { vi.advanceTimersByTime(20_000); });
-  expect(player.loadSounds).not.toHaveBeenCalled();
+  expect(files()).toEqual([]);
   tap("R");
-  expect(vi.mocked(player.loadSounds).mock.calls).toEqual([["koi"]]);
+  expect(files()).toEqual([["koi"]]);
   expect(played()).toEqual([["koi", "R/lap"]]);
 });

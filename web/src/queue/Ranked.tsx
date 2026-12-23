@@ -11,6 +11,7 @@ import "./playLines.css";
 import { clock, queue, useNow, useQueue } from "./store";
 import { tx, useT } from "../i18n";
 import { telemetry } from "../telemetry";
+import { startPressed } from "../pageSound";
 import { rounds } from "../roundTelemetry";
 import { watch } from "../watch/store";
 import type { MessageKey } from "../i18n";
@@ -259,7 +260,7 @@ export function RankedSection({ online, room = null }: {
   // a Duo (paired, or its kept table) has Rejoin Duo or the pair's Play,
   // and Leave Duo, in place of Play and Duo
   const partner = pair ? pair.members.find((m) => !m.you)?.name ?? null : null;
-  const onPlay = () => { telemetry.tap("play"); rounds.noteEntry("queue"); queue.join(); };
+  const onPlay = () => { startPressed(); telemetry.tap("play"); rounds.noteEntry("queue"); queue.join(); };
   const body = q.inGame ? (
     <InGameBlock message={q.inGame.message} canReturn={q.inGame.canReturn} online={online} />
   ) : partner !== null || back ? (

@@ -617,7 +617,7 @@ while the version on sale and the website stay as they are; entries combine, as 
 account also needs the store on to buy one. Turning it off puts every table back on Classic Felt; the board each account
 chose, and what it bought, stay stored. An open page follows at its next account read (opening the Collection, or a reload). Setting it restarts the machine, so it is a deploy decision (Jerry's).
 
-`BOARD_SOUNDS` decides whose taps on a board are heard, apart from who is shown one: unset, nobody's; `<id>,<id>`, those
+`BOARD_SOUNDS` decides whose taps on a board, on Play or Start and on the way to a page are heard (every sound but the voice), apart from who is shown a board: unset, nobody's; `<id>,<id>`, those
 accounts'; `all`, everyone's, guests too. It shows nobody a board. Off, no sound file is fetched. New audio:
 `node web/scripts/board_sounds.mjs <folder of WAVs>` (macOS), then `npx vitest run src/boards/sounds` in `web/`.
 While it is set, `STORE_COMP_ACCOUNTS` gifts the sold boards too.

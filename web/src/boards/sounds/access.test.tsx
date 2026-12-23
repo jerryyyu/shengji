@@ -103,6 +103,46 @@ describe("an answer that is not sure", () => {
   });
 });
 
+it("with no connection, on, a page and a toy play from the bundle's own files", async () => {
+  native.set(KEY, "on");
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const asked: string[] = [];
+  const started: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    asked.push(url);
+    if (!url.startsWith("/sounds/")) throw new TypeError("offline");
+    // the app serves a bundled sound with no status
+    return { ok: false, status: 0, url: `capacitor://localhost${url}`, arrayBuffer: async () => url };
+  });
+  const param = { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} };
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; currentTime = 0; destination = {};
+    resume() { return Promise.resolve(); }
+    decodeAudioData(from: string) { return Promise.resolve({ from, sampleRate: 1000, getChannelData: () => new Float32Array(10) }); }
+    createGain() { return { gain: param, context: this, connect() {}, disconnect() {} }; }
+    createBufferSource() {
+      const node = { buffer: { from: "" }, onended: null, connect() {}, disconnect() {}, stop() {}, start() { started.push(node.buffer.from.replace(/\?.*/, "")); } };
+      return node;
+    }
+  });
+  try {
+    const p = await page(offline, BUNDLED);
+    window.dispatchEvent(new Event("click"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    await vi.dynamicImportSettled();
+    const { pageOpened } = await import("../../pageSound");
+    const { loadSounds, playSound } = await import("./player");
+    await loadSounds("koi");
+    const button = document.body.appendChild(document.createElement("button"));
+    button.onclick = () => { pageOpened(); playSound("koi", "R/lap"); };
+    button.click();
+    button.remove();
+    p.close();
+    expect(started).toEqual(["/sounds/boards/app.m4a", "/sounds/boards/koi.m4a"]);
+    expect(asked.every((url) => url.startsWith("/sounds/boards/"))).toBe(true);
+  } finally { vi.useRealTimers(); }
+});
+
 it("is read from what the server sends, and only from a plain yes", () => {
   expect(forEveryone({ sounds: true, boards: true, classic: "yes", other: true })).toEqual({ sounds: true, boards: true });
   expect(featuresOf({ sounds: true })).toEqual({ features: { sounds: true } });

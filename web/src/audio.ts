@@ -68,8 +68,10 @@ let epoch = 0;
 /** Cancels (stop, disconnect, free the slot) of every live source node: the
  *  clips and the clicks. */
 const live = new Set<() => void>();
-/** And of every node beside them, one fading out included, the oldest first. */
+/** And of every node beside them, one fading out included, the oldest first:
+ *  the boards' toys, and what gives way to those too (a page, Play, the gift). */
 const besideLive = new Set<() => void>();
+const lastLive = new Set<() => void>();
 /** Contexts that have reached "running" at least once. */
 const ranOnce = new WeakSet<AudioContext>();
 /** Ran-once contexts that have left "running" since. */
@@ -88,7 +90,7 @@ function now(): number {
 function invalidate(): void {
   epoch++;
   queue.length = 0;
-  for (const cancel of [...live, ...besideLive]) cancel();
+  for (const cancel of [...live, ...besideLive, ...lastLive]) cancel();
   tellBeside((b) => b.stop());
 }
 
@@ -121,12 +123,15 @@ export function besideNow(): AudioContext | null {
   return document.visibilityState === "visible" ? ctx : null;
 }
 
-/** Counts `node` beside the calls for `durationMs` from now, then has `start`
- *  start it, unless there was no voice to spare. */
-export function startBeside(node: AudioScheduledSourceNode, durationMs: number, start: () => void, onFree: () => void): void {
-  const cancel = addVoice(node, durationMs, () => { try { onFree(); } catch { /* as above */ } }, besideLive);
+/** Counts `node` beside the calls for `durationMs` from now, `last` for one that
+ *  gives way to a board's toy too, then has `start` start it, unless there was
+ *  no voice to spare. */
+export function startBeside(node: AudioScheduledSourceNode, durationMs: number,
+                            { start, onFree, last }: { start: () => void; onFree: () => void; last: boolean }): void {
+  const among = last ? lastLive : besideLive;
+  const cancel = addVoice(node, durationMs, () => { try { onFree(); } catch { /* as above */ } }, among);
   try {
-    if (besideLive.has(cancel)) start();
+    if (among.has(cancel)) start();
   } catch {
     cancel();
   }
@@ -136,9 +141,10 @@ export function startBeside(node: AudioScheduledSourceNode, durationMs: number, 
  *  `cancel` are idempotent: the slot is freed exactly once, however many of
  *  onended, the guard timer and an invalidation arrive.
  *
- *  Every sound starts through here (a clip, a click, a board's sound), so the
- *  reserve is kept here for all of them: once this one is counted, what is
- *  beside the calls is cut, the oldest first, until one voice is free. */
+ *  Every sound starts through here (a clip, a click, a board's, a page's), so
+ *  the reserve is kept here for all of them: once this one is counted, what is
+ *  beside the calls is cut, `lastLive` before `besideLive` and the oldest first
+ *  in each, until one voice is free. */
 function addVoice(
   node: AudioScheduledSourceNode, durationMs: number, onFree?: () => void, among = live,
 ): () => void {
@@ -158,7 +164,8 @@ function addVoice(
   among.add(cancel);
   node.onended = release;
   const guard = window.setTimeout(cancel, durationMs + END_GRACE_MS);
-  for (const cut of [...besideLive].slice(0, Math.max(0, besideLive.size + live.size + 1 - MAX_VOICES))) cut();
+  const over = lastLive.size + besideLive.size + live.size + 1 - MAX_VOICES;
+  for (const cut of [...lastLive, ...besideLive].slice(0, Math.max(0, over))) cut();
   return cancel;
 }
 let muted = localStorage.getItem(MUTE_KEY) === "1"; // default: unmuted

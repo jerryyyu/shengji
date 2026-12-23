@@ -11,6 +11,7 @@ vi.stubEnv("OUT", fs.mkdtempSync(path.join(os.tmpdir(), "e2e-report-")));
 const at = (file: string): string => `../e2e/${file}.mjs`;
 const { Report } = await import(/* @vite-ignore */ at("lib"));
 const { SCRIPTED, gaps } = await import(/* @vite-ignore */ at("parts"));
+const { clearances } = await import(/* @vite-ignore */ at("clearance"));
 interface Part { suite: string; checks: number; failed: number; asked: string[]; ran: string[]; hits: [string, number][] }
 const PROPS = "phone-land-max no play, tag or seat reaches a window prop";
 const prop = (n: number, d: number) => JSON.stringify({ prop: 0, n, name: "trick-cards", d });
@@ -23,6 +24,21 @@ it("a known finding is excused alone, and never excuses a new one beside it", as
   await rep.check(PROPS, [prop(4, 19.2), prop(8, 0)]);
   await rep.check(PROPS, [prop(4, 12)]);
   expect(rep.rows.map((r: { known?: string }) => !!r.known)).toEqual([true, false, false]);
+});
+
+it("every play too near a prop is reported, not only its nearest: a known one hides neither a later play nor a tag beside it", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const cards = (d: number) => ({ prop: 0, name: "trick-cards", d });
+  const seen: Record<number, { prop: number; name: string; d: number }[]> = { 1: [cards(40)], 4: [cards(19.2)], 8: [cards(20)] };
+  const measured = async (plays: number[], beside: { prop: number; name: string; d: number }[] = []) => {
+    const rep = new Report("boards", { partial: true });
+    const { least, close } = await clearances(plays.map((n) => ({ n })), async ({ n }: { n: number }) => [...seen[n], ...beside]);
+    await rep.check(PROPS, close);
+    return { least: least[0].d, reported: close.length, red: rep.done() };
+  };
+  expect(await measured([1, 4])).toEqual({ least: 19.2, reported: 1, red: 0 });
+  expect(await measured([1, 4, 8])).toEqual({ least: 19.2, reported: 2, red: 1 });
+  expect(await measured([4], [{ prop: 0, name: "lead-tag", d: 21 }])).toEqual({ least: 19.2, reported: 2, red: 1 });
 });
 
 it("parts that cover everything, with each known finding still there, leave no gap", () => {

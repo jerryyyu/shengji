@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BASE, DEVICES, Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
+import { clearances } from "./clearance.mjs";
 import { HAND25, LONG_NAMES, base, fakeSocketScript, hand, plays, push } from "./fake.mjs";
 import { SEATS, faults } from "./readings.mjs";
 
@@ -451,8 +452,8 @@ async function willow(browser, device) {
   await page.context().close();
 }
 
-/** Each window prop's nearest play, tag, seat or header group on the page now: how far its middle is, in the board's px. */
-const nearest = (page, fixed) => page.evaluate((f) => {
+/** How far each window prop's middle is from every play, tag, seat and header group on the page now, in the board's px. */
+const distances = (page, fixed) => page.evaluate((f) => {
   const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
   const near = ([x0, y0, x1, y1], [a0, b0, a1, b1]) => {
     const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 48];
@@ -462,7 +463,7 @@ const nearest = (page, fixed) => page.evaluate((f) => {
     .map((e) => ({ name: e.classList[0], at: box(e) })).filter(({ at }) => at[2] > at[0]);
   // the props are the 48 x 48 pictures round the cross
   const props = [...document.querySelectorAll(f ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map(box);
-  return props.map((p) => things.map(({ name, at }) => ({ name, d: near(p, at) })).sort((a, b) => a.d - b.d)[0]);
+  return props.flatMap((p, prop) => things.map(({ name, at }) => ({ prop, name, d: near(p, at) })));
 }, fixed);
 
 /** The four window props against every play of 1, 2, 4 and 8 cards, led and won from each side. A prop is
@@ -473,18 +474,16 @@ async function windows(browser, device, board = "newyear") {
   const cases = [1, 2, 4, 8].flatMap((n) => [{ n, leader: 1 }, { n, leader: 3 }]);
   await scenario(rep, `${device} ${board} windows`, page, async () => {
     await until(page, () => document.querySelectorAll(".board-centre img").length >= 5);
-    const found = [];
-    for (const { n, leader } of cases) {
+    const { least, close } = await clearances(cases, async ({ n, leader }) => {
       const trick = { leader, plays: [0, 1, 2, 3].map((k) => ({ seat: (leader + k) % 4, cards: run.slice(0, n) })) };
       await push(page, frame({ turn: null, tricks_done: 5, trick }));
       await sleep(250);
       await push(page, frame({ turn: null, tricks_done: 6, trick: { leader, plays: [] }, last_trick: { ...trick, winner: leader, points: 0 } }));
       await sleep(400);
-      found.push(...(await nearest(page, board === "moon")).map((p, prop) => ({ prop, n, ...p })));
-    }
-    const least = [0, 1, 2, 3].map((prop) => found.filter((f) => f.prop === prop).sort((a, b) => a.d - b.d)[0]);
+      return distances(page, board === "moon");
+    });
     console.log(`     ${device} ${board} least clearance ${least.map(({ d, name, n }) => `${d.toFixed(1)} (${name} n=${n})`).join(", ")}`);
-    await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, least.filter(({ d }) => d < 22).map((l) => JSON.stringify(l)), page);
+    await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, close, page);
   });
   await page.context().close();
 }

@@ -5,9 +5,8 @@
 // The centre is drawn about the middle of the trick cross, (0, 0).
 import { ball, drawn, radial, radialAt, round } from "../drawing";
 import { fade, fadeOut, heldAt, move, scale, turn } from "../moves";
-import { WINDOW_BOX } from "../slots";
-import { LIT_IDS, PAPER_LIGHT, goDark, inWindow, lightUp, litProps } from "./lit";
-import type { Act, BoardArt, Box, Part, Pose, Row, Still, Widget, WindowId } from "../types";
+import { LIT_IDS, PAPER_LIGHT, goDark, lightUp, litProps, windowProp } from "./lit";
+import type { Act, BoardArt, Box, Part, Pose, Row, Still, Widget } from "../types";
 
 const GOLD = "#e0b050";
 const EIGHT = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -72,8 +71,7 @@ const CORNER = `<path d="M9 9H16A7 7 0 0 1 9 16Z${FAN}" fill="${GOLD}" fill-opac
 const corner = (at: "tl" | "tr" | "bl" | "br", x: 1 | -1, y: 1 | -1, opacity: number): Still => ({
   at, opacity, ...drawn([x > 0 ? 0 : -60, y > 0 ? 0 : -60, 60, 60], `<g transform="scale(${x} ${y})">${CORNER}</g>`) });
 
-const prop = (at: WindowId, body: string): Still => ({
-  at, ...drawn([-WINDOW_BOX / 2, -WINDOW_BOX / 2, WINDOW_BOX, WINDOW_BOX], inWindow(body)) });
+const isShade = (shape: string) => shape.includes(`fill="#45090f" fill-opacity=".55"`);
 const orange = ([x, y]: readonly number[], r: number, body: string) =>
   `<ellipse cx="${x + 2.5}" cy="${y + 3.5}" rx="${r}" ry="${r * 0.95}" fill="#45090f" fill-opacity=".55"/><circle cx="${x}" cy="${y}" r="${r}" fill="#8f4f16"/>${body}<circle cx="${x + 1}" cy="${y - 2}" r="1.2" fill="#36582a"/>`;
 const oranges = orange([-7, 2], 12, `<path d="M-17.4 2a10.4 10.4 0 0 1 11 -10.2a15 15 0 0 0 -8.6 11.6Z" fill="#ab631b"/><path d="M4 3a11 11 0 0 1 -12 10a16 16 0 0 0 10 -9Z" fill="#693a12"/>`)
@@ -111,7 +109,7 @@ const lit = litProps({
     colours: { "#80682c": "url(#metal)", "#5a491f": "#b8801c", "#8a7130": "#ffe9a0" } },
   "window-bl": { body: branch(bloom(true)), light: radial("heart", [[0, "#fff8d8", 0.95], [0.45, "#ffd9b0", 0.55], [1, "#ffb0c8", 0]]),
     colours: { "#8c4460": "#f58ab0", "#ae5977": "#ffa8c8", "#643048": "#c8507c", [GOLD]: "#fff6c8" } },
-});
+}, isShade);
 
 // the lanterns in the corner
 
@@ -156,7 +154,7 @@ const douse: Act = { ms: 1500, rows: {
 /** Two whole turns, fast first with a long ease out, a little past and back: it rests as it was. */
 const spin: Act = { ms: 2600, ease: "cubic-bezier(0.12, 0.7, 0.2, 1)", rows: { wheel: [[0, turn(0)], [2150, turn(732)], [2600, turn(720)]] } };
 const lanterns: Widget = {
-  slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" }, plays: ["props"], hero: "lit",
+  slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" }, hero: "lit",
   parts: [
     ...centreLights, ...lit,
     { id: "cords", ...drawn([-18, EDGE - 4, 104, 22 - EDGE], RED_SILK + cords + small(-10) + small(66)) },
@@ -250,7 +248,8 @@ const art: BoardArt = {
     { at: "zone", ...drawn(ZONE, specks) },
     { at: "centre", ...drawn([-105, -106, 210, 212], centre) },
     corner("tl", 1, 1, 1), corner("tr", -1, 1, 1), corner("bl", 1, -1, 0.5), corner("br", -1, -1, 0.5),
-    prop("window-tl", oranges), prop("window-tr", envelope), prop("window-bl", branch(bloom(false))), prop("window-br", coins),
+    windowProp("window-tl", oranges, isShade, [11, 7]), windowProp("window-tr", envelope, isShade, [15, 7]),
+    windowProp("window-bl", branch(bloom(false)), isShade, [12, 7]), windowProp("window-br", coins, isShade, [12, 8]),
   ],
   // the paper flies out under the wheel, so the firecrackers are drawn first
   widgets: [firecrackers, lanterns],

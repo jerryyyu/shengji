@@ -13,8 +13,8 @@ import type { TableBoard } from "./registry";
 import { FRAME, edgeOf, spotOf } from "./slots";
 import { boardProps } from "./tokens";
 import type { VarStyle } from "./tokens";
-import type { BoardArt as Art, Box, SlotId, Widget } from "./types";
-import { playedAt } from "./under";
+import type { BoardArt as Art, Box, TapId, Widget } from "./types";
+import { hopsIn, playedAt } from "./under";
 import { useArt } from "./useArt";
 
 /** The frame's safe areas, a phone's held sideways. */
@@ -76,7 +76,7 @@ export function BoardStrip({ board }: { board: TableBoard }) {
 }
 
 /** A widget's button on the stage, `k` px to a unit: its name and its focus.
- *  A pointer's tap is the stage's to place (`slotUnder`), so where two reach
+ *  A pointer's tap is the stage's to place (`spotUnder`), so where two reach
  *  over each other on a small stage the nearer one is played. */
 function WidgetTap({ widget, k }: { widget: Widget; k: number }) {
   const spot = spotOf(widget);
@@ -90,15 +90,15 @@ function WidgetTap({ widget, k }: { widget: Widget; k: number }) {
   );
 }
 
-/** The widget a tap at `point` on `stage` plays, `k` px to a unit. */
-function slotUnder(stage: Element, art: Art, point: readonly [number, number], k: number): SlotId | null {
+/** What a tap at `point` on `stage` plays, `k` px to a unit. */
+function spotUnder(stage: Element, art: Art, point: readonly [number, number], k: number): TapId | null {
   const box = (el: Element): Box => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
   const middle = stage.querySelector(".board-centre");
   if (!middle) return null;
   const [x, y] = box(middle);
   return playedAt(art, point, {
     widget: ({ slot }) => { const el = stage.querySelector(`.board-slot[data-slot="${slot}"]`); return el && { box: box(el), k }; },
-    props: [...stage.querySelectorAll(".board-prop")].map(box), middle: [x, y], u: k, least: TOUCH,
+    hops: hopsIn(stage, art, box), middle: [x, y], u: k, least: TOUCH,
   });
 }
 
@@ -123,15 +123,15 @@ export function BoardStage({ board, view }: { board: TableBoard; view: BoardView
   // the tap marks keep a size that can be seen however small the table is drawn
   const shape: VarStyle = { background: board.drawn.kind === "art" ? board.drawn.tokens.mat[2] : undefined, "--board-mark": Math.max(1, Math.min(2, 0.9 / k)) };
   const taps = art?.widgets ?? [];
-  const under = (e: MouseEvent<HTMLElement>): SlotId | null => {
+  const under = (e: MouseEvent<HTMLElement>): TapId | null => {
     // a key presses the button it is on, from no place on the stage
     const key = e.type === "click" && e.detail === 0 && e.target instanceof Element ? e.target.closest<HTMLElement>("[data-taps]") : null;
     if (key) return taps.find((w) => w.slot === key.dataset["taps"])?.slot ?? null;
-    return art ? slotUnder(e.currentTarget, art, [e.clientX, e.clientY], k) : null;
+    return art ? spotUnder(e.currentTarget, art, [e.clientX, e.clientY], k) : null;
   };
   const tap = (e: MouseEvent<HTMLElement>) => {
-    const slot = under(e);
-    if (slot && widgets.current?.tap(slot)) haptic("board");
+    const spot = under(e);
+    if (spot && widgets.current?.tap(spot) && taps.some((w) => w.slot === spot)) haptic("board");
   };
   const lift = () => { widgets.current?.press(null); };
   return (

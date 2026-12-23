@@ -3,7 +3,7 @@
 // level deeper; the fifth throws it out over the table. The garland's lights run
 // round the wreath, then up the pines.
 // The centre is drawn about the middle of the trick cross, (0, 0).
-import { drawn, radial, round } from "../drawing";
+import { apart, drawn, radial, round } from "../drawing";
 import { fade, fadeOut, move, scale, turn } from "../moves";
 import { WINDOW_BOX } from "../slots";
 import { snowfall } from "./snow/live";
@@ -45,7 +45,11 @@ const WINDOW: Box = [-HALF, -HALF, WINDOW_BOX, WINDOW_BOX];
 const SNOWMAN = `<g transform="translate(-208 -86) scale(1.15)"><ellipse cx="3" cy="19" rx="13" ry="3" fill="#111c40"/><path d="M-15 20Q-6.0 13 0 17Q7.5 12 15 20Z" fill="#a4b6d0"/><path d="M-12.0 18Q-6.0 13.6 -0.75 16.8" fill="none" stroke="#dfe9f5" stroke-width="1.2" stroke-linecap="round"/><circle cx="0" cy="9" r="10" fill="#c6d4e8"/><path d="M-9.4 6a10 10 0 0 1 9 -7a12 12 0 0 0 -6.4 10.6Z" fill="#dfe9f5"/><path d="M9.6 12a10 10 0 0 1 -8 7a12 12 0 0 0 6 -9Z" fill="#a4b6d0"/><circle cx="0" cy="-7" r="7" fill="#c6d4e8"/><path d="M-6.4 -9a7 7 0 0 1 6 -5a9 9 0 0 0 -4.4 7.6Z" fill="#dfe9f5"/><path d="M-6.6 -1.6Q0 2 6.6 -1.6L6 1.4Q0 4.6 -6 1.4Z" fill="#358174"/><path d="M4 1l3 8l-3.4 -.6Z" fill="#358174"/><circle cx="-2.4" cy="-8.6" r="1" fill="#1a2030"/><circle cx="2.6" cy="-8.6" r="1" fill="#1a2030"/><path d="M0 -6.4l6.6 1.6l-6.6 1Z" fill="#a66423"/><circle cx="0" cy="5" r="0.9" fill="#1a2030"/><circle cx="0" cy="9.4" r="0.9" fill="#1a2030"/><circle cx="0" cy="13.6" r="0.9" fill="#1a2030"/></g>`;
 /** Specks of snow on the mat: x, y, radius, strength. */
 const SPECKS = [[-245.5, -22.3, 1.1, 0.7], [-178.1, -9.1, 1.0, 0.5], [-221.5, 67.4, 1.0, 0.9], [160.3, 39.7, 1.5, 0.5], [-241.7, -85.7, 1.5, 0.9], [80.8, 98.2, 1.3, 0.9], [193.6, 14.1, 1.3, 0.5], [239.1, 36.0, 1.1, 0.7], [183.8, -20.1, 1.1, 0.7], [-133.0, -24.6, 1.3, 0.9], [-160.9, -21.1, 1.5, 0.5], [98.3, -90.6, 1.1, 0.7], [98.9, 74.8, 1.1, 0.5], [-159.7, 56.8, 1.1, 0.9], [-247.6, -43.8, 1.4, 0.7], [-160.9, 62.6, 1.3, 0.5], [59.8, 100.7, 1.6, 0.9], [-173.3, 89.4, 1.5, 0.9], [166.6, 31.2, 1.1, 0.9], [-227.9, -31.3, 1.5, 0.9], [-143.5, -40.4, 1.1, 0.9], [-249.1, -92.5, 1.3, 0.7], [210.8, 96.3, 1.4, 0.7], [-170.2, 41.1, 1.0, 0.5], [206.1, 10.1, 1.5, 0.7], [146.8, 45.5, 1.0, 0.7]] as const;
-const mat = `<g fill="#858d9a">${SPECKS.map(([x, y, r, a]) => `<circle cx="${x}" cy="${y}" r="${r}" fill-opacity="${a}"/>`).join("")}</g>${SNOWMAN}<circle cx="2.5" cy="3.5" r="97" fill="#111c40"/>`;
+/** The snow it stands in and its shadow, its first three shapes, stay on the table. */
+const standing = (_: string, n: number) => n < 3;
+const [snowmanFoot, snowman] = apart(SNOWMAN, standing);
+const MAN: Box = [-228, -106, 40, 50];
+const mat = `<g fill="#858d9a">${SPECKS.map(([x, y, r, a]) => `<circle cx="${x}" cy="${y}" r="${r}" fill-opacity="${a}"/>`).join("")}</g>${snowmanFoot}<circle cx="2.5" cy="3.5" r="97" fill="#111c40"/>`;
 
 // the garland along the top edge
 
@@ -131,7 +135,7 @@ const globe: Widget = {
   slot: "R", names: { en: "Snow globe", zh: "水晶球", hant: "水晶球" }, plays: ["centre"],
   parts: [
     ...WINDOWS.map((at): Part => ({ id: `fresh-${at}`, at, ...drawn(WINDOW, heaps(FRESH[at])) })),
-    { id: "onSnowman", at: "centre", ...drawn([-228, -110, 40, 60], heaps(ON_SNOWMAN)) },
+    { id: "snowmanTop", at: "centre", box: MAN, origin: [-208, -64], parts: [{ id: "onSnowman", ...drawn(MAN, heaps(ON_SNOWMAN)) }] },
     { id: "ball", at: "centre", box: BALL, parts: [
       { id: "sharp", box: BALL, parts: [picture("disc", discSrc), picture("caps", capsSrc)] },
       { id: "smear", box: BALL, parts: [picture("discBlur", discBlurSrc), picture("capsBlur", capsBlurSrc)] },
@@ -182,7 +186,7 @@ const light: Act = { ms: 1700, rows: { wire: sway,
 const douse: Act = { ms: 1400, rows: { wire: sway,
   ...each(HUNG, (n) => [`hung${n}`, fadeOut(950 + 70 * (4 - n), 120)]), ...each(ORDER, (n) => [`bulb${ORDER[n]}`, fadeOut(250 + 50 * n, 120)]), ...each(WINDOWS, (n) => [`up-${WINDOWS[n]}`, fadeOut(60 * n, 120)]) } };
 const lights: Widget = {
-  slot: "E", names: { en: "Lights", zh: "彩灯", hant: "彩燈" }, plays: ["props"],
+  slot: "E", names: { en: "Lights", zh: "彩灯", hant: "彩燈" },
   parts: [
     // they turn with the globe
     { id: "bulbs", at: "centre", box: BALL, parts: WREATH.map((at, n): Part => ({ id: `bulb${n}`, ...drawn(about(at, 15), `${lamp(at, n, [15, 5.4])}<circle cx="${at[0] - 1.2}" cy="${at[1] - 1.4}" r="2" fill="#fff" fill-opacity=".9"/>`) })) },
@@ -202,7 +206,11 @@ const lights: Widget = {
 const art: BoardArt = {
   still: [
     { at: "centre", ...drawn([-259, -106, 518, 218], mat) },
-    ...WINDOWS.map((at): Still => ({ at, ...drawn(WINDOW, PINES[at]) })),
+    { at: "centre", ...drawn(MAN, snowman), hop: { id: "prop-snowman", foot: [-208, -64], up: 6, over: "R/snowmanTop" } },
+    ...WINDOWS.map((at): Still => {
+      const [shadow, pine] = apart(PINES[at], standing).map((half) => drawn(WINDOW, half));
+      return { at, ...pine, hop: { id: at, foot: [0, 21], up: 5, shadow: shadow.src } };
+    }),
     { at: "top", ...drawn([-128, 0, 78, 16], swags(-124, -54, 3)) },
   ],
   // the wreath's lights lie over the globe

@@ -5,9 +5,8 @@
 // The centre is drawn about the middle of the trick cross, (0, 0).
 import { downward, drawn, radial, radialAt, round } from "../drawing";
 import { down, fade, fadeOut, heldAt } from "../moves";
-import { WINDOW_BOX } from "../slots";
-import { LIT_IDS, goDark, inWindow, lightUp, litProps } from "./lit";
-import type { Act, BoardArt, Box, Part, Pose, Row, Still, Widget, WidgetState, WindowId } from "../types";
+import { LIT_IDS, goDark, lightUp, litProps, windowProp } from "./lit";
+import type { Act, BoardArt, Box, Part, Pose, Row, Still, Widget, WidgetState } from "../types";
 
 const LINE = "#8fd0da";
 const ink = (width: number, opacity: number) =>
@@ -34,9 +33,8 @@ const centre = `<path d="${octagon(1)}" fill="#0a1f28" fill-opacity=".55"/><path
 
 const corner = (at: "tl" | "tr" | "bl" | "br", x: 1 | -1, y: 1 | -1, opacity: number): Still => ({
   at, opacity, ...drawn([x > 0 ? 0 : -40, y > 0 ? 0 : -40, 40, 40], `<path transform="scale(${x} ${y})" d="M6 32V6H32M15 11l4 4l-4 4l-4 -4Z" ${ink(1.3, 0.26)}/>`) });
-const prop = (at: WindowId, body: string): Still => ({
-  at, ...drawn([-WINDOW_BOX / 2, -WINDOW_BOX / 2, WINDOW_BOX, WINDOW_BOX], inWindow(body)) });
 const SHADE = "#0e2630";
+const isShade = (shape: string) => shape.includes(SHADE);
 const bun = (x: number, y: number) => `<g transform="translate(${x} ${y})"><circle cx="1.2" cy="1.6" r="8" fill="#594a2a"/><circle r="8" fill="#6e7673"/><path d="M-6.6 1a7 7 0 0 1 8 -7.6a8 8 0 0 0 -5 8.6Z" fill="#6f7572"/><path d="M6.8 -2a8 8 0 0 1 -9 9.6a8.4 8.4 0 0 0 7 -6Z" fill="#5d6665"/><path d="M-2 -1q2 -2 4 0M0 -3v3" fill="none" stroke="#5d6665" stroke-width=".9" stroke-linecap="round"/></g>`;
 const buns = `<ellipse cx="3" cy="4" rx="24" ry="23" fill="${SHADE}"/><circle r="23" fill="#594a2a"/><circle r="23" fill="none" stroke="#7c683c" stroke-width="4"/><path d="M-21 -4A21.5 21.5 0 0 1 4 -21" fill="none" stroke="#857344" stroke-width="2" stroke-linecap="round"/>${bun(4.8, -8.2)}${bun(4.8, 8.2)}${bun(-9.5, 0)}`;
 const chilli = `<ellipse cx="3" cy="4" rx="18" ry="17" fill="#0e2630"/><circle cx="0" cy="0" r="17" fill="#44717e"/><circle cx="0" cy="0" r="12.5" fill="#7e2a1e"/><path d="M-15.6 -3A16 16 0 0 1 2 -15.8" fill="none" stroke="#577a84" stroke-width="2" stroke-linecap="round"/><path d="M15 6A16 16 0 0 1 -4 15.6" fill="none" stroke="#17343f" stroke-width="2" stroke-linecap="round"/><path d="M-8 -2a9 9 0 0 1 9 -8a11 11 0 0 0 -6 9Z" fill="#a84020"/><circle cx="3" cy="3" r="1" fill="#8a7039"/><circle cx="-3" cy="5" r="1" fill="#8a7039"/><circle cx="6" cy="-2" r="1" fill="#8a7039"/><circle cx="0" cy="8" r="1" fill="#8a7039"/><path d="M6 5L25 21" stroke="#17343f" stroke-width="5.4" stroke-linecap="round"/><path d="M6 5L25 21" stroke="#577a84" stroke-width="3.2" stroke-linecap="round"/>`;
@@ -56,7 +54,7 @@ const lit = litProps({
     colours: { "#666d2e": "url(#brew)", "#727934": "#f6ea80" } },
   "window-bl": { body: skewers, light: radial("ember", [[0, "#ffe08a"], [0.5, "#ff7c2c"], [1, "#c2361c"]]),
     colours: { "#782e2a": "url(#ember)", "#a2423a": "#ffb060", "#521f1e": "#a8281a", "#857344": "#d8b060" } },
-});
+}, isShade);
 
 // the bubble tea
 
@@ -190,7 +188,7 @@ const douse: Act = { ms: 1500, rows: {
   ...each(BULBS, "bulb", (n) => fadeOut(1350 - 100 * n, 130)),
   ...goDark(60, 150) } };
 const lights: Widget = {
-  slot: "E", names: { en: "Lights", zh: "灯串", hant: "燈串" }, plays: ["centre", "props"],
+  slot: "E", names: { en: "Lights", zh: "灯串", hant: "燈串" }, plays: ["centre"],
   parts: [
     // a copy of the bowl stands on the glow, so the light is behind it
     on("warm", `${radialAt("plate", [[0, "#976c28"], [0.5, "#7a5a2a"], [0.82, "#3f4a3a"], [1, "#3f4a3a", 0]], [0, 14, GLOW])}<circle r="${GLOW}" fill="url(#plate)"/>${BOWL}`, round(100)),
@@ -213,7 +211,8 @@ const art: BoardArt = {
   still: [
     { at: "centre", ...drawn(round(100), centre) },
     corner("tl", 1, 1, 1), corner("tr", -1, 1, 1), corner("bl", 1, -1, 0.5), corner("br", -1, -1, 0.5),
-    prop("window-tl", buns), prop("window-tr", chilli), prop("window-bl", skewers), prop("window-br", tea),
+    windowProp("window-tl", buns, isShade, [16, 6]), windowProp("window-tr", chilli, isShade, [13, 6]),
+    windowProp("window-bl", skewers, isShade, [12, 6]), windowProp("window-br", tea, isShade, [14, 6]),
   ],
   widgets: [bubbleTea, lights],
 };

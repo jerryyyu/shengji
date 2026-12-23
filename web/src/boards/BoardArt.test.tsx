@@ -47,7 +47,7 @@ describe.each([["lamp first", [LAMP, BELL]], ["bell first", [BELL, LAMP]]])("the
     const handle = createRef<BoardHandle>();
     act(() => root.render(<BoardArt art={{ ...art, widgets }} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} />));
     vi.useFakeTimers();
-    const lamp = [...host.querySelectorAll<HTMLElement>('.board-part:not([data-window] *)')].filter((el) => el.style.opacity === "0");
+    const lamp = [...host.querySelectorAll<HTMLElement>('.board-part')].filter((el) => el.style.opacity === "0");
     const bell = host.querySelector<HTMLElement>('[data-slot="E"] .board-part')!;
     expect(lamp).toHaveLength(2);
     expect(handle.current!.tap("E")).toBe(true);
@@ -122,21 +122,19 @@ it("shows the sparks it is given, one beside each widget", () => {
   expect(shown()).toEqual(["E"]);
 });
 
-it("a prop that is poked sways where it stands and rests as it was, and no other prop moves", () => {
+it("a small thing hops where it stands, its shadow staying, with what widgets draw over it; a second tap, a hidden page and Reduce Motion leave it at rest", () => {
   const handle = createRef<BoardHandle>();
   act(() => root.render(<BoardArt art={art} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} />));
   vi.useFakeTimers();
-  const [tree, snow] = host.querySelectorAll<HTMLElement>('[data-window="window-br"] .board-part');
-  const rest = () => [tree.style.transform, snow.style.opacity];
-  expect(rest()).toEqual(["", "0"]);
-  expect(handle.current!.press("window-br")).toBe(true);
-  expect(host.querySelector('[data-window="window-br"]')!.hasAttribute("data-pressed")).toBe(true);
-  expect([handle.current!.tap("window-br"), handle.current!.tap("window-tl")]).toEqual([true, false]);
-  expect([started, live.size]).toEqual([2, 2]);
-  vi.advanceTimersByTime(700);
-  expect([live.size, vi.getTimerCount(), ...rest()]).toEqual([0, 0, "", "0"]);
-  // poked again and the page hidden: it stops there and then
+  const [below, above] = host.querySelectorAll<HTMLElement>('.board-window[data-at="window-br"]');
+  const thing = below.querySelector<HTMLElement>('[data-hop="window-br"]')!;
+  expect(thing.previousElementSibling?.matches("img")).toBe(true);
+  expect([handle.current!.tap("window-br"), handle.current!.tap("window-br"), handle.current!.tap("window-tl")]).toEqual([true, false, false]);
+  // the thing and what lies over it, and nothing else on the board
+  expect([started, live.size, above.querySelector(".board-over") !== null]).toEqual([2, 2, true]);
+  vi.advanceTimersByTime(350);
+  expect([live.size, vi.getTimerCount(), thing.style.transform]).toEqual([0, 0, ""]);
   handle.current!.tap("window-br");
   show("hidden");
-  expect([live.size, vi.getTimerCount(), ...rest()]).toEqual([0, 0, "", "0"]);
+  expect([live.size, vi.getTimerCount(), thing.style.transform]).toEqual([0, 0, ""]);
 });

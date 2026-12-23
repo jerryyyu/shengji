@@ -2,10 +2,13 @@
 // art module is held to all of this as soon as the registry names it.
 import { describe, expect, it } from "vitest";
 import classic from "./art/classic";
+import koi from "./art/koi";
+import market from "./art/market";
+import newyear from "./art/newyear";
 import standIn from "./art/standIn";
-import { propParts, propsOf } from "./props";
+import winter from "./art/winter";
+import { hopping, hopsOf } from "./props";
 import { BOARDS } from "./registry";
-import { movesOf } from "./runner";
 import type { Moves } from "./runner";
 import { WINDOW_BOX, ZONE, spotOf } from "./slots";
 import type { BoardArt, Part, Row, SetOff, Step, Widget } from "./types";
@@ -18,14 +21,12 @@ const MAX_BYTES = 150_000;
 const MAX_MS = 7200;
 /** The longest a part may play on once its act is over. */
 const MAX_TRAIL = 1200;
-/** A poke is a small local move: the longest, and the widest its touch area may be. */
-const MAX_POKE_MS = 1500;
-const MAX_POKE_HIT = WINDOW_BOX + 8;
+const MAX_HOP_MS = 400;
 const TRANSFORM = /^(none|((translate[XY]?|scale[XY]?|skew[XY]|rotate)\([^()]*\)\s*)+)$/;
 
 const flat = (parts: readonly Part[]): Part[] => parts.flatMap((p) => [p, ...flat(p.parts ?? [])]);
-const sources = (a: BoardArt) => [...a.still.map((s) => s.src),
-  ...(a.fixtures ?? []).flatMap((f) => flat(f.parts).map((p) => p.src)),
+const sources = (a: BoardArt) => [...a.still.flatMap((s) => [s.src, s.hop?.shadow]),
+  ...(a.fixtures ?? []).flatMap((f) => [f.hop?.shadow, ...flat(f.parts).map((p) => p.src)]),
   ...a.widgets.flatMap((w) => [w.still, ...flat(w.parts).map((p) => p.src)])].filter((s) => s !== undefined);
 
 /** What is wrong with one part's rows in an act `ms` long. */
@@ -64,6 +65,10 @@ function movesProblems(w: Moves, parts: readonly Part[], asked: "tap" | "sparked
 
 /** Whether something with these states, in one of them, answers being set off as `how` says. */
 const takes = (states: Widget["states"] = {}, how: SetOff = "sparked") => Object.values(states).some((s) => s.on[how]);
+
+it.each([[winter, ["prop-snowman", "window-tl", "window-tr", "window-br", "window-bl"]], [newyear, ["window-tl", "window-tr", "window-bl", "window-br"]],
+  [market, ["window-tl", "window-tr", "window-bl", "window-br"]], [koi, ["prop-lowerRight", "prop-lowerLeft", "prop-upperLeft", "prop-upperRight"]], [classic, []]] as const)(
+  "every small still thing on a board hops: %#", (art, ids) => expect(hopsOf(art).map((h) => h.id)).toEqual(ids));
 
 /** Every drawn board, and the one the tests draw, which has a part of every kind. */
 const DRAWN = [...BOARDS, { id: "the stand-in", drawn: { kind: "art", load: async () => ({ default: standIn }) } } as const].filter((b) => b.drawn.kind !== "undrawn");
@@ -111,13 +116,18 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
     }
   });
 
-  it("each prop to poke has one short move of its own parts, and a touch area that stays in its window", async () => {
+  it("each small thing hops low and once, over a shadow of its own that stays", async () => {
     const art = await load();
-    expect(propsOf(art)).toHaveLength(art.still.filter((s) => s.poke).length);
-    for (const prop of propsOf(art)) {
-      const { names, hit, act } = prop.poke;
-      expect(hit.every((side) => side >= 44 && side <= MAX_POKE_HIT) && act.ms <= MAX_POKE_MS).toBe(true);
-      expect([names.en, movesProblems(movesOf(prop.poke), propParts(prop))]).toEqual([names.en, []]);
+    const hops = hopsOf(art);
+    expect(new Set(hops.map((h) => h.id)).size).toBe(hops.length);
+    for (const { id, up, shadow, over } of hops) {
+      const { act } = hopping(up);
+      expect([id, up >= 5 && up <= 8 && act.ms <= MAX_HOP_MS]).toEqual([id, true]);
+      expect(Object.values(act.rows).flatMap((rows) => rowProblems(typeof rows === "function" ? rows(PLACE) : rows, act.ms))).toEqual([]);
+      // the snowman's is on the mat with the ground it stands on
+      expect([id, shadow !== undefined || id === "prop-snowman"]).toEqual([id, true]);
+      const [slot, part] = over?.split("/") ?? [];
+      if (over) expect(flat(art.widgets.find((w) => w.slot === slot)?.parts ?? []).some((p) => p.id === part)).toBe(true);
     }
   });
 

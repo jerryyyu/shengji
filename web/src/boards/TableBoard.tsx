@@ -13,6 +13,7 @@ import { propsOf } from "./props";
 import type { TableBoard as Board } from "./registry";
 import { boardScale, fitAmong, hitArea, isPhoneFelt, meets, spotOf } from "./slots";
 import type { BoardArt as Art, Box, SlotId, TapId } from "./types";
+import { playedAt } from "./under";
 import { useArt } from "./useArt";
 import { boardUsage } from "./usage";
 
@@ -33,7 +34,7 @@ const areasIn = (felt: Element, art: Art, u: number, fits: Fits): { slot: SlotId
     return el ? [{ slot: w.slot, area: hitArea(spotOf(w).hit, boxIn(felt, el), u * (fits[w.slot]?.k ?? 1)) }] : [];
   });
 
-/** The prop a tap at `at` pokes: none where a companion stands. */
+/** The prop with a move of its own that a tap at `at` pokes: none where a companion stands. */
 function propAt(felt: Element, art: Art, u: number, at: Box): TapId | null {
   if ([...felt.querySelectorAll(".tc-walk")].some((c) => meets(at, boxIn(felt, c)))) return null;
   return propsOf(art).find(({ at: id, poke }) => {
@@ -63,6 +64,20 @@ function blockedOn(state: GameState, height: number): string {
   return right && !right.is_bot && !right.left ? "FL" : "L";
 }
 
+/** The widget a tap at `at` on `felt` plays, of those not `off`. */
+function slotAt(felt: Element, art: Art, { at, u, fits, off }: { at: Box; u: number; fits: Fits; off: string }): SlotId | null {
+  const middle = felt.querySelector(".board-centre");
+  if (!middle) return null;
+  const [x, y] = boxIn(felt, middle);
+  return playedAt(art, [at[0], at[1]], {
+    widget: ({ slot }) => {
+      const el = off.includes(slot) ? null : felt.querySelector(`.board-slot[data-slot="${slot}"]`);
+      return el && { box: boxIn(felt, el), k: u * (fits[slot]?.k ?? 1) };
+    },
+    props: [...felt.querySelectorAll(".board-prop:not([data-window])")].map((el) => boxIn(felt, el)), middle: [x, y], u, least: 0,
+  });
+}
+
 /** The slots whose spark still shows. */
 const sparksOf = (board: Board, art: Art): string => art.widgets.map((w) => w.slot).filter((s) => sparked(board.id, s)).join("");
 
@@ -81,8 +96,23 @@ function useSize(felt: Element | null): { w: number; h: number } {
   return size;
 }
 
-/** Hears taps on bare felt; `on` answers one at a point with whether a
- *  widget took it, and `press` hears where a finger is down on the felt, then
+/** What lies over the art and takes no tap of its own: the deck while it is
+ *  dealt, and the row your controls stand in, between them. */
+const OVER_ART = ".deal-deck, .you-row, .action-bar";
+/** Whether `target` is something that takes its own taps, or stands for one that does. */
+const takesOwn = (target: Element): boolean => {
+  const other = target.closest(NOT_FELT);
+  return other !== null && !other.matches(".deal-deck") && !(other === target && other.matches(OVER_ART));
+};
+/** The played and declared cards and their labels. The trick area lets a touch
+ *  through to the felt, so one on them is told by where they are drawn. */
+const PLAYED = ".trick-play .card, .trick-play .trick-tag > *";
+const onPlayed = (felt: Element, { clientX: x, clientY: y }: MouseEvent): boolean => [...felt.querySelectorAll(PLAYED)].some((el) => {
+  const b = el.getBoundingClientRect();
+  return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+});
+/** Hears taps on bare felt; `on` answers one at a point with whether the
+ *  board took it, and `press` hears where a finger is down on the felt, then
  *  null as it lifts. It runs before the companions' own listener on the felt,
  *  which leaves a tap already taken alone. */
 function useFeltTap(felt: Element | null, on: (at: Box) => boolean, press: (at: Box | null) => void): void {
@@ -91,23 +121,26 @@ function useFeltTap(felt: Element | null, on: (at: Box) => boolean, press: (at: 
   useEffect(() => {
     if (!felt) return;
     let panelAtDown = false;
-    /** Where on bare felt a mouse or touch event is; null anywhere else, or with a panel open. */
-    const at = (e: Event): Box | null => {
+    /** Where on bare felt a mouse or touch event is, "card" on a played one, null anywhere else or with a panel open. */
+    const at = (e: Event): Box | "card" | null => {
       const { target } = e;
-      if (!(e instanceof MouseEvent) || !(target instanceof Element) || !felt.contains(target) || target.closest(NOT_FELT)) return null;
+      if (!(e instanceof MouseEvent) || !(target instanceof Element) || !felt.contains(target) || takesOwn(target)) return null;
       if (panelAtDown || document.querySelector(PANELS)) return null;
+      if (onPlayed(felt, e)) return "card";
       const f = framed(felt, felt.getBoundingClientRect());
       const p = framedPoint(felt, e.clientX, e.clientY);
       return [p.x - f.x, p.y - f.y, 0, 0];
     };
     const down = (e: Event) => {
       panelAtDown = document.querySelector(PANELS) !== null;
-      answer.current.press(at(e));
+      const p = at(e);
+      answer.current.press(p === "card" ? null : p);
     };
     const up = () => answer.current.press(null);
     const tap = (e: Event) => {
       const p = at(e);
-      if (p && answer.current.on(p)) e.preventDefault();
+      // a card's tap is its own: neither the board's nor a walk
+      if (p === "card" || (p && answer.current.on(p))) e.preventDefault();
     };
     const ups = ["pointerup", "pointercancel"];
     document.addEventListener("pointerdown", down, true);
@@ -165,24 +198,21 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
 
   const hidden = art.widgets.map((w) => w.slot).filter((slot) => fits[slot] === null).join("");
   const off = hidden + blockedOn(state, size.h);
-  const on = widgetsOn(state, watching);
-  useEffect(() => { widgets.current?.forget(); }, [state.phase, on]);
+  const on = widgetsOn(state);
+  useEffect(() => { widgets.current?.forget(); }, [state.phase]);
   const [sparks, setSparks] = useState("");
   const { room } = state;
   useEffect(() => {
     satAt(board.id, room);
     setSparks(sparksOf(board, art));
   }, [board, art, room]);
-  /** The widget a tap at `at` is for. */
-  const slotAt = (at: Box): SlotId | null =>
-    felt && on ? areasIn(felt, art, u, fits).find(({ slot, area }) => !off.includes(slot) && meets(at, area))?.slot ?? null : null;
-  /** The widget it is for, or else the prop. */
-  const under = (at: Box): TapId | null => slotAt(at) ?? (felt && on ? propAt(felt, art, u, at) : null);
+  /** What a tap at `at` plays: a widget, or a prop with a move of its own. */
+  const under = (at: Box): TapId | null => (felt && on ? slotAt(felt, art, { at, u, fits, off }) ?? propAt(felt, art, u, at) : null);
   useFeltTap(felt, (at) => {
-    const slot = slotAt(at);
     const spot = under(at);
     if (!spot || !widgets.current?.tap(spot)) return spot !== null;
     haptic("board");
+    const slot = art.widgets.find((w) => w.slot === spot)?.slot;
     if (slot) {
       boardUsage.count(slot);
       tapped(board.id, slot);
@@ -194,7 +224,7 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
 
   return (
     <div className="board-host" ref={(el) => setFelt(el?.parentElement ?? null)}>
-      {size.h > 0 ? <BoardArt art={art} u={u} fits={fits} sparks={[...sparks].filter((s) => !off.includes(s)).join("")} resting={!on} handle={widgets} boxOf={boxOf} /> : null}
+      {size.h > 0 ? <BoardArt art={art} u={u} fits={fits} sparks={[...sparks].filter((s) => !off.includes(s)).join("")} handle={widgets} boxOf={boxOf} /> : null}
     </div>
   );
 }

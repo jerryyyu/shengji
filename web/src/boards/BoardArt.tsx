@@ -136,10 +136,10 @@ export interface BoardHandle {
 export type Fits = Partial<Record<SlotId, Fit | null>>;
 
 /** The art of a board at `u` px to a unit, its widgets as `fits` has them, and
- *  those in `sparks` show their spark, faint while `resting` (they take no tap now).
+ *  those in `sparks` show their spark.
  *  `boxOf` measures an element in the felt's own px, for the acts that cross the felt. */
-export function BoardArt({ art, u, boxOf, fits = NONE, sparks = "", resting = false, handle }: {
-  art: Art; u: number; boxOf: (el: Element | null) => Box; fits?: Fits; sparks?: string; resting?: boolean; handle: Ref<BoardHandle>;
+export function BoardArt({ art, u, boxOf, fits = NONE, sparks = "", handle }: {
+  art: Art; u: number; boxOf: (el: Element | null) => Box; fits?: Fits; sparks?: string; handle: Ref<BoardHandle>;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const centre = useRef<HTMLDivElement>(null);
@@ -205,7 +205,7 @@ export function BoardArt({ art, u, boxOf, fits = NONE, sparks = "", resting = fa
 
   const transform = scaled(u);
   return (
-    <div className="board" ref={root} data-resting={resting ? "" : undefined} aria-hidden="true">
+    <div className="board" ref={root} aria-hidden="true">
       <Ground art={art} u={u} keep={keep} />
       <div className="board-centre" style={{ transform }} ref={centre}>
         {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === "centre")} keep={keep(w.slot)} />)}

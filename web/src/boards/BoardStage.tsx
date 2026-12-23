@@ -9,10 +9,11 @@ import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 import { nameOf } from "./names";
 import type { TableBoard } from "./registry";
-import { FRAME, WINDOW_BOX, ZONE, edgeOf, spotOf } from "./slots";
+import { FRAME, edgeOf, spotOf } from "./slots";
 import { boardProps } from "./tokens";
 import type { VarStyle } from "./tokens";
 import type { BoardArt as Art, Box, SlotId, Widget } from "./types";
+import { playedAt } from "./under";
 import { useArt } from "./useArt";
 
 /** The frame's safe areas, a phone's held sideways. */
@@ -69,23 +70,16 @@ function WidgetTap({ widget, k }: { widget: Widget; k: number }) {
   );
 }
 
-/** How far, as a share of what it may land in, a point is from the middle of `el`; over 1, outside.
- *  The area is `hw` by `hh` units at `k` px each, and never smaller than a finger. */
-function reach(el: Element, [px, py]: readonly [number, number], [hw, hh]: readonly [number, number], k: number): number {
-  const b = el.getBoundingClientRect();
-  return Math.max(Math.abs(px - b.left - b.width / 2) / (Math.max(hw * k, TOUCH) / 2), Math.abs(py - b.top - b.height / 2) / (Math.max(hh * k, TOUCH) / 2));
-}
-/** The widget a tap at `point` on `stage` plays: its own, or the one that plays the prop or the centre art under it.
- *  Of what a finger covers on a small stage, the nearest. */
+/** The widget a tap at `point` on `stage` plays, `k` px to a unit. */
 function slotUnder(stage: Element, art: Art, point: readonly [number, number], k: number): SlotId | null {
-  const playing = (what: "centre" | "props") => art.widgets.find((w) => w.plays?.includes(what))?.slot ?? null;
-  const near = [
-    ...art.widgets.map((w) => ({ slot: w.slot, el: stage.querySelector(`.board-slot[data-slot="${w.slot}"]`), hit: spotOf(w).hit })),
-    ...[...stage.querySelectorAll(".board-prop")].map((el) => ({ slot: playing("props"), el, hit: [WINDOW_BOX, WINDOW_BOX] as const })),
-  ].map(({ slot, el, hit }) => ({ slot, far: el ? reach(el, point, hit, k) : Infinity })).sort((a, b) => a.far - b.far)[0];
-  if (near && near.far <= 1) return near.slot;
-  const middle = stage.querySelector(".board-centre")?.getBoundingClientRect();
-  return middle && Math.hypot(point[0] - middle.left, point[1] - middle.top) <= ZONE.up * k ? playing("centre") : null;
+  const box = (el: Element): Box => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
+  const middle = stage.querySelector(".board-centre");
+  if (!middle) return null;
+  const [x, y] = box(middle);
+  return playedAt(art, point, {
+    widget: ({ slot }) => { const el = stage.querySelector(`.board-slot[data-slot="${slot}"]`); return el && { box: box(el), k }; },
+    props: [...stage.querySelectorAll(".board-prop")].map(box), middle: [x, y], u: k, least: TOUCH,
+  });
 }
 
 /** The selected board in the Collection's stage. */

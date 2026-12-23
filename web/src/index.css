@@ -3276,8 +3276,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     font-size: min(48px, calc((var(--dy-top) + var(--dy-bottom) - var(--trick-ch)) * 0.9));
   }
 
-  /* --- The deal: a deck in the middle, your share counting up --- */
-  .phase-deal .table-emblem { display: none; }
+  /* --- The deal: a deck in the middle, your share counting up; no mark there, nor in the little room under a declaration --- */
+  :is(.phase-deal, .phase-declare) .table-emblem { display: none; }
 
   /* level with the side slots' cards, so over their tag line: a side
      declaration never reaches it, however long the name in its tag */
@@ -4052,8 +4052,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   }
 
   .table-emblem {
-    top: calc(50% - 2px - 10 * var(--u));
-    font-size: min(calc(90 * var(--u)), calc((min(var(--cross-avail), var(--tcw) * 4.4 + var(--row-free)) - var(--tcw) * 2.8 - 4px - 20 * var(--u)) * 0.9));
+    top: 50%; /* between the top play's tag line and your play's cards, as tall as fits there: these tags are see-through */
+    font-size: min(calc(90 * var(--u)), calc((min(var(--cross-avail), var(--tcw) * 4.4 + var(--row-free)) - var(--tcw) * 2.8 - 8px - 40 * var(--u)) * 0.9));
   }
 
   /* One row above the hand, laid out as the phone's (the row under "Your

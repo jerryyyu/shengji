@@ -870,8 +870,8 @@ keeps the table on screen.
     tap moves it. Cards, pills and layout are as they are without them. The mark stays on the table, under the cards,
     through every trick and with a declaration up (Jerry 2026-12-23: "i dont see teh shengji text when cards are
     played"), on a Classic table without the lamp too: it lies in the gap between the top play and yours, as tall as
-    fits there, and keeps its place and size from the empty table through all four plays. A phone's deal, where the
-    deck stands there, draws none. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    fits there, and keeps its place and size from the empty table through all four plays. A phone draws none while it
+    deals, where the deck stands there, or while trump is declared, where a declaration and its tag take the middle. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
   - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi

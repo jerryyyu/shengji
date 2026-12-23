@@ -26,7 +26,8 @@ import {
   auth, deviceAccountsAvailable, deviceAuth, deviceSecretOutstanding, forgetDeviceSecret, identityChanging, identityTurn,
   keepDeviceSecret, settleKeychain,
 } from "./auth";
-import { chosenGuestName } from "./guestName";
+import { ownLook } from "./companion/own";
+import { guestName } from "./guestName";
 import { locale } from "./i18n/locale";
 import { keychainGet } from "./keychain";
 import type { AuthState } from "./auth";
@@ -74,10 +75,12 @@ async function signInDeviceOnce(): Promise<SetupOutcome> {
     // an unreadable Keychain may hold a secret: never make a second account over it
     return "read_failed";
   }
-  // a new account starts under the name the guest chose, when the server
-  // allows it; else the server draws one in a Chinese interface's language
+  // a new account keeps the name and companion on the screen; with no name it
+  // can keep, the server draws one in a Chinese interface's language
   const loc = locale();
-  const got = await deviceAuth(token, token ? null : chosenGuestName(), token || loc === "en" ? null : loc);
+  const got = await deviceAuth(token, token ? null : {
+    name: guestName.name.trim() || undefined, look: ownLook(null), lang: loc === "en" ? undefined : loc,
+  });
   if (got.status === 404 || got.status === 403) {
     off = true;
     auth.noDeviceAccounts?.();

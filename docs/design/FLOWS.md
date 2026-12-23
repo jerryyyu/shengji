@@ -572,9 +572,10 @@ switch between accounts included, and goes once as whoever that leaves signed in
 `/api/auth/config` says whether device accounts are on (`device_accounts`) and `/api/me` whether an account is
 `linked`; with them off the app is today's guest, exactly.
 - **Before the first Play:** the guest chip with the name alone (no "Guest", no rating) and no Sign in.
-  The account that Play makes keeps the name the guest chose when it passes the display-name checks and no
-  account shows it; a random fill, or a name refused or taken, gets a server-drawn name instead, with no message
-  (from the same Chinese lists when the app's interface is Chinese: the creation sends its `lang`).
+  The account that Play makes keeps the name and the companion on the chip, typed or drawn (Jerry 2026-12-23). No two
+  accounts show one name, so a name already taken gets a number ("Bold Spades 2"), as a first Apple or Google sign-in's does;
+  only a name the display-name checks refuse is replaced by a server-drawn one (Chinese when the interface is: the creation
+  sends its `lang`). No message either way.
 - **Chip:** the name and the rating, with the guest chip's pencil; a tap opens the identity sheet.
 - **Play tab:** the same in all three states but for the chip; its foot is How to play · Play offline.
 - **Round end:** the rating on the result line, as an account sees it; no "Sign in to be ranked".
@@ -1031,7 +1032,8 @@ keeps the table on screen.
   socket, stored, so every device and its invite card show the same one: a free companion (Tractor, Bun, Chick or
   Sparrow) picked uniformly and seeded by the account id, always in its default colour, its first. A stored
   look is never replaced; a refunded companion's account is given a free one again. A guest's look is drawn the same
-  way from its device key, so it stays the same on that device and the table shows it too; a guest still cannot
+  way from its device key, so it stays the same on that device and the table shows it too, and the app's own account
+  made at the first Play starts in it; a guest still cannot
   change it (Sign in to use).
 - **The companions** (Jerry 2026-11-26: "we can start with tractor, bun, chick, sparrow"), all free from the start:
   the Tractor, now with its rider (a farm kid in a straw hat at the cab window), the Bun 包子, the Chick 小鸡 and the

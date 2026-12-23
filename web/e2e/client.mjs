@@ -184,7 +184,7 @@ for (const [device, insets] of Object.entries(PLAY_SIZES)) {
   // people to watch, so the line under Play is its button
   const presence = { type: "presence", tables: 3, playing: 7, waiting: 0, ranked: 2, casual: 1,
     watch: 3, rerun: true, playing_ranked: 12, playing_casual: 3 };
-  const page = await open(browser, device, { storage: { "shengji.muted": "1", "shengji.name": you, "shengji.nameChosen": "1" },
+  const page = await open(browser, device, { storage: { "shengji.muted": "1", "shengji.name": you },
     fakeSocket: fakeSocketScript([presence]), insets, setup, still: true });
   await scenario(rep, name, page, async () => {
     await page.waitForSelector(".play-main");
@@ -371,7 +371,7 @@ for (const lang of ["en", "zh-Hans", "zh-Hant"]) {
   if (only && !only.test(name)) continue;
   const presence = { type: "presence", tables: 0, playing: 0, waiting: 0, ranked: 0, casual: 0 };
   const page = await open(browser, "phone-port-se", { url: "#/howto", still: true,
-    storage: { "shengji.language": lang, "shengji.muted": "1", "shengji.name": "Ana", "shengji.nameChosen": "1" },
+    storage: { "shengji.language": lang, "shengji.muted": "1", "shengji.name": "Ana" },
     fakeSocket: fakeSocketScript([presence]) });
   await scenario(rep, name, page, async () => {
     await page.waitForSelector(".howto-title");

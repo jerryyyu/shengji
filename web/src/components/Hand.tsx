@@ -204,7 +204,11 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     // lifted, under the pressed card's lift, so it can land on a neighbour
     // or be dropped; it is swallowed, as is the click after a slide.
     if (d && e.pointerId === d.pointerId) {
-      if (!d.moved && e.type === "pointerup") onToggle(d.start);
+      if (e.type === "pointerup") {
+        // A fast slide can reach its last card between the last move and lift.
+        if (d.moved) onPointerMove(e);
+        else onToggle(d.start);
+      }
       swallowUntil.current = performance.now() + 600;
     }
     drag.current = null;

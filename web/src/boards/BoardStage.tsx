@@ -37,10 +37,11 @@ const windowOf = (view: StageView, [w, h]: readonly [number, number]): { k: numb
 export interface StageHandle { play(slot: TapId): void; ready(): void }
 
 /** The whole frame, `h` of its px tall, at `k` px to its own, its point (x, y) at the box's top left. */
-function Frame({ board, k, h = FRAME.h, x = 0, y = 0, sparks = "", handle, onTapped, children }: {
-  board: TableBoard; k: number; h?: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; onTapped?: BoardSound["tapped"]; children?: ReactNode;
+function Frame({ board, tile = false, k, h = FRAME.h, x = 0, y = 0, sparks = "", handle, onTapped, children }: {
+  board: TableBoard; tile?: boolean; k: number; h?: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; onTapped?: BoardSound["tapped"]; children?: ReactNode;
 }) {
-  const art = useArt(board);
+  const own = useArt(board);
+  const art = useMemo(() => (own && tile ? tiled(own) : own), [own, tile]);
   const felt = useRef<HTMLDivElement>(null);
   const { style, ...props } = boardProps(board);
   const framed: VarStyle = { ...style, "--safe-l": `${SAFE}px`, "--safe-r": `${SAFE}px`, height: h, transform: `scale(${k}) translate(${-x}px, ${-y}px)` };
@@ -70,6 +71,9 @@ function heroOf(art: Art): Art | null {
   return { still: [], widgets: [{ ...drawn, parts: hero.parts.filter((p) => p.at === undefined), start: hero.hero ?? hero.start,
     spot: { side: "left", x: w / 2, y: h / 2, draw, hit: draw, spark, solid: false } }] };
 }
+/** `art` as the middle of its tile shows it: with what its hero does there. */
+const tiled = (art: Art): Art => (art.widgets.some((w) => w.heroMiddle)
+  ? { ...art, widgets: art.widgets.map((w) => (w.heroMiddle && w.hero ? { ...w, start: w.hero } : w)) } : art);
 const nowhere = (): Box => [0, 0, 0, 0];
 
 /** A tile's strip of `board`: the middle of the table and its corner widget, still. */
@@ -78,7 +82,7 @@ export function BoardStrip({ board }: { board: TableBoard }) {
   const hero = useMemo(() => (art ? heroOf(art) : null), [art]);
   return (
     <>
-      <span className="board-strip"><Frame board={board} k={0.42} x={FRAME.w / 2} y={150} /></span>
+      <span className="board-strip"><Frame board={board} tile k={0.42} x={FRAME.w / 2} y={150} /></span>
       {hero ? <span className="board-hero"><BoardArt art={hero} u={1} handle={null} boxOf={nowhere} /></span> : null}
     </>
   );

@@ -880,6 +880,13 @@ keeps the table on screen.
     - Teahouse, Moon Rooftop and Ink-wash Mountains are being made (Jerry 2026-12-23: "we can also use subagents to start
       coding the new designs as well"). No list, link, price or App Store request names one, to anybody, until the switch
       gives it to one account to look at: there it stands in Yours, with Use. Its ring is not sent to a table before it is on sale.
+      - Moon Rooftop (Jerry 2026-12-23: "moon rooftop is also solid") is a roof ridge at night under the Mid-Autumn moon,
+        with cloud over it. A tap on the rabbit on the eave, or on the moon, has it rise and look up: the cloud leaves the moon, then
+        the tea, the lanterns, the mooncakes, the blossom, the ridge and the rabbit light in turn. It stays so until the next
+        such tap, which brings the cloud back and puts them out; nothing in the game changes it. A tap on the osmanthus branch
+        sends a gust that carries its florets across the table, under the cards, and the lanterns lean as it passes; a round
+        won does the same, and the rabbit rises. The two lanterns, the tea and the mooncakes are its small props. Its rabbit is a lean
+        hare in profile, nothing like the Jade Rabbit companion.
   - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
     snowman, the oranges, envelope, blossoms and coins, the dishes, and the lily pads each hop once when tapped, 5 to 8 px
     for 0.35 s over a shadow that stays, and do nothing else. No mark says so. A widget near one is played first.

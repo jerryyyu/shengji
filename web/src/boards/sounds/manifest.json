@@ -165,6 +165,45 @@
    }
   }
  },
+ "moon": {
+  "v": "f73dc4209f",
+  "first": 116.4,
+  "sounds": {
+   "moon_on": {
+    "when": ["R/clear"],
+    "at": 0,
+    "gain": 1,
+    "from": "moon_on",
+    "peak": -9.4,
+    "takes": [
+     [50, 900],
+     [1010, 900]
+    ]
+   },
+   "moon_off": {
+    "when": ["R/cover"],
+    "at": 0,
+    "gain": 1,
+    "from": "moon_off",
+    "peak": -12.8,
+    "takes": [
+     [1970, 720],
+     [2750, 720]
+    ]
+   },
+   "gust": {
+    "when": ["E/gust", "E/gustLit"],
+    "at": 0,
+    "gain": 1,
+    "from": "gust",
+    "peak": -9.2,
+    "takes": [
+     [3530, 820],
+     [4410, 820]
+    ]
+   }
+  }
+ },
  "gift": {
   "v": "f4963d3b25",
   "first": 135.8,

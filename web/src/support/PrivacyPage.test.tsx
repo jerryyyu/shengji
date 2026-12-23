@@ -36,8 +36,11 @@ describe("the privacy page", () => {
       + "The Collection counts are kept only as daily totals, with none of the details that follow. Our other events also say whether you were a guest");
     expect(text).not.toContain("Each event also says");
     expect(text).toContain("whether it has played a round or come back");
+    expect(text).toContain("You do not need to sign in: a purchase can be held by the account the app makes on your device.");
+    expect(text).toContain("An account that is offered the store, signed in or not, gets a random purchase code");
+    expect(text).toContain("or holding a purchase that was not refunded, is not deleted this way");
+    expect(text).not.toContain("buying one needs an Apple or Google sign-in");
     expect(text).toContain("A purchase never gives us your card or other payment details");
-    expect(text).toContain("An account signed in with Apple or Google, where the store is offered, gets a random");
     expect(text).toContain("its purchase records stay with no account attached");
     expect(text).toContain("kept, marked deleted, along with the deleted account’s internal number");
     expect(text).not.toContain("Each account also has a random purchase code");

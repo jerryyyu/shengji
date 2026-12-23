@@ -53,9 +53,10 @@ export default function TermsPage() {
         <Section title="Purchases">
           <p>
             Companion looks and tables are sold in the iOS app through Apple, and Apple’s terms and refund rules
-            apply to them; to buy one, sign in with Apple or Google. What you buy belongs to the
-            account you bought it with: sign in to that account on another device, or choose Restore
-            purchases, to get it back. If Apple refunds a purchase, what it bought is removed.
+            apply to them. You can buy without signing in. What you buy belongs to the
+            account you bought it with. If that account is signed in with Apple or Google, sign in to it on
+            another device. If it is not, choose Restore purchases on the new device with the same Apple ID:
+            what you bought moves there and leaves the old device. If Apple refunds a purchase, what it bought is removed.
           </p>
         </Section>
 

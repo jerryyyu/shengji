@@ -75,7 +75,8 @@ export default function PrivacyPage() {
           <p>
             An account that has played no ranked round is deleted after 30 days unused, and any app
             account after 12 months unused, the same way as Delete account (below). Neither happens
-            while its 30-day sign-in is still open. An account linked to Google or Apple is not deleted this way.
+            while its 30-day sign-in is still open. An account linked to Google or Apple, or holding a
+            purchase that was not refunded, is not deleted this way.
           </p>
           <p>
             After its first ranked round the account can appear on the leaderboard, which lists the
@@ -161,15 +162,15 @@ export default function PrivacyPage() {
 
         <Section title="Purchases">
           <p>
-            In the iOS app you can buy companion looks and tables through Apple; buying one needs an Apple or
-            Google sign-in. When you buy or restore one, the app sends our server Apple’s signed
+            In the iOS app you can buy companion looks and tables through Apple. You do not need to sign in: a
+            purchase can be held by the account the app makes on your device. When you buy or restore one, the app sends our server Apple’s signed
             record of the purchase, and the server checks Apple’s signature before using it. For each
             purchase we store the account that holds it, the product, Apple’s transaction ids, the
             purchase date, the App Store country, whether it was a test purchase, and when we checked
             it. We keep it with your account so what you bought stays yours on every device you sign in on.
           </p>
           <p>
-            An account signed in with Apple or Google, where the store is offered, gets a random
+            An account that is offered the store, signed in or not, gets a random
             purchase code, which the app gives Apple with a purchase so that Apple’s record names the
             account that paid. Apple tells our server about refunds: a
             refunded purchase is kept, marked with the refund date, and what it bought is removed from the

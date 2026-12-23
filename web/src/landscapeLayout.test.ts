@@ -12,8 +12,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { SHORT_VIEWPORT, TABLET_SCREEN, TABLET_UPRIGHT } from "./phoneLayout";
 
-// tokens.css first, as index.css imports it
-const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8") + readFileSync(new URL("./index.css", import.meta.url), "utf8");
+// tokens.css first, as index.css imports it; pageSize.css's two names as the page's size
+const css = (readFileSync(new URL("./tokens.css", import.meta.url), "utf8") + readFileSync(new URL("./index.css", import.meta.url), "utf8")).replace(/var\(--page-([hw])\)/g, "100v$1");
 
 const PHONE_BLOCK = ":where(.phone-landscape) {";
 const TABLET_BLOCK = "\n.tablet-table {";
@@ -818,13 +818,13 @@ describe("the table's frame", () => {
   it("turns a portrait phone's table a quarter turn into a landscape frame, safe areas with it", () => {
     const r = rule(css, ".app.rotated");
     expect([r.position, r.width, r.height, r["transform-origin"], r.transform])
-      .toEqual(["fixed", "100dvh", "100dvw", "top left", "translateX(100dvw) rotate(90deg)"]);
+      .toEqual(["fixed", "100vh", "100vw", "top left", "translateX(100vw) rotate(90deg)"]);
     // the frame's left edge lies along the screen's top, its right along the bottom
     expect(r["--frame-safe-l"]).toBe("env(safe-area-inset-top, 0px)");
     expect(r["--frame-safe-r"]).toBe("env(safe-area-inset-bottom, 0px)");
     expect(r["--frame-safe-t"]).toBe("env(safe-area-inset-right, 0px)");
     expect(r["--frame-safe-b"]).toBe("env(safe-area-inset-left, 0px)");
-    expect([r["--frame-w"], r["--frame-h"]]).toEqual(["100dvh", "100dvw"]);
+    expect([r["--frame-w"], r["--frame-h"]]).toEqual(["100vh", "100vw"]);
     // no rotate card any more
     expect(css.includes(".rotate-hint")).toBe(false);
   });
@@ -875,7 +875,7 @@ describe("the one toast at the table", () => {
 describe("overlays in a turned portrait game", () => {
   it("turns top-layer dialogs and the seat portal with the table and keeps report actions reachable", () => {
     const sheet = readFileSync(new URL("./components/OpponentActions.css", import.meta.url), "utf8");
-    const overlays = rule(css, "body:has(.app.rotated) > .opp-actions-scrim, .app.rotated dialog.conn-lost:modal, .app.rotated dialog.modal-backdrop:modal");
+    const overlays = rule(css, "body:has(.app.rotated) > .opp-actions-scrim, .app.rotated dialog.conn-lost[data-modal], .app.rotated dialog.modal-backdrop[data-modal]");
     const app = rule(css, ".app.rotated");
     for (const key of ["transform", "width", "height", "transform-origin", "--frame-w", "--frame-h"]) {
       expect(overlays[key]).toBe(app[key]);

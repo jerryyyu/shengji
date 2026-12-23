@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useModalHost } from "../modalHosts";
+import { closeModal, openModal } from "../modalDialog";
 
 /** A round result must be acknowledged, not silently dismissed. Native modal
  * isolation keeps the underlying table out of the tab order and accessibility tree.
@@ -13,14 +14,14 @@ export default function ResultDialog({ children, titleId, onDismiss }: {
   useEffect(() => {
     const dialog = ref.current!;
     const previous = document.activeElement;
-    dialog.showModal();
+    openModal(dialog);
     dialog.querySelector<HTMLElement>("h2")?.focus();
     return () => {
-      dialog.close();
+      closeModal(dialog);
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
-  return <dialog ref={ref} className="modal-backdrop" aria-labelledby={titleId}
+  return <dialog ref={ref} className="modal-backdrop result-backdrop" aria-labelledby={titleId}
     onCancel={(event) => { event.preventDefault(); onDismiss?.(); }}
     onClick={onDismiss ? (event) => { if (event.target === event.currentTarget) onDismiss(); } : undefined}
     onKeyDown={(event) => event.stopPropagation()}>

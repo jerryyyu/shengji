@@ -102,9 +102,15 @@ function appStoreBundle(): Plugin {
   };
 }
 
+/** Builds for the oldest iOS the app installs on (IPHONEOS_DEPLOYMENT_TARGET):
+ *  the app shows this page, and Vite's own default, iOS 16.4, writes media
+ *  queries and drops fallbacks that older WebViews need.
+ *  scripts/check_ios_support.mjs reads the result. */
+const oldestIos: Plugin = { name: "shengji-oldest-ios", config: () => ({ build: { target: "ios15" } }) };
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [appStoreBundle(), react(), !APP_STORE && precompressAssets(), buildId()],
+  plugins: [oldestIos, appStoreBundle(), react(), !APP_STORE && precompressAssets(), buildId()],
   ...(!APP_STORE && !NEARBY_SPIKE
     ? { build: { rolldownOptions: {
         input: { main: "index.html", ladder: "ladder.html" },

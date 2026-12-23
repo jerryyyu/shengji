@@ -1,6 +1,6 @@
 /* A ladder game's round list, in the site frame: the page scrolls inside
    the app's fixed root. */
-.ladder-game { box-sizing: border-box; height: 100dvh; overflow-y: auto; background: var(--page); color: var(--text); }
+.ladder-game { box-sizing: border-box; height: 100vh; height: 100dvh; overflow-y: auto; background: var(--page); color: var(--text); }
 .ladder-game-label { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
 .ladder-game h1 { margin: 0; font-size: clamp(20px, 5vw, 28px); color: var(--text-strong); overflow-wrap: anywhere; }
 .ladder-game h1 span { display: inline-block; }

@@ -1,6 +1,7 @@
 /* ============ Sheng Ji — global styles ============ */
 
 @import "./tokens.css";
+@import "./pageSize.css";
 @import "./site/chrome.css";
 
 * {
@@ -1011,8 +1012,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   background: var(--menu);       /* opaque: cards under a translucent menu read as menu rows */
   box-shadow: var(--elev-2);
   /* the rows scroll within the visible screen below the button, never past
-     its foot; vh first for a browser without dvh, which is taller than the
-     page while Mobile Safari's toolbar shows */
+     its foot; vh first for a browser without dvh */
   max-height: calc(100vh - 72px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   max-height: calc(100dvh - 72px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
@@ -1882,7 +1882,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
 .away-pill {
   position: fixed;
   left: 50%;
-  bottom: max(112px, 32dvh);
+  bottom: max(112px, calc(0.32 * var(--page-h)));
   transform: translateX(-50%);
   z-index: 71;
   display: flex;
@@ -2098,11 +2098,11 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 /* A result's mark sits in the room under its card. The room above and below
    the card share what is left of the screen inside the safe areas, so the card
    stays centred; with too little room left, the mark is not drawn. */
-.modal-backdrop:has(> .app-mark) {
+.result-backdrop {
   flex-direction: column;
 }
 
-.modal-backdrop:has(> .app-mark)::before,
+.result-backdrop::before,
 .app-mark {
   content: "";
   flex: 1 1 0;
@@ -2639,10 +2639,10 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     position: relative;         /* the floating HUD's frame */
     /* The frame the table is laid out in: the viewport, or the rotated
        frame's size and its safe areas turned with it (--frame-*). The
-       height is the page's own (dvh): Mobile Safari's 100vh is the height
+       height is the page's own (--page-h): Mobile Safari's 100vh is the height
        without its toolbar, taller than the page while the toolbar shows. */
     --view-w: var(--frame-w, 100vw);
-    --view-h: var(--frame-h, 100dvh);
+    --view-h: var(--frame-h, var(--page-h));
     --safe-t: var(--frame-safe-t, env(safe-area-inset-top, 0px));
     --safe-l: var(--frame-safe-l, env(safe-area-inset-left, 0px));
     --safe-r: var(--frame-safe-r, env(safe-area-inset-right, 0px));
@@ -3834,7 +3834,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
      matches this block. */
   /* on the root, so the toast, drawn outside the table, reads them too */
   & {
-    --u: clamp(1px, min(calc(100vw / 880), calc(100dvh / 640)), 1.5px);
+    --u: clamp(1px, min(calc(100vw / 880), calc(var(--page-h) / 640)), 1.5px);
     --safe-b: env(safe-area-inset-bottom, 0px);
     --hand-w: calc(100vw - 48px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
     /* the header bar, then the felt */
@@ -3855,7 +3855,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     /* the trick cross's height with no hand at all, as the cards are sized,
        and what its two stacked plays need besides their cards: the tag line
        between them and a winner's lift */
-    --cross-room: calc(100dvh - var(--hud-h) - var(--seat-b) - var(--size-rest) - 24px);
+    --cross-room: calc(var(--page-h) - var(--hud-h) - var(--seat-b) - var(--size-rest) - 24px);
     --tag-room: calc(38 * var(--u));
     /* the widest a trick card may be before a four-card throw in a side slot
        leaves that side's seat panel too narrow for a crowned name and its
@@ -3866,7 +3866,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     /* The hand's card comes from the screen's width, and gives up to a fifth
        of it where the height that frees lets the trick cards grow: never
        below the size at which they would reach the side seats. */
-    --hcw-full: clamp(72px, min(9.2vw, 13dvh), 126px);
+    --hcw-full: clamp(72px, min(9.2vw, calc(0.13 * var(--page-h))), 126px);
     --hcw: clamp(calc(var(--hcw-full) * 0.8),
       calc((var(--cross-room) - var(--tag-room) - 2.8 * var(--tcw-side)) / 1.4),
       var(--hcw-full));
@@ -4272,13 +4272,13 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   position: fixed;
   top: 0;
   left: 0;
-  width: 100dvh;
-  height: 100dvw;
+  width: var(--page-h);
+  height: var(--page-w);
   overflow: hidden;
   transform-origin: top left;
-  transform: translateX(100dvw) rotate(90deg);
-  --frame-w: 100dvh;
-  --frame-h: 100dvw;
+  transform: translateX(var(--page-w)) rotate(90deg);
+  --frame-w: var(--page-h);
+  --frame-h: var(--page-w);
   --frame-safe-t: env(safe-area-inset-right, 0px);
   --frame-safe-l: env(safe-area-inset-top, 0px);
   --frame-safe-r: env(safe-area-inset-bottom, 0px);
@@ -4308,17 +4308,17 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 /* Top-layer dialogs and the seat menu portaled to body both sit outside
    the app transform, so they take the same quarter turn themselves. */
 body:has(.app.rotated) > .opp-actions-scrim,
-.app.rotated dialog.conn-lost:modal,
-.app.rotated dialog.modal-backdrop:modal {
+.app.rotated dialog.conn-lost[data-modal],
+.app.rotated dialog.modal-backdrop[data-modal] {
   inset: auto;
   top: 0;
   left: 0;
-  width: 100dvh;
-  height: 100dvw;
+  width: var(--page-h);
+  height: var(--page-w);
   transform-origin: top left;
-  transform: translateX(100dvw) rotate(90deg);
-  --frame-w: 100dvh;
-  --frame-h: 100dvw;
+  transform: translateX(var(--page-w)) rotate(90deg);
+  --frame-w: var(--page-h);
+  --frame-h: var(--page-w);
   --frame-safe-t: env(safe-area-inset-right, 0px);
   --frame-safe-l: env(safe-area-inset-top, 0px);
   --frame-safe-r: env(safe-area-inset-bottom, 0px);
@@ -4538,7 +4538,7 @@ body:has(.app.rotated) > .opp-actions-scrim,
   right: calc(12px + env(safe-area-inset-right, 0px));
   bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   width: min(320px, 82vw);
-  max-height: min(380px, calc(100dvh - 80px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  max-height: min(380px, calc(var(--page-h) - 80px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   display: flex; flex-direction: column;
   background: var(--chat-ground); color: var(--chat-ink);
   border: 1px solid rgba(var(--white-rgb), 0.16); border-radius: var(--r-m);
@@ -5372,7 +5372,7 @@ button.games-row { cursor: pointer; }
     row-gap: 12px;
     /* Tall enough for the scoring table; shorter on a 720px-tall laptop so
        the panel still fits without scrolling. */
-    min-height: clamp(448px, 100dvh - 224px, 544px);
+    min-height: clamp(448px, var(--page-h) - 224px, 544px);
   }
   .howto-step > .howto-visual { grid-area: visual; padding: 24px 20px; gap: 14px; }
   .howto-step > .howto-visual:has(> .howto-anim-controls) { padding-top: 44px; }
@@ -5888,6 +5888,13 @@ body.keyboard-open .tabbar { display: none; }
   top: calc(50% - var(--u) * 315);
   width: calc(var(--u) * 1200);
   height: calc(var(--u) * 630);
+}
+/* no container units before iOS 16: one fixed size, centred */
+@supports not (width: 1cqw) {
+  .play-tab .lobby-preview .lp-stage {
+    --u: 0.26px;
+    inset: calc(50% - var(--u) * 315) calc(50% - var(--u) * 600);
+  }
 }
 /* A phone held sideways in a browser (the app locks the lobby upright) has
    no room for the preview: without it Play and Duo sit clear of the tab bar

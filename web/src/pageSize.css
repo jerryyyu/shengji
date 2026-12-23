@@ -1,0 +1,7 @@
+/* The page's own size. A length with dvh in it is dropped whole before iOS
+   15.4, so the CSS that needs the page's height reads these. Mobile Safari's
+   100vh is taller than the page while its toolbar shows. */
+:root { --page-h: 100vh; --page-w: 100vw; }
+@supports (height: 1dvh) {
+  :root { --page-h: 100dvh; --page-w: 100dvw; }
+}

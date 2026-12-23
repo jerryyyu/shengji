@@ -1204,4 +1204,6 @@ jobs:
         run: python3 ../server/scripts/check_lint_ratchet.py --tool oxlint
       - run: npm test
       - run: npm run build
+      - name: Check the build against the oldest iOS the app installs on
+        run: node scripts/check_ios_support.mjs
       - run: node scripts/audit.mjs

@@ -4,6 +4,7 @@ import { conn } from "../ws";
 import { useNearbySession } from "../offlineMode";
 import { offlineGame, offlineOffered } from "./offlineGame";
 import { lastInputModality } from "../inputModality";
+import { closeModal, openModal } from "../modalDialog";
 import { trapTab } from "../queue/Sheet";
 import { isStalled, subscribeStalled } from "../link";
 import { useT } from "../i18n";
@@ -152,14 +153,12 @@ function ConnectionLost({ inGame, onRetry, ended = null }: { inGame: boolean; on
     const dialog = ref.current!;
     const previous = document.activeElement;
     // opened last, it sits in the top layer above any dialog already open
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
+    openModal(dialog);
     const undoInert = inertAllOutside(dialog);
     retryRef.current?.focus({ focusVisible: lastInputModality() === "keyboard" });
     return () => {
       undoInert();
-      if (typeof dialog.close === "function") dialog.close();
-      else dialog.removeAttribute("open");
+      closeModal(dialog);
       restoreFocus(previous);
     };
   }, []);

@@ -67,12 +67,10 @@ export interface AuthUser {
   store_token?: string | undefined;
   /** What the server has turned on for this account. */
   features?: { collection?: boolean; store?: boolean; boards?: boolean; sounds?: boolean };
-  /** The table board in use (`boards/registry.ts`), sent only to an account shown the boards. */
+  /** The table board in use (`boards/registry.ts`), the sold ones not on sale to this account yet, and those still
+   *  being made that it is given to look at: each sent only while there is one, to an account shown the boards. */
   board?: string;
-  /** The sold boards not on sale to this account yet, sent only while there is one. */
-  boards_soon?: string[];
-  /** The boards still being made that this account is given to look at, sent only while there is one. */
-  boards_preview?: string[];
+  boards_soon?: string[]; boards_preview?: string[];
 }
 
 /** "off": the server has no sign-in configured. "error": the server could

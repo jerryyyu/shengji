@@ -2900,10 +2900,9 @@ async def _check_board(user_id: int, board: str | None) -> None:
         return
     if not boards_for(user_id):
         raise HTTPException(status_code=404, detail="Not found.")
-    given = boards.previews(user_id)
-    if not boards.usable(board) and board not in given:
+    if not boards.usable(board) and board not in boards.previews(user_id):
         raise HTTPException(status_code=400, detail="unknown_board")
-    if not boards.owns(board, await STORE.run(STORE.owned_products, user_id), given):
+    if not boards.owns(board, await STORE.run(STORE.owned_products, user_id), boards.previews(user_id)):
         raise HTTPException(status_code=403, detail="locked")
 
 

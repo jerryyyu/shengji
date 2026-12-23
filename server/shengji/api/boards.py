@@ -25,10 +25,10 @@ BOARDS: dict[str, str] = {
     "newyear": "sold",
     "market": "sold",
     "koi": "sold",
+    "parlour": "soon",
     "teahouse": "soon",
     "moon": "soon",
     "inkwash": "soon",
-    "parlour": "soon",
 }
 PRODUCT_PREFIX = f"{STORE_BUNDLE_ID}.board."
 BOARD_PRODUCTS: dict[str, str] = {b: PRODUCT_PREFIX + b for b, sale in BOARDS.items() if sale == "sold"}

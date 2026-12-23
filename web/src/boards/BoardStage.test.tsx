@@ -11,8 +11,9 @@ import { FRAME, WINDOWS } from "./slots";
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let played: Element[];
-/** Each view's px to a unit in a stage as wide as a phone's, and the unit at its left edge. */
-const VIEWS = { table: [358 / FRAME.w, 0], closeUp: [358 / 403, 441] } as const;
+/** Each view's px to a unit in a stage as wide as a phone's, the unit at its left edge, and what it shows to tap. */
+const VIEWS = { table: [358 / FRAME.w, 0], closeUp: [358 / 252, 560] } as const;
+const SEEN = { table: [[741, 72], [650, 22], [550, 240], [500, 160]], closeUp: [[741, 72], [650, 22]] } as const;
 const MID = [422, 150] as const;
 const SLOTS: Record<string, readonly [number, number]> = { R: [741, 72], E: [650, 22] };
 
@@ -52,8 +53,8 @@ async function draw(id: string, view: BoardView) {
 }
 
 describe.each(["table", "closeUp"] as const)("the %s view", (view) => {
-  it.each(["market", "newyear"])("%s: a widget, a prop and the centre art each play", async (id) => {
-    for (const [x, y] of [SLOTS.R, SLOTS.E, [550, 240], [500, 160]] as const) {
+  it.each(["market", "newyear"])("%s: each thing it shows that plays does", async (id) => {
+    for (const [x, y] of SEEN[view]) {
       const tap = await draw(id, view);
       expect([x, y, ...tap(x, y)]).toEqual([x, y, true, false]);
       act(() => root.unmount());
@@ -63,7 +64,7 @@ describe.each(["table", "closeUp"] as const)("the %s view", (view) => {
 
   it("bare felt plays nothing and keeps nothing from the page", async () => {
     const tap = await draw("newyear", view);
-    expect(tap(660, 300)).toEqual([false, false]);
+    expect(tap(660, 140)).toEqual([false, false]);
   });
 
   it("a key on a widget's named button plays it", async () => {

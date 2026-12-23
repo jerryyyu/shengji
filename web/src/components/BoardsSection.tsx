@@ -16,19 +16,20 @@ import { showToast } from "../toast";
 import { Tick, UseButton } from "./CharacterPage";
 import { BuyFoot } from "./StoreFoot";
 
-/** One board's tile: the middle of its table, its name and, on sale, its
- *  price; the tick is the one in use, the ring the one on the stage. */
-function BoardTile({ board, price, dim, worn, selected, arrive, onOpen, onArrived }: {
-  board: TableBoard; price?: string | undefined; dim?: boolean; worn?: boolean; selected: boolean; arrive?: boolean;
+/** One board's tile: the middle of its table, its name and its price on
+ *  sale, or Soon; the tick is the one in use, the ring the one on the stage. */
+function BoardTile({ board, price, soon, worn, selected, arrive, onOpen, onArrived }: {
+  board: TableBoard; price?: string | undefined; soon?: string | undefined; worn?: boolean; selected: boolean; arrive?: boolean;
   onOpen: () => void; onArrived?: () => void;
 }) {
   return (
     <button type="button" aria-pressed={selected ? "true" : "false"} onClick={onOpen}
-            className={`coll-tile${dim ? " dim" : ""}${arrive ? " arrive" : ""}${selected ? " selected" : ""}`}
+            className={`coll-tile${soon ? " dim" : ""}${arrive ? " arrive" : ""}${selected ? " selected" : ""}`}
             onAnimationEnd={(e) => { if (e.currentTarget === e.target) onArrived?.(); }}>
       <span className="coll-tile-stage"><BoardStrip board={board} />{worn ? <Tick /> : null}</span>
       <span className="coll-tile-name">{nameOf(board.names)}</span>
       {price ? <span className="coll-tile-sub gold">{price}</span> : null}
+      {soon ? <span className="coll-tile-sub">{soon}</span> : null}
     </button>
   );
 }
@@ -47,8 +48,8 @@ function shelves(inUse: TableBoard, products: readonly string[], shop: ShopState
 }
 
 /** The status line and the one button of the board on the stage: Use, In
- *  use or Sign in to use for one owned, Buy for one on sale, and for one
- *  coming its name and Coming soon alone. */
+ *  use or Sign in to use for one owned, Buy for one on sale, and Soon, which
+ *  does nothing, for one coming. */
 function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
   board: TableBoard; shelf: ReturnType<typeof shelves>; user: AuthUser | null; shop: ShopState; inUse: boolean;
   onOwned: () => void; onUsed: () => void;
@@ -70,6 +71,7 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
       <p className="coll-status" role="status">
         {soon ? t("home.statusLine", { name, how: t("home.comingSoon") }) : line.text || name}
       </p>
+      {soon ? <div className="coll-use-row"><button type="button" className="btn big coll-use done" disabled>{t("home.soon")}</button></div> : null}
       {shelf.yours.includes(board) ? <UseButton ownership={user ? mine : "guest"} onUse={use} /> : null}
       {product && !line.hidden ? <BuyFoot product={product} shop={shop} onStatus={line.say} onOwned={onOwned} /> : null}
     </>
@@ -77,10 +79,10 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
 }
 
 /** The Collection's boards, laid out as its companions are: the selected
- *  board on the stage, its one status line and one button, then Yours, the
- *  ones on sale and the ones coming. A board that StoreKit did not price, or
- *  that this viewer cannot buy, is coming; selected, it is shown live with
- *  no button. */
+ *  board on the stage, its one status line and one button, then Yours and
+ *  the rest: the ones on sale, then the ones coming. A board that StoreKit did
+ *  not price, or that this viewer cannot buy, is coming; selected, it is shown
+ *  live. */
 export default function BoardsSection({ user, shop, onPick }: {
   user: AuthUser | null; shop: ShopState;
   /** A tile was tapped: the page brings the stage back into view. */
@@ -104,26 +106,25 @@ export default function BoardsSection({ user, shop, onPick }: {
       <h2 className="coll-section">{title}</h2>
       <div className={`coll-grid ${className}`}>
         {boards.map((b) => (
-          <BoardTile key={b.id} board={b} price={shelf.priceOf(b)} dim={boards === shelf.soon} worn={b === inUse} selected={b === board}
+          <BoardTile key={b.id} board={b} price={shelf.priceOf(b)} soon={shelf.soon.includes(b) ? t("home.soon") : undefined} worn={b === inUse} selected={b === board}
                      arrive={arrived === b.id} onArrived={() => setArrived(null)} onOpen={() => select(b)} />
         ))}
       </div>
     </>
   ));
   return (
-    <>
+    <div className="boards">
       <div className="coll-stage-host">
         <div className="char-view board-view">
-          <Segmented label={`${t("home.viewTable")} · ${t("home.viewCloseUp")}`} value={view} onChange={setView}
-                     options={[{ value: "table", label: t("home.viewTable") }, { value: "closeUp", label: t("home.viewCloseUp") }]} />
+          <Segmented label={`${t("home.viewCloseUp")} · ${t("home.viewTable")}`} value={view} onChange={setView}
+                     options={[{ value: "closeUp", label: t("home.viewCloseUp") }, { value: "table", label: t("home.viewTable") }]} />
         </div>
         <BoardStage key={board.id} board={board} view={view} />
       </div>
       <BoardFoot key={board.id} board={board} shelf={shelf} user={user} shop={shop} inUse={board === inUse}
                  onOwned={() => setArrived(board.id)} onUsed={() => setPicked(null)} />
       {row(t("home.yours"), "coll-yours", shelf.yours)}
-      {row(t("home.moreBoards"), "coll-more", shelf.forSale)}
-      {row(t("home.comingSoon"), "coll-soon", shelf.soon)}
-    </>
+      {row(t("home.moreBoards"), "coll-more", [...shelf.forSale, ...shelf.soon])}
+    </div>
   );
 }

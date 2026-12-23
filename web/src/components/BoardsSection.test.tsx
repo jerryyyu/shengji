@@ -61,13 +61,15 @@ const press = async (text: string) => {
 };
 /** Opens Boards, whose section loads on its first showing. */
 const openBoards = async () => {
-  await press("Boards");
+  await press("Tables");
   await vi.waitFor(async () => { await settle(); expect(host.querySelector(".board-stage")).not.toBeNull(); });
 };
 const tiles = (sel: string) => [...host.querySelectorAll(`${sel} .coll-tile`)].map((b) => `${b.querySelector(".coll-tile-name")!.textContent}${b.querySelector(".coll-tile-sub")?.textContent ?? ""}`);
 const status = () => host.querySelector(".coll-status")?.textContent;
 const button = () => host.querySelector(".coll-use")?.textContent ?? null;
 
+/** The boards coming, as their tiles read, Winter Pines first. */
+const SOON = BOARDS.filter((b) => b.sale === "soon").map((b) => `${b.names.en}Soon`);
 /** The other boards on sale, as their tiles read. */
 const OTHERS = BOARDS.filter((b) => productOf(b) !== null && b.id !== "newyear").map((b) => `${b.names.en}$3.99`);
 
@@ -75,33 +77,35 @@ describe("the Collection's boards", () => {
   it("are not mentioned to an account not shown them", async () => {
     await draw(user({ features: { collection: true, store: true } }));
     expect(host.querySelector(".coll-tabs")).toBeNull();
-    expect(host.textContent).not.toMatch(/Board|Courtyard/);
+    expect(host.textContent).not.toMatch(/Tables|Courtyard/);
   });
 
   it("list what is owned, on sale and coming; a bought board moves into Yours and can be used", async () => {
     await draw(user());
     await openBoards();
     expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
-    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS]);
-    expect(tiles(".coll-soon")).toHaveLength(BOARDS.length - 1 - BOARD_PRODUCTS.length);
+    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS, ...SOON]);
+    expect(SOON).toHaveLength(BOARDS.length - 1 - BOARD_PRODUCTS.length);
+    expect(SOON[0]).toBe("Winter PinesSoon");
     expect([status(), button()]).toEqual(["Classic Felt", "In use"]);
     await press("New Year Courtyard");
     expect([status(), button()]).toEqual(["New Year Courtyard", "Buy $3.99"]);
     await press("Buy");
     expect(tiles(".coll-yours")).toEqual(["Classic Felt", "New Year Courtyard"]);
-    expect(tiles(".coll-more")).toEqual(OTHERS);
+    expect(tiles(".coll-more")).toEqual([...OTHERS, ...SOON]);
     await press("Use");
     expect(puts).toEqual([{ board: "newyear" }]);
     expect(button()).toBe("In use");
     expect(tiles(".coll-yours")).toEqual(["New Year Courtyard", "Classic Felt"]);
   });
 
-  it("where nothing can be sold a paid board is coming, with no price and no button", async () => {
+  it("where nothing can be sold a paid board is coming, with no price and nothing to press", async () => {
     await draw(user({ features: { collection: true, boards: true } }), false);
     await openBoards();
-    expect(host.querySelector(".coll-more")).toBeNull();
+    expect(tiles(".coll-more")).toEqual(BOARDS.slice(1).map((b) => `${b.names.en}Soon`));
     await press("New Year Courtyard");
-    expect([status(), button()]).toEqual(["New Year Courtyard · Coming soon", null]);
+    expect([status(), button()]).toEqual(["New Year Courtyard · Coming soon", "Soon"]);
+    expect(host.querySelector<HTMLButtonElement>(".coll-use")!.disabled).toBe(true);
     expect(host.textContent).not.toContain("$");
   });
 
@@ -113,6 +117,6 @@ describe("the Collection's boards", () => {
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await settle();
     expect(tiles(".coll-yours")).toEqual(["Classic Felt"]);
-    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS]);
+    expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS, ...SOON]);
   });
 });

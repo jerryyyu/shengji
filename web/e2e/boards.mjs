@@ -341,8 +341,8 @@ const STAGE = {
   "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
   "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
 };
-/** Each view's part of the frame: left, top, width. */
-const VIEW = { Table: [0, 0, 844], "Close-up": [441, 0, 403] };
+/** Each view's part of the frame: left, top, width. The whole table stands across the stage's middle. */
+const VIEW = { Table: [0, (390 - 844 / 1.5) / 2, 844], "Close-up": [560, 0, 252] };
 const moving = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest(".board-stage .board")).length);
 const marks = (page) => page.evaluate(() => [...document.querySelectorAll(".board-stage .board-spark")].filter((e) => e.getBoundingClientRect().width >= 7).length);
 /** The stage's box, once the page has stopped scrolling back to it. */
@@ -383,10 +383,9 @@ async function dragged(page) {
   return after > before + 40;
 }
 
-/** Close-up's lower right is under the view's own switch, which keeps its taps.
- *  Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
+/** Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
 async function stage(page, device, press) {
-  const shown = Object.entries(STAGE).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, box]) => ({ name, view, box, spots: Object.entries(spots).filter(([, [x, y]]) => x >= box[0] && !(view === "Close-up" && x > 620 && y > 215)) })));
+  const shown = Object.entries(STAGE).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, box]) => ({ name, view, box, spots: Object.entries(spots).filter(([, [x, y]]) => x >= box[0] + 10 && y < box[1] + box[2] / 1.5) })));
   for (const { name, view, box: [left, top, width], spots } of shown) {
     await page.locator(".coll-tile", { hasText: name })[press]();
     // the page scrolls back up to the stage; a touch meanwhile would stop it
@@ -411,7 +410,7 @@ async function collection(browser, device) {
   const page = await open(browser, device, { ...OPTIONS, url: "#/collection", setup: signedIn(account("classic")), fakeSocket: fakeSocketScript([]) });
   const press = page.qa.d.touch ? "tap" : "click";
   await scenario(rep, `${device} Collection boards`, page, async () => {
-    await page.locator(".coll-tabs .segmented-btn", { hasText: "Boards" })[press]();
+    await page.locator(".coll-tabs .segmented-btn", { hasText: "Tables" })[press]();
     await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 2);
     await stage(page, device, press);
     await page.locator(".coll-yours .coll-tile", { hasText: "New Year Courtyard" })[press]();

@@ -179,7 +179,7 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .stage-seat { width: 100px; padding: 0 10px 0 6px; }
 .stage-seat.on { box-shadow: 0 0 0 2px var(--gold); }
 .stage-seat .banker-crown { color: var(--gold); font-size: 13px; }
-.stage-you { position: absolute; left: 100%; top: 15px; padding: 0 6px; border-radius: var(--r-pill); background: rgba(var(--felt-ink-rgb), var(--board-pill-a, 0.72)); font-size: 10px; font-weight: 700; line-height: 15px; }
+.stage-you { position: absolute; left: 50%; bottom: 100%; translate: -50% 0; padding: 0 6px; border-radius: var(--r-pill); background: rgba(var(--felt-ink-rgb), var(--board-pill-a, 0.72)); font-size: 10px; font-weight: 700; line-height: 15px; }
 .stage-cards { display: flex; }
 .stage-cards .card + .card { margin-left: var(--lap); }
 .stage-cards .lead-tag { position: absolute; left: 50%; top: calc(100% + 4px); translate: -50% 0; }

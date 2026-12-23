@@ -327,7 +327,7 @@ export interface ShopState {
   /** On the website, which sells nothing: the app sells to this viewer. */
   inApp: boolean;
   /** Restore purchases may be offered: the storefront sells to this
-   *  account, whether or not StoreKit has priced any product. Never signed out. */
+   *  viewer, whether or not StoreKit has priced any product. */
   restore: boolean;
 }
 
@@ -467,6 +467,6 @@ export function useShop(): ShopState {
   }, [selling, payer]);
   // a viewer the store is never shown to is settled as soon as they are known
   const known = account.status !== "loading" && !unread;
-  return allowed ? { ...state, restore: selling && user !== null, inApp: false }
+  return allowed ? { ...state, restore: selling, inApp: false }
     : { shown: false, prices: {}, settled: known, restore: false, inApp: !isNative() && storeOn(account) };
 }

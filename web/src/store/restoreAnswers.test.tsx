@@ -78,7 +78,7 @@ it.each<[string, Answer[], string]>([
   expect(line()).toBe(said);
 });
 
-it.each([["zh-Hans", "购买已恢复。", "没有可恢复的购买。"], ["zh-Hant", "購買已恢復。", "沒有可恢復的購買。"]] as const)("in %s", async (language, restored, none) => {
+it.each([["zh-Hans", "购买已恢复。", "没有可恢复的购买。"], ["zh-Hant", "已回復購買項目。", "沒有可回復的購買項目。"]] as const)("in %s", async (language, restored, none) => {
   setLanguageChoice(language);
   found = ["granted"];
   await restore();

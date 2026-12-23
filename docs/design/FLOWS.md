@@ -727,8 +727,8 @@ keeps the table on screen.
   header, the account chip, the Me tab icon, the waiting-table seats, the seat labels at the table, the round-end
   title and chat lines. A bot keeps its initial (or no picture where it had none). The only ring on a
   portrait is its player's board's (Rings, under Table boards). The portrait replaces the Google picture too, so every player looks the same way to everyone.
-- **The Collection tab** (伙伴 in Chinese; Jerry 2026-11-26 took the red team's call: 收藏 reads as Favourites,
-  and the gamer words 装备 and 待机 are gone, the button reading 使用 / 使用中) is the third of four, its icon four
+- **The Collection tab** (收藏 in Chinese; Jerry 2026-12-23: "yes for chinese ones", in place of
+  2026-11-26's 伙伴, since it holds tables too; 伙伴 / 夥伴 is its Companions tab alone; the gamer words 装备 and 待机 are gone, the button reading 使用 / 使用中) is the third of four, its icon four
   small tiles with one filled when selected. It is one page (Jerry 2026-11-27: "clicking a character should just
   change the top character above the tiles instead of a new page"; before, design B's grid opened a separate
   character page). At the top, the **stage**: the selected character (the one in use until a tile is tapped) on
@@ -772,7 +772,7 @@ keeps the table on screen.
   character the viewer can no longer buy (a refund, another account, the store turned off) stays on the stage as
   Coming soon. Each character
   appears once: buying one sends its tile up into Yours. No Shop segment, button or page, no leaderboard row.
-- **Close-up · In game** (近景 · 实战 / 近景 · 實戰, the same two words and place as a table's; Jerry 2026-12-23: "It's a bit awk to
+- **Close-up · In game** (近景 · 牌局中, the same two words and place as a table's; Jerry 2026-12-23: "It's a bit awk to
   name the companion zoom table when we have a tables tab right above"; before, Stage · Table; Jerry 2026-11-28 took the mock's option 2, "your corner at 1:1": "table can be
   corner in option 2 but we don't need to show cards or bot name tag - the switch looks good"): the app's
   segmented control centred under the stage, labels only. Each visit opens on Close-up (Jerry 2026-11-28: "Collection
@@ -795,10 +795,10 @@ keeps the table on screen.
 - **The store** (store plumbing, behind `features.store`: the Collection allowlist plus `STORE_ENABLED=1`, or
   for testing purchases before launch, the accounts listed in the `STORE_ACCOUNTS` secret):
   Restore purchases shows only in an app build with the StoreKit plugin, to an account the
-  store is on for, off the China mainland storefront. More companions shows there too, and in the app to someone signed
+  store is on for, off the China mainland storefront. More companions shows there too, and both show in the app to someone signed
   out (Jerry 2026-12-23: "For logged out users, it says coming soon. That's wrong, we should say it's for logged in
-  users"; `/api/auth/config` `store`): the same tiles and prices, with Sign in to buy as for the app's own account and
-  no Restore row. The website sells nothing: there More companions has no prices and a selected one's button is Get the
+  users"; `/api/auth/config` `store`): the same tiles and prices, with Sign in to buy, and Restore purchases, which opens the
+  sign-in sheet, both as for the app's own account: whoever is shown a price, App Review too, finds the way back to what they bought beside it. The website sells nothing: there More companions has no prices and a selected one's button is Get the
   app; a guest also keeps the one Get the app row (the App Store link) under the grid. Coming soon is only for what is not on
   sale: the store off, the China mainland storefront, a product Apple gives no price. Until the storefront and the prices
   have answered, or while either cannot be read, the grid is Yours alone, with no Restore before the storefront is known;
@@ -825,7 +825,7 @@ keeps the table on screen.
     like this"): with boards on, one segmented control under the title, Companions · Tables (伙伴 · 桌布). Tables is one
     rounded stage and what stands under it, Yours and More tables.
     - Both tabs are one page from the top down (Jerry 2026-12-23: "Is there a way we can have a more consistent design"):
-      the stage, one height for every companion, table and view; the switch, Close-up · In game (近景 · 实战 / 近景 · 實戰),
+      the stage, one height for every companion, table and view; the switch, Close-up · In game (近景 · 牌局中),
       centred under it; the chips; the profile pictures; the one line, a name and how it was got; the button. No height
       changes with the tab, the item or the view, save below the line where a buyer has a price over the button.
     - The stage shows the board with a game on it, a still picture: In game is the whole table, full width, on felt as tall
@@ -839,17 +839,17 @@ keeps the table on screen.
     - Where a companion has its colours, a table has your own picture in the ring it comes with (Jerry 2026-12-23: "Profile
       preview should just follow what we do for companion"), a colour's size, in both views, with no words and nothing to
       tap. Classic Felt has no ring, so the picture is plain, as it is where a ring does not load.
-    - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Soon, which cannot be pressed and says so
+    - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Coming soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its
       snow lies deeper with each shake and is thrown out on the fifth.
     - Winter Pines is a gift to every account made before one moment, and sold like the others after it (Jerry 2026-12-23:
       "gifts can be given out to players who have accounts made before the day we have the gift go out", "otherwise it can be
-      3.99 in store"; the `WINTER_GIFT_AT` setting, unset, so nobody has it). Until then it is coming, dimmed with Soon, to
+      3.99 in store"; the `WINTER_GIFT_AT` setting, unset, so nobody has it). Until then it is coming, dimmed with Coming soon, to
       everyone but the accounts `BOARDS_ACCESS` lists by id (`/api/me` `boards_soon`, a guest's in `/api/auth/config`), so nobody pays for what they are about
       to be given. Given once, it is theirs for good, with no Buy. `/api/me` `gift_waiting` names it until the player has
       been shown it on any device ("Winter Pines' gift", below).
-    - More tables lists what is on sale, then what is coming, dimmed with Soon under its name. A board StoreKit has not
+    - More tables lists what is on sale, then what is coming, dimmed with Coming soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
       widget. A guest has Classic Felt.
   - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
@@ -894,7 +894,7 @@ keeps the table on screen.
     opens (another tab, a swipe to one, How to play, a saved game and its replay, a table watched, Support, Privacy, Terms), and the
     same a little louder for Play and Start. Silent: the page the app opens at, going back by any way, a step within a
     page, and a page that changes with no tap. One tap has one sound, so Play has none for where it leads. In the app a
-    page opened also ticks with the Haptics switch on; a swipe between tabs keeps the tick it had. A voice call goes
+    page opened also ticks with the Haptics switch on, and Play and Start give the light one a table's piece does (Jerry 2026-12-23); a swipe between tabs keeps the tick it had. A voice call goes
     before a toy's sound, and a toy's before these.
   - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
   - **Answering the game**: a widget may play for a big trick or a round won, on anyone's turn, on every board but
@@ -1128,7 +1128,7 @@ from the App Store); the app keeps App Store search.
 
 One surface is added, `gift/GiftSheet.tsx`, as the approved mock draws it: a wrapped box in the snow with a letter over it
 ("Dear Mei, Thank you for playing Sheng Ji, and happy holidays! ... The Sheng Ji team", by the name the player is shown
-under), then Open. The letter lifts away, the box opens and Winter Pines rises out of it: "A new winter board" (新桌布：雪夜松林).
+under), then Open. The letter lifts away, the box opens and Winter Pines rises out of it: "A new table: Winter Pines" (新桌布：雪夜松林).
 A tap while it opens stands it open; Reduce Motion fades. On a phone held sideways the letter is beside the box. No existing one could
 carry it: the confirm sheet asks a question, and the Collection is where the gift leads.
 

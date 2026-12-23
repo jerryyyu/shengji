@@ -29,6 +29,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, RefObject } from "react";
 import type { CompanionShare, GameState, StatePlayer } from "../protocol";
 import { useAuth } from "../auth";
+import { haptic } from "../native";
 import { canAnimate, EASE, prefersReducedMotion, TURN_MS } from "../motion";
 import { usePageShown, useRoundEnds, type WatchReactions } from "./roundEnds";
 import { useMediaQuery, TABLET_SCREEN } from "../phoneLayout";
@@ -52,9 +53,8 @@ import { NOT_FELT, PANELS, framed, framedPoint, onPlayed } from "./feltTap";
 import { HAND_LIFT, LIFT, clear, figureBox, nearest, nearestClear, nextSpot, pathClear, TAPPED_HIGH, TAPPED_WIDE, zoneAround, zonesFor } from "./seatZones";
 import type { Layout, Rect, SeatPos, Spot, Zone } from "./seatZones";
 import { useT } from "../i18n";
-import { LEVELS, companionSize } from "./rig";
+import { LEVELS, companionSize, type Team } from "./rig";
 import "./tableCompanions.css";
-import type { Team } from "./rig";
 
 /** A team's level as the index companions grow by (2 is 0, A is 12). */
 export const levelIndex = (rank: string | undefined): number => Math.max(0, LEVELS.indexOf((rank ?? "2") as (typeof LEVELS)[number]));
@@ -1017,13 +1017,13 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
   const poked = (e: MouseEvent) => {
     e.stopPropagation();
     if (!you || away || playing || up) return;
+    const cooling = Date.now() - lastSpecial.current < SPECIAL_COOLDOWN_MS;
+    if (counted) countPoke(!cooling); else haptic("board");
     // a tap while the special cools down still answers, with a small hop
-    if (Date.now() - lastSpecial.current < SPECIAL_COOLDOWN_MS) {
-      if (counted) countPoke(false);
+    if (cooling) {
       if (!prefersReducedMotion()) { nudging.current?.stop(); nudging.current = play(box.current, held.current ? READY_BOB : "nudge"); }
       return;
     }
-    if (counted) countPoke(true);
     setSpecial((n) => n + 1);
     onSpecial?.();
   };

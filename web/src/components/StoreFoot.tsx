@@ -11,7 +11,7 @@ import type { ShopState } from "../store/shop";
 
 /** Restore purchases, a text row at the foot of the Collection. What the
  *  server then grants is what the page shows as owned, and the one status line
- *  always says how it went. A device account is sent to sign in instead. */
+ *  always says how it went. Someone signed out, and a device account, is sent to sign in instead. */
 export function RestoreRow({ onStatus }: { onStatus: (s: string) => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);

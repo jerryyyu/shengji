@@ -12,6 +12,7 @@ import CollectionPage from "./CollectionPage";
 vi.mock("../ws", () => ({ conn: { onlineTransportId: null, reconnect: () => {}, send: () => true } }));
 
 const NEWYEAR = "com.jerryyu.shengji.board.newyear";
+const WINTER = "com.jerryyu.shengji.board.winter";
 const user = (over: Partial<AuthUser> = {}): AuthUser => ({
   name: "Ann", email: "ann@x", picture: null, display_name: null, name_shown: "Ann", look: "bun/plain", products: [], board: "classic",
   store_token: "11111111-1111-4111-8111-111111111111", features: { collection: true, store: true, boards: true }, ...over });
@@ -106,6 +107,19 @@ describe("the Collection's boards", () => {
     expect([status(), button()]).toEqual(["New Year Courtyard · Coming soon", "Soon"]);
     expect(host.querySelector<HTMLButtonElement>(".coll-use")!.disabled).toBe(true);
     expect(host.textContent).not.toContain("$");
+  });
+
+  it("a board given to the account is its own, with no Buy, waiting to be shown or not", async () => {
+    for (const gift of [{ gift_waiting: "parlour" }, {}]) {
+      await draw(user({ products: [WINTER], gifts: [WINTER], ...gift }));
+      await openBoards();
+      expect(tiles(".coll-yours")).toEqual(["Classic Felt", "Winter Pines"]);
+      expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS]);
+      await press("Winter Pines");
+      expect([status(), button()]).toEqual(["Winter Pines", "Use"]);
+      act(() => root.unmount());
+      root = createRoot(host);
+    }
   });
 
   it("a board the server holds back is coming, with no price and no Buy, until it says otherwise", async () => {

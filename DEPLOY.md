@@ -618,6 +618,28 @@ account also needs the store on to buy one. Turning it off puts every table back
 chose, and what it bought, stay stored. An open page follows at its next account read (opening the Collection, or a reload). Setting it restarts the machine, so it is a deploy decision (Jerry's).
 While it is set, `STORE_COMP_ACCOUNTS` gifts the sold boards too.
 
+**Winter Pines' gift.** `WINTER_GIFT_AT` is a UTC time in exactly this form, `2026-12-31T05:00:00Z`; unset, or in any
+other form (logged as a warning), nothing is given and the board is not on sale. From that time every account made before
+it, the app's own device accounts included, owns Winter Pines (`server/shengji/api/gifts.py`). A guest has no account and
+gets none. Each account's gift is written the first time the server reads what it owns after that time, and is then its
+own for good, whatever becomes of the setting. It is no purchase: no sale or refund counts it. It is written whatever
+`BOARDS_ACCESS` says, and shown only to accounts that covers.
+
+The board goes on sale at that same time, with no deploy, to accounts made since. Until then an account shown the boards
+sees it as Soon; one `BOARDS_ACCESS` lists by id can buy it at any time. A purchase Apple has charged for is granted
+whenever it arrives. **Keep the setting in place afterwards**: unset, moved later or moved earlier, it no longer reaches
+older accounts that have not been back yet, and unset or moved later it takes the board off sale again. Setting it
+restarts the machine, so it is a deploy decision (Jerry's).
+
+```bash
+fly secrets set WINTER_GIFT_AT=2026-12-31T05:00:00Z -a shengji
+```
+
+**Once that time has passed, or Winter Pines has sold, whichever is first, do not roll back to an image from before #2822
+(v225 and older).** An older image opens the newer database, but it does not know the gift: a device account linked into
+another while it runs loses its gift, or the record that it was shown, and Apple's refund notice for Winter Pines is
+dropped. While the setting is unset or still to come and nobody has bought Winter Pines, rolling back loses nothing.
+
 **After the first board sale, do not roll back to an image from before #2755.** An older server opens the newer database
 safely, and every board choice and purchase is kept. But it does not know the board products: it acknowledges Apple's
 refund notice for one and drops it, Apple does not send it again, and the refunded board stays owned. To take boards

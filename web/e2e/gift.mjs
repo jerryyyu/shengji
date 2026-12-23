@@ -4,7 +4,7 @@
 // it is at rest; and that Reduce Motion fades. SHOTS=1 keeps a picture of each.
 //   node e2e/gift.mjs [device-regex]
 import { base, fakeSocketScript, push } from "./fake.mjs";
-import { Report, launch, onShow, open, scenario, shot, sleep, until } from "./lib.mjs";
+import { Report, launch, onShow, open, rotate, scenario, shot, sleep, until } from "./lib.mjs";
 
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
 const rep = new Report("gift", { partial: !!only });
@@ -100,7 +100,40 @@ const picture = (page) => page.evaluate(() => JSON.stringify([
   ...[...document.querySelectorAll(".gift canvas")].map((c) => (c.width ? c.toDataURL() : "")),
   ...[...document.querySelectorAll(".gift [data-part]")].map((e) => { const s = getComputedStyle(e); return [e.dataset.part, s.transform, s.opacity]; })]));
 
-/** Stood open at any moment, by a tap, by the app going away or by a turned phone, it is the gift that opened by itself. */
+/** The gift closed and asked for again. */
+async function again(page) {
+  await page.locator(".gift-x").click();
+  await page.locator(".gift").waitFor({ state: "detached" });
+  await page.locator(".coll-tile[aria-pressed='true']").evaluate((e) => { for (let n = 0; n < 3; n++) e.click(); });
+  await page.locator(".gift-act").waitFor();
+  await sleep(150);
+}
+/** Left or turned on the way, it stands open as one that opened by itself there. */
+async function interrupted(browser, device, turned) {
+  const page = await shown(browser, { device });
+  await scenario(rep, `${device} interrupted`, page, async () => {
+    const whole = async () => { await page.locator(".gift-act").click(); await sleep(3500); return picture(page); };
+    const upright = await whole();
+    await again(page);
+    await page.locator(".gift-act").click();
+    await sleep(600);
+    await page.evaluate(() => window.__qa.setHidden(true));
+    await sleep(100);
+    await page.evaluate(() => window.__qa.setHidden(false));
+    await sleep(100);
+    await rep.check(`${device}: left as it opens, it is open on return`, await picture(page) === upright ? null : "another picture", page);
+    await again(page);
+    await page.locator(".gift-act").click();
+    await sleep(600);
+    await rotate(page, turned);
+    const after = await picture(page);
+    await again(page);
+    await rep.check(`${device}: turned as it opens, it is open as ${turned} has it`, after === await whole() ? null : "another picture", page);
+  });
+  await page.context().close();
+}
+
+/** Stood open by a tap at any moment, it is the gift that opened by itself. */
 async function anyMoment(browser, device) {
   const page = await shown(browser, { device });
   await scenario(rep, `${device} stood open`, page, async () => {
@@ -109,11 +142,7 @@ async function anyMoment(browser, device) {
     const whole = await picture(page);
     const bad = [];
     for (const ms of [0, 120, 400, 800, 950, 1000, 1300, 1900, 2500, 3100]) {
-      await page.locator(".gift-x").click();
-      await page.locator(".gift").waitFor({ state: "detached" });
-      await page.locator(".coll-tile[aria-pressed='true']").evaluate((e) => { for (let n = 0; n < 3; n++) e.click(); });
-      await page.locator(".gift-act").waitFor();
-      await sleep(150);
+      await again(page);
       await page.evaluate(async (at) => {
         const tap = () => document.querySelector(".gift-act").click();
         tap();
@@ -199,7 +228,7 @@ const LETTERS = Object.entries(NAMES).flatMap(([lang, names]) => names.map((name
 const browser = await launch();
 try {
   for (const device of DEVICES) for (const letter of LETTERS) await gift(browser, { device, ...letter });
-  for (const device of DEVICES.slice(0, 1)) { await moment(browser, device); await hurried(browser, device); await anyMoment(browser, device); await still(browser, device); }
+  for (const device of DEVICES.slice(0, 1)) { await moment(browser, device); await hurried(browser, device); await anyMoment(browser, device); await interrupted(browser, device, "phone-land-app"); await still(browser, device); }
 } finally {
   await browser.close();
 }

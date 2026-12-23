@@ -22,11 +22,11 @@ dialog.gift-backdrop { container-type: size; background: var(--leave-scrim); bac
 .gift-later { opacity: 0; }
 .gift-head { grid-area: 1 / 1; align-self: start; z-index: 1; box-sizing: border-box; width: 100%; min-height: calc(var(--ext) * 1px * var(--s)); padding: 10px 10px 0; display: grid; pointer-events: none; }
 .gift-head > * { grid-area: 1 / 1; }
-.gift-card { align-self: start; padding: 13px 16px 12px; transform: rotate(-1.2deg); transform-origin: 30% 100%; will-change: transform, opacity;
+.gift-card { align-self: start; margin-top: -4px; padding: 13px 16px 10px; transform: rotate(-1.2deg); transform-origin: 30% 100%; will-change: transform, opacity;
   font: 15.5px/1.42 "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Songti SC", STSong, "Noto Serif CJK SC", "Songti TC", "Noto Serif CJK TC", PMingLiU, serif; }
 .gift-card p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .gift-card .gift-dear { font-weight: 700; font-size: 16px; margin-bottom: 4px; }
-.gift-card .gift-team { margin-top: 5px; text-align: right; font-style: italic; }
+.gift-card .gift-team { margin-top: 3px; text-align: right; font-style: italic; }
 :lang(zh) .gift-card { font-size: 16px; line-height: 1.5; }
 :lang(zh) .gift-card .gift-team { font-style: normal; }
 /* in the sky over the board, however long the letter that lay there */

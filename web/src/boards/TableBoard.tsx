@@ -148,7 +148,8 @@ export default function TableBoard({ board, state, watching = false }: { board: 
     root.setProperty("--board-ground", ground);
     return () => { root.removeProperty("--board-ground"); };
   }, [ground]);
-  return art ? <Live board={board} art={art} state={state} watching={watching} /> : null;
+  // each board has its own element: what one board's widgets say on it (Classic Felt's lamp) never reaches the next
+  return art ? <Live key={board.id} board={board} art={art} state={state} watching={watching} /> : null;
 }
 
 function Live({ board, art, state, watching }: { board: Board; art: Art; state: GameState; watching: boolean }) {

@@ -19,6 +19,7 @@ that account then plays. Apple reviews a build this way before anyone else has i
 """
 from __future__ import annotations
 
+import mimetypes
 import os
 import re
 from collections.abc import Collection, Mapping
@@ -52,6 +53,8 @@ HELD = ("parlour",)
 GIFT_BOARD = "parlour"
 ACCESS_ENV = "BOARDS_ACCESS"
 SOUNDS_ENV = "BOARD_SOUNDS"
+# The clips' type, for the static files: a slim image has no system type table, and Python 3.12's own has no .m4a.
+mimetypes.add_type("audio/mp4", ".m4a")
 # The boards that put a ring round their player's picture.
 RINGS = frozenset({"parlour", "newyear", "market", "koi"})
 # The ring of each account this process has seen, so a seat needs no database read.

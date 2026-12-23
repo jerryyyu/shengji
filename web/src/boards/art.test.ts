@@ -8,7 +8,7 @@ import { BOARDS } from "./registry";
 import { movesOf } from "./runner";
 import type { Moves } from "./runner";
 import { WINDOW_BOX, ZONE, spotOf } from "./slots";
-import type { BoardArt, Part, Row, Step } from "./types";
+import type { BoardArt, Part, Row, SetOff, Step, Widget } from "./types";
 
 const PLACE = { felt: [-715, -46, 844, 390], centre: [-293, 104] } as const;
 /** The most parts one widget may move, and the most bytes all of a board's inline drawings may take. */
@@ -61,6 +61,9 @@ function movesProblems(w: Moves, parts: readonly Part[], asked: "tap" | "sparked
     ...acts.flatMap(([name, a]) => Object.entries(a.rows).flatMap(([id, rows]) =>
       rowProblems(typeof rows === "function" ? rows(PLACE) : rows, a.ms).map((p) => `${name}/${id}: ${p}`)))];
 }
+
+/** Whether something with these states, in one of them, answers being set off as `how` says. */
+const takes = (states: Widget["states"] = {}, how: SetOff = "sparked") => Object.values(states).some((s) => s.on[how]);
 
 /** Every drawn board, and the one the tests draw, which has a part of every kind. */
 const DRAWN = [...BOARDS, { id: "the stand-in", drawn: { kind: "art", load: async () => ({ default: standIn }) } } as const].filter((b) => b.drawn.kind !== "undrawn");
@@ -123,8 +126,8 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
     const answers = new Map<string, Moves["states"]>([...widgets.map((w) => [w.slot, w.states] as const), ...fixtures.map((f) => [f.id, f.states] as const)]);
     for (const w of widgets) {
       for (const { act, sparks = [] } of Object.values(w.states).flatMap((s): Step[] => Object.values(s.on))) {
-        for (const { to, at } of sparks) {
-          expect(to !== w.slot && Object.values(answers.get(to) ?? {}).some((s) => s.on.sparked)).toBe(true);
+        for (const { to, at, how } of sparks) {
+          expect(to !== w.slot && takes(answers.get(to), how)).toBe(true);
           const ms = typeof at === "number" ? at : at([-63, 172], PLACE);
           expect(ms >= 0 && ms <= w.acts[act].ms).toBe(true);
         }

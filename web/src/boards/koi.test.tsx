@@ -96,6 +96,10 @@ describe("the lilies", () => {
   const padsDrawn = () => NAMES.map((n) => host.querySelector<HTMLElement>(`[data-fixture="fixture-${n}"]`)!);
   /** What the four show, open "o" or closed ".", in the lap's order. */
   const seen = () => padsDrawn().map((p) => (p.querySelector<HTMLElement>(".board-part .board-part")!.style.transform.startsWith("scale(1)") ? "o" : ".")).join("");
+  /** Which of them, then the lotus's two rings, are lit "*" or not ".". */
+  const lit = () => [...padsDrawn(), ...host.querySelectorAll<HTMLElement>(".board-centre > .board-part")]
+    .map((p) => p.querySelector<HTMLElement>(".board-part .board-part .board-part, .board-centre > .board-part > .board-part > .board-part")).filter((l) => l !== null)
+    .map((l) => (l.style.opacity === "1" ? "*" : ".")).join("");
   const draw = () => {
     /** The phone's table, in the felt's px. */
     const boxOf = (el: Element | null): Box => {
@@ -142,6 +146,66 @@ describe("the lilies", () => {
     expect([seen(), live.size, vi.getTimerCount()]).toEqual(["....", 0, 0]);
   });
 
+  it("a pull that opens them lights them and the lotus; the next closes them and all goes dark", () => {
+    draw();
+    expect(lit()).toBe("......");
+    handle.current!.tap(WILLOW);
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["oooo", "******"]);
+    handle.current!.tap(WILLOW);
+    wait(20);
+    expect([seen(), lit()]).toEqual(["oooo", "......"]); // the light goes first
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["....", "......"]);
+  });
+
+  it("the koi open them unlit; a pull then closes them and lights nothing", () => {
+    draw();
+    handle.current!.tap(KOI);
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["oooo", "......"]);
+    handle.current!.tap(WILLOW);
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["....", "......"]);
+    handle.current!.tap(WILLOW);
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["oooo", "******"]);
+  });
+
+  it("a lap puts out what is lit as it sets out, then closes them", () => {
+    draw();
+    handle.current!.tap(WILLOW);
+    wait(10_000);
+    handle.current!.tap(KOI);
+    wait(20);
+    expect([seen(), lit()]).toEqual(["oooo", "......"]);
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["....", "......"]);
+  });
+
+  it.each([1, 10, 50, 100, 340, 500, 800, 1500, 2300, 3000])("a lap begun %i ms after a pull leaves no lily that the next pull or lap misses", (gap) => {
+    const both = () => {
+      handle.current!.tap(WILLOW);
+      wait(gap);
+      handle.current!.tap(KOI);
+      wait(10_000);
+      return seen();
+    };
+    draw();
+    const after = both();
+    expect([after, lit()]).toEqual(["....", "......"]);
+    handle.current!.tap(WILLOW);
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["oooo", "******"]);
+    handle.current!.tap(WILLOW);
+    wait(10_000);
+    // the same again, then the koi: they open all four, and light none
+    expect(both()).toBe("....");
+    handle.current!.tap(KOI);
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["oooo", "......"]);
+  });
+
   it("one change waits for a flower that is still turning, and no more than one", () => {
     draw();
     handle.current!.tap(KOI);
@@ -169,7 +233,11 @@ describe("the lilies", () => {
     wait(0);
     expect(seen()).toBe("oooo");
     handle.current!.tap(WILLOW);
-    wait(0);
-    expect([seen(), live.size]).toEqual(["....", 0]);
+    wait(1000);
+    expect([seen(), lit(), live.size]).toEqual(["....", "......", 0]);
+    wait(1000);
+    handle.current!.tap(WILLOW);
+    wait(1000);
+    expect([seen(), lit(), live.size]).toEqual(["oooo", "******", 0]);
   });
 });

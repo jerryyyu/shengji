@@ -152,7 +152,10 @@ export interface Act {
  *  has closed; `trick20`: your team took a trick worth 20 or more; `deal`: a
  *  new hand is being dealt; `sparked`: another widget of the board set it off
  *  (`Step.sparks`). */
-export type Cue = "tap" | "won" | "trick20" | "deal" | "sparked";
+export type Cue = "tap" | "won" | "trick20" | "deal" | SetOff;
+/** How another widget sets something off: on to its next state, on to it and
+ *  lit (`glow`), or only its light out (`dim`). */
+export type SetOff = "sparked" | "glow" | "dim";
 
 /** The act played and the state after it. */
 export interface Answer { act: string; to: string }
@@ -161,6 +164,8 @@ export interface Answer { act: string; to: string }
  *  stays as it is) and sets off no other. */
 export interface Spark {
   to: SlotId | FixtureId;
+  /** `sparked`, unless it says. */
+  how?: SetOff;
   /** Ms into the act, or how to tell from where the middle of that thing
    *  stands, in board units from this widget's slot box. */
   at: number | ((middle: readonly [number, number], place: Place) => number);
@@ -170,7 +175,7 @@ export interface Step extends Answer { sparks?: readonly Spark[] }
 /** A still state and what it answers each cue with. */
 export interface WidgetState {
   pose: Pose;
-  on: Partial<Record<Exclude<Cue, "sparked">, Step>> & { sparked?: Answer };
+  on: Partial<Record<Exclude<Cue, SetOff>, Step>> & Partial<Record<SetOff, Answer>>;
 }
 
 export interface Widget {
@@ -216,7 +221,7 @@ export type Live = (host: { part: (id: string) => HTMLElement | null; place: () 
 export type FixtureId = `fixture-${string}`;
 /** A small thing on the board with a state of its own that widgets change, as
  *  they play: a lily pad whose flower is open or closed. It takes no tap. It
- *  answers `sparked`; one that comes mid-act waits, one at most. */
+ *  answers being set off; one that comes mid-act waits, one at most. */
 export interface Fixture extends Pick<Widget, "start" | "states" | "acts"> {
   id: FixtureId;
   /** What its parts' boxes are measured from. */

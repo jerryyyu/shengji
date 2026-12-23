@@ -289,6 +289,37 @@ async function early(browser, device, { board, slot, lit }) {
   await page.context().close();
 }
 
+/** The willow lights what it opens, the lotus with it; what the koi open is not lit, and a lap or the next pull puts all of it out. */
+async function willow(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("koi")), fakeSocket: fakeSocketScript([phases(TABLES_OF.bots).deal]) });
+  const { deal, yours } = phases(TABLES_OF.bots);
+  await scenario(rep, `${device} willow`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    await sleep(900);
+    const pull = async (slot, ms) => {
+      const at = await page.evaluate((s) => { const b = document.querySelector(`.board-slot[data-slot="${s}"]`).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }, slot);
+      await (page.qa.d.touch ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+      await sleep(ms);
+      return page.evaluate(() => {
+        const inside = (from) => [...document.querySelectorAll(`${from} > .board-part > .board-part`)];
+        const lights = [...inside("[data-fixture] > .board-part"), ...inside(".board-centre > .board-part")].map((e) => getComputedStyle(e).opacity).join("");
+        const open = [...document.querySelectorAll("[data-fixture] > .board-part > .board-part")].filter((e) => e.style.transform.startsWith("scale(1)")).length;
+        return [open, lights, document.getAnimations().filter((a) => a.effect.target.closest(".board")).length];
+      });
+    };
+    for (const [phase, f] of Object.entries({ deal, yours })) {
+      await push(page, f);
+      await sleep(900);
+      const got = [];
+      for (const [slot, ms] of [["E", 3300], ["E", 3300], ["R", 8700], ["E", 3300], ["E", 3300], ["R", 8700]]) got.push(await pull(slot, ms));
+      const [LIT, DARK] = ["111111", "000000"];
+      const want = [[4, LIT, 0], [0, DARK, 0], [4, DARK, 0], [0, DARK, 0], [4, LIT, 0], [0, DARK, 0]];
+      await rep.check(`${device} koi, ${phase}: the willow lights what it opens, and only that`, JSON.stringify(got) === JSON.stringify(want) ? null : JSON.stringify(got), page);
+    }
+  });
+  await page.context().close();
+}
+
 /** Each window prop's nearest play, tag, seat or header group on the page now: how far its middle is, in the board's px. */
 const nearest = (page) => page.evaluate(() => {
   const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
@@ -543,6 +574,7 @@ try {
     await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });
     await early(browser, d, { board: "parlour", slot: "E", lit: 1700 });
     await early(browser, d, { board: "market", slot: "E", lit: 2400 });
+    await willow(browser, d);
   }
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {

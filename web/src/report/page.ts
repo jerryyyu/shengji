@@ -183,9 +183,12 @@ function siteBar(lang: ReportLang): string {
   return `<nav class="site-bar"><a href="/"><b lang="zh-Hans">升级</b> <span>Sheng Ji</span></a><span class="langs">${langs.join("")}</span></nav>`;
 }
 
-export function reportPage(lang: ReportLang, content: string, fonts: readonly HashedFile[]): string {
+/** `media` is what public/report/media/ holds: every film and picture the
+ *  content shows must be there, with that hash. */
+export function reportPage(lang: ReportLang, content: string, fonts: readonly HashedFile[], media: readonly HashedFile[]): string {
   const edition = EDITIONS[lang], url = reportUrl(lang), image = SITE_ORIGIN + edition.image;
-  const bad = problems(content);
+  const absent = mediaFiles(content).filter((shown) => !media.some((m) => m.file === shown.file && m.hash === shown.hash));
+  const bad = [...problems(content), ...absent.map((m) => `public/report/media/ has no ${m.file} with hash ${m.hash}`)];
   if (bad.length) throw new ReportError(bad.join("; "));
   const src = (file: string) => {
     const font = fonts.find((f) => f.file === file);

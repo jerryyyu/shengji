@@ -21,10 +21,11 @@ interface Replay { title: string; plays: unknown[]; belief: unknown; cands: unkn
 const replaysOf = (html: string): Replay[] => JSON.parse(/<script type="application\/json" id="rp-data">([\s\S]*?)<\/script>/.exec(html)![1]);
 const hashOf = (folder: string, file: string) => createHash("sha256").update(readFileSync(join(PUBLIC, "report", folder, file))).digest("hex").slice(0, 8);
 const fonts = FONT_FILES.map((file) => ({ file, hash: hashOf("fonts", file) }));
+const media = readdirSync(join(PUBLIC, "report", "media")).map((file) => ({ file, hash: hashOf("media", file) }));
 
 describe.each(PAGES)("the committed report at $edition.path", ({ lang, page, content, edition }) => {
   it("is what the import writes from its own content and the fonts beside it", () => {
-    expect(reportPage(lang, content, fonts) === page, "run npm run report -- <english.html> <chinese.html>; never edit the page").toBe(true);
+    expect(reportPage(lang, content, fonts, media) === page, "run npm run report -- <english.html> <chinese.html>; never edit the page").toBe(true);
   });
 
   it("is whole: one h1, every section its contents list names, its replays, and the citation at the end", () => {
@@ -135,7 +136,7 @@ describe("the import", () => {
 
   it("finds nothing wrong with a small whole report", () => {
     expect(problems(small)).toEqual([]);
-    expect(contentOf(reportPage("en", small, fonts))).toBe(small);
+    expect(contentOf(reportPage("en", small, fonts, []))).toBe(small);
   });
 
   it("takes a film and its poster from the report's own media folder, and from nowhere else", () => {
@@ -149,6 +150,17 @@ describe("the import", () => {
     expect(problems(film("/report/media/loop.mp4", "/report/media/loop.jpg?v=2b")), "no hash").toHaveLength(1);
     expect(problems(film("https://example.com/loop.mp4", "/report/media/loop.jpg?v=2b"))).toHaveLength(1);
     expect(problems(film("/report/media/loop.mp4?v=1a", "//example.com/loop.jpg"))).toHaveLength(1);
+  });
+
+  it.each([
+    ["a film that isn't there", "/report/media/missing.mp4?v=deadbeef"],
+    ["an old hash", "/report/media/loop.mp4?v=0ld"],
+  ])("refuses %s, even with the address already written out", (_, src) => {
+    const film = (at: string) => small.replace("</main>", `<video src="${at}"></video></main>`);
+    const real = [{ file: "loop.mp4", hash: "1a" }];
+    expect(contentOf(reportPage("en", film("/report/media/loop.mp4?v=1a"), fonts, real))).toBe(film("/report/media/loop.mp4?v=1a"));
+    const given = reportContent(`<title>T</title>\n${film(src)}`, real);
+    expect(() => reportPage("en", given, fonts, real)).toThrow(ReportError);
   });
 
   it.each([
@@ -169,7 +181,7 @@ describe("the import", () => {
   it("refuses a report that is cut short, has two h1s, a dead link, or loads something from elsewhere", () => {
     for (const bad of [small.slice(0, small.length / 2), small.replace("</main>", "<h1>x</h1></main>"), small.replace("</main>", '<a href="#nowhere">x</a></main>'),
       small.replace("</main>", '<img src="https://example.com/x.png"></main>'), small.replace("</style>", "@import 'https://example.com/x.css';</style>")]) {
-      expect(() => reportPage("en", bad, fonts)).toThrow(ReportError);
+      expect(() => reportPage("en", bad, fonts, [])).toThrow(ReportError);
     }
   });
 });

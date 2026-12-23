@@ -26,7 +26,7 @@ const fonts = FONT_FILES.map((file) => hashed("fonts", file));
 const media = existsSync(join(SHARED, "media")) ? readdirSync(join(SHARED, "media")).map((file) => hashed("media", file)) : [];
 const pages = REPORT_LANGS.map((lang, i) => {
   const content = reportContent(readFileSync(sources[i], "utf8"), media);
-  return { lang, page: reportPage(lang, content, fonts) };
+  return { lang, page: reportPage(lang, content, fonts, media) };
 });
 for (const { lang, page } of pages) {
   const dir = join(PUBLIC, EDITIONS[lang].path);

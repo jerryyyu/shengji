@@ -268,6 +268,9 @@ export async function verifyPurchase(jws: string, storefront: string | null): Pr
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jws, storefront }),
   });
+  // The headers can arrive before the connection drops. Without the grant
+  // keep the transaction pending for the same retry as a failed fetch.
+  if (status === 200 && !body) throw new TypeError("Incomplete purchase response");
   if (status !== 200 || !body) {
     const reason = typeof body?.detail === "string" ? body.detail : undefined;
     throw Object.assign(new Error(`verify ${status}`), { status, ...(reason ? { reason } : {}) });

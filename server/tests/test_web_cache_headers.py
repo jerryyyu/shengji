@@ -162,3 +162,11 @@ def test_ladder_board_only_at_the_enabled_entry(tmp_path, monkeypatch):
         assert response.status_code == 200 and response.text.endswith("</head><p>page</p>")
         assert response.headers["cache-control"] == "no-store"
         assert response.headers.get("x-robots-tag") == (None if path.rstrip("/") == "/ladder" else "noindex"), path
+
+
+def test_a_tables_sound_is_served_as_mp4_audio(tmp_path):
+    c = _client(tmp_path)
+    (tmp_path / "sounds" / "globe.m4a").write_bytes(b"....ftypM4A ")
+    r = c.get("/sounds/globe.m4a?v=1")
+    assert (r.status_code, r.headers["content-type"]) == (200, "audio/mp4")
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable"

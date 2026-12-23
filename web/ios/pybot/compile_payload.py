@@ -14,8 +14,8 @@ from pathlib import Path
 # cost. Keep source-hashed modules, the standard library, third-party packages
 # and new modules as source unless explicitly qualified. The MC ballot
 # fingerprints callees in heuristic, smart, legal and fast via inspect.
+# PyBotPlugin checks for offline_bot.py before starting the interpreter.
 BOOT_MODULES = (
-    "offline_bot.py",
     "shengji/ai/belief_numpy.py",
     "shengji/ai/bury.py",
     "shengji/ai/cwv_numpy.py",

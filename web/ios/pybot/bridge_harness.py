@@ -15,7 +15,7 @@ How a request is read off the server:
   a deep copy of the round keeps the log as it was at copy time, so the
   server's turn snapshot (a copy) holds exactly the actions committed before
   the decision;
-* the room bot's class is wrapped so each top-level ``decide_*`` call records
+* the room bot's methods are wrapped so each top-level ``decide_*`` call records
   the request built from the round it is handed and the cards it returns.
 
 Bot search runs inline (no worker threads), as in the fixture generator, so the
@@ -30,6 +30,7 @@ import importlib
 import os
 import sys
 from pathlib import Path
+from types import MethodType
 
 REPO = Path(__file__).resolve().parents[3]
 SERVER = REPO / "server"
@@ -38,6 +39,7 @@ for _p in (SERVER, SERVER / "scripts", Path(__file__).resolve().parent):
         sys.path.insert(0, str(_p))
 
 import offline_bot  # noqa: E402
+from replay_payload import worked  # noqa: E402
 
 
 class _PassSet(set):
@@ -135,8 +137,12 @@ def _install_round_log(p: _Patches) -> None:
 
 
 def recording_bot(bot, records: list):
-    """``bot`` with its class wrapped: every top-level decision is recorded."""
-    base = type(bot)
+    """``bot`` with its methods wrapped: every top-level decision is recorded."""
+    # Wrap the instance so unified dispatch can still call type(self).decide_play.
+    # Keep only functions in the closure so deepcopy rebinds to the turn copy.
+    declare = bot.decide_declare.__func__
+    bury = bot.decide_bury.__func__
+    play = bot.decide_play.__func__
 
     def _record(self, kind, rnd, seat, final, fn):
         depth = getattr(self, "_rec_depth", 0)
@@ -148,22 +154,22 @@ def recording_bot(bot, records: list):
             self._rec_depth = depth
         if req is not None:
             records.append({"request": req, "cards": list(out) if out else None,
-                            "clock": offline_bot.clock_flags(self, kind)})
+                            "worked": worked(self, kind), "clock": offline_bot.clock_flags(self, kind)})
         return out
 
     def decide_declare(self, rnd, seat, final=False, **kw):
         return _record(self, "declare", rnd, seat, final,
-                       lambda: base.decide_declare(self, rnd, seat, final=final, **kw))
+                       lambda: declare(self, rnd, seat, final=final, **kw))
 
     def decide_bury(self, rnd, seat):
-        return _record(self, "bury", rnd, seat, False, lambda: base.decide_bury(self, rnd, seat))
+        return _record(self, "bury", rnd, seat, False, lambda: bury(self, rnd, seat))
 
     def decide_play(self, rnd, seat):
-        return _record(self, "play", rnd, seat, False, lambda: base.decide_play(self, rnd, seat))
+        return _record(self, "play", rnd, seat, False, lambda: play(self, rnd, seat))
 
-    bot.__class__ = type("Recording" + base.__name__, (base,), {
-        "decide_declare": decide_declare, "decide_bury": decide_bury,
-        "decide_play": decide_play})
+    bot.decide_declare = MethodType(decide_declare, bot)
+    bot.decide_bury = MethodType(decide_bury, bot)
+    bot.decide_play = MethodType(decide_play, bot)
     bot._rec_depth = 0
     return bot
 
@@ -202,7 +208,7 @@ def record_session(seed: int, rounds: int, config: dict, make_room_bot, *,
                 if self.bot is None:
                     self.bot_level = level
                 post_init(self)
-                if self.bot is not None and type(self.bot).__name__ != "RecordingRelaxedBot":
+                if self.bot is not None and not hasattr(self.bot, "_rec_depth"):
                     raise RuntimeError(f"the {level} room did not build the relaxed bot")
 
             p.set(server, "RELAXED_SF_PACKAGE", package)

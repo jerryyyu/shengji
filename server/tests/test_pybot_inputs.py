@@ -290,20 +290,21 @@ def test_mismatched_bytecode_format_refuses_build(tree):
 
 def test_source_build_retires_adjacent_bytecode_from_a_previous_build(tree):
     payload = tree / "web/ios/pybot/payload"
-    (payload / "shengji/rl").mkdir(parents=True)
-    source = payload / "shengji/rl/encode.py"
+    (payload / "shengji/train").mkdir(parents=True)
+    source = payload / "shengji/train/pv_native.py"
     source.write_text("VERSION = 1\n")
     app, out = _package(tree, precompile=True)
     assert out.returncode == 0, out.stderr
-    staged = app / "python/app/shengji/rl"
+    staged = app / "python/app/shengji/train"
     assert not (staged / "__pycache__").exists()
-    assert (app / "python/app/offline_bot.pyc").exists()
+    assert (app / "python/app/offline_bot.py").is_file()
+    assert (staged / "pv_native.pyc").is_file()
     source.write_text("VERSION = 20\n")
     _, out = _package(tree)
     assert out.returncode == 0, out.stderr
-    assert (staged / "encode.py").read_text() == "VERSION = 20\n"
+    assert (staged / "pv_native.py").read_text() == "VERSION = 20\n"
     assert not (staged / "__pycache__").exists()
-    assert not (app / "python/app/offline_bot.pyc").exists()
+    assert not (staged / "pv_native.pyc").exists()
 
 
 @pytest.mark.skipif(not os.environ.get("SHENGJI_OFFLINE_BOT_PAYLOAD"), reason="needs a built offline payload")
@@ -323,8 +324,9 @@ sys.path.insert(0, sys.argv[1])
 identity = {}
 if sys.argv[4] == "True":
     import offline_bot
-    assert Path(offline_bot.__file__).suffix == sys.argv[3]
+    assert Path(offline_bot.__file__).suffix == ".py"
     identity = json.loads(offline_bot.init(sys.argv[1], sys.argv[2], 13))
+    assert Path(sys.modules["shengji.ai.registry"].__file__).suffix == sys.argv[3]
 from shengji.ai.mcbot import _ballot_identity
 from shengji.ai.registry import make_bot
 identity["ballot"] = _ballot_identity(make_bot("mc", seed=13))

@@ -109,6 +109,37 @@ def test_offline_session_chooses_what_the_server_bot_chose(mc_games):
     assert all(r["request"]["seat"] != 0 for g in mc_games for r in g)
 
 
+def test_recording_preserves_a_bound_value_site_on_the_turn_copy():
+    from copy import deepcopy
+    from types import MethodType, SimpleNamespace
+
+    def choose(self, rnd, seat):
+        self.chosen = seat
+        return list(rnd.deck[:8])
+
+    class Bot:
+        def decide_declare(self, *args):
+            return None
+
+        def decide_play(self, rnd, seat):
+            return [rnd.deck[seat]]
+
+    def delegate(self, rnd, seat):
+        return type(self).decide_play(self, rnd, seat)
+
+    bot = Bot()
+    bot.decide_play = MethodType(delegate, bot)
+    bot.decide_bury = MethodType(choose, bot)
+    records = []
+    snapshot = deepcopy(bridge_harness.recording_bot(bot, records))
+    rnd = SimpleNamespace(_actlog=[["finalize"]], deck=["C2", "D2", "H2", "S2"] * 2,
+                          trump_rank="2", first_round=True)
+    assert snapshot.decide_bury(rnd, 1) == rnd.deck
+    assert snapshot.chosen == 1 and not hasattr(bot, "chosen")
+    assert snapshot.decide_play(rnd, 1) == ["D2"]
+    assert [(r["request"]["kind"], r["cards"]) for r in records] == [("bury", rnd.deck), ("play", ["D2"])]
+
+
 def test_a_differently_seeded_bot_is_told_apart(mc_games):
     records = mc_games[0]
     got = _replay(records, make_bot("mc", seed=BOT_SEED + 1))
@@ -478,3 +509,54 @@ SHENGJI_PV_BELIEF_SHA256 = "{pin}"
     with pytest.raises(ValueError, match="release pin"), offline_bot.resolved_model_files(
             {**env, "SHENGJI_PV_BELIEF_SHA256": "0" * 64}):
         pytest.fail("wrong belief bytes reached the served loader")
+
+
+@pytest.mark.skipif(not os.environ.get("SHENGJI_OFFLINE_NATIVE_PAYLOAD"),
+                    reason="needs a staged app with the five host-native extensions")
+@pytest.mark.parametrize("level", ["advanced", "standard"])
+def test_packaged_decisions_match_live_room(tmp_path, level, monkeypatch):
+    """Require exact cards on a release replay, including decisions with a clock flag."""
+    import subprocess
+    from collections import Counter
+
+    from shengji.eval import served_config
+
+    monkeypatch.delenv("SHENGJI_ALLOW_PURE", raising=False)
+    app = Path(os.environ["SHENGJI_OFFLINE_NATIVE_PAYLOAD"]).resolve()
+    config = PYBOT.parents[2] / "fly.toml"
+    assert (app / "fly.toml").read_bytes() == config.read_bytes()
+    fly = served_config.fly_env(config)
+    expected = fly["SHENGJI_BOT"]
+    paths = {v: str(app / "models" / v.removeprefix("/data/models/"))
+             for v in fly.values() if v.startswith("/data/models/")}
+    reference = served_config.served_env(fly_toml=config, mappings=paths)
+    reference.update(SHENGJI_DATA_DIR=str(tmp_path), SHENGJI_LOG_DIR=str(tmp_path / "logs"))
+    assert offline_bot.served_env(str(app), str(tmp_path))[1] == reference
+    for key in reference:
+        monkeypatch.setenv(key, reference[key])
+    make = bridge_harness.served_bot_factory(str(app), str(tmp_path / "room"), seed=13)
+    standard = (offline_bot.standard_package(str(app)), 13) if level == "standard" else None
+    seed, rules = GAMES[2 if level == "advanced" else 0]
+    records, _ = bridge_harness.record_session(seed, 1, rules, make, standard=standard)
+    requests = tmp_path / "requests.json"
+    requests.write_text(json.dumps([{**r["request"], "level": level} for r in records]))
+    output = tmp_path / "offline"
+    subprocess.run([sys.executable, "-I", "-B", str(PYBOT / "replay_payload.py"),
+                    str(app), str(output), str(requests)], check=True, timeout=300,
+                   env={k: v for k, v in os.environ.items() if not k.startswith("SHENGJI_")})
+    identity, decisions = json.loads((output / "replay.json").read_text())
+    assert identity["levels"]["advanced"] == expected
+    assert identity["levels"]["standard"] == f"{expected}-{relaxed_play.casual_suffix()}"
+    assert identity["standard_error"] is None and identity["fast_engine"]
+    assert set(identity["native_loaded"]) == set(offline_bot.NATIVE_MODULES)
+    counts = Counter(r["request"]["kind"] for r in records)
+    room_work = Counter(r["request"]["kind"] for r in records if r["worked"])
+    app_work = Counter(d["kind"] for d in decisions if d["worked"])
+    print(level, counts, room_work, app_work)
+    for work in (room_work, app_work):
+        assert work["bury"] and work["play"]
+    assert counts["declare"] and counts["play"] and counts["bury"]
+    for i, (room, phone) in enumerate(zip(records, decisions, strict=True)):
+        assert (phone["kind"], phone["level"]) == (room["request"]["kind"], level)
+        assert phone["cards"] == room["cards"], (i, room["clock"], phone)
+        assert phone["worked"] == room["worked"], (i, room["clock"], phone)

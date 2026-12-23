@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { closeHeard, heardAsked, heardDue, heardOptions, heardRoundDone, openHeard, useHeardOpen, type HeardSource } from "../heardFrom";
 import { useT } from "../i18n";
 import { lastInputModality, trackInputModality } from "../inputModality";
+import { closeModal, openModal } from "../modalDialog";
 import { useModalHost } from "../modalHosts";
 import { isNative } from "../native";
 import { reviewPrompt } from "../reviewPrompt";
@@ -66,14 +67,12 @@ export default function HeardSheet() {
     const dialog = ref.current;
     if (!dialog) return;
     const previous = document.activeElement;
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
+    openModal(dialog);
     telemetry.heardShown();
     // Skip takes the first focus, so no answer starts out marked
     dialog.querySelector<HTMLButtonElement>(".heard-skip")?.focus({ focusVisible: lastInputModality() === "keyboard" });
     return () => {
-      if (typeof dialog.close === "function") dialog.close();
-      else dialog.removeAttribute("open");
+      closeModal(dialog);
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);

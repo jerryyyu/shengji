@@ -37,7 +37,7 @@ const HOUSE_NOTES: Record<string, MessageKey> = {
   h_heuristic: "watch.houseHeuristic", h_random: "watch.houseRandom",
 };
 
-const houseNote = (id: string) => Object.hasOwn(HOUSE_NOTES, id) ? HOUSE_NOTES[id] : undefined;
+const houseNote = (id: string) => Object.prototype.hasOwnProperty.call(HOUSE_NOTES, id) ? HOUSE_NOTES[id] : undefined;
 
 interface Profile {
   bot: { id: string; name: string };

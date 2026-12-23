@@ -9,6 +9,7 @@ import base64
 import json
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from cryptography import x509
@@ -18,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
 
 from tests.test_accounts import (  # noqa: F401
-    V1_SCHEMA, _claims, _session_cookie, accounts_on, accounts_sqlite, keypair)
+    V1_SCHEMA, _claims, _session_cookie, _sign, accounts_on, accounts_sqlite, keypair)
 from tests.test_ratings import _rounds_at
 from tests.test_server_ws import _drain, client  # noqa: F401
 
@@ -867,3 +868,92 @@ def test_taking_the_id_out_takes_the_gift_away(accounts_on, client, shop, monkey
     assert ratings.leaderboard(a.STORE, "all", 1)["me"]["look"] == a.DEFAULT_LOOK
     assert a.STORE.owned_by([1]) == {}
     assert _entitlement_rows(a) == 0
+
+
+# ------------------------------------------------------------ the request limits
+NEW_IN_THE_REVIEWED_BUILD = [
+    ({"look": "rabbit/moon"}, RABBIT), ({"look": "fox/orange"}, FOX), ({"look": "dragon/red"}, DRAGON),
+    *(({"board": b}, f"com.jerryyu.shengji.board.{b}") for b in ("newyear", "market", "koi"))]
+
+
+@pytest.fixture
+def till(shop, chain, request):
+    """``shop``'s session, the chain that signs, and the fixtures imported above."""
+    return SimpleNamespace(session=shop, chain=chain, **{
+        name: request.getfixturevalue(name) for name in ("accounts_on", "client", "keypair")})
+
+
+def _present(till, product: str, session=None):
+    """One hand-over of ``product``'s own transaction, as Buy and Restore both send it."""
+    return till.client.post("/api/store/verify", headers=session or till.session, json={
+        "storefront": "USA", "jws": till.chain.sign(_txn(productId=product, transactionId=product,
+                                                         originalTransactionId=product))})
+
+
+def _wear(till, **change) -> int:
+    return till.client.put("/api/me/look", json=change, headers=till.session).status_code
+
+
+def _sign_in(till) -> int:
+    return till.client.post("/api/auth/google", json={"credential": _sign(till.keypair[0], _claims())}).status_code
+
+
+def test_six_items_are_bought_used_and_restored_within_a_minute(till, monkeypatch):
+    """App Review's walk from one address: ``shop`` signs in, each item is
+    bought and used, then Restore presents all six again."""
+    monkeypatch.setenv("BOARDS_ACCESS", "1")
+    walk = []
+    for change, product in NEW_IN_THE_REVIEWED_BUILD:
+        walk.append(_present(till, product).status_code)
+        walk.append(_wear(till, **change))
+    restored = [_present(till, product) for _, product in NEW_IN_THE_REVIEWED_BUILD]
+    assert walk == [200] * 12 and [r.status_code for r in restored] == [200] * 6
+    assert set(restored[-1].json()["products"]) == {product for _, product in NEW_IN_THE_REVIEWED_BUILD}
+
+
+def test_everything_owned_is_restored_twice_and_every_look_tried_on(till, monkeypatch):
+    from shengji.api import boards
+
+    monkeypatch.setenv("BOARDS_ACCESS", "1")
+    sold = [*till.accounts_on.COMPANION_PRODUCTS.values(), *boards.BOARD_PRODUCTS.values()]
+    # bought, then restored twice
+    assert [_present(till, p).status_code for p in sold * 3] == [200] * (3 * len(sold))
+    tries = [{"look": e["id"]} for e in till.client.get("/api/me", headers=till.session).json()["looks"] if e["unlocked"]]
+    tries += [{"board": b} for b in boards.BOARD_PRODUCTS]
+    assert len(tries) > 40
+    assert {_wear(till, **t) for t in tries} == {200}
+
+
+def test_sign_in_alone_spends_the_sign_in_limit(till):
+    """``shop`` spent one of the ten; purchases, looks and names spend none,
+    and a spent sign-in limit refuses none of them."""
+    def others() -> list[int]:
+        return [code for _ in range(4) for code in (
+            _present(till, LAMB).status_code, _wear(till, look="lamb/jade"),
+            till.client.patch("/api/me", json={"display_name": "Cap"}, headers=till.session).status_code)]
+
+    assert others() == [200] * 12
+    assert [_sign_in(till) for _ in range(10)] == [200] * 9 + [429]
+    assert till.client.delete("/api/me", headers=till.session).status_code == 429
+    assert others() == [200] * 12
+
+
+def test_a_flood_of_verifications_is_refused_by_account_then_by_address(till, monkeypatch):
+    monkeypatch.setenv("COLLECTION_ACCOUNTS", "1,2")
+
+    def flood(session: dict, n: int) -> list[int]:
+        return [till.client.post("/api/store/verify", json={"jws": "x"}, headers=session).status_code
+                for _ in range(n)]
+
+    assert flood(till.session, 121) == [400] * 120 + [429]
+    till.client.cookies.clear()
+    other = {"cookie": _session_cookie(till.accounts_on, till.client, till.keypair[0], sub="222", email="b@example.com")}
+    assert _present(till, LAMB, other).status_code == 200, "another account behind the address still buys"
+    till.client.cookies.clear()
+    assert flood({}, 479) == [401] * 478 + [429]
+    assert _present(till, PANDA, other).status_code == 429
+
+
+def test_a_flood_of_look_changes_is_refused(till):
+    codes = [_wear(till, look="bun/taro") for _ in range(241)]
+    assert codes == [200] * 240 + [429]

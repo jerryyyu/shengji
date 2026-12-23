@@ -129,6 +129,17 @@ export async function refreshAccount(): Promise<AuthUser | null> {
   return next;
 }
 
+/** Show the account a purchase's verification answered with, if the session
+ *  is still `scope`. The player's own choices (`FIELDS`) stay as they are,
+ *  and a read begun before this answer is overtaken by it. */
+export function takeGrant(user: AuthUser, scope: string): void {
+  const now = signedInUser();
+  if (!now || scopeNow() !== scope) return;
+  fields();
+  if (session) session.applied = ++session.reads;
+  auth.updated(Object.assign({ ...user }, ...FIELDS.map((field) => heldOf(now, field))));
+}
+
 /** Send `value` for `field` now (nothing of the field is on the wire). */
 function send(field: Field, gen: number, value: Value, scope: string, settle: Settle[]): void {
   const f = fields();

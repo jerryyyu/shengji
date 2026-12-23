@@ -10,7 +10,7 @@ import { auth, useAuth, verifyPurchase } from "../auth";
 import type { AuthUser } from "../auth";
 import { BOARD_PRODUCTS } from "../boards/registry";
 import { COMPANION_PRODUCTS } from "../companion/look";
-import { refreshAccount } from "../companion/writes";
+import { refreshAccount, takeGrant } from "../companion/writes";
 import { viewerScope } from "../home/session";
 import type { MessageKey } from "../i18n";
 import { haptic } from "../native";
@@ -78,12 +78,15 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
  *  once the server has settled it (a grant, or a permanent refusal).
  *  Resolves with the products the server confirmed for the presenting
  *  session, or null when there is no session to present it; rejects with
- *  the refusal (`reason`, `status`). The account is read again afterwards. */
+ *  the refusal (`reason`, `status`). The granted account is shown at once,
+ *  and read again afterwards. */
 function deliver(t: SignedTransaction): Promise<string[] | null> {
   return serial(async () => {
     if (!signedIn()) return null;
+    const scope = viewerScope(auth.state);
     try {
       const user = await verifyPurchase(t.jws, storefront);
+      takeGrant(user, scope);
       if (t.transactionId) await storeFinish(t.transactionId).catch(() => {});
       // the received purchase this transaction is has its outcome: granted, so the owned state says it
       settleDelivery(t, null);
@@ -93,6 +96,7 @@ function deliver(t: SignedTransaction): Promise<string[] | null> {
       if (t.transactionId && isPermanent(err) && !t.unverified) await storeFinish(t.transactionId).catch(() => {});
       // refused for any reason but a passing one: the received purchase it is has its outcome
       if (!isTransient(err)) settleDelivery(t, err);
+      else unsettled.forEach((f) => f());
       throw err;
     } finally {
       await refreshAccount().catch(() => null);
@@ -129,7 +133,6 @@ const subscribeDeliveries = (f: () => void) => {
   deliveryListeners.add(f);
   return () => { deliveryListeners.delete(f); };
 };
-const awaitingDelivery = () => [...deliveries.values()].some((e) => e.delivery.state === "received");
 const payerOf = (u: AuthUser | null | undefined) => (u && isPayerToken(u.store_token) ? u.store_token : null);
 
 /** The answer to `t` settles the received purchase it is, if any: removed
@@ -175,7 +178,7 @@ async function recoverPending(): Promise<boolean> {
   } catch {
     return false;
   }
-  for (const t of list) await deliver(t).catch(() => null);
+  for (const t of list) await handOver(t);
   return true;
 }
 
@@ -184,13 +187,41 @@ async function recoverPending(): Promise<boolean> {
 export const RETRY_FIRST_MS = 2000;
 export const RETRY_MAX_MS = 30000;
 
-// The shown store hands the App Store's unfinished transactions over again
-// while a received purchase has no outcome.
-const awaitingListeners = new Set<() => void>();
+// Called when the server could not be reached with a transaction: the shown
+// store reads the App Store's unfinished ones again, whoever they belong to.
+const unsettled = new Set<() => void>();
 function awaitDelivery(payer: string, product: string, t: SignedTransaction) {
   deliveries.set(deliveryKey(payer, product), { transaction: transactionOf(t), delivery: { state: "received" } });
   notifyDeliveries();
-  awaitingListeners.forEach((f) => f());
+}
+
+/** What Apple signed in `jws`, read only to choose what is shown: the server
+ *  verifies it. Empty when it cannot be read. */
+function claimsOf(jws: string): { appAccountToken?: unknown; revocationDate?: unknown } {
+  try {
+    return JSON.parse(atob((jws.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/"))) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** Whether `t` is a purchase, not a refund, that Apple signed as paid by `payer`. */
+function paidBy(t: SignedTransaction, payer: string): boolean {
+  const { appAccountToken: token, revocationDate } = claimsOf(t.jws);
+  return !t.unverified && revocationDate == null && typeof token === "string" && token.toLowerCase() === payer.toLowerCase();
+}
+
+/** Deliver a transaction that arrived outside a purchase. One an outage kept
+ *  from the server is said to be received only to the account that paid, in
+ *  the session it was handed over in. */
+async function handOver(t: SignedTransaction): Promise<void> {
+  const scope = viewerScope(auth.state);
+  await deliver(t).catch((err: unknown) => {
+    const user = signedIn();
+    const payer = payerOf(user);
+    if (viewerScope(auth.state) !== scope || !isTransient(err) || !payer || !paidBy(t, payer) || user?.products?.includes(t.productId)) return;
+    if (deliveries.get(deliveryKey(payer, t.productId))?.delivery.state !== "received") awaitDelivery(payer, t.productId, t);
+  });
 }
 
 export type BuyOutcome = "owned" | "cancelled" | "pending" | "none";
@@ -342,7 +373,7 @@ export function useShop(): ShopState {
       setSelling(true);
       await loadPrices();
     })();
-    const off = onStoreTransaction((t) => { void deliver(t).catch(() => null); });
+    const off = onStoreTransaction((t) => { void handOver(t); });
     return () => { live = false; off(); priceListeners.delete(retry); };
   }, [allowed, products]);
   // The App Store's unfinished transactions go to the server whenever the
@@ -350,57 +381,51 @@ export function useShop(): ShopState {
   // opening, and in place when a device account signs in (same store access,
   // new identity and token), so an approved purchase lands without leaving
   // the page.
-  // received purchases belong to the account that bought them: another
-  // account signed in starts over
-  const who = user ? `${user.email ?? ""}|${user.store_token ?? ""}` : null;
+  // received purchases belong to the session they were made in: a sign-in,
+  // the same account's too, starts over
+  const who = user ? `${viewerScope(account)}|${user.store_token ?? ""}` : null;
   useEffect(() => {
     if (deliveriesFor !== undefined && deliveriesFor !== who) forgetDeliveries();
     deliveriesFor = who;
   }, [who]);
   const eligible = selling && !!user && user.linked !== false;
-  const payer = eligible ? `${user?.email ?? ""}|${user?.store_token ?? ""}` : null;
-  useEffect(() => {
-    if (selling) void recoverPending();
-  }, [selling, payer]);
-  // A received purchase is handed over again on a doubling wait while the
-  // store is shown, and at once when the network comes back.
+  const payer = eligible ? who : null;
+  // One the server could not be asked about is handed over again on a doubling
+  // wait while the store is shown, and at once when the network comes back.
   useEffect(() => {
     if (!selling) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let wait = RETRY_FIRST_MS;
     let running = false;
+    const again = () => {
+      if (!live || timer !== undefined) return;
+      timer = setTimeout(() => { void attempt(); }, wait);
+      wait = Math.min(wait * 2, RETRY_MAX_MS);
+    };
     const attempt = async () => {
       timer = undefined;
-      if (!live || !awaitingDelivery() || running) return;
+      if (running) return again();
       running = true;
-      await recoverPending().finally(() => { running = false; });
-      // an unreadable list, or a purchase still without an outcome, waits and tries again
-      if (!live || !awaitingDelivery()) return;
-      timer = setTimeout(() => { void attempt(); }, wait);
-      wait = Math.min(wait * 2, RETRY_MAX_MS);
-    };
-    const schedule = () => {
-      if (timer !== undefined) clearTimeout(timer);
-      wait = RETRY_FIRST_MS;
-      timer = setTimeout(() => { void attempt(); }, wait);
-      wait = Math.min(wait * 2, RETRY_MAX_MS);
+      const read = await recoverPending().finally(() => { running = false; });
+      if (!read) again();
+      else if (timer === undefined) wait = RETRY_FIRST_MS;
     };
     const now = () => {
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer);
       wait = RETRY_FIRST_MS;
       void attempt();
     };
-    awaitingListeners.add(schedule);
+    unsettled.add(again);
     window.addEventListener("online", now);
-    if (awaitingDelivery()) schedule();
+    now();
     return () => {
       live = false;
-      if (timer !== undefined) clearTimeout(timer);
-      awaitingListeners.delete(schedule);
+      clearTimeout(timer);
+      unsettled.delete(again);
       window.removeEventListener("online", now);
     };
-  }, [selling]);
+  }, [selling, payer]);
   // an account the store is never shown to is settled at once
   return allowed ? { ...state, restore: selling } : { shown: false, prices: {}, settled: true, restore: false };
 }

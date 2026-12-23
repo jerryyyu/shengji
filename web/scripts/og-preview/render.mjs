@@ -3,6 +3,7 @@
 //
 //   node render.mjs --out /tmp/og-scene --fps 60
 //
+// The tech report's picture is a still too: --still report.html, og/report.jpg.
 // The bot ladder's picture is a still, ladder.html: one 2x shot, sized down to
 // web/public/og/ladder.jpg.
 //

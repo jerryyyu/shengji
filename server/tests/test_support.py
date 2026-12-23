@@ -233,6 +233,8 @@ def _public_client(tmp_path):
     ("/rules/zh/", "text/html", "<!doctype html>"),
     ("/rules/zh-hant", "text/html", "<!doctype html>"),
     ("/rules/zh-hant/", "text/html", "<!doctype html>"),
+    ("/report", "text/html", "<!doctype html>"),
+    ("/report/", "text/html", "<!doctype html>"),
 ])
 def test_crawler_files_and_rules_pages_are_served(tmp_path, path, content_type, first):
     r = _public_client(tmp_path).get(path, follow_redirects=False)
@@ -261,7 +263,7 @@ def test_the_sitemap_lists_every_public_page(tmp_path):
     root = ET.fromstring(_public_client(tmp_path).get("/sitemap.xml").content)
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [e.text for e in root.findall("s:url/s:loc", ns)]
-    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "rules/zh-hant", "privacy", "terms", "ladder")]
+    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "rules/zh-hant", "privacy", "terms", "ladder", "report")]
     guides = [f"https://playshengji.com{path}" for path in _guide_routes()]
     assert locs[:len(base)] == base
     assert sorted(locs[len(base):]) == sorted(guides)
@@ -463,7 +465,7 @@ def _html_pages():
     yield "/?code=ABCD", "/"
     for name in ("privacy", "terms", "support"):
         yield f"/{name}", f"/{name}"
-    for path in ("/rules", "/rules/zh", "/rules/zh-hant", *_guide_routes()):
+    for path in ("/rules", "/rules/zh", "/rules/zh-hant", "/report", *_guide_routes()):
         yield path, path
 
 

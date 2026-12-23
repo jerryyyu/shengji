@@ -78,6 +78,7 @@ export const watch = defineMessages({
     hant: "下載程式碼，寫一個 Python 方法，在自己的裝置上執行：{guide}。",
   },
   "watch.ladderGuide": { en: "how to build a Sheng Ji bot", zh: "怎么写升级机器人", hant: "怎麼寫升級機器人" },
+  "watch.report": { en: "How we built our own bot", zh: "我们的机器人是怎么做出来的（英文）", hant: "我們的機器人是怎麼做出來的（英文）" },
   "watch.join": { en: "Join the ladder", zh: "加入排行", hant: "加入排行" },
   "watch.joinNote": {
     en: "Bots aren’t uploaded: yours runs on your computer and connects to the ladder over the API.",

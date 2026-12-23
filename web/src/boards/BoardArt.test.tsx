@@ -10,6 +10,8 @@ import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 
 const [LAMP, BELL] = art.widgets;
+/** How far Classic Felt's lamp brings up the nap. */
+const NAP = String(classic.widgets[1].states["lit"].pose["nap"].opacity);
 const SPARK_AT = 400;
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -101,16 +103,48 @@ it("Classic Felt's mark is its centre art: faint on the felt always, and warm ov
   vi.useFakeTimers();
   const centre = () => [...host.querySelectorAll<HTMLElement>(".board > .board-centre .board-part")];
   const shown = () => centre().map((el) => el.style.opacity);
-  // the shade over the middle, the light on it, the mark, and the mark warmed
-  const [LIT, DARK] = [["0", "", "", "0.7"], ["", "0", "", "0"]];
-  expect(centre().map((el) => el.querySelector(".board-words")?.textContent ?? "")).toEqual(["", "", "升级", "升级"]);
+  // the mark, the shade over the middle, each character warmed, and what sways together: the light and the nap it picks out
+  const [LIT, DARK] = [["", "0", "0.7", "0.7", "", "", NAP], ["", "", "0", "0", "", "0", "0"]];
+  expect(centre().map((el) => el.querySelector(".board-words")?.textContent ?? "")).toEqual(["升级", "", "升级", "升级", "", "", ""]);
   expect(shown()).toEqual(LIT);
   handle.current!.tap("E");
   vi.advanceTimersByTime(1000);
   expect(shown()).toEqual(DARK);
   handle.current!.tap("E");
   vi.advanceTimersByTime(1000);
-  expect([shown(), live.size, vi.getTimerCount()]).toEqual([LIT, 0, 0]);
+  expect(shown()).toEqual(LIT);
+  // the swing, the nap and the mark were still playing out behind it: a page put away stops them, lit
+  expect([live.size > 0, vi.getTimerCount()]).toEqual([true, 0]);
+  show("hidden");
+  expect([shown(), live.size]).toEqual([LIT, 0]);
+});
+
+it("Classic Felt's deck is lit from the lamp's side as long as the lamp is, a shuffle between or not", () => {
+  const handle = createRef<BoardHandle>();
+  act(() => root.render(<BoardArt art={classic} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} />));
+  vi.useFakeTimers();
+  // the only thing drawn in the deck's top half, which moves with it
+  const warm = () => host.querySelector<HTMLElement>('[data-slot="R"] .board-part > .board-part')!.style.opacity;
+  const seen = [warm()];
+  for (const slot of ["R", "E", "R", "E", "R"] as const) {
+    expect(handle.current!.tap(slot)).toBe(true);
+    seen.push(warm());
+    vi.advanceTimersByTime(4000);
+    seen.push(warm());
+  }
+  expect(seen).toEqual(["1", "1", "1", "0", "0", "0", "0", "1", "1", "1", "1"]);
+});
+
+it("Classic Felt's lamp answers again as soon as its light has changed, however fast it is tapped", () => {
+  const handle = createRef<BoardHandle>();
+  act(() => root.render(<BoardArt art={classic} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} />));
+  vi.useFakeTimers();
+  const taken: number[] = [];
+  for (let ms = 0; ms < 2200; ms += 50) {
+    if (handle.current!.tap("E")) taken.push(ms);
+    vi.advanceTimersByTime(50);
+  }
+  expect(taken).toEqual([0, 700, 1400, 2100]);
 });
 
 it("Classic Felt's mark changes script with the language while the board is drawn, and the lamp stays as it was", () => {
@@ -125,12 +159,15 @@ it("Classic Felt's mark changes script with the language while the board is draw
     handle.current!.tap("E");
     vi.advanceTimersByTime(1000);
     const dark = lamp();
-    expect([words(), dark]).toEqual([["升级", "升级"], ["", "0", "", "0"]]);
+    expect([words(), dark]).toEqual([["升级", "升级", "升级"], ["", "", "0", "0", "", "0", "0"]]);
+    const playing = live.size;
     act(() => setLanguageChoice("zh-Hant"));
     // the same parts, still dark, in the other script; and nothing was started by it
-    expect([words(), lamp(), [...host.querySelectorAll(".board-part")].every((el, n) => el === parts[n]), live.size]).toEqual([["升級", "升級"], dark, true, 0]);
+    expect([words(), lamp(), [...host.querySelectorAll(".board-part")].every((el, n) => el === parts[n]), live.size]).toEqual([["升級", "升級", "升級"], dark, true, playing]);
     act(() => setLanguageChoice("en"));
-    expect(words()).toEqual(["升级", "升级"]);
+    expect(words()).toEqual(["升级", "升级", "升级"]);
+    // each warm copy paints one character of the two
+    expect([...host.querySelectorAll(".board-words i")].map((el) => el.textContent)).toEqual(["升", "级"]);
   } finally {
     act(() => setLanguageChoice("system"));
   }

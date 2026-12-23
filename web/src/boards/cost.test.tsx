@@ -142,7 +142,7 @@ it("twenty changes of board leave no listener, timer or picture behind", async (
 
 describe("what a board loads", () => {
   const HERE = dirname(fileURLToPath(import.meta.url));
-  const fileOf = (from: string, name: string) => [name, `${name}.ts`, `${name}.tsx`].map((n) => join(dirname(from), n)).find((f) => /\.\w+$/.test(f) && existsSync(f));
+  const fileOf = (from: string, asked: string, name = asked.replace(/\?inline$/, "")) => [name, `${name}.ts`, `${name}.tsx`].map((n) => join(dirname(from), n)).find((f) => /\.\w+$/.test(f) && existsSync(f));
   /** `file` and every file it imports outright, by their paths from here; an `import()` is loaded only when it is asked for. */
   function loads(file: string, seen = new Set<string>()): Set<string> {
     if (seen.has(relative(HERE, file))) return seen;
@@ -155,8 +155,9 @@ describe("what a board loads", () => {
     return seen;
   }
   const MODULES = { classic: "classic", parlour: "winter", newyear: "newyear", market: "market", koi: "koi", moon: "moon" } as const;
-  /** The most each board's own files may take, compressed, in kB: its code as written and its pictures. */
-  const MOST: Record<keyof typeof MODULES, number> = { classic: 6, parlour: 225, newyear: 16, market: 14, koi: 24, moon: 100 };
+  /** The most each board's own files may take, compressed, in kB: its code as written and its pictures.
+   *  Classic Felt, which everyone loads, is 9 of its 16 in two tiles, the felt's grain and the nap its lamp picks out. */
+  const MOST: Record<keyof typeof MODULES, number> = { classic: 16, parlour: 225, newyear: 16, market: 14, koi: 24, moon: 100 };
   /** What every table with a board loads, whichever it is. */
   const shared = loads(join(HERE, "TableBoard.tsx"));
   const own = (name: string) => [...loads(join(HERE, "art", `${name}.ts`))].filter((f) => !shared.has(f));

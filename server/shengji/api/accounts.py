@@ -51,7 +51,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel
 
-from . import boards, chat_filter, device_names, gifts, round_credits, telemetry
+from . import app_update, boards, chat_filter, device_names, gifts, round_credits, telemetry
 from .eastern import et_day as et_day
 from .ingress import client_ip as client_ip
 from .looks import (
@@ -2812,9 +2812,9 @@ async def auth_config(request: Request) -> dict:
     as the account it will make, and whether the Collection is on for
     everyone (``collection_enabled``), which is what a guest is shown;
     ``store``, ``boards`` and ``boards_soon`` are what it is offered (``boards.guest_fields``), and
-    ``classic`` once the default one's lamp and deck are; ``sounds`` once their taps are heard by all."""
+    ``classic`` once the default one's lamp and deck are; ``sounds`` once their taps are heard by all; ``app_update``, the app's newer version."""
     return {"google_client_id": client_id(), "device_accounts": device_accounts_enabled(),
-            "collection": collection_enabled(),
+            "collection": collection_enabled(), **app_update.fields(),
             **(boards.guest_fields(request.headers.get("user-agent"), store=bool(client_id()) and os.environ.get(STORE_ENV) == "1",
                                    held=not gifts.on_sale({"created_at": time.time()}, request.headers.get("user-agent"))) if collection_enabled() else {}),
             **({"classic": True} if boards.classic_enabled() else {}), **({"sounds": True} if boards.sounds_for(None) else {})}

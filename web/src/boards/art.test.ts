@@ -1,6 +1,7 @@
 // Every board with art keeps to the contract a table draws it by. A new
 // art module is held to all of this as soon as the registry names it.
 import { describe, expect, it } from "vitest";
+import classic from "./art/classic";
 import standIn from "./art/standIn";
 import { propParts, propsOf } from "./props";
 import { BOARDS } from "./registry";
@@ -62,11 +63,16 @@ function movesProblems(w: Moves, parts: readonly Part[], asked: "tap" | "sparked
 }
 
 /** Every drawn board, and the one the tests draw, which has a part of every kind. */
-const DRAWN = [...BOARDS, { id: "the stand-in", drawn: { kind: "art", load: async () => ({ default: standIn }) } } as const].filter((b) => b.drawn.kind === "art");
+const DRAWN = [...BOARDS, { id: "the stand-in", drawn: { kind: "art", load: async () => ({ default: standIn }) } } as const].filter((b) => b.drawn.kind !== "undrawn");
+
+it("Classic Felt, which every player has, answers a tap and nothing the game does", () => {
+  const answers = classic.widgets.flatMap((w) => Object.values(w.states).flatMap((s) => Object.keys(s.on)));
+  expect(new Set(answers)).toEqual(new Set(["tap"]));
+});
 
 describe.each(DRAWN)("$id's art", ({ drawn }) => {
   const load = async (): Promise<BoardArt> => {
-    if (drawn.kind !== "art") throw new Error("no art");
+    if (drawn.kind === "undrawn") throw new Error("no art");
     return (await drawn.load()).default;
   };
 

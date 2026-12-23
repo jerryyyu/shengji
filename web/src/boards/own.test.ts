@@ -35,6 +35,13 @@ afterEach(() => {
   localStorage.clear();
 });
 
+describe("Classic Felt's lamp and deck", () => {
+  it("show with the boards, or for everyone at the server's word, and to nobody else", async () => {
+    const { classicDressed } = await import("./own");
+    expect([OUT, signedIn(user("classic", false)), signedIn(user("classic")), { ...OUT, classic: true as const }].map(classicDressed)).toEqual([false, false, true, true]);
+  });
+});
+
 describe("the board in use", () => {
   it("is the account's, only while the server shows it the boards", async () => {
     const own = await page();

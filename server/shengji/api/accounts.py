@@ -2809,10 +2809,12 @@ async def auth_config() -> dict:
     whether device accounts are on, so the app can draw its first Play tab
     as the account it will make, and whether the Collection is on for
     everyone (``collection_enabled``), which is what a guest is shown;
-    ``boards`` is there only once the table boards are on for everyone."""
+    ``boards`` is there only once the table boards are on for everyone, and
+    ``classic`` once the default one's lamp and deck are."""
     return {"google_client_id": client_id(), "device_accounts": device_accounts_enabled(),
             "collection": collection_enabled(),
-            **({"boards": True} if collection_enabled() and boards.boards_enabled() else {})}
+            **({"boards": True} if collection_enabled() and boards.boards_enabled() else {}),
+            **({"classic": True} if boards.classic_enabled() else {})}
 
 
 @router.post("/auth/google")

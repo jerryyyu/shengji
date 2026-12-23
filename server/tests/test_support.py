@@ -235,6 +235,8 @@ def _public_client(tmp_path):
     ("/rules/zh-hant/", "text/html", "<!doctype html>"),
     ("/report", "text/html", "<!doctype html>"),
     ("/report/", "text/html", "<!doctype html>"),
+    ("/zh/report", "text/html", "<!doctype html>"),
+    ("/zh/report/", "text/html", "<!doctype html>"),
 ])
 def test_crawler_files_and_rules_pages_are_served(tmp_path, path, content_type, first):
     r = _public_client(tmp_path).get(path, follow_redirects=False)
@@ -263,7 +265,7 @@ def test_the_sitemap_lists_every_public_page(tmp_path):
     root = ET.fromstring(_public_client(tmp_path).get("/sitemap.xml").content)
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [e.text for e in root.findall("s:url/s:loc", ns)]
-    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "rules/zh-hant", "privacy", "terms", "ladder", "report")]
+    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "rules/zh-hant", "privacy", "terms", "ladder", "report", "zh/report")]
     guides = [f"https://playshengji.com{path}" for path in _guide_routes()]
     assert locs[:len(base)] == base
     assert sorted(locs[len(base):]) == sorted(guides)
@@ -465,7 +467,7 @@ def _html_pages():
     yield "/?code=ABCD", "/"
     for name in ("privacy", "terms", "support"):
         yield f"/{name}", f"/{name}"
-    for path in ("/rules", "/rules/zh", "/rules/zh-hant", "/report", *_guide_routes()):
+    for path in ("/rules", "/rules/zh", "/rules/zh-hant", "/report", "/zh/report", *_guide_routes()):
         yield path, path
 
 
@@ -492,13 +494,17 @@ def test_the_sitemap_gives_each_language_pair_an_x_default(tmp_path):
     root = ET.fromstring(_public_client(tmp_path).get("/sitemap.xml").content)
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "x": "http://www.w3.org/1999/xhtml"}
     paired = [u for u in root.findall("s:url", ns) if u.findall("x:link", ns)]
-    assert len(paired) == 3 + 3 + len(_guide_slugs()) + 2 * len(_translated_slugs())
+    assert len(paired) == 3 + 3 + 2 + len(_guide_slugs()) + 2 * len(_translated_slugs())
     english_only = {f"https://playshengji.com/guides/{s}" for s in _english_only_slugs()}
     for url in paired:
         loc = url.find("s:loc", ns).text
         alts = {a.get("hreflang"): a.get("href") for a in url.findall("x:link", ns)}
         if loc in english_only:
             assert alts == {"en": loc, "x-default": loc}, loc
+            continue
+        if loc.endswith("/report"):
+            report = "https://playshengji.com/report"
+            assert alts == {"en": report, "zh-Hans": "https://playshengji.com/zh/report", "x-default": report}, loc
             continue
         assert set(alts) == {"en", "zh-Hans", "zh-Hant", "zh-TW", "zh-HK", "x-default"}, loc
         assert alts["x-default"] == alts["en"] and loc in (alts["en"], alts["zh-Hans"], alts["zh-Hant"])

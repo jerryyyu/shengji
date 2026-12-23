@@ -471,7 +471,7 @@ function markup(el: Element | null): string {
   return (el?.outerHTML ?? "").replace(/«[^»]+»|:r[0-9a-z]+:|_r_[0-9a-z]+_/g, (id) => {
     if (!seen.has(id)) seen.set(id, `«id${seen.size}»`);
     return seen.get(id)!;
-  }).replace(/></g, ">\n<");
+  }).replace(/<img class="portrait"[^>]*>/g, '<img class="portrait">').replace(/></g, ">\n<");
 }
 
 it("the offline Play block and its table, as drawn", async () => {
@@ -633,4 +633,18 @@ it("a launch restore finishing after Play offline keeps the seated local socket"
   act(() => latestWS().open());
   expect(auth.state.status).toBe("in");
   expectNoReload();
+});
+
+it("the app's bundled page shows the companion and ring its account last had, and no Collection tab", async () => {
+  localStorage.setItem("shengji.ownLook", "chick/yellow");
+  localStorage.setItem("shengji.ownBoard", "koi");
+  at("", "capacitor:");
+  await mount();
+  await until(() => host.querySelector(".play-offline") !== null);
+  expect([...host.querySelectorAll(".tabbar button, .tabbar a")].map((b) => b.textContent)).not.toContain("Collection");
+  act(() => button("Play")!.click());
+  await until(() => panel() !== null);
+  expect(panel()!.querySelector(".tp-seat.you .portrait")?.getAttribute("data-look")).toBe("chick/yellow");
+  await until(() => panel()!.querySelector(".tp-seat.you .ring") !== null);
+  expect(panel()!.querySelector<SVGElement>(".tp-seat.you .ring")!.dataset["ring"]).toBe("koi");
 });

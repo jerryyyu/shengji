@@ -42,7 +42,7 @@ import { SeatHeldPill } from "./ConnectionPill";
 import { useAnyTapIsBack } from "./seatHeld";
 import { useFirstGameHint } from "./useFirstGameHint";
 import { SeatPortrait } from "../boards/SeatPortrait";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 import TableCompanions from "../companion/TableCompanions";
 import { boardProps } from "../boards/tokens";
 import { useBoard, useDressed } from "../boards/use";
@@ -163,7 +163,7 @@ export function OpponentPanel({ player, state, readOnly = false }: { player: Sta
   const hasPassed = state.phase === "declare" && state.passed.includes(player.seat);
   const backs = Math.min(player.cards_left, 5);
   const shownName = displayName(player.name, player.is_bot);
-  const companions = useCollection();
+  const companions = useCompanions();
   return (
     <div ref={seatRef} data-seat={player.seat} className={`opponent pos-${pos} team${player.team}${onTurn ? " on-turn" : ""}${player.connected || player.is_bot ? "" : " disconnected"}`}
          data-name-len={nameWidthClass(shownName)}

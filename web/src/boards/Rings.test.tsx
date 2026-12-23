@@ -9,7 +9,7 @@ import { OpponentPanel } from "../components/Table";
 import PlayerRing from "./Rings";
 import { ownRing } from "./own";
 
-vi.mock("../companion/feature", async (real) => ({ ...await real<typeof import("../companion/feature")>(), useCollection: () => true }));
+vi.mock("../companion/feature", async (real) => ({ ...await real<typeof import("../companion/feature")>(), useCompanions: () => true }));
 
 const seats = (over: Partial<StatePlayer> & Record<string, unknown> = {}) => [0, 1, 2, 3].map((seat) => ({
   seat, name: `P${seat}`, is_bot: seat === 3, team: seat % 2, connected: true, cards_left: 20, controller: "human", look: seat === 3 ? null : "bun/plain",

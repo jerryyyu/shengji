@@ -16,7 +16,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../auth";
 import { Companion } from "./Companion";
-import { useCollection } from "./feature";
+import { useCompanions } from "./feature";
 import { sessionTier } from "./flairLayer";
 import { freeArea, nearest, room, route } from "./homeArea";
 import type { Area, Ground, Pt } from "./homeArea";
@@ -142,7 +142,7 @@ function Figure({ look, away }: { look: string; away: (felt: HTMLElement) => Gro
 
 /** The viewer's own companion on the home felt, or nothing where the table would draw none. */
 export default function HomeCompanion({ away }: { away: (felt: HTMLElement) => Ground }) {
-  const shown = useCollection();
+  const shown = useCompanions();
   const account = useAuth();
   const user = account.status === "in" ? account.user ?? null : null;
   const mode = useCompanionMode(user);

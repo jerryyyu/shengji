@@ -20,7 +20,7 @@ import GuestChip from "../components/GuestChip";
 import { Portrait } from "../companion/Companion";
 import { ownLook } from "../companion/own";
 import { lookAccount, useNewLook } from "../companion/seen";
-import { useCollection } from "../companion/feature";
+import { useCollection, useCompanions } from "../companion/feature";
 import { refreshAccount } from "../companion/writes";
 
 export { WIDE };
@@ -32,7 +32,7 @@ export { WIDE };
 export function Avatar({ user, size = "sm", guestName = "" }: {
   user: AuthUser | null; size?: "sm" | "lg"; guestName?: string;
 }) {
-  const companions = useCollection();
+  const companions = useCompanions();
   const cls = `avatar avatar-${size}`;
   if (companions) {
     return <span className={`${cls} avatar-portrait`}><Portrait look={ownLook(user)} size={size === "lg" ? 64 : 28} /></span>;

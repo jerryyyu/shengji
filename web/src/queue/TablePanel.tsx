@@ -4,7 +4,7 @@ import { effectiveName, useAuth } from "../auth";
 import { SeatPortrait } from "../boards/SeatPortrait";
 import { ownRing } from "../boards/own";
 import { ownLook } from "../companion/own";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 import { useGuestName } from "../guestName";
 import { ChatBody } from "../components/ChatPanel";
 import { TimerRing } from "../components/MoveClock";
@@ -47,7 +47,7 @@ function useMine(): { initial: string; look: string | null; ring: string | undef
  *  where the Collection is shown, else their initials. */
 function SeatBody({ s }: { s: SeatItem }) {
   const mine = useMine();
-  const companions = useCollection();
+  const companions = useCompanions();
   if (s.look === "open" && !s.name) return <span className="tp-av" aria-hidden="true">+</span>;
   const person = companions && (s.look === "you" || s.look === "friend" || s.look === "person");
   const av = s.look === "open" ? "+" : s.look === "bot" || s.look === "held" ? "·"

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const who = vi.hoisted(() => ({ collection: true, user: { look: "bun/plain", companions: "individual" } as Record<string, unknown> }));
 vi.mock("../auth", async (real) => ({ ...(await real<typeof import("../auth")>()), useAuth: () => ({ status: "in", user: who.user }) }));
-vi.mock("./feature", () => ({ useCollection: () => who.collection }));
+vi.mock("./feature", () => ({ useCompanions: () => who.collection }));
 
 import HomeCompanion, { footOf, placeFigure } from "./HomeCompanion";
 import type { Box, Ground } from "./HomeCompanion";

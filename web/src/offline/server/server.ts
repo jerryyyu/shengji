@@ -31,7 +31,7 @@ import { type Clock, type PauseWatch, pausedAfter, pauseWatch, realClock, sleep 
 import { BOT_LEVELS, type BotLevel } from "../../queue/messages";
 import { isQuickPhrase } from "../../quickPhrases";
 import { type ActionEntry, BotGate, DEFAULT_BOT_LEVEL, type DecisionKind, type RemoteBot, requestFor } from "./pybot";
-import { DeckRng, randomSeed } from "./rng";
+import { DeckRng, randomSeed, randomToken } from "./rng";
 import { joinWorn, seatWorn } from "./worn";
 import type { Worn } from "./worn";
 import { CANONICAL, LOBBY, RETIRED_MESSAGE, forQueue, forRoom, retired } from "./tables";
@@ -675,12 +675,6 @@ function randomCode(): string {
   let out = "";
   for (let i = 0; i < 4; i++) out += letters[Math.floor(Math.random() * 26)];
   return out;
-}
-
-function randomToken(): string {
-  const buf = new Uint8Array(12);
-  globalThis.crypto.getRandomValues(buf);
-  return btoa(String.fromCharCode(...buf)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 function cardIds(msg: Json): number[] {

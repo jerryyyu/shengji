@@ -8,20 +8,23 @@ import { auth } from "../auth";
 import type { AuthUser } from "../auth";
 import CollectionPage from "../components/CollectionPage";
 import { viewerScope } from "../home/session";
-import { forgetDeliveries, RETRY_FIRST_MS } from "./shop";
+import { forgetDeliveries, RETRY_FIRST_MS, RETRY_MAX_MS } from "./shop";
 import type { SignedTransaction } from "./storeKit";
 
 vi.mock("../ws", () => ({ conn: { onlineTransportId: null, reconnect: () => {}, send: () => true } }));
 
 const LAMB = "com.jerryyu.shengji.companion.lamb";
 const RECEIVED = "Purchase received — it'll appear in a moment.";
-const approved: SignedTransaction = { jws: "a.b.c", productId: LAMB, transactionId: "7" };
 const lamb = (unlocked: boolean) => [{ id: "lamb/newyear", unlocked, needs: null, product: LAMB }];
 const payer: AuthUser = {
   name: "Ann", email: "ann@x", picture: null, display_name: null, name_shown: "Ann", look: "bun/plain", products: [],
   looks: lamb(false), store_token: "11111111-1111-4111-8111-111111111111", features: { collection: true, store: true } };
 const owner: AuthUser = { ...payer, products: [LAMB], looks: lamb(true) };
 const other: AuthUser = { ...payer, email: "kim@x", store_token: "22222222-2222-4222-8222-222222222222" };
+
+/** Lamb's transaction as Apple signs it, whose payload names who paid. */
+const signed = (claims: object): SignedTransaction => ({ jws: `h.${btoa(JSON.stringify(claims))}.s`, productId: LAMB, transactionId: "7" });
+const approved = signed({ appAccountToken: payer.store_token });
 
 const reply = (body: unknown) => Response.json(body);
 const offline = async (): Promise<Response> => { throw new TypeError("network"); };
@@ -44,7 +47,7 @@ const plugin = {
   purchase, finish,
   products: async ({ ids }: { ids: string[] }) => ({ products: ids.map((id) => ({ id, displayName: id, displayPrice: "$3.99" })) }),
   storefront: async () => ({ countryCode: "USA" }),
-  pending: async () => ({ transactions: unfinished }),
+  pending: vi.fn(async () => ({ transactions: unfinished })),
   addListener: async (_event: string, cb: typeof deliver) => { deliver = cb; return { remove: () => {} }; },
 };
 let host: HTMLDivElement;
@@ -57,10 +60,26 @@ const press = async (selector: string) => {
 };
 const status = () => host.querySelector(".coll-status")?.textContent;
 const foot = () => host.querySelector(".coll-use")?.textContent;
-const approve = async () => {
-  unfinished = [approved];
-  await act(async () => { deliver(approved); });
+const approve = async (t = approved) => {
+  unfinished = [t];
+  await act(async () => { deliver(t); });
   await settle();
+};
+const signIn = async (user: AuthUser) => {
+  await act(async () => { auth.signedIn(user); });
+  await settle();
+};
+const wait = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const open = async () => {
+  root = createRoot(host);
+  await act(async () => { root.render(<CollectionPage />); });
+  await settle();
+  await press(".coll-more .coll-tile");
+};
+/** The server back, answering `who` as the account. */
+const online = (who: AuthUser) => {
+  verify = async () => reply(who);
+  me = async () => reply(who);
 };
 
 beforeEach(async () => {
@@ -75,11 +94,8 @@ beforeEach(async () => {
   vi.stubGlobal("Capacitor", {
     isNativePlatform: () => true, isPluginAvailable: (n: string) => n === "ShengjiStore", registerPlugin: () => plugin });
   host = document.body.appendChild(document.createElement("div"));
-  root = createRoot(host);
   auth.signedIn(payer);
-  await act(async () => { root.render(<CollectionPage />); });
-  await settle();
-  await press(".coll-more .coll-tile");
+  await open();
   expect(foot()).toBe("Buy $3.99");
 });
 afterEach(() => {
@@ -97,9 +113,8 @@ it("an approval the server could not be asked about takes Buy away and is handed
   await approve();
   expect(status()).toBe(RECEIVED);
   expect(foot()).toBeUndefined();
-  verify = async () => reply(owner);
-  me = async () => reply(owner);
-  await act(async () => { await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS); });
+  online(owner);
+  await wait(RETRY_FIRST_MS);
   expect(finish).toHaveBeenCalledWith({ transactionId: "7" });
   expect(foot()).toBe("Use");
 });
@@ -114,6 +129,62 @@ it("an approval that fails after another account signed in says nothing to that 
   await settle();
   expect(status()).not.toBe(RECEIVED);
   expect(foot()).toBe("Buy $3.99");
+});
+
+it("another account's approval says nothing here, is still handed over, and its payer gets it on signing back in", async () => {
+  await signIn(other);
+  verify = vi.fn(offline);
+  await approve();
+  expect(status()).not.toBe(RECEIVED);
+  expect(foot()).toBe("Buy $3.99");
+  await wait(RETRY_FIRST_MS);
+  expect(verify).toHaveBeenCalledTimes(2);
+  await signIn(payer);
+  expect(status()).toBe(RECEIVED);
+  online(owner);
+  await wait(RETRY_FIRST_MS);
+  expect(finish).toHaveBeenCalledOnce();
+  expect(foot()).toBe("Use");
+});
+
+it.each([
+  ["a revoked transaction", signed({ appAccountToken: payer.store_token, revocationDate: 1 })],
+  ["one that names no payer", signed({})],
+  ["one that cannot be read", { ...approved, jws: "a.b.c" }],
+])("%s shows no received line and is still handed over", async (_what, t) => {
+  verify = vi.fn(offline);
+  await approve(t);
+  expect(foot()).toBe("Buy $3.99");
+  expect(status()).not.toBe(RECEIVED);
+  await wait(RETRY_FIRST_MS);
+  expect(verify).toHaveBeenCalledTimes(2);
+});
+
+it("an approval only the App Store's list holds when the page opens is handed over until it lands, then no more", async () => {
+  act(() => root.unmount());
+  unfinished = [approved];
+  verify = vi.fn(offline);
+  await open();
+  expect(status()).toBe(RECEIVED);
+  await wait(RETRY_FIRST_MS);
+  expect(verify).toHaveBeenCalledTimes(2);
+  online(owner);
+  await act(async () => { window.dispatchEvent(new Event("online")); });
+  await settle();
+  expect(finish).toHaveBeenCalledOnce();
+  expect(foot()).toBe("Use");
+  plugin.pending.mockClear();
+  await wait(10 * RETRY_MAX_MS);
+  expect(plugin.pending).not.toHaveBeenCalled();
+});
+
+it.each(["held_by_other", "unknown_token"])("a refusal (%s) ends the hand-over", async (detail) => {
+  verify = offline;
+  await approve();
+  const refuse = vi.fn(async () => Response.json({ detail }, { status: 409 }));
+  verify = refuse;
+  await wait(10 * RETRY_MAX_MS);
+  expect(refuse).toHaveBeenCalledOnce();
 });
 
 it("a grant shows Use though the account cannot be read again, and an older read does not undo it", async () => {

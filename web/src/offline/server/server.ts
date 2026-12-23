@@ -1096,7 +1096,7 @@ export class LocalServer {
     let complete = true;
     for (const s of seats) {
       const rnd = room.round;
-      if (rnd !== original || rnd === null || (rnd.phase !== "deal" && rnd.phase !== "declare")) return false;
+      if (room.closed || rnd !== original || rnd === null || (rnd.phase !== "deal" && rnd.phase !== "declare")) return false;
       if (s >= room.seats.length || !room.seats[s].isBot) continue;
       const phase = rnd.phase;
       const declaration = rnd.declaration;
@@ -1147,7 +1147,7 @@ export class LocalServer {
     const original = room.round;
     for (const s of seats) {
       const rnd = room.round;
-      if (rnd !== original || rnd === null || (rnd.phase !== "deal" && rnd.phase !== "declare")) return false;
+      if (room.closed || rnd !== original || rnd === null || (rnd.phase !== "deal" && rnd.phase !== "declare")) return false;
       if (s >= room.seats.length || !room.seats[s].isBot) continue;
       const cards = room.bot.declare(viewFor(rnd, s), final);
       if (cards) {

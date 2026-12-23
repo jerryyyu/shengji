@@ -18,7 +18,7 @@ import { useAuth } from "../auth";
 import { Companion } from "./Companion";
 import { useCompanions } from "./feature";
 import { sessionTier } from "./flairLayer";
-import { freeArea, nearest, room, route } from "./homeArea";
+import { bothSides, freeArea, nearest, room, route } from "./homeArea";
 import type { Area, Ground, Pt } from "./homeArea";
 import { parseLook } from "./look";
 import { useLivePose } from "./livePose";
@@ -35,21 +35,25 @@ export type { Box, Ground } from "./homeArea";
 const HOME_CYCLE: readonly CycleStep[] = [["idle", 60000]];
 export const HOME_MOMENTS: readonly StageMoment[] = ["stroll", "habit"];
 /** Its size: the table's bottom seat's share of a phone's width, scaled to the felt, kept within the seat's
- *  phone base and tablet largest; on a felt with no ground for that, a little smaller, down to `SMALLEST` of it. */
-const SHARE = 0.12, LEAST_PX = 40, MOST_PX = 76, SMALLEST = 0.8;
+ *  phone base and tablet largest; on a felt with no ground on both its sides for that, smaller, down to `SMALLEST`
+ *  of it (a small phone's felt is about 120px tall). */
+const SHARE = 0.12, LEAST_PX = 40, MOST_PX = 76, SMALLEST = 0.7;
 
 /** How far its feet sit above the felt's foot, unmoved. */
 export const footOf = (h: number) => Math.max(4, Math.round(h * 0.03));
 
 /** The figure's ground on a felt `w` by `h` keeping `away`: the area at its natural size, else the largest a
- *  little smaller that has any; null when none has. */
+ *  smaller with ground on both sides, so a tap on either walks it there; else the largest that has any; null when
+ *  none has. */
 export function placeFigure(w: number, h: number, away: Ground): Area | null {
   const natural = Math.round(Math.min(MOST_PX, Math.max(LEAST_PX, w * SHARE)));
+  let any: Area | null = null;
   for (let size = natural; size >= Math.round(natural * SMALLEST); size -= 2) {
     const a = freeArea(w, h, away, size);
-    if (a) return a;
+    if (a && bothSides(a)) return a;
+    any ??= a;
   }
-  return null;
+  return any;
 }
 
 /** Its strolls by itself: a short way about its spot, a figure across and a little up or down, by turns. */

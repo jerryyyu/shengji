@@ -14,7 +14,7 @@ import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import type { MessageKey } from "./i18n";
-import { failed, SignInError } from "./refusal";
+import { failed, SignInError, signInOffline } from "./refusal";
 import { firstName, forEveryone, toUser } from "./features";
 import type { ForEveryone } from "./features";
 import { forgetOwn, rememberOwn } from "./ownKept";
@@ -286,9 +286,6 @@ export class AccountExists extends Error {
 }
 
 type SignInBody = AuthUser & { detail?: unknown; device_token?: string };
-
-/** A provider sign-in's request that got no answer. */
-const signInOffline = (): never => { throw new SignInError("no_connection", t("me.noConnection")); };
 
 /** A provider sign-in's answer: the account, after a merge's new device
  *  credential is in the Keychain; a refusal, the conflict among them, throws. */

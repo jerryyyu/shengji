@@ -18,3 +18,6 @@ export class SignInError extends Error {
     this.why = why;
   }
 }
+
+/** A provider sign-in's request that got no answer. */
+export const signInOffline = (): never => { throw new SignInError("no_connection", t("me.noConnection")); };

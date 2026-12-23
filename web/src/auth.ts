@@ -14,7 +14,7 @@ import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import type { MessageKey } from "./i18n";
-import { failed } from "./refusal";
+import { failed, SignInError, signInOffline } from "./refusal";
 import { firstName, forEveryone, toUser } from "./features";
 import type { ForEveryone } from "./features";
 import { forgetOwn, rememberOwn } from "./ownKept";
@@ -294,8 +294,8 @@ async function signInAnswer(status: number, body: SignInBody | null): Promise<Au
   if (status === 409 && typeof detail === "object" && detail?.code === "account_exists") {
     throw new AccountExists(typeof detail.name === "string" && detail.name ? detail.name : t("home.holderFallback"));
   }
-  if (status === 429) throw new Error(t("roundend.srvSlowDown"));
-  if (status !== 200 || !body) throw failed("home.signInFailedStatus", status, detail);
+  if (status === 429) throw new SignInError("refused", t("roundend.srvSlowDown"));
+  if (status !== 200 || !body) throw new SignInError("refused", failed("home.signInFailedStatus", status, detail).message);
   if (typeof body.device_token === "string" && body.device_token && deviceAccountsApply()) {
     await keepDeviceSecret(body.device_token);
   }
@@ -307,7 +307,7 @@ export async function loginWithGoogle(credential: string, nonce: string, confirm
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(confirm ? { credential, nonce, confirm } : { credential, nonce }),
-  }).catch(offline("me.noConnection"));
+  }).catch(signInOffline);
   return signInAnswer(status, body);
 }
 
@@ -335,7 +335,7 @@ export async function loginWithApple(login: AppleLogin, confirm = false): Promis
       family_name: login.familyName,
       ...(confirm ? { confirm } : {}),
     }),
-  }).catch(offline("me.noConnection"));
+  }).catch(signInOffline);
   return signInAnswer(status, body);
 }
 

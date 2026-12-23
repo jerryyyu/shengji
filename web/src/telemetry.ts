@@ -48,6 +48,10 @@ export type SigninFrom =
  *  or the provider's sheet dismissed. */
 export type SigninStep = "provider_tap" | "done" | "error" | "closed";
 export type Provider = "google" | "apple";
+/** What stopped a sign-in that ended in `error`: the provider's sheet failed
+ *  or never opened, it came back without a token, our server answered no, the
+ *  server did not answer, or anything else. */
+export type SigninWhy = "sheet_failed" | "no_token" | "refused" | "no_connection" | "other";
 
 /** The iOS app's own account: made, signed in again from the Keychain, the
  *  device left a guest, an identity linked onto it, the "Switch to …?"
@@ -144,7 +148,7 @@ type Event =
   | { e: "screen"; t: number; name: Screen; prev?: Screen; ms_on_prev?: number }
   | ({ e: "turn_done"; t: number } & TurnDone)
   | { e: "tap"; t: number; id: TapId; from?: SigninFrom }
-  | { e: "signin"; t: number; step: SigninStep; provider?: Provider }
+  | { e: "signin"; t: number; step: SigninStep; provider?: Provider; why?: SigninWhy }
   | { e: "device_account"; t: number; step: DeviceStep; first_round_before: boolean }
   | { e: "app_open"; t: number; cold: boolean; ms_to_socket?: number }
   | { e: "round_start"; t: number; mode: RoundMode; bots: number; nth_round_this_load: number }
@@ -406,9 +410,9 @@ export class Telemetry {
     this.push({ e: "tap", t: now(), id: "signin_open", from });
   }
 
-  /** A step of a provider sign-in. */
-  signin(step: SigninStep, provider?: Provider): void {
-    this.push(provider ? { e: "signin", t: now(), step, provider } : { e: "signin", t: now(), step });
+  /** A step of a provider sign-in; an `error` says why. */
+  signin(step: SigninStep, provider?: Provider, why?: SigninWhy): void {
+    this.push({ e: "signin", t: now(), step, ...(provider ? { provider } : {}), ...(why ? { why } : {}) });
   }
 
   /** A step of the iOS app's own account, and whether this device had

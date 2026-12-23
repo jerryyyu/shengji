@@ -17,6 +17,7 @@
 
 import { isNative } from "./native";
 import { t } from "./i18n";
+import { SignInError } from "./refusal";
 
 /** The iOS OAuth client of the app. Public by design, like the web one. */
 export const IOS_GOOGLE_CLIENT_ID =
@@ -54,7 +55,7 @@ function method(name: string, provider = "Google"): Method {
   const cap = bridge();
   const proxy = cap?.registerPlugin?.(PLUGIN) ?? cap?.Plugins?.[PLUGIN];
   const fn = proxy?.[name];
-  if (typeof fn !== "function") throw new Error(t("home.providerUnavailable", { name: provider }));
+  if (typeof fn !== "function") throw new SignInError("sheet_failed", t("home.providerUnavailable", { name: provider }));
   return fn;
 }
 
@@ -74,14 +75,14 @@ let initialised: string | null = null;
  *  the iOS client id as an audience. `nonce` goes into the token, and the
  *  server checks it against what the page posts, exactly as on the web. */
 export async function nativeGoogleCredential(webClientId: string, nonce: string): Promise<string> {
-  if (initialised !== webClientId) {
-    await method("initialize")({
-      google: { iOSClientId: IOS_GOOGLE_CLIENT_ID, iOSServerClientId: webClientId, mode: "online" },
-    });
-    initialised = webClientId;
-  }
   let resp: unknown;
   try {
+    if (initialised !== webClientId) {
+      await method("initialize")({
+        google: { iOSClientId: IOS_GOOGLE_CLIENT_ID, iOSServerClientId: webClientId, mode: "online" },
+      });
+      initialised = webClientId;
+    }
     resp = await method("login")({
       provider: "google",
       options: { scopes: ["email", "profile"], nonce },
@@ -90,10 +91,10 @@ export async function nativeGoogleCredential(webClientId: string, nonce: string)
     const err = e as { code?: string; message?: string };
     if (err?.code === "USER_CANCELLED" || /cancel/i.test(err?.message ?? "")) throw new SignInCancelled();
     console.warn("Google sign-in failed", err);
-    throw new Error(t("home.googleFailed"));
+    throw new SignInError("sheet_failed", t("home.googleFailed"));
   }
   const token = (resp as { result?: { idToken?: string | null } } | undefined)?.result?.idToken;
-  if (!token) throw new Error(t("home.googleNoToken"));
+  if (!token) throw new SignInError("no_token", t("home.googleNoToken"));
   return token;
 }
 
@@ -151,7 +152,7 @@ export interface AppleCredential {
  *  nonce the page keeps) becomes the token's `nonce` claim; the server checks
  *  it against the raw nonce the page posts. */
 export async function nativeAppleCredential(nonceDigest: string): Promise<AppleCredential> {
-  if (!(await nativeAppleReady())) throw new Error(t("home.appleUnavailable"));
+  if (!(await nativeAppleReady())) throw new SignInError("sheet_failed", t("home.appleUnavailable"));
   let resp: unknown;
   try {
     resp = await method("login", "Apple")({ provider: "apple", options: { nonce: nonceDigest } });
@@ -160,7 +161,7 @@ export async function nativeAppleCredential(nonceDigest: string): Promise<AppleC
     // ASAuthorizationError.canceled is code 1001.
     if (err?.code === "USER_CANCELLED" || /cancel|1001/i.test(err?.message ?? "")) throw new SignInCancelled();
     console.warn("Apple sign-in failed", err);
-    throw new Error(t("home.appleFailed"));
+    throw new SignInError("sheet_failed", t("home.appleFailed"));
   }
   const result = (resp as {
     result?: {
@@ -170,7 +171,7 @@ export async function nativeAppleCredential(nonceDigest: string): Promise<AppleC
     };
   } | undefined)?.result;
   const identityToken = result?.idToken;
-  if (!identityToken) throw new Error(t("home.appleNoToken"));
+  if (!identityToken) throw new SignInError("no_token", t("home.appleNoToken"));
   const orNull = (v: string | null | undefined) => (v ? v : null);
   return {
     identityToken,

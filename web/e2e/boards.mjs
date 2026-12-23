@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BASE, DEVICES, Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
 import { HAND25, LONG_NAMES, base, fakeSocketScript, hand, plays, push } from "./fake.mjs";
+import { SEATS, faults } from "./readings.mjs";
 
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
 const rep = new Report("boards", { partial: !!only });
@@ -338,42 +339,55 @@ async function hops(browser, device, board, { still = false, all = false } = {})
   await page.context().close();
 }
 
-/** The table as it is seen, against each of the two middle plays: how the card's face and the winning ring's gold stand
- *  against what lies just outside the play (WCAG's ratio), over the glass; the wreath about it has lights of its own. */
-async function outside(page) {
+/** Each of the two plays in the middle, as readings.mjs judges it: how the card's face and the winning ring's gold stand against what
+ *  lies just outside the play (WCAG's ratio) all the way round, by whether that is the glass or not, and none beside a `lit` lamp. */
+async function outside(page, lit) {
   const png = (await page.screenshot()).toString("base64");
-  return page.evaluate(async (png) => {
+  return page.evaluate(async ({ png, seats, lit }) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
     const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
     pen.drawImage(bitmap, 0, 0);
     const k = bitmap.width / innerWidth;
     const lum = (rgb) => rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
-    const near = (x, y) => {
+    const near = ([x, y]) => {
       const { data } = pen.getImageData(Math.round((x - 1.6) * k), Math.round((y - 1.6) * k), Math.round(3.2 * k), Math.round(3.2 * k));
       const sum = [0, 0, 0];
       for (let i = 0; i < data.length; i++) if (i % 4 < 3) sum[i % 4] += data[i];
       return lum(sum.map((v) => v / (data.length / 4)));
     };
-    const [face, gold] = [lum([250, 249, 242]), lum([242, 193, 78])];
     const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    const cards = [...document.querySelectorAll(".trick-play .card")].map((e) => e.getBoundingClientRect());
+    const boxes = (play) => [...(play?.querySelectorAll(".card") ?? [])].map((e) => e.getBoundingClientRect());
+    const cards = boxes(document.querySelector(".trick-area"));
     const middle = document.querySelector(".board-centre");
     const { left: cx, top: cy } = middle.getBoundingClientRect();
-    const reach = 70 * new DOMMatrix(getComputedStyle(middle).transform).a;
-    const got = { face: [], gold: [] };
-    for (const play of document.querySelectorAll(".trick-play.pos-top, .trick-play.pos-bottom")) {
-      const all = [...play.querySelectorAll(".card")].map((e) => e.getBoundingClientRect());
+    const u = new DOMMatrix(getComputedStyle(middle).transform).a;
+    // the wreath's twelve lamps, and the glass within it
+    const lamps = Array.from({ length: lit ? 12 : 0 }, (_, n) => [84 * Math.sin((n * Math.PI) / 6), -84 * Math.cos((n * Math.PI) / 6)]);
+    const placeOf = ([x, y]) => {
+      const [X, Y] = [(x - cx) / u, (y - cy) / u];
+      if (x < 2 || y < 2 || x > innerWidth - 2 || y > innerHeight - 2) return "off";
+      if (cards.some((c) => x > c.left - 3 && x < c.right + 3 && y > c.top - 3 && y < c.bottom + 3)) return "covered";
+      if (lamps.some(([a, b]) => Math.hypot(X - a, Y - b) < 13)) return "lamps";
+      return Math.hypot(X, Y) <= 70 ? "glass" : "rest";
+    };
+    return Object.fromEntries(seats.map((seat) => {
+      const all = boxes(document.querySelector(`.trick-play.${seat}`));
+      const got = { cards: all.length, of: 0, off: 0, lamps: 0, covered: 0, face: { glass: [], rest: [] }, gold: { glass: [], rest: [] } };
       const [l, t, r, b] = [Math.min(...all.map((c) => c.left)), Math.min(...all.map((c) => c.top)), Math.max(...all.map((c) => c.right)), Math.max(...all.map((c) => c.bottom))];
-      for (const [name, off] of [["face", 4.2], ["gold", 5.4]]) {
+      for (const [name, colour, off] of [["face", [250, 249, 242], 4.2], ["gold", [242, 193, 78], 5.4]]) {
         const spots = [];
         for (let x = l + 5; x < r - 4; x += 4) spots.push([x, t - off], [x, b + off]);
         for (let y = t + 5; y < b - 4; y += 4) spots.push([l - off, y], [r + off, y]);
-        const bare = ([x, y]) => Math.hypot(x - cx, y - cy) <= reach && !cards.some((c) => x > c.left - 3 && x < c.right + 3 && y > c.top - 3 && y < c.bottom + 3);
-        got[name].push(...spots.filter(bare).map(([x, y]) => ratio(name === "face" ? face : gold, near(x, y))));
+        got.of += spots.length;
+        for (const spot of spots) {
+          const where = placeOf(spot);
+          if (where in got) got[where]++;
+          else got[name][where].push(ratio(lum(colour), near(spot)));
+        }
       }
-    }
-    return { edge: Math.round(Math.min(...got.face) * 100) / 100, ring: Math.round((100 * got.gold.filter((c) => c >= 2.7).length) / got.gold.length) };
-  }, png);
+      return [seat, got];
+    }));
+  }, { png, seats: SEATS, lit });
 }
 /** Winter Pines, dark and lit: every card in the middle keeps its edge, and the winning ring shows round it, whatever is played. */
 async function readable(browser, device) {
@@ -390,11 +404,12 @@ async function readable(browser, device) {
       for (const cards of [1, 2, 4]) {
         await push(page, frame({ turn: 1, trick: { leader: 1, plays: plays(1, 4, cards) } }));
         await sleep(900);
-        const got = await outside(page);
-        if (got.edge < 3 || got.ring < 97) wrong.push([lit ? "lit" : "dark", cards, got]);
+        const got = await outside(page, lit);
+        console.log(device, lit ? "lit" : "dark", cards, SEATS.map((seat) => `${seat} edge ${Math.min(...got[seat].face.glass, ...got[seat].face.rest).toFixed(2)} of ${got[seat].face.glass.length} over the glass and ${got[seat].face.rest.length} round it`).join("; "));
+        wrong.push(...faults(got, cards).map((w) => `${lit ? "lit" : "dark"}, ${cards} cards, ${w}`));
       }
     }
-    await rep.check(`${device} parlour: dark or lit, a play in the middle keeps its edge and its ring`, wrong.length ? JSON.stringify(wrong) : null, page);
+    await rep.check(`${device} parlour: dark or lit, a play in the middle keeps its edge and its ring`, wrong.length ? wrong.join("; ") : null, page);
   });
   await page.context().close();
 }

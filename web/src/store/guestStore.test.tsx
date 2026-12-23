@@ -268,23 +268,32 @@ it.each([[401, ["Yours", "More companions"]], [503, ["Yours"]]])("an account tha
   expect(headings()).toEqual(["Yours", "More companions"]);
 });
 
-it("reading the account again never signs out whoever signed in meanwhile", async () => {
-  native();
+const noAnswer = () => Promise.reject(new TypeError("network"));
+it.each([
+  ["the account says nobody is signed in", "/api/me", async () => new Response("{}", { status: 401 })],
+  ["the account cannot be read", "/api/me", async () => new Response("{}", { status: 503 })],
+  ["the account cannot be reached", "/api/me", noAnswer],
+  ["the config cannot be reached", "/api/auth/config", noAnswer],
+  ["the config has no sign-in", "/api/auth/config", async () => Response.json({ google_client_id: null })],
+])("reading the account again leaves whoever signed in meanwhile alone when %s", async (_what, held, end) => {
   const answered = globalThis.fetch;
-  let answer: (r: Response) => void = () => {};
-  let reads = 0;
+  let answer: (r: Promise<Response>) => void = () => {};
+  let again = false;
   vi.stubGlobal("fetch", (url: string) => {
-    if (url !== "/api/me" || ++reads > 2) return answered(url);
-    return reads === 1 ? Promise.resolve(new Response("{}", { status: 503 })) : new Promise((r) => { answer = r; });
+    if (again && url === held) return new Promise((r) => { answer = r; });
+    return url === "/api/me" ? Promise.resolve(new Response("{}", { status: 503 })) : answered(url);
   });
   await draw();
+  expect(auth.state.accountUnread).toBe(true);
+  again = true;
   await act(async () => { window.dispatchEvent(new Event("online")); });
   await settle();
-  me = linked;
   await act(async () => { auth.signedIn(linked); });
-  await act(async () => { answer(new Response("{}", { status: 401 })); });
+  const signedIn = auth.state;
+  await act(async () => { answer(end()); });
   await settle();
-  expect([reads >= 2, auth.state.status, auth.state.user?.email]).toEqual([true, "in", linked.email]);
+  expect(auth.state).toEqual(signedIn);
+  expect([auth.state.status, auth.state.user?.email]).toEqual(["in", linked.email]);
 });
 
 describe("on the website, which sells nothing", () => {

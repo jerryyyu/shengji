@@ -680,12 +680,15 @@ class AuthStore {
 
   private async load(): Promise<void> {
     let { sounds } = this.state;
+    // whoever signs in while this reads stays, however it ends
     const scope = viewerScope(this.state);
+    const overtaken = () => viewerScope(this.state) !== scope;
     try {
       const cfg = await fetchAuthConfig();
       if (!cfg.unread) ({ sounds } = cfg);
       // the app's device account signs in again at every launch
       const restored = deviceAccountsApply() ? await reauthFromKeychain() : { user: null, sure: true };
+      if (overtaken()) return;
       const relaunched = restored.user;
       const device = {
         ...(cfg.device_accounts === true && deviceAccountsAvailable() ? { deviceAccounts: true as const } : {}),
@@ -699,8 +702,7 @@ class AuthStore {
         if (restored.rejected && !cfg.unread) forgetOwn();
       } else {
         const me = relaunched ? { user: relaunched, sure: true } : await readMe();
-        // whoever signed in while this was read stays
-        if (viewerScope(this.state) !== scope) return;
+        if (overtaken()) return;
         const user = me.user;
         const sure = me.sure && restored.sure;
         this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device, accountUnread: user || sure ? undefined : true,
@@ -716,6 +718,7 @@ class AuthStore {
       // a socket opened before the restore carries the guest handshake
       if (relaunched) this.replaceSocket();
     } catch {
+      if (overtaken()) return;
       // a later init asks again: a failed read must not hold sign-in off for the session
       this.initRun = null;
       // what the config said of everyone's sounds is sure, whatever failed after it

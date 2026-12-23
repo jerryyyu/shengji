@@ -1,11 +1,10 @@
 // Every table board, in Collection order. A new board is one entry here
 // (its id and sale mirrored in the server's `boards.BOARDS`, held equal by
 // server/tests/test_boards.py) and its art module.
-import { KOI, MARKET, MOON, NEWYEAR, TEAHOUSE, WINTER } from "./art/palettes";
+import { INKWASH, KOI, MARKET, MOON, NEWYEAR, TEAHOUSE, WINTER } from "./art/palettes";
 import type { Board, BoardArt, BoardTokens, Drawn } from "./types";
 
 const TABLE: Drawn = { kind: "table", load: () => import("./art/classic") };
-const UNDRAWN: Drawn = { kind: "undrawn" };
 const drawn = (tokens: BoardTokens, load: () => Promise<{ default: BoardArt }>): Drawn => ({ kind: "art", tokens, load });
 
 const LIST = [
@@ -16,7 +15,7 @@ const LIST = [
   { id: "koi", sale: "sold", names: { en: "Koi Garden", zh: "锦鲤池", hant: "錦鯉池" }, drawn: drawn(KOI, () => import("./art/koi")) },
   { id: "teahouse", sale: "soon", names: { en: "Teahouse", zh: "茶馆", hant: "茶館" }, drawn: drawn(TEAHOUSE, () => import("./art/teahouse")) },
   { id: "moon", sale: "soon", names: { en: "Moon Rooftop", zh: "中秋屋顶", hant: "中秋屋頂" }, drawn: drawn(MOON, () => import("./art/moon")) },
-  { id: "inkwash", sale: "soon", names: { en: "Ink-wash Mountains", zh: "水墨山水", hant: "水墨山水" }, drawn: UNDRAWN },
+  { id: "inkwash", sale: "soon", names: { en: "Ink-wash Mountains", zh: "水墨山水", hant: "水墨山水" }, drawn: drawn(INKWASH, () => import("./art/inkwash")) },
 ] as const satisfies readonly Board[];
 
 export type BoardId = (typeof LIST)[number]["id"];

@@ -2741,11 +2741,11 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     ``companions`` (``companions_mode``), ``products``, the App Store
     products the account owns (``Store.owned_products``), ``purchased_on``,
     the date each of those was bought (``Store.purchase_dates``), ``gifts``,
-    the owned ones it holds only as a gift (``comp_products``), and
-    ``features.collection`` (``collection_for``) and ``features.store`` (``store_for``); only for
-    an account shown the boards, ``features.boards`` and ``board``, the one in use
-    (``boards.shown_board``); and, where the store is on for an account signed in with Apple or
-    Google, ``store_token``, which the app passes to every purchase so Apple signs who paid."""
+    the owned ones it holds only as a gift (``comp_products``), ``features.collection`` (``collection_for``)
+    and ``features.store`` (``store_for``); only for an account shown the boards, ``features.boards``,
+    ``board``, the one in use (``boards.shown_board``), and ``boards_soon``, any it cannot buy yet
+    (``boards.held_back``); and, for an Apple or Google account with the store on, ``store_token``,
+    which the app passes to every purchase so Apple signs who paid."""
     user_id = int(row["id"]) if row.get("id") is not None else None
     shop = store_for(user_id)
     if not boards_for(user_id):
@@ -2765,7 +2765,7 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
             "purchased_on": {p: d for p, d in sorted((purchased or {}).items()) if p in owned},
             "gifts": sorted((comp_products(user_id) & frozenset(owned)) - frozenset(purchased or {})),
             **({"store_token": store_token} if shop and store_token else {}),
-            **({"board": boards.shown_board(row.get("board"), owned)} if boards_for(user_id) else {}),
+            **(boards.account_fields(row, owned) if boards_for(user_id) else {}),
             "features": {"collection": collection_for(user_id) if user_id is not None else False,
                          "store": shop, **({"boards": True} if boards_for(user_id) else {})}}
 

@@ -39,8 +39,11 @@ def _buy(client, session, chain, product=NEWYEAR, **over):  # noqa: F811
 def test_the_web_registry_lists_the_same_boards_and_products():
     text = REGISTRY.read_text()
     assert dict(re.findall(r'\{ id: "([a-z]+)", sale: "([a-z]+)", names: ', text)) == boards.BOARDS
-    assert f"`{boards.PRODUCT_PREFIX}${{b.id}}`" in text
-    assert {b: f"com.jerryyu.shengji.board.{b}" for b in ("newyear", "market", "koi")} == boards.BOARD_PRODUCTS
+    assert f"`{boards.PRODUCT_PREFIX}${{PRODUCT_NAMES[b.id] ?? b.id}}`" in text
+    named = re.search(r"const PRODUCT_NAMES: .* = \{ (.+) \};", text)
+    assert named and dict(re.findall(r'([a-z]+): "([a-z]+)"', named[1])) == boards.PRODUCT_NAMES
+    assert {"parlour": "com.jerryyu.shengji.board.winter",
+            **{b: f"com.jerryyu.shengji.board.{b}" for b in ("newyear", "market", "koi")}} == boards.BOARD_PRODUCTS
     assert frozenset(boards.BOARDS) == telemetry.BOARD_IDS
 
 
@@ -184,6 +187,23 @@ def test_a_socket_of_the_new_app_shows_its_account_the_boards_again_after_a_rest
             while ws.receive_json()["type"] != "pong":
                 pass
         assert accounts_on.boards_for(1) is covered
+
+
+def test_winter_pines_is_coming_to_everyone_the_switch_does_not_list_by_id(
+        accounts_on, client, shop, chain, in_the_new_app, monkeypatch):  # noqa: F811
+    """Neither free nor for sale, in the app the switch covers and at ``all``; a charge that arrives still counts."""
+    app = {**shop, "user-agent": IPHONE + "1.0.7"}
+    assert "boards_soon" not in client.get("/api/me", headers=shop).text       # not shown the boards: told nothing
+    for switch in ("9,classic,app:1.0.7", "all"):
+        monkeypatch.setenv("BOARDS_ACCESS", switch)
+        me = client.get("/api/me", headers=app).json()
+        assert (me["features"]["boards"], me["boards_soon"], me["products"]) == (True, ["parlour"], [])
+        assert _put(client, app, board="parlour").status_code == 403
+    monkeypatch.setenv("BOARDS_ACCESS", "1,app:1.0.7")
+    assert "boards_soon" not in client.get("/api/me", headers=app).json()
+    monkeypatch.setenv("BOARDS_ACCESS", "all")
+    bought = _buy(client, app, chain, boards.BOARD_PRODUCTS["parlour"]).json()
+    assert "boards_soon" not in bought and _put(client, app, board="parlour").json()["board"] == "parlour"
 
 
 def test_a_choice_is_checked_and_stored(accounts_on, client, shop, on):  # noqa: F811

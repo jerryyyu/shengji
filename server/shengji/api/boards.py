@@ -31,7 +31,7 @@ DEFAULT_BOARD = "classic"
 # non-consumable App Store product) or ``soon`` (listed, never put in use).
 BOARDS: dict[str, str] = {
     "classic": "free",
-    "parlour": "free",
+    "parlour": "sold",
     "newyear": "sold",
     "market": "sold",
     "koi": "sold",
@@ -40,7 +40,14 @@ BOARDS: dict[str, str] = {
     "inkwash": "soon",
 }
 PRODUCT_PREFIX = f"{STORE_BUNDLE_ID}.board."
-BOARD_PRODUCTS: dict[str, str] = {b: PRODUCT_PREFIX + b for b, sale in BOARDS.items() if sale == "sold"}
+# The last part of a board's product id where it is not the board's own id:
+# Winter Pines is ``parlour`` here and ``winter`` in the App Store.
+PRODUCT_NAMES = {"parlour": "winter"}
+BOARD_PRODUCTS: dict[str, str] = {
+    b: PRODUCT_PREFIX + PRODUCT_NAMES.get(b, b) for b, sale in BOARDS.items() if sale == "sold"}
+# The sold boards not on sale yet: shown as coming (``held_back``). A purchase
+# Apple has charged for is granted all the same.
+HELD = ("parlour",)
 ACCESS_ENV = "BOARDS_ACCESS"
 # The boards that put a ring round their player's picture.
 RINGS = frozenset({"parlour", "newyear", "market", "koi"})
@@ -62,7 +69,18 @@ def boards_enabled() -> bool:
 
 def boards_listed(user_id: int) -> bool:
     """Whether the switch covers ``user_id``: on for all, or its id listed."""
-    return boards_enabled() or str(user_id) in _listed() or by_app(user_id)
+    return boards_enabled() or named(user_id) or by_app(user_id)
+
+
+def named(user_id: int) -> bool:
+    """Whether the switch lists ``user_id`` by its own id."""
+    return str(user_id) in _listed()
+
+
+def held_back(user_id: int, owned: Collection[str]) -> list[str]:
+    """The boards on sale to nobody yet but the accounts the switch lists by
+    id, less those among the products ``owned``."""
+    return [] if named(user_id) else [b for b in HELD if BOARD_PRODUCTS[b] not in owned]
 
 
 def _parts(version: str) -> tuple[int, ...]:
@@ -110,6 +128,13 @@ def shown_board(stored: object, owned: Collection[str]) -> str:
     """The board an account's stored choice draws: ``DEFAULT_BOARD`` for none,
     one no longer offered, or a sold one whose product is not in ``owned``."""
     return stored if isinstance(stored, str) and owns(stored, owned) else DEFAULT_BOARD
+
+
+def account_fields(row: Mapping[str, object], owned: Collection[str]) -> dict[str, object]:
+    """What ``/api/me`` says of boards to the account ``row``, which is shown
+    them: the one in use, and any it cannot buy yet."""
+    soon = held_back(int(str(row["id"])), owned)
+    return {"board": shown_board(row.get("board"), owned), **({"boards_soon": soon} if soon else {})}
 
 
 def board_of(product_id: str) -> str | None:

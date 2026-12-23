@@ -818,8 +818,9 @@ keeps the table on screen.
       on a widget plays it as at the table, and one on the middle or a prop plays the widget that moves it.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy, or Soon, which cannot be pressed and says so
       where a companion coming has no button at all.
-    - Yours has the two free boards, Classic Felt and Winter Pines, then those bought. Winter Pines is a snow globe: its
-      snow lies deeper with each shake and is thrown out on the fifth.
+    - Yours has the free board, Classic Felt, then those bought. Winter Pines is a snow globe: its
+      snow lies deeper with each shake and is thrown out on the fifth. It is a paid board not on sale yet, so it is
+      coming, dimmed with Soon, to everyone but the accounts `BOARDS_ACCESS` lists by id (`/api/me` `boards_soon`).
     - More tables lists what is on sale, then what is coming, dimmed with Soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
       widget. A guest has Classic Felt.

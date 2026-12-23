@@ -162,6 +162,31 @@
     {
       "displayPrice" : "3.99",
       "familyShareable" : false,
+      "internalID" : "D9A39393-5B9B-4367-912A-900F0AC2876B",
+      "localizations" : [
+        {
+          "description" : "Shake the snow globe. Light up the pines.",
+          "displayName" : "Winter Pines",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "摇一摇水晶球，点亮松林彩灯。",
+          "displayName" : "雪夜松林",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "搖一搖水晶球，點亮松林彩燈。",
+          "displayName" : "雪夜松林",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.board.winter",
+      "referenceName" : "Winter Pines",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
       "internalID" : "FADE4C75-96AD-460F-AFBF-48976E23E5C9",
       "localizations" : [
         {

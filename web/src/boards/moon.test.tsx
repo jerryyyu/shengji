@@ -35,8 +35,10 @@ const [MAT] = MOON.mat.map(hex);
 const DISC = ["#fbf3e0", "#f7eed9", "#efe0bd", "#d9bb86", "#ab9a82"].map(hex);
 const VEIL = hex("#5a3a22");
 const VEILED = 0.72;
+/** The Teahouse's plum. */
+const TEAHOUSE = "#6b2c58";
 /** The dark line round a winning play (`moon.css`). */
-const HOLD = over([38, 14, 30], 0.78, DISC[1]);
+const HOLD = over([28, 14, 48], 0.78, DISC[1]);
 
 describe("its colours", () => {
   it("cards, the winning ring, names and team colours stand out on the sky", () => {
@@ -63,7 +65,7 @@ describe("its colours", () => {
   });
 
   it("is no other board's mat", () => {
-    for (const { mat } of [WINTER, NEWYEAR, MARKET, KOI]) expect(apart(MAT, hex(mat[0]))).toBeGreaterThan(25);
+    for (const mat of [...[WINTER, NEWYEAR, MARKET, KOI].map((b) => b.mat[0]), TEAHOUSE]) expect(apart(MAT, hex(mat))).toBeGreaterThan(25);
   });
 });
 

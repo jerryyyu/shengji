@@ -23,7 +23,7 @@ const BOARDS = {
   newyear: { ground: "rgb(71, 10, 17)", ms: 2760, changes: true },
   market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
   koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
-  moon: { ground: "rgb(32, 15, 36)", ms: 3060, changes: true },
+  moon: { ground: "rgb(27, 16, 52)", ms: 3060, changes: true },
 };
 /** Those still being made, which only an account the server names is shown. */
 const PREVIEWS = ["moon"];
@@ -768,7 +768,7 @@ async function mark(browser) {
 
 const browser = await launch();
 try {
-  if (!only || only.test("mark")) await mark(browser);
+  if (!one && (!only || only.test("mark"))) await mark(browser);
   for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of ALL) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
   for (const d of SEATED) for (const board of ALL) await seated(browser, d, board);
   for (const d of TABLES) for (const board of DRAWN) await table(browser, d, board);

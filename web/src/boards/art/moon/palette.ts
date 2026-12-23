@@ -1,5 +1,5 @@
 // The tones Moon Rooftop's drawings take from its night sky. Each is the
-// sky's own hue, a little bluer, at the strength and lightness given here, so
+// sky's own hue at the strength and lightness given here, so
 // another `MOON.mat` in palettes.ts takes the roof, the eave, the cloud and
 // the shadows with it. No picture file holds one. moon.test.ts holds them, and
 // the table's own colours, to their contrast.
@@ -15,7 +15,7 @@ function hueOf(hex: string): number {
   const turn = { [b]: 4 + (r - g) / range, [g]: 2 + (b - r) / range, [r]: (g - b) / range }[most];
   return (turn * 60 + 360) % 360;
 }
-const HUE = hueOf(MOON.mat[2]) - 11;
+const HUE = hueOf(MOON.mat[2]);
 /** The night at `strong` and `light` percent, as saturation and lightness. */
 function tone(strong: number, light: number): string {
   const l = light / 100;

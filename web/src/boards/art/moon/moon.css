@@ -1,7 +1,7 @@
 /* Moon Rooftop beside what `moon.ts` draws. */
 [data-board="moon"] {
   /* round the play that is winning, dark against the lit moon as its gold is bright against the sky */
-  --moon-hold-rgb: 38, 14, 30;
+  --moon-hold-rgb: 28, 14, 48;
 }
 [data-board="moon"] .trick-play.winning .trick-cards .card {
   box-shadow: 0 0 0 2px var(--gold), 0 0 0 3.4px rgba(var(--moon-hold-rgb), 0.78), var(--elev-1);

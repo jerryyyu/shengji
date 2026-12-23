@@ -61,7 +61,7 @@ this spec wins.
   mode and the switch does not move; with nobody it is "Watch a replay ›". A tap opens a table of the mode it names.
   A person counts while connected in a seat of a table a tap can open: full tables too, never a bot, a friends'
   table with Allow joiners off or a table still in its first round (`spectate.py` `_counts`). With nothing to watch at
-  all the line is empty. Every state has one height, so the page never moves (`queue/watchLine.ts`,
+  all, or live tables from an older server that does not count their people, the line is empty. Every state has one height, so the page never moves (`queue/watchLine.ts`,
   `queue/PresenceLine.tsx`).
 - **White, grey, gold** (same mock): on the Play tab text that can be tapped is solid white, text that cannot is
   grey, and gold is Play, the title and the active tab only.

@@ -1320,6 +1320,8 @@ def test_presence_and_serve_agree_over_random_rooms(feed, monkeypatch, seed):
                  rng.random() < 0.5, rng.random() < 0.8)
     for _ in range(rng.randint(1, 4)):
         watch, rerun = spectate.presence()["watch"], spectate.presence()["rerun"]
+        # every table that can be watched has someone to count, and nobody else is counted
+        assert (watch > 0) == (sum(_playing(spectate.presence())) > 0), seed
         mode = rng.choice([None, "ranked", "casual"])
         resp = _watch(client, **({"mode": mode} if mode else {}))
         assert resp.status_code in (200, 404), resp.text

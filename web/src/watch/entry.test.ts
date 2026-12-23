@@ -28,8 +28,12 @@ describe("the line under Play", () => {
     expect(watchLine({ ...base, watch: 0, tables: 2, playing: 4, waiting: 3, ranked: 2 }, "ranked")).toEqual(replay);
   });
 
-  it("never puts the old one-number count under a mode's name", () => {
-    expect(watchLine({ ...base, tables: 1, playing: 5, ranked: 1 }, "ranked")?.text).toBe("Watch a replay");
+  it("says nothing of a live table whose people were not counted: a tap would open it, not a replay", () => {
+    for (const rerun of [true, false]) {
+      // an older server's frame, its one number for both modes in it, and explicit zeros
+      expect(watchLine({ ...base, rerun, tables: 1, playing: 5, ranked: 1 }, "ranked")).toBeNull();
+      expect(watchLine({ ...base, rerun, playing_ranked: 0, playing_casual: 0 }, "ranked")).toBeNull();
+    }
   });
 
   it("says nothing with nothing to watch, or before the server's first counts", () => {
@@ -40,7 +44,7 @@ describe("the line under Play", () => {
 
   it("says it in both Chinese scripts", () => {
     const p = { ...base, playing_ranked: 3, playing_casual: 3 };
-    const all = () => [watchLine(p, "ranked")?.text, watchLine(p, "casual")?.text, watchLine(base, "ranked")?.text];
+    const all = () => [watchLine(p, "ranked")?.text, watchLine(p, "casual")?.text, watchLine({ ...base, watch: 0 }, "ranked")?.text];
     setLanguageChoice("zh-Hans");
     expect(all()).toEqual(["排位 3 人在玩", "休闲 3 人在玩", "看回放"]);
     setLanguageChoice("zh-Hant");

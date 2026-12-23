@@ -14,14 +14,15 @@ export interface WatchLine { text: string; mode: QueueMode; live: boolean }
 
 /** The people playing at tables that can be watched, in the chosen mode, or
  *  in the other one (named, with the switch left alone) when only it has
- *  any; with nobody, a replay. Null when there is nothing to watch: then the
- *  line says nothing, since people at tables not yet watchable are unknown
- *  to it. A server that sends no count by mode offers the replay's words. */
+ *  any; with no live table and a replay to show, the replay. Else null, and
+ *  the line says nothing: there is nothing to watch, or a live table whose
+ *  people were not counted (an older server; ours counts the person every
+ *  such table has), where a tap would open that table and not a replay. */
 export function watchLine(p: Presence | null, chosen: QueueMode): WatchLine | null {
   if (!canWatch(p)) return null;
   const people = { ranked: p?.playing_ranked ?? 0, casual: p?.playing_casual ?? 0 };
   const other: QueueMode = chosen === "ranked" ? "casual" : "ranked";
   const mode = [chosen, other].find((m) => people[m] > 0);
-  return mode === undefined ? { text: t("watch.rerunLink"), mode: chosen, live: false }
-    : { text: t(PLAYING[mode], { n: people[mode] }), mode, live: true };
+  if (mode !== undefined) return { text: t(PLAYING[mode], { n: people[mode] }), mode, live: true };
+  return p?.watch === 0 ? { text: t("watch.rerunLink"), mode: chosen, live: false } : null;
 }

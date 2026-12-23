@@ -40,6 +40,28 @@
 }
 [data-board] .lead-tag { background: var(--board-tag); }
 [data-board] .table-emblem { color: var(--board-emblem); }
+/* Classic Felt's lamp lights the middle of the table, where its mark stands */
+.table-screen:not([data-board]) { --board-mid: 42%; }
+.tablet-table .table-screen:not([data-board]) { --board-mid: var(--cross-mid); }
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 744px) and (min-height: 900px) {
+  .tablet-table .table-screen:not([data-board]) { --board-mid: calc(var(--l1-side-t) + var(--l1-side-h) / 2); }
+}
+/* ...and the mark: lit (`data-lamp`, art/classic.ts), it is warm and glows. The glow is drawn
+   once over the mark and only fades; a larger mark glows less. */
+.table-emblem[data-mark]::after {
+  content: attr(data-mark);
+  position: absolute;
+  inset: 0;
+  color: rgba(255, 238, 204, 0.3);
+  text-shadow: 0 0 0.14em rgba(255, 214, 150, 0.4), 0 0 0.5em rgba(255, 196, 120, 0.22);
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { opacity: 0.7; transition: opacity 380ms ease-out 40ms; }
+.phone-landscape .board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .table-emblem[data-mark]::after, .board-host[data-lamp="lit"] ~ .trick-area .table-emblem::after { transition: none; }
+}
 /* the light a companion stands in: it moves with the figure, behind it */
 [data-board] .tc-walk::before {
   content: "";
@@ -91,10 +113,12 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 
 @media (prefers-contrast: more) {
   .board-host { display: none; }
+  .table-emblem[data-mark]::after { content: none; }
   [data-board] .felt { background: var(--felt-3); }
 }
 @media (forced-colors: active) {
   .board-host { display: none; }
+  .table-emblem[data-mark]::after { content: none; }
 }
 
 /* The Collection's boards (BoardStage.tsx): the phone table's frame drawn small. */

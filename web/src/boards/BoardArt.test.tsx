@@ -3,6 +3,7 @@
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import classic from "./art/classic";
 import art from "./art/standIn";
 import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
@@ -91,6 +92,24 @@ it("left alone, the bell lights the lamp once, partway", () => {
   expect([started, live.size]).toEqual([3, 3]);
   vi.advanceTimersByTime(60_000);
   expect([started, live.size, vi.getTimerCount()]).toEqual([3, 0, 0]);
+});
+
+it("Classic Felt's lamp tells the board's own element whether it is lit, as it is tapped, and lights the table's middle", () => {
+  const handle = createRef<BoardHandle>();
+  act(() => root.render(<div className="board-host"><BoardArt art={classic} u={1} handle={handle} boxOf={() => [0, 0, 0, 0]} /></div>));
+  vi.useFakeTimers();
+  const said = () => host.querySelector<HTMLElement>(".board-host")!.dataset["lamp"];
+  const shown = () => [...host.querySelectorAll<HTMLElement>(".board > .board-centre .board-part")].map((el) => el.style.opacity);
+  // the shade over the middle, then the light on it
+  expect([said(), shown()]).toEqual(["lit", ["0", ""]]);
+  handle.current!.tap("E");
+  expect(said()).toBe("dark");
+  vi.advanceTimersByTime(1000);
+  expect([said(), shown()]).toEqual(["dark", ["", "0"]]);
+  handle.current!.tap("E");
+  expect(said()).toBe("lit");
+  vi.advanceTimersByTime(1000);
+  expect([said(), shown(), live.size, vi.getTimerCount()]).toEqual(["lit", ["0", ""], 0, 0]);
 });
 
 it("a widget lifts under the finger while a tap would be taken", () => {

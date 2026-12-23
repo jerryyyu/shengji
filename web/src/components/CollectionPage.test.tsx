@@ -196,6 +196,8 @@ describe("a guest", () => {
     const portrait = () => host.querySelector(".guest-pill .portrait")?.getAttribute("data-look");
     expect(portrait()).toBe(guestLookFor(key));
     expect(host.querySelector(".coll-swatch.on .coll-tick")).not.toBeNull();
+    expect(host.querySelector(".coll-use")?.textContent).toBe("In use");
+    expect(host.querySelector<HTMLButtonElement>(".coll-use")?.disabled).toBe(true);
     await act(async () => { tile(preview).click(); });
     expect(tile(worn).querySelector(".coll-tick")).not.toBeNull();
     expect(tile(preview).querySelector(".coll-tick")).toBeNull();

@@ -132,7 +132,7 @@ function StatusLine({ name, how }: { name: string; how: string }) {
 /** What the one button may do for `entry` when `inUse` is worn. */
 export function ownershipOf(entry: LookEntry, inUse: string, user: AuthUser | null): Ownership {
   if (entry.product && !entry.unlocked) return "store";
-  if (!user) return "guest";
+  if (!user) return entry.id === inUse ? "equipped" : "guest";
   if (!entry.unlocked) return "locked";
   return entry.id === inUse ? "equipped" : "owned";
 }
@@ -190,7 +190,7 @@ export function Swatches({ entries, shown, inUse, user, size, className = "", fr
 
 /** The one button, one size whatever it says: Use, In use (inert), Use
  *  inert for a locked look (what unlocks it is the status line's), or for a
- *  guest Sign in to use. */
+ *  guest Sign in to use on any but the one in use. */
 export function UseButton({ ownership, onUse, price }: {
   ownership: Ownership; onUse: () => void; price?: ReactNode;
 }) {

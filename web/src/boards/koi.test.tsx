@@ -183,6 +183,29 @@ describe("the lilies", () => {
     expect([seen(), lit()]).toEqual(["....", "......"]);
   });
 
+  it.each([1, 10, 50, 100, 340, 500, 800, 1500, 2300, 3000])("a lap begun %i ms after a pull leaves no lily that the next pull or lap misses", (gap) => {
+    const both = () => {
+      handle.current!.tap(WILLOW);
+      wait(gap);
+      handle.current!.tap(KOI);
+      wait(10_000);
+      return seen();
+    };
+    draw();
+    const after = both();
+    expect([after, lit()]).toEqual(["....", "......"]);
+    handle.current!.tap(WILLOW);
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["oooo", "******"]);
+    handle.current!.tap(WILLOW);
+    wait(10_000);
+    // the same again, then the koi: they open all four, and light none
+    expect(both()).toBe("....");
+    handle.current!.tap(KOI);
+    wait(10_000);
+    expect([seen(), lit()]).toEqual(["oooo", "......"]);
+  });
+
   it("one change waits for a flower that is still turning, and no more than one", () => {
     draw();
     handle.current!.tap(KOI);

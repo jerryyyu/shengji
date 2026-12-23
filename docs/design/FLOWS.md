@@ -795,10 +795,10 @@ keeps the table on screen.
 - **The store** (store plumbing, behind `features.store`: the Collection allowlist plus `STORE_ENABLED=1`, or
   for testing purchases before launch, the accounts listed in the `STORE_ACCOUNTS` secret):
   Restore purchases shows only in an app build with the StoreKit plugin, to an account the
-  store is on for, off the China mainland storefront. More companions shows there too, and in the app to someone signed
+  store is on for, off the China mainland storefront. More companions shows there too, and both show in the app to someone signed
   out (Jerry 2026-12-23: "For logged out users, it says coming soon. That's wrong, we should say it's for logged in
-  users"; `/api/auth/config` `store`): the same tiles and prices, with Sign in to buy as for the app's own account and
-  no Restore row. The website sells nothing: there More companions has no prices and a selected one's button is Get the
+  users"; `/api/auth/config` `store`): the same tiles and prices, with Sign in to buy, and Restore purchases, which opens the
+  sign-in sheet, both as for the app's own account: whoever is shown a price, App Review too, finds the way back to what they bought beside it. The website sells nothing: there More companions has no prices and a selected one's button is Get the
   app; a guest also keeps the one Get the app row (the App Store link) under the grid. Coming soon is only for what is not on
   sale: the store off, the China mainland storefront, a product Apple gives no price. Until the storefront and the prices
   have answered, or while either cannot be read, the grid is Yours alone, with no Restore before the storefront is known;

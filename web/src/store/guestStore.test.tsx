@@ -124,7 +124,23 @@ describe("in the app", () => {
     expect(plugin.purchase).not.toHaveBeenCalled();
     expect(plugin.finish).not.toHaveBeenCalled();
     expect(asked).not.toContain("/api/store/verify");
-    expect(host.querySelector(".coll-restore")).toBeNull();
+  });
+
+  it("a guest's Restore purchases opens the sign-in sheet and asks the App Store for nothing; signed in, it restores", async () => {
+    await draw();
+    vi.clearAllMocks();
+    await press("Restore purchases");
+    expect(guestName.getSnapshot()).toMatchObject({ editing: true, toSignIn: true });
+    for (const [method, call] of Object.entries(plugin)) if (vi.isMockFunction(call)) expect(call, method).not.toHaveBeenCalled();
+    expect(asked).not.toContain("/api/store/verify");
+    expect(host.querySelector(".coll-grid-status")?.textContent).toBe("");
+    me = linked;
+    await act(async () => { auth.signedIn(linked); });
+    await settle();
+    expect(plugin.restore).not.toHaveBeenCalled();        // signing in alone restores nothing
+    plugin.restore.mockResolvedValueOnce({ transactions: [] });
+    await press("Restore purchases");
+    expect(plugin.restore).toHaveBeenCalledOnce();
   });
 
   it.each([["companion", "Baby Panda"], ["table", "Koi Garden"]])("signing in keeps the same %s selected, and it can be bought", async (kind, name) => {
@@ -159,7 +175,7 @@ describe("in the app", () => {
     expect(muted()).toBe(PRODUCTS.length);
     await tables();
     expect(tiles(".coll-more").every((name) => name.endsWith("Coming soon"))).toBe(true);
-    expect(host.textContent).not.toMatch(/\$|Sign in to buy/);
+    expect(host.textContent).not.toMatch(/\$|Sign in to buy|Restore/);
   });
 
   it("a product Apple gives no price is the one that is coming", async () => {
@@ -232,7 +248,7 @@ describe("a region that cannot be read", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(4 * RETRY_FIRST_MS); });
     await settle();
     expect(tiles(".coll-more")).toEqual(priced(COMPANIONS_SOLD));
-    expect(host.querySelector(".coll-restore") !== null).toBe(user !== null);
+    expect(host.querySelector(".coll-restore")).not.toBeNull();
   });
 
   it.each([["the China mainland sells nothing", "CHN", ["Yours", "Coming soon"]], ["the US sells", "USA", ["Yours", "More companions"]]])(

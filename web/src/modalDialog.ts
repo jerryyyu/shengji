@@ -1,4 +1,4 @@
-import { focusables } from "./queue/Sheet";
+import { focusables, heldIn } from "./tabStops";
 
 /** Makes every element outside `keep` inert, up to the body, other modal
  *  layers included: nothing behind can take focus or a tap. `hide` also takes
@@ -21,10 +21,18 @@ export function inertAllOutside(keep: HTMLElement, hide = false): () => void {
   return () => { for (const u of undo) u(); };
 }
 
+/** Whether another modal layer is open inside `dialog`: a confirm, or a sheet
+ *  drawn in it to stand over it (modalHosts.ts). One sliding out is inert. */
+function covered(dialog: HTMLElement): boolean {
+  return [...dialog.querySelectorAll("[aria-modal='true']")].some((el) => !heldIn(dialog, el, "[inert]"));
+}
+
 /** The keys a native modal dialog answers itself: Tab stays inside, both
- *  ways, and Escape is its `cancel` event. */
+ *  ways, and Escape is its `cancel` event. A key pressed in a layer over it
+ *  comes up through it too, and is that layer's alone. */
 function dialogKeys(dialog: HTMLElement): (e: KeyboardEvent) => void {
   return (e) => {
+    if (covered(dialog)) return;
     if (e.key === "Escape" && !e.isComposing) {
       e.preventDefault();
       dialog.dispatchEvent(new Event("cancel", { cancelable: true }));

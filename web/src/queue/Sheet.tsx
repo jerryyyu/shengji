@@ -2,16 +2,13 @@ import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useT } from "../i18n";
 import { DUR, prefersReducedMotion } from "../motion";
+import { focusables } from "../tabStops";
 import { useSheetDrag } from "./useSheetDrag";
 
 /** How long a sheet slides in or out, and its scrim fades; `.q-in` and
  *  `.q-out` in index.css use the same token, --dur-sheet. */
 export const SHEET_IN_MS = DUR.sheet;
 
-/** What Tab can reach inside the sheet. */
-const FOCUSABLE =
-  "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), select:not([disabled]), " +
-  "textarea:not([disabled]), [tabindex]:not([tabindex='-1']), [contenteditable]:not([contenteditable='false'])";
 /** Page siblings left live while a sheet is open: other modal layers (a
  *  dialog can sit above a sheet) and announcements. */
 const LEFT_LIVE = ".q-layer, [aria-modal='true'], [role='status'], [role='alert'], [aria-live]";
@@ -40,12 +37,6 @@ export function inertOutside(layer: HTMLElement): () => void {
     }
   }
   return () => { for (const el of made) el.removeAttribute("inert"); };
-}
-
-/** What Tab stops at inside `box`. */
-export function focusables(box: HTMLElement): HTMLElement[] {
-  return Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE))
-    .filter((el) => !el.closest("[inert], [hidden], [aria-hidden='true']"));
 }
 
 /** Keeps Tab and Shift+Tab cycling inside a modal box. */

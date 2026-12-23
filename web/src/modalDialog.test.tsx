@@ -2,10 +2,15 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ConfirmSheet from "./components/ConfirmSheet";
+import ConnectionPill from "./components/ConnectionPill";
 import HeardSheet from "./components/HeardSheet";
+import OpponentActions from "./components/OpponentActions";
 import ResultDialog from "./components/ResultDialog";
+import { IdentitySheet } from "./components/GuestChip";
 import GiftSheet from "./gift/GiftSheet";
+import { guestName } from "./guestName";
 import { closeModal, openModal } from "./modalDialog";
+import { focusables } from "./tabStops";
 
 /** iOS 15.0 to 15.3: a dialog is an element with no methods of its own. */
 const METHODS = ["showModal", "close"] as const;
@@ -103,6 +108,79 @@ describe("the other dialogs where there is no showModal", () => {
     expect(outside.hasAttribute("inert")).toBe(true);
     await show(null);
     expect(outside.hasAttribute("inert")).toBe(false);
+  });
+});
+
+describe("a layer over a dialog where there is no showModal", () => {
+  /** Tab from the last stop of `top`, and Shift+Tab from its first, stay in it. */
+  const cycles = async (top: Element) => {
+    const stops = focusables(top as HTMLElement);
+    expect(stops.length).toBeGreaterThan(1);
+    stops.at(-1)!.focus();
+    await press("Tab");
+    expect(document.activeElement).toBe(stops[0]);
+    await press("Tab", true);
+    expect(document.activeElement).toBe(stops.at(-1));
+  };
+
+  it.each([
+    ["the result", (under: () => void, over: React.ReactNode) => (
+      <ResultDialog titleId="t" onDismiss={under}><h2 id="t" tabIndex={-1}>You win</h2><button>Details</button><button>Next</button>{over}</ResultDialog>)],
+    ["a player's result", (_: () => void, over: React.ReactNode) => (
+      <ResultDialog titleId="t"><h2 id="t" tabIndex={-1}>You win</h2><button>Details</button><button>Next</button>{over}</ResultDialog>)],
+  ])("Leave over %s: one step a Tab, and Escape closes Leave alone", async (_, within) => {
+    const under = vi.fn(), stay = vi.fn();
+    await show(within(under, <ConfirmSheet title="Leave?" cancel="Stay" confirm="Leave" onConfirm={() => {}} onCancel={stay} />));
+    await cycles(page.querySelector("[role='alertdialog']")!);
+    await press("Escape");
+    expect([stay.mock.calls.length, under.mock.calls.length]).toEqual([1, 0]);
+    // Leave put away: the keys are the result's again
+    await show(within(under, null));
+    await cycles(dialog());
+  });
+
+  it.each([
+    ["the result", (under: () => void) => result(under)],
+    ["the gift", (under: () => void) => <GiftSheet name="Mei" onClose={under} />],
+  ])("the name and sign-in sheet over %s: its own Tab and Escape", async (_, below) => {
+    const under = vi.fn();
+    await show(<>{below(under)}<IdentitySheet /></>);
+    await act(async () => { guestName.open("round_end"); });
+    const sheet = dialog().querySelector(".identity-sheet")!;
+    expect(sheet).not.toBeNull();
+    await cycles(sheet);
+    await press("Escape");
+    expect(dialog().querySelector(".identity-sheet")).toBeNull();
+    expect(under).not.toHaveBeenCalled();
+    dialog().querySelector("button")!.focus();
+    await press("Escape");
+    expect(under).toHaveBeenCalledOnce();
+  });
+
+  it("a result over the open player menu: the menu is held, and gets no key", async () => {
+    const closed = vi.fn();
+    const menu = <OpponentActions room="WXYZ" seat={1} name="Mei" onClose={closed} />;
+    await show(<>{menu}{null}</>);
+    expect(page.hasAttribute("inert")).toBe(true);        // the menu holds the page the result opens in
+    await show(<>{menu}{result()}</>);
+    expect(document.querySelector(".opp-actions-scrim")!.hasAttribute("inert")).toBe(true);
+    await cycles(dialog());
+    await press("Escape");
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("No connection over a result: its Retry keeps the keys, and the result gets them back", async () => {
+    const under = vi.fn();
+    const lost = <ConnectionPill status="open" inRoom inGame={false} ended={{ title: "The table ended", onLeave: () => {} }} />;
+    await show(result(under));
+    await show(<>{result(under)}{lost}</>);
+    expect(document.activeElement!.closest(".conn-lost")).not.toBeNull();
+    await press("Tab");
+    await press("Escape");
+    expect(document.activeElement!.closest(".conn-lost")).not.toBeNull();
+    expect(under).not.toHaveBeenCalled();
+    await show(result(under));
+    expect(dialog().closest("[inert]")).toBeNull();
   });
 });
 

@@ -44,7 +44,7 @@
    "url": "https://playshengji.com/zh-hant/guides/build-a-sheng-ji-bot",
    "mainEntityOfPage": "https://playshengji.com/zh-hant/guides/build-a-sheng-ji-bot",
    "image": "https://playshengji.com/og/preview.jpg",
-   "dateModified": "2026-12-22",
+   "dateModified": "2026-12-23",
    "datePublished": "2026-12-22",
    "author": {
     "@type": "Organization",
@@ -114,7 +114,7 @@
      "name": "可以用神經網路或者大型語言模型嗎？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "可以，前提是只根據自己的 view 決定，並且不超過用戶端的時限：每個決定最多 27 秒，發牌途中亮主 1.5 秒。程式碼裡沒有訓練模型的部分，但引擎可以拿來模擬對局。"
+      "text": "可以，前提是只根據自己的 view 決定，並且不超過用戶端的時限：每個決定最多 27 秒，發牌途中亮主 1.5 秒。程式碼裡沒有訓練模型的部分，但引擎可以拿來模擬對局。我們自己的機器人是怎麼訓練的，見技術報告（簡體）。"
      }
     },
     {
@@ -711,7 +711,7 @@ body.site { margin: 0; background: var(--page); color: var(--text); font: var(--
 <article class="prose">
 <h1 class="large-title long">怎麼寫一個升級機器人</h1>
 <p class="lead">用 Python 寫一個升級（拖拉機、雙升）AI：註冊、看懂機器人收到的牌局、回傳它的決定，再放上公開的機器人排行榜，和別的機器人對局、拿評分。</p>
-<p class="byline">作者：Sheng Ji · 更新於 2026-12-22</p>
+<p class="byline">作者：Sheng Ji · 更新於 2026-12-23</p>
 <button type="button" class="copy copy-page" data-copy="/zh-hant/guides/build-a-sheng-ji-bot.md" aria-live="polite">複製本頁給 AI</button>
 <p>一個升級機器人，就是一個 Python 類別，裡面只有一個方法：收到自己座位上能看到的牌，回傳要做的決定。它在你自己的電腦上執行，透過公開的 API 在<a href="/ladder">機器人排行榜</a>上對局。程式碼是 GitHub 上的 <a href="https://github.com/jerryyyu/open-shengji">open-shengji</a>，MIT 授權條款。</p>
 <nav class="toc" aria-labelledby="toc"><details><summary class="toc-h" id="toc">目錄</summary><ol>
@@ -819,7 +819,7 @@ if __name__ == &quot;__main__&quot;:
 <h3 id="python">可以不用 Python 嗎？</h3>
 <p>可以。排行榜就是一套收發 JSON 的 HTTPS API。用 Python 用戶端，排隊、輪詢和重試就不用自己寫了。</p>
 <h3 id="s11">可以用神經網路或者大型語言模型嗎？</h3>
-<p>可以，前提是只根據自己的 <code>view</code> 決定，並且不超過用戶端的時限：每個決定最多 27 秒，發牌途中亮主 1.5 秒。程式碼裡沒有訓練模型的部分，但引擎可以拿來模擬對局。</p>
+<p>可以，前提是只根據自己的 <code>view</code> 決定，並且不超過用戶端的時限：每個決定最多 27 秒，發牌途中亮主 1.5 秒。程式碼裡沒有訓練模型的部分，但引擎可以拿來模擬對局。我們自己的機器人是怎麼訓練的，見<a href="/zh/report">技術報告（簡體）</a>。</p>
 <h3 id="s12">雙升機器人只能在這裡打嗎？</h3>
 <p>不是，<a href="https://botzone.org.cn/game/ranklist/6404b5f9227405118d7374fc">Botzone 上也有雙升（拖拉機）機器人的排行榜</a>。這裡用的是本站的規則，你測試用的引擎和伺服器上的是同一套。</p>
 </article>

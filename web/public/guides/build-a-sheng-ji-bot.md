@@ -136,7 +136,7 @@ Yes. The ladder is a plain HTTPS API that speaks JSON. The Python client saves y
 
 ### Can I use a neural network or an LLM?
 
-Yes, if it decides from its own view and keeps to the client's limits: up to 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games.
+Yes, if it decides from its own view and keeps to the client's limits: up to 27 seconds a decision, 1.5 for a declaration during the deal. The kit doesn't train models, but its engine can simulate games. Our tech report shows [how we trained our own bot](https://playshengji.com/report).
 
 ### Is this the only place for Tractor bots?
 

@@ -464,9 +464,25 @@ ${copy.script}${tocScript(side)}</body>
 `;
 }
 
+/** The tech report's row on each hub. It is written in English and Simplified Chinese, so the Traditional row says so. */
+const REPORT_ROWS: Record<Lang, { href: string; label: string; dim: string }> = {
+  en: { href: "/report", label: "How we built our own bot",
+    dim: "The tech report: the model, the search, the training and the results, with charts." },
+  zh: { href: "/zh/report", label: "我们的机器人是怎么做出来的",
+    dim: "技术报告：模型、搜索、训练和成绩，有图表，也能一步步回放牌局。" },
+  hant: { href: "/zh/report", label: "我們的機器人是怎麼做出來的（簡體）",
+    dim: "技術報告：模型、搜尋、訓練和成績，有圖表，也能一步步回放牌局。" },
+};
+
 export function hubPage(lang: Lang, guides: Guide[]): string {
   const t = T[lang];
   const url = SITE_ORIGIN + guidePath(lang);
+  const entries = guides.map(({ meta }) => ({
+    section: meta.section, href: guidePath(lang, meta.slug), name: plain(meta.title), label: shortTitle(meta), dim: plain(meta.description),
+  }));
+  // the tech report is no guide: a page of its own, listed under how to build a bot
+  const { href, label, dim } = REPORT_ROWS[lang];
+  entries.splice(entries.findLastIndex((e) => e.section === "bots") + 1, 0, { section: "bots", href, name: label, label, dim });
   const graph = [
     {
       "@type": "CollectionPage",
@@ -478,17 +494,15 @@ export function hubPage(lang: Lang, guides: Guide[]): string {
       isPartOf: { "@type": "WebSite", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
       mainEntity: {
         "@type": "ItemList",
-        itemListElement: guides.map((g, i) => ({
-          "@type": "ListItem", position: i + 1, name: plain(g.meta.title), url: SITE_ORIGIN + guidePath(lang, g.meta.slug),
-        })),
+        itemListElement: entries.map((e, i) => ({ "@type": "ListItem", position: i + 1, name: e.name, url: SITE_ORIGIN + e.href })),
       },
     },
     breadcrumbLd(lang, url),
   ];
-  const groups = SECTIONS.map((s) => [s, guides.filter((g) => g.meta.section === s)] as const).filter(([, gs]) => gs.length)
-    .map(([s, gs]) => `<h2 class="grp-head">${t.sections[s]}</h2>
+  const groups = SECTIONS.map((s) => [s, entries.filter((e) => e.section === s)] as const).filter(([, es]) => es.length)
+    .map(([s, es]) => `<h2 class="grp-head">${t.sections[s]}</h2>
 <ul class="grp">
-${gs.map((g) => row(guidePath(lang, g.meta.slug), shortTitle(g.meta), plain(g.meta.description))).join("\n")}
+${es.map((e) => row(e.href, e.label, e.dim)).join("\n")}
 </ul>`);
   return `${head({
     lang, title: t.hubTitle, description: t.hubDescription, url,

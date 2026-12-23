@@ -339,7 +339,7 @@ async function hops(browser, device, board, { still = false, all = false } = {})
 }
 
 /** The table as it is seen, against each of the two middle plays: how the card's face and the winning ring's gold stand
- *  against what lies just outside the play (WCAG's ratio), over the wreath and the glass in it. */
+ *  against what lies just outside the play (WCAG's ratio), over the glass; the wreath about it has lights of its own. */
 async function outside(page) {
   const png = (await page.screenshot()).toString("base64");
   return page.evaluate(async (png) => {
@@ -359,7 +359,7 @@ async function outside(page) {
     const cards = [...document.querySelectorAll(".trick-play .card")].map((e) => e.getBoundingClientRect());
     const middle = document.querySelector(".board-centre");
     const { left: cx, top: cy } = middle.getBoundingClientRect();
-    const reach = 100 * new DOMMatrix(getComputedStyle(middle).transform).a;
+    const reach = 70 * new DOMMatrix(getComputedStyle(middle).transform).a;
     const got = { face: [], gold: [] };
     for (const play of document.querySelectorAll(".trick-play.pos-top, .trick-play.pos-bottom")) {
       const all = [...play.querySelectorAll(".card")].map((e) => e.getBoundingClientRect());

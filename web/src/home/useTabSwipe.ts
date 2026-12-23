@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { haptic } from "../native";
 import { DUR, prefersReducedMotion } from "../motion";
+import { hapticGiven } from "../pageSound";
 import { openTab } from "./route";
 import type { Tab } from "./route";
 
@@ -174,6 +175,7 @@ export function useTabSwipe(body: RefObject<HTMLElement | null>, active: Tab, en
         return;
       }
       haptic("tab");
+      hapticGiven();
       if (!d.animate) {
         clear();
         openTab(to);

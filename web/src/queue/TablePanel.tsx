@@ -17,6 +17,7 @@ import { takeoverSeats } from "../joinSeats";
 import type { DroppedSeat } from "../joinSeats";
 import type { ChatMsg, Rank, RoomMsg } from "../protocol";
 import type { NearbyJoin } from "../nearbyJoin";
+import { startPressed } from "../pageSound";
 import { RANKS } from "../protocol";
 import { isZh, t, useT } from "../i18n";
 import Sheet from "./Sheet";
@@ -159,6 +160,9 @@ function useHeldLayout(m: TableModel): number | undefined {
   return m.layout ?? held.current?.at;
 }
 
+/** What each Start does: at your table, the queue's, an offline one, a nearby one. */
+const STARTS: ReadonlySet<PanelAction["type"]> = new Set(["start", "start_now", "start_bots", "offline_start", "nearby_start"]);
+
 /** The panel's frame, the same for every kind: the title, at most one
  *  status line, the seats in team columns, the rows, the buttons, and the leave sheet when it is up. */
 function PanelView({ m, guarded, sheet, act }: {
@@ -171,7 +175,10 @@ function PanelView({ m, guarded, sheet, act }: {
   useEnterIsPrimary(primaryRef, box);
   const layout = useHeldLayout(m);
   const seats = m.seats?.map(({ act: a, ...s }): SeatItem => (a ? { ...s, pick: () => act(a) } : s)) ?? null;
-  const press = (b: TableButton) => () => { if (b.act) act(b.act); };
+  const press = (b: TableButton) => () => {
+    if (b.act && STARTS.has(b.act.type)) startPressed();
+    if (b.act) act(b.act);
+  };
   return (
     <section ref={box} className={`tp tp-${m.kind}`} aria-labelledby={titleId}>
       {m.tag ? <ModeTag tag={m.tag} /> : null}

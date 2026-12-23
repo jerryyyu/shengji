@@ -2,6 +2,7 @@
 // `#/games/<id>/rounds/<n>`), so the browser's back button walks them and the
 // game socket is never touched. No hash means the app's usual screens.
 import { useEffect, useState } from "react";
+import { pageOpened } from "../pageSound";
 
 export type GamesRoute =
   | { page: "list" }
@@ -47,8 +48,13 @@ function emit(next: GamesRoute | null): void {
   for (const fn of listeners) fn(current);
 }
 
+/** How far in a page is: from a deeper one to it is going back. */
+const DEPTH = { list: 1, game: 2, replay: 3 } as const;
+const depthOf = (route: GamesRoute | null): number => (route ? DEPTH[route.page] : 0);
+
 /** Go to a page (or back to the app with null). */
 export function navigate(route: GamesRoute | null): void {
+  if (depthOf(route) > depthOf(current)) pageOpened();
   const hash = routeHash(route);
   try {
     if (hash) window.location.hash = hash;

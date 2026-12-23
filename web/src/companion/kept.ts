@@ -29,6 +29,10 @@ export interface Kept {
   saved(): Promise<void>;
   /** Settles once the latest native read has answered, however late. */
   read(): Promise<void>;
+  /** What the native store itself said to that read: a value, or null for none
+   *  there. Undefined while it is out, and where there was no answer (no
+   *  store, a refusal, one that cannot be read): that proves nothing. */
+  heard(): string | null | undefined;
 }
 
 /** The choice kept under `key`; `clean` turns a stored value into one this client knows. */
@@ -39,6 +43,7 @@ export function keptChoice(key: string, clean: (raw: string) => string): Kept {
   // before one is not applied over it
   let identity = 0;
   let lastRead: Promise<void> = Promise.resolve();
+  let said: string | null | undefined;
 
   const keepLocal = (value: string | null): void => {
     try {
@@ -83,14 +88,19 @@ export function keptChoice(key: string, clean: (raw: string) => string): Kept {
       if (!read) return null;
       const at = identity;
       reading = true;
+      said = undefined;
       const done = read({ key }).then((r) => {
         if (identity !== at) return;
         reading = false;
         const stored = typeof r === "object" && r !== null && "value" in r ? r.value : undefined;
         if (typeof stored === "string") {
-          keepLocal(stored ? clean(stored) : null);
+          said = clean(stored);
+          keepLocal(stored ? said : null);
           return;
         }
+        // an answer that cannot be read is no word that the store is empty: nothing is written over it
+        if (stored !== null) return;
+        said = null;
         // nothing stored natively yet: this origin's own kept value becomes the app's
         const local = keptLocal();
         if (local) writeNative(local);
@@ -105,5 +115,6 @@ export function keptChoice(key: string, clean: (raw: string) => string): Kept {
     },
     saved: () => saving,
     read: () => lastRead,
+    heard: () => said,
   };
 }

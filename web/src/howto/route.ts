@@ -2,6 +2,7 @@
 // stepped guide at its first step and `#/howto/<n>` at step n, so the
 // browser's back button walks the steps. Any other hash is not this page.
 import { useEffect, useState } from "react";
+import { pageOpened } from "../pageSound";
 
 export type HowtoRoute = { step: number };
 
@@ -34,7 +35,9 @@ export function openHowto(step = 1): void {
   try {
     const hash = step > 1 ? `#/howto/${step}` : "#/howto";
     if (closing || currentHash() === hash) return;
+    const inside = parseHowto(currentHash()) !== null;
     window.history.pushState({ howtoDepth: depth() + 1 }, "", hash);
+    if (!inside) pageOpened();
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   } catch {
     /* a sandboxed location */

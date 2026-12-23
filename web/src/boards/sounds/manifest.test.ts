@@ -7,17 +7,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BOARDS, playable } from "../registry";
-import type { BoardId } from "../registry";
 import { hopsOf } from "../props";
-import { MANIFEST } from "./manifest";
-import type { SoundFile } from "./manifest";
+import { MANIFEST, givesWay } from "./manifest";
+import type { SoundFile, SoundSet } from "./manifest";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../../public/sounds/boards");
 /** The most a player downloads for one board. */
 const MOST_BYTES = 60_000;
 /** The loudest a sound may decode, in dBFS: the encoder can make a sharp one louder than it was made. */
 const LOUDEST_DB = -6;
-const FILES = Object.entries(MANIFEST) as [BoardId, SoundFile][];
+const FILES = Object.entries(MANIFEST) as [SoundSet, SoundFile][];
 const read = (board: string) => readFileSync(join(DIR, `${board}.m4a`));
 
 /** Ms of sound in an MPEG-4 file, by its `mvhd` box. */
@@ -73,7 +72,7 @@ describe.each(FILES)("%s", (board, file) => {
     }
   });
 
-  it("names acts a tap starts on this board, one sound to each", async () => {
+  it.skipIf(givesWay(board))("names acts a tap starts on this board, one sound to each", async () => {
     const { drawn } = BOARDS.filter(playable).find((b) => b.id === board)!;
     if (drawn.kind === "undrawn") throw new Error("no art");
     const art = (await drawn.load()).default;

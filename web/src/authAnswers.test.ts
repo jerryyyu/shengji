@@ -146,7 +146,7 @@ describe("whether boards are heard after a launch", () => {
   });
 
   it.each(FAILED)("with the config's read %s, the last sure answer stands, whichever it was", async (_, answer) => {
-    for (const was of ["on", null]) {
+    for (const was of ["on", "off", null]) {
       auth.reset();
       if (was) localStorage.setItem("shengji.boardSounds", was);
       else localStorage.removeItem("shengji.boardSounds");
@@ -160,6 +160,6 @@ describe("whether boards are heard after a launch", () => {
     expect(auth.state.status).toBe("error");
     answers = { "auth/config": config("cid"), me: 401 };
     await auth.init();
-    expect(await heard()).toEqual([false, null]);
+    expect(await heard()).toEqual([false, "off"]);
   });
 });

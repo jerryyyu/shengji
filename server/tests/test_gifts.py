@@ -234,6 +234,7 @@ def test_a_waiting_gift_is_owned_usable_and_shown_once_across_devices(
     client.cookies.clear()
     assert other != shop and me(other)["gift_waiting"] == "parlour"
     assert client.post("/api/store/gift-seen").status_code == 401
+    monkeypatch.setattr(accounts_on.LIMITER, "limit", 0)       # it asks nothing of the sign-in limit
     answer = client.post("/api/store/gift-seen", headers=shop)
     assert answer.status_code == 200 and "gift_waiting" not in answer.json()
     first = accounts_on.STORE.given_products(1)[WINTER]

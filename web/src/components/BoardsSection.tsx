@@ -115,7 +115,7 @@ export default function BoardsSection({ user, shop, start, onPick }: {
   const board = picked ?? inUse;
   const shelf = shelves(inUse, user, shop);
 
-  const replay = useThirdTap(previewGift);
+  const replay = useThirdTap(() => { if (user) previewGift(user); });
   const select = (b: TableBoard) => {
     // selected already, its tile stays under the finger: the page is not scrolled away
     if (b === board && user?.gift_preview === b.id) { replay(); return; }

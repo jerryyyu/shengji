@@ -1,8 +1,9 @@
 import { Suspense, useEffect, useRef } from "react";
-import { useAuth } from "../auth";
+import { auth, useAuth } from "../auth";
 import type { AuthUser } from "../auth";
 import { refreshAccount } from "../companion/writes";
 import { useHeardOpen } from "../heardFrom";
+import { viewerScope } from "../home/session";
 import { optional } from "../optional";
 import { reviewPrompt } from "../reviewPrompt";
 import { modalOpen, useCalmMoment } from "../useCalmMoment";
@@ -38,11 +39,12 @@ export function GiftAsk({ calm }: { calm: boolean }) {
   stillCalm.current = calm;
   useCalmMoment(calm && user !== null && momentCome(), GIFT_DELAY_MS, () => {
     if (!user || !momentCome() || reviewPrompt.requestedThisPage()) return true;
+    const scope = viewerScope(auth.state);
     // another device may have shown it since this page read the account
     void Promise.all([ready(), refreshAccount()]).then(([here, now]) => {
-      if (here && now?.gift_waiting && stillCalm.current && !modalOpen()) showGift(now);
+      if (here && now?.gift_waiting && scope === viewerScope(auth.state) && stillCalm.current && !modalOpen()) showGift(now);
     });
     return true;
   });
-  return showing ? <Suspense fallback={null}><GiftSheet onClose={closeGift} /></Suspense> : null;
+  return showing ? <Suspense fallback={null}><GiftSheet key={showing.scope} name={showing.name} onClose={closeGift} /></Suspense> : null;
 }

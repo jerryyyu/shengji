@@ -1100,7 +1100,8 @@ carry it: the confirm sheet asks a question, and the Collection is where the gif
   The install-source ask goes first, and the gift then waits for the next round played; it also waits out a visit that
   asked for the App Store rating. Never offline, in a nearby game, or for a guest.
 - **Once:** the account is read again just before, and the server is told as the card shows
-  (`POST /api/store/gift-seen`), so no other device shows it. Where the server cannot be reached the device keeps that
+  (`POST /api/store/gift-seen`), so a device that reads the account
+  afterwards does not show it; two that read it at the same moment both may. Where the server cannot be reached the device keeps that
   it was shown and says so at the next visit. Closing the card at any time keeps the board.
 - **Its last button**, See it in Collection (去看看这张桌布 / 去看看這張桌布), opens Tables with Winter Pines selected, not in use (`#/collection/parlour`).
 - **Looking at it early:** for an account `BOARDS_ACCESS` lists by id (`gift_preview`), three quick taps on Winter Pines'

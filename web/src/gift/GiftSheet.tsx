@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { useAuth } from "../auth";
 import { openCollectionItem } from "../home/route";
 import { useT } from "../i18n";
 import { useModalHost } from "../modalHosts";
@@ -39,9 +38,8 @@ type Phase = "closed" | "opening" | "open";
 /** The gift: a letter to the player on a wrapped box, Open, then the board it
  *  held and the way to it. A tap while it opens stands it open. Closing it
  *  at any time keeps the board. */
-export default function GiftSheet({ onClose }: { onClose: () => void }) {
+export default function GiftSheet({ name, onClose }: { name: string; onClose: () => void }) {
   const t = useT();
-  const { user } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const gift = useRef<HTMLDivElement>(null);
   useModalHost(dialog);
@@ -75,7 +73,7 @@ export default function GiftSheet({ onClose }: { onClose: () => void }) {
         <div id={line} className="gift-head" aria-live="polite" data-fades="">
           {/* the name is text: a player chose it */}
           <div className="gift-card" data-part="card" aria-hidden={opened}>
-            <p className="gift-dear">{t("home.giftDear", { name: user?.name_shown ?? "" })}</p>
+            <p className="gift-dear">{t("home.giftDear", { name })}</p>
             <p>{t("home.giftBody")}</p>
             <p className="gift-team">{t("home.giftTeam")}</p>
           </div>

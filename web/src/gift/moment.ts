@@ -1,14 +1,19 @@
 // When the gift is shown (docs/design/FLOWS.md, "Winter Pines' gift"): once
 // per account, to a player the server says one waits for (`gift_waiting`),
 // on a calm Play tab after a round they played to its end at an online table
-// in this visit. Showing it tells the server, so no other device shows it
-// again; this device keeps that it was shown until the server has heard.
+// in this visit. Showing it tells the server, so a device that reads the
+// account afterwards does not show it; two that read it at the same moment
+// both may. This device keeps that it was shown until the server has heard.
+// All of it is the one viewer's: another session's never sees it.
 import { useSyncExternalStore } from "react";
+import { auth, useAuth } from "../auth";
 import type { AuthUser } from "../auth";
 import { lookAccount } from "../companion/seen";
 import { refreshAccount } from "../companion/writes";
+import { onSessionChange, viewerScope } from "../home/session";
 
-export type Showing = "gift" | "preview";
+/** The gift on show: whose session it is for, and the name its letter greets. */
+export interface Showing { scope: string; name: string }
 const KEY = "shengji.giftShown";
 
 let showing: Showing | null = null;
@@ -27,9 +32,16 @@ export function noteFinished(): void { finished = true; }
 export function passMoment(): void { finished = false; }
 export const momentCome = (): boolean => finished;
 
-export const useGiftShowing = (): Showing | null =>
-  useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => showing, () => null);
+/** The gift on show to this viewer. */
+export function useGiftShowing(): Showing | null {
+  const on = useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => showing, () => null);
+  return on?.scope === viewerScope(useAuth()) ? on : null;
+}
 export function closeGift(): void { show(null); }
+// the next viewer played no round here, and the letter is not to them
+onSessionChange(() => { finished = false; show(null); });
+
+const toViewer = (user: AuthUser): Showing => ({ scope: viewerScope(auth.state), name: user.name_shown });
 
 function shownTo(): string[] {
   try {
@@ -57,9 +69,10 @@ export function shownHere(user: AuthUser): boolean {
 /** Tells the server the gift was shown; one it does not hear is told again at the next visit. */
 export async function tellShown(user: AuthUser): Promise<void> {
   const who = lookAccount(user) ?? "";
+  const scope = viewerScope(auth.state);
   const heard = await fetch("/api/store/gift-seen", { method: "POST" }).then((r) => r.status === 200, () => false);
   if (!heard) return;
-  await refreshAccount();
+  if (scope === viewerScope(auth.state)) await refreshAccount();
   keepShown(who, false);
 }
 
@@ -69,11 +82,11 @@ export function showGift(user: AuthUser): void {
   finished = false;
   here.add(who);
   keepShown(who, true);
-  show("gift");
+  show(toViewer(user));
 }
 
 /** Plays it again for an account the server lets look ahead (`gift_preview`): nothing is told or kept. */
-export function previewGift(): void { show("preview"); }
+export function previewGift(user: AuthUser): void { show(toViewer(user)); }
 
 /** A new visit: what this page knows of its own goes (tests). */
 export function forgetVisit(): void { here.clear(); finished = false; showing = null; }

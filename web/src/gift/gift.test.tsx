@@ -166,6 +166,49 @@ describe("when the gift shows", () => {
   });
 });
 
+describe("whose gift it is", () => {
+  const kim = (over: Partial<AuthUser> = {}) => {
+    const { gift_waiting: _none, ...rest } = given({ name: "Kim", name_shown: "Kim", email: "kim@x", products: [], gifts: [], ...over });
+    return rest;
+  };
+
+  it("is not shown to a viewer who signed in while its pictures were loading", async () => {
+    let arrive = () => {};
+    HTMLImageElement.prototype.decode = () => new Promise<void>((r) => { const was = arrive; arrive = () => { was(); r(); }; });
+    start(given());
+    await back();
+    expect(sheet()).toBeNull();
+    await act(async () => { start(kim()); });
+    await act(async () => { arrive(); });
+    await wait(50);
+    expect(sheet()).toBeNull();
+    // nor kept for them by the round the last viewer played, even with a gift of their own
+    await act(async () => { start(kim({ gift_waiting: "parlour" }) as AuthUser); server = given({ ...kim(), gift_waiting: "parlour" }); });
+    await wait(GIFT_DELAY_MS * 2);
+    expect(sheet()).toBeNull();
+    expect(told).toBe(0);
+  });
+
+  it("goes at once when another viewer signs in, or this one signs out", async () => {
+    for (const leave of [() => start(kim()), () => { auth.signedIn(kim()); start(null); }]) {
+      forgetVisit();
+      start(given());
+      await back();
+      expect(document.querySelector(".gift-dear")!.textContent).toBe("Dear Ann,");
+      await act(async () => leave());
+      expect(sheet()).toBeNull();
+    }
+  });
+
+  it("stays open to the same viewer, by name, when the server's answer says none waits", async () => {
+    start(given());
+    await back();
+    expect(auth.state.user?.gift_waiting).toBeUndefined();
+    await act(async () => { auth.updated({ ...auth.state.user!, name_shown: "Ann" }); });
+    expect(document.querySelector(".gift-dear")!.textContent).toBe("Dear Ann,");
+  });
+});
+
 describe("the gift", () => {
   it("is a letter to the player by the name they are shown under, as text, in each language", async () => {
     for (const [lang, name, dear, team] of [["en", "<b>Bartholomew</b>7", "Dear <b>Bartholomew</b>7,", "The Sheng Ji team"],

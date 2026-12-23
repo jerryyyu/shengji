@@ -418,8 +418,8 @@ const STAGE = {
   "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
   "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
 };
-/** Each view's part of the frame: left, top, width. The whole table stands across the stage's middle. */
-const VIEW = { Table: [0, (390 - 844 / 1.5) / 2, 844], "Close-up": [560, 0, 252] };
+/** Each view's part of the frame: left, top, width. */
+const VIEW = { Table: [0, 0, 844], "Close-up": [560, 0, 252] };
 const moving = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest(".board-stage .board")).length);
 const marks = (page) => page.evaluate(() => [...document.querySelectorAll(".board-stage .board-spark")].filter((e) => e.getBoundingClientRect().width >= 7).length);
 /** The stage's box, once the page has stopped scrolling back to it. */

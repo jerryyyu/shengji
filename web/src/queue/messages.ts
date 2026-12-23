@@ -251,6 +251,8 @@ export interface TableFrameSeatMsg {
   /** The person's companion, `"<companion>/<colour>"`; null for an empty
    *  or bot seat. Older servers omit it. */
   look?: string | null;
+  /** The board whose ring their picture wears (`StatePlayer.ring`). */
+  ring?: string;
 }
 
 /** The table you sit at, before its game (`phase: "open"`, right after each

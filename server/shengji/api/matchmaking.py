@@ -161,7 +161,7 @@ from itertools import count
 from typing import Any, Awaitable, Callable
 
 from ..engine.cards import RANKS
-from . import accounts, blocks, chat_filter, limits, ratings, telemetry
+from . import accounts, blocks, chat_filter, limits, ratings, rings, telemetry
 
 log = logging.getLogger(__name__)
 # One JSON line per queue event (join, leave and its reason, start): who is a
@@ -929,6 +929,7 @@ class Matchmaker:
         (``server.room_table_frame``). Names only, as ``table_payload``."""
         by_user = {u: e for e in t.entries for u in e.members}
         held = t.held_seats()
+        shown = (viewer := self.conns.get(uid)) is not None and rings.seen_by(viewer.user_id)
         seats = []
         for s, u in enumerate(t.seats):
             seat = {"seat": s, "team": s % 2, "state": "held" if s in held else "open",
@@ -940,7 +941,7 @@ class Matchmaker:
                 seat.update(state="taken", name=self._name(u), look=self._look(u), you=u == uid,
                             ready=self._tapped(t, e, u), reconnecting=self._live(u) is None,
                             since=t.seated_at.get(u), sit=t.sit_ids.get(u),
-                            pair=e.size == 2, leader=e.leader == u)
+                            pair=e.size == 2, leader=e.leader == u, **rings.field(self.conns.get(u), shown=shown))
             seats.append(seat)
         mine = by_user.get(uid)
         timer = t.timer()

@@ -2699,10 +2699,11 @@ def shown_look(row: Mapping[str, Any] | None, owned: Collection[str] = frozenset
 
 
 def remember_look(row: Mapping[str, Any], owned: Collection[str] = frozenset()) -> str:
-    """``shown_look`` of ``row``, kept in ``STORE.seen_looks`` for the seats."""
+    """``shown_look`` of ``row``, kept (with its board's ring) for the seats."""
     look = shown_look(row, owned)
     if row.get("id") is not None:
         STORE.seen_looks[int(row["id"])] = look
+        boards.remember_ring(row, owned)
     return look
 
 
@@ -2741,19 +2742,16 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
     products the account owns (``Store.owned_products``), ``purchased_on``,
     the date each of those was bought (``Store.purchase_dates``), ``gifts``,
     the owned ones it holds only as a gift (``comp_products``), and
-    ``features.collection`` (``collection_for``) and ``features.store``
-    (``store_for``); only for an account shown the boards, ``features.boards``
-    and ``board``, the one in use (``boards.shown_board``); and, where the store is on for an account signed in
-    with Apple or Google, ``store_token``, which the app passes to every
-    purchase so Apple signs which account paid."""
+    ``features.collection`` (``collection_for``) and ``features.store`` (``store_for``); only for
+    an account shown the boards, ``features.boards`` and ``board``, the one in use
+    (``boards.shown_board``); and, where the store is on for an account signed in with Apple or
+    Google, ``store_token``, which the app passes to every purchase so Apple signs who paid."""
     user_id = int(row["id"]) if row.get("id") is not None else None
     shop = store_for(user_id)
     if not boards_for(user_id):
         # a board bought while the switch covered the account stays its own, unsaid until it does again
         owned = frozenset(owned).difference(boards.BOARD_PRODUCTS.values())
-    look = shown_look(row, owned)
-    if user_id is not None:
-        STORE.seen_looks[user_id] = look
+    look = remember_look(row, owned)
     progress = {"rounds": int(rounds_played), "ranked_wins": int(ranked_wins), "ranked_games": int(ranked_games)}
     return {"name": row.get("name") or "", "email": row.get("email") or "",
             "picture": row.get("picture"), "display_name": row.get("display_name"),
@@ -3284,7 +3282,7 @@ async def websocket_user(ws: WebSocket) -> dict | None:
             except Exception as exc:    # noqa: BLE001 - gameplay over a portrait
                 log.warning("first look failed on websocket (%s)", type(exc).__name__)
         owned: frozenset[str] = frozenset()
-        if sold_look(row):
+        if sold_look(row) or row.get("board") in boards.BOARD_PRODUCTS:
             try:
                 owned = await STORE.run(STORE.owned_products, int(row["id"]))
             except Exception as exc:    # noqa: BLE001 - gameplay over a portrait

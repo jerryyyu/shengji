@@ -1,8 +1,11 @@
 """The table boards: which exist, which are sold, and who is shown them.
 
 A board is how one player's own screen draws the table. It is stored on the
-account (``users.board``), sent only to that account (``/api/me``), and never
-enters a room, seat, replay or leaderboard payload. ``web/src/boards/registry.ts``
+account (``users.board``) and sent only to that account (``/api/me``). The
+table sees one thing of it, the ring its player's picture wears (``RINGS``):
+the board's name on their seat, to viewers the switch covers too
+(``rings.py``). Its art and its taps are nobody else's, and no watcher,
+replay or leaderboard is told of either. ``web/src/boards/registry.ts``
 mirrors ``BOARDS`` by hand and ``tests/test_boards.py`` holds the two equal.
 
 ``BOARDS_ACCESS`` is the one switch: unset or empty, no account is shown a
@@ -14,7 +17,7 @@ included, the default board's lamp and deck and nothing else.
 from __future__ import annotations
 
 import os
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 from .looks import STORE_BUNDLE_ID
 
@@ -34,6 +37,10 @@ BOARDS: dict[str, str] = {
 PRODUCT_PREFIX = f"{STORE_BUNDLE_ID}.board."
 BOARD_PRODUCTS: dict[str, str] = {b: PRODUCT_PREFIX + b for b, sale in BOARDS.items() if sale == "sold"}
 ACCESS_ENV = "BOARDS_ACCESS"
+# The boards that put a ring round their player's picture.
+RINGS = frozenset({"parlour", "newyear", "market", "koi"})
+# The ring of each account this process has seen, so a seat needs no database read.
+seen_rings: dict[int, str] = {}
 
 
 def _listed() -> set[str]:
@@ -73,3 +80,18 @@ def shown_board(stored: object, owned: Collection[str]) -> str:
 
 def board_of(product_id: str) -> str | None:
     return next((b for b, p in BOARD_PRODUCTS.items() if p == product_id), None)
+
+
+def remember_ring(row: Mapping[str, object], owned: Collection[str]) -> None:
+    """Keep the ring of ``row``'s account, which owns the products ``owned``."""
+    board, user_id = shown_board(row.get("board"), owned), int(str(row["id"]))
+    if board in RINGS:
+        seen_rings[user_id] = board
+    else:
+        seen_rings.pop(user_id, None)
+
+
+def forget_ring(user_id: int | None, board: str | None) -> None:
+    """A purchase was revoked: its ``board``'s ring goes with it."""
+    if user_id is not None and board is not None and seen_rings.get(user_id) == board:
+        del seen_rings[user_id]

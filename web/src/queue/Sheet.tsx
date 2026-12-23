@@ -42,7 +42,8 @@ export function inertOutside(layer: HTMLElement): () => void {
   return () => { for (const el of made) el.removeAttribute("inert"); };
 }
 
-function focusables(box: HTMLElement): HTMLElement[] {
+/** What Tab stops at inside `box`. */
+export function focusables(box: HTMLElement): HTMLElement[] {
   return Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE))
     .filter((el) => !el.closest("[inert], [hidden], [aria-hidden='true']"));
 }

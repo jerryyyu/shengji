@@ -4,7 +4,7 @@ import { conn } from "../ws";
 import { useNearbySession } from "../offlineMode";
 import { offlineGame, offlineOffered } from "./offlineGame";
 import { lastInputModality } from "../inputModality";
-import { closeModal, openModal } from "../modalDialog";
+import { closeModal, inertAllOutside, openModal } from "../modalDialog";
 import { trapTab } from "../queue/Sheet";
 import { isStalled, subscribeStalled } from "../link";
 import { useT } from "../i18n";
@@ -94,23 +94,6 @@ export function SeatHeldPill({ onBack }: { onBack: () => void }) {
       <button type="button" className="reconnect-retry" onClick={onBack}>{t("roundend.connBack")}</button>
     </div>
   );
-}
-
-/** Makes every element outside `keep` inert, up to the body, other modal
- *  layers included: nothing behind this screen can take focus or a tap.
- *  Returns the undo. */
-function inertAllOutside(keep: HTMLElement): () => void {
-  const made: HTMLElement[] = [];
-  for (let n: HTMLElement | null = keep; n && n !== document.body; n = n.parentElement) {
-    const parent: HTMLElement | null = n.parentElement;
-    if (!parent) break;
-    for (const sib of Array.from(parent.children)) {
-      if (sib === n || !(sib instanceof HTMLElement) || sib.hasAttribute("inert")) continue;
-      sib.setAttribute("inert", "");
-      made.push(sib);
-    }
-  }
-  return () => { for (const el of made) el.removeAttribute("inert"); };
 }
 
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), "

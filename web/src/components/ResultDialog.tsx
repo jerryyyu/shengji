@@ -14,7 +14,7 @@ export default function ResultDialog({ children, titleId, onDismiss }: {
   useEffect(() => {
     const dialog = ref.current!;
     const previous = document.activeElement;
-    openModal(dialog);
+    openModal(dialog, true);
     dialog.querySelector<HTMLElement>("h2")?.focus();
     return () => {
       closeModal(dialog);

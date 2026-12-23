@@ -10,7 +10,7 @@ export function useOpenDialog(ref: RefObject<HTMLDialogElement | null>, first: s
     const dialog = ref.current;
     if (!dialog) return;
     const previous = document.activeElement;
-    openModal(dialog);
+    openModal(dialog, true);
     dialog.querySelector<HTMLElement>(first)?.focus({ focusVisible: lastInputModality() === "keyboard" });
     return () => {
       closeModal(dialog);

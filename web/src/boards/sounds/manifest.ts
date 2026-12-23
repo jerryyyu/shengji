@@ -1,4 +1,4 @@
-// What a board's sound file holds. `manifest.json` names each sound, what
+// What each sound file holds, a board's or the gift's. `manifest.json` names each sound, what
 // plays it and where its takes lie in the file; `scripts/board_sounds.mjs`
 // cuts the files and fills in all that is measured, so new audio is new files
 // and new numbers, and no code.
@@ -7,7 +7,7 @@ import type { BoardId } from "../registry";
 
 export interface Sound {
   /** What plays it: `spot/act` for an act a tap starts, a hop's too
-   *  (`prop-lantern/poke`), or `won` for a round won. */
+   *  (`prop-lantern/poke`), or `won` for a round won; in the gift's file a part of its opening. */
   when: readonly string[];
   /** Ms into the act at which it starts, to land where the act shows it. */
   at: number;
@@ -15,6 +15,8 @@ export interface Sound {
   gain: number;
   /** The rendered takes' name (`<from>_0.wav`, ...), which the script reads. */
   from: string;
+  /** The part of the take that is used, `[start, length]` in ms; all of it when absent. */
+  cut?: readonly number[];
   /** The loudest any take gets, decoded, in dBFS. */
   peak: number;
   /** `[start, length]` of each take, in ms into the file; they are taken in turn. */
@@ -31,10 +33,12 @@ export interface SoundFile {
   sounds: Readonly<Record<string, Sound>>;
 }
 
-export type Manifest = Partial<Record<BoardId, SoundFile>>;
+/** Whose sounds: a board's, or those of Winter Pines' gift (`gift/sound.ts`). */
+export type SoundSet = BoardId | "gift";
+export type Manifest = Partial<Record<SoundSet, SoundFile>>;
 export const MANIFEST: Manifest = raw;
 
-export const fileOf = (board: BoardId, v: string): string => `/sounds/boards/${board}.m4a?v=${v}`;
+export const fileOf = (board: SoundSet, v: string): string => `/sounds/boards/${board}.m4a?v=${v}`;
 
 export const soundFor = (file: SoundFile | undefined, when: string): readonly [string, Sound] | undefined =>
   Object.entries(file?.sounds ?? {}).find(([, s]) => s.when.includes(when));

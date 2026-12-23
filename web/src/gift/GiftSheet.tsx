@@ -1,21 +1,23 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { CSSProperties } from "react";
 import { openCollectionItem } from "../home/route";
 import { useT } from "../i18n";
 import { useModalHost } from "../modalHosts";
 import { prefersReducedMotion } from "../motion";
 import { useOpenDialog } from "../useOpenDialog";
-import { open, snowfall } from "./opening";
+import { snowfall } from "./opening";
 import { BOARD, PICTURES } from "./pictures";
 import type { Picture } from "./pictures";
+import { useOpening } from "./useOpening";
 import "./gift.css";
 import "./art/paper.css";
 
 const layout = ({ box: [left, top, width, height], about }: Picture): CSSProperties => (
   { left, top, width, height, ...(about ? { transformOrigin: `${about[0] - left}px ${about[1] - top}px` } : {}) });
 
-/** One picture of the scene, moved by its name (opening.ts). */
+/** One picture of the scene, moved by its name (opening.ts), or a canvas drawn on by code (art/live.ts). */
 function Drawn({ part }: { part: Picture }) {
+  if (part.canvas) return <canvas data-canvas={part.id} width={0} height={0} style={layout(part)} />;
   const slow = part.id.startsWith("slow") ? { "data-slow": part.id } : { "data-part": part.id };
   return <img {...slow} className={part.hidden ? "gift-later" : undefined} src={part.src} alt="" draggable={false} style={layout(part)} />;
 }
@@ -33,8 +35,6 @@ const SCENE = (
   </>
 );
 
-type Phase = "closed" | "opening" | "open";
-
 /** The gift: a letter to the player on a wrapped box, Open, then the board it
  *  held and the way to it. A tap while it opens stands it open. Closing it
  *  at any time keeps the board. */
@@ -45,20 +45,10 @@ export default function GiftSheet({ name, onClose }: { name: string; onClose: ()
   useModalHost(dialog);
   useOpenDialog(dialog, ".gift-act");
   const line = useId();
-  const [phase, setPhase] = useState<Phase>("closed");
-  const finish = useRef<(() => void) | null>(null);
+  const { phase, press } = useOpening(gift);
   const opened = phase === "open";
   useEffect(() => { if (gift.current && phase !== "opening" && !prefersReducedMotion()) snowfall(gift.current); }, [phase]);
-  useEffect(() => () => finish.current?.(), []);
 
-  const settle = () => { finish.current?.(); finish.current = null; setPhase("open"); };
-  const press = () => {
-    if (phase === "opening") settle();
-    else if (phase === "closed" && gift.current) {
-      setPhase("opening");
-      finish.current = open(gift.current, prefersReducedMotion(), () => { finish.current = null; setPhase("open"); });
-    }
-  };
   const act = () => {
     if (!opened) { press(); return; }
     onClose();

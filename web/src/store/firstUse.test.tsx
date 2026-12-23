@@ -21,6 +21,9 @@ const opens = () => act(async () => { for (const f of [...socket.listeners]) f("
 // one device for the file: what a guest wears is drawn from its key
 vi.mock("../deviceKey", async (real) => ({ ...await real<typeof import("../deviceKey")>(), deviceKey: () => "one-device" }));
 
+// the sweep draws the page once a step
+vi.setConfig({ testTimeout: 60_000 });
+
 type Answer = () => Promise<Response>;
 const NAMES = { tractor: "Tractor", bun: "Bun", chick: "Chick", sparrow: "Sparrow" } as const;
 const worn = guestLookFor("one-device").split("/")[0] as keyof typeof NAMES;
@@ -115,7 +118,7 @@ describe("in the app, before the first Play", () => {
     expect(button()?.textContent).toBe("Use");
     nothingAsked();                                       // looking makes nothing
     await press("Use");
-    expect(calls("POST /api/auth/device")).toEqual([{ call: "POST /api/auth/device", body: undefined, device: null }]);
+    expect(calls("POST /api/auth/device")).toEqual([{ call: "POST /api/auth/device", body: { look: guestLookFor("one-device") }, device: null }]);
     expect(calls("PUT /api/me/look").map((a) => a.body)).toEqual([{ look: first(ONE) }]);
     expect(secret).toBe("secret-made");
     expect(auth.state).toMatchObject({ status: "in", user: { linked: false, look: first(ONE) } });

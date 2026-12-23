@@ -10,8 +10,8 @@ export interface ConfirmSheetProps {
   title: string;
   /** At most one line of what confirming costs; none when it costs nothing. */
   line?: string | null;
-  /** The button that backs out; it is focused first. */
-  cancel: string;
+  /** The button that backs out; it is focused first. Null: there is no way back. */
+  cancel: string | null;
   /** The button that does it. */
   confirm: string;
   /** The confirm undoes something (leaving, deleting): red, not gold. */
@@ -47,7 +47,7 @@ export default function ConfirmSheet({
   const titleId = useId();
   const lineId = useId();
   const [pointerOpen, setPointerOpen] = useState(() => lastInputModality() === "pointer");
-  const back = () => { if (!busy) onCancel(); };
+  const back = () => { if (!busy && cancel !== null) onCancel(); };
 
   useEffect(() => {
     const dialog = ref.current!;
@@ -90,9 +90,11 @@ export default function ConfirmSheet({
           {line ? <p id={lineId} className="leave-sheet-line">{line}</p> : null}
         </div>
         <div className="leave-sheet-actions">
-          <button ref={cancelRef} type="button" className="leave-sheet-stay" aria-disabled={busy || undefined}
-                  {...tapHandlers(back)}>{cancel}</button>
-          <button type="button" className={`leave-sheet-leave${go}${confirmClass ? ` ${confirmClass}` : ""}`}
+          {cancel === null ? null : (
+            <button ref={cancelRef} type="button" className="leave-sheet-stay" aria-disabled={busy || undefined}
+                    {...tapHandlers(back)}>{cancel}</button>
+          )}
+          <button ref={cancel === null ? cancelRef : undefined} type="button" className={`leave-sheet-leave${go}${confirmClass ? ` ${confirmClass}` : ""}`}
                   aria-disabled={busy || undefined} {...tapHandlers(() => { if (!busy) onConfirm(); })}>{confirm}</button>
         </div>
         {error ? <p className="leave-sheet-error" role="alert">{error}</p> : null}

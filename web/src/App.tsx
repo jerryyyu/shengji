@@ -31,6 +31,7 @@ import CollectionPage from "./components/CollectionPage";
 import { IdentitySheet } from "./components/GuestChip";
 import { HeardAsk } from "./components/HeardSheet";
 import { GiftAsk } from "./gift/GiftAsk";
+import { UpdateNeeded } from "./components/AppUpdate";
 import { openTab, useHomeRoute } from "./home/route";
 import { noteReceipt } from "./stateReceipt";
 import { haptic, hideSplash, lockFor, setBackGesture, setGameMode, startShell } from "./native";
@@ -457,6 +458,8 @@ export default function App() {
       <IdentitySheet />
       {/* the one install-source ask, on the Play tab after a new player's first finished round */}
       <HeardAsk calm={calm} />
+      {/* an app too old to work asks for its update, and nothing goes on without it */}
+      <UpdateNeeded calm={calm} />
       {/* a gift the server says waits for this account, there after a round played */}
       <GiftAsk calm={calm} />
       {linkPrompt && status === "open" && seatedAnywhere ? (

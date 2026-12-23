@@ -62,6 +62,41 @@
 .play-foot { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; margin-top: 12px; }
 .home-narrow .play-tab:not(.play-table-up) .play-foot:has(.app-store-badge) { margin-top: auto; }
 .play-foot .app-store-badge { margin: 0; }
+/* the app's newer version, in the badge's place: a line, its white Update and × */
+.update-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 52px;
+  padding: 0 4px 0 16px;
+  border: 1px solid var(--edge-raised);
+  border-radius: var(--ctl-r);
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: var(--fs-15);
+  font-weight: 600;
+  text-align: start;
+}
+.update-row > span { flex: 1; min-width: 0; }
+.update-go {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--edge-raised);
+  border-radius: var(--r-s);
+  background: var(--raised-on);
+  color: var(--text-strong);
+  font-weight: 700;
+  text-decoration: none;
+}
+/* drawn small, tapped at 44 */
+.update-go::after { content: ""; position: absolute; inset: -6px 0; }
+.update-x { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--text-2); cursor: pointer; }
+.update-x path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.update-go:active, .update-x:active { opacity: 0.55; }
+.update-go:focus-visible, .update-x:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: var(--r-s); }
 .play-tab .howto-entry { display: flex; justify-content: center; align-items: center; gap: 2px; font-size: var(--fs-15); }
 .play-tab .howto-link {
   display: inline-flex;

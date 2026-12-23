@@ -67,6 +67,12 @@ this spec wins.
   grey, and gold is Play, the title and the active tab only.
 - **The foot row** (same mock; `components/PlayFoot.tsx`): on the website "Sign in · How to play · Guides" for a guest
   and "How to play · Guides" signed in, over the App Store badge; in the app "How to play · Play offline".
+- **Update the app** (Jerry 2026-12-23: "we can make a please update button in app"; `components/AppUpdate.tsx`, picture
+  approved the same day). When the server names a newer app version (`APP_UPDATE`, unset until he turns it on), an older
+  app's Play tab shows one row where the website has its badge: "New app version 1.0.8" (App 有新版本 1.0.8), Update, which
+  opens the App Store, and × (Not now), which puts it away for 7 days. No row at a table, in the queue, on a join, offline, on the website, or on an iPhone that cannot install that version.
+  For an app older than `APP_LEAST`, which no longer works, it is the confirm sheet's centred card instead: "Update the
+  app to keep playing" (更新 App 才能继续玩) with Update alone, on Play only. A game in progress is finished first.
 - The "Play bots" row is replaced by Casual Play. Create room stays the way to get a code for friends.
 
 **Section 3, one Leave sheet everywhere.** It has a one-line consequence per context and the same buttons.

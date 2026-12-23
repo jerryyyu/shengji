@@ -141,7 +141,7 @@ TAPS = frozenset({
     # the website Play tab's links to the guides and the bot ladder
     "guides_open", "ladder_open",
     "signin_open", "coach_on", "coach_off", "invite_share", "copy_code",
-    "app_store_badge", "hint_preselect", "rejoin_duo",
+    "app_store_badge", "app_update", "app_update_later", "hint_preselect", "rejoin_duo",
     # Show companions at the table switched on or off; a look put in use; a
     # Collection tile selected into the stage; Try on your table turned on
     "companions_on", "companions_off", "look_use", "collection_tile", "try_on",

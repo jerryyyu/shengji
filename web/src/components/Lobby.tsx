@@ -7,6 +7,7 @@ import AccountChip from "./AccountChip";
 import GuestChip from "./GuestChip";
 import LobbyPreview from "./LobbyPreview";
 import PlayFoot from "./PlayFoot";
+import { UpdateRow, useUpdateRow } from "./AppUpdate";
 import { RankedSection, TrophyIcon } from "../queue/Ranked";
 import { JoinCodePanel } from "../queue/TablePanel";
 import { useQueue } from "../queue/store";
@@ -247,6 +248,7 @@ export default function Lobby({ status, room = null }: LobbyProps) {
   const ranked = account.status === "error" && !room
     ? <RankedUnavailable /> : <RankedSection online={status === "open"} room={room} />;
 
+  const update = useUpdateRow(ready && !(panelUp || seated || offline));
   return (
     <div ref={screenRef} className={`screen lobby-screen play-tab${offlineUp || offline ? " play-offline" : ""}${panelUp ? " play-table-up" : ""}`}>
       <div className="panel lobby-panel">
@@ -296,6 +298,8 @@ export default function Lobby({ status, room = null }: LobbyProps) {
           {/* the website's way to the iOS app: Apple's badge as Apple draws it,
               under the controls and gone while a table panel is the page */}
           {isNative() || panelUp ? null : <AppStoreBadge />}
+          {/* in its place in the app: the newer version, when there is one */}
+          {update ? <UpdateRow to={update.to} onLater={update.later} /> : null}
         </PlayFoot>
         </div>
       </div>

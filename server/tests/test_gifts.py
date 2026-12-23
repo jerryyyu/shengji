@@ -422,6 +422,8 @@ def test_no_byte_changes_for_a_player_not_shown_the_boards(accounts_on, client, 
     monkeypatch.setenv("BOARDS_ACCESS", "999, classic")
     monkeypatch.delenv("WINTER_GIFT_AT", raising=False)
     _set_created(accounts_on.STORE, 1, T - 1)
+    # a table starts a round, saved a moment later: its count is not what is compared here
+    monkeypatch.setattr(accounts.Store, "rounds_played", lambda _self, _user_id: 0)
 
     def seats() -> list:
         with client.websocket_connect("/ws", headers=shop) as ws:

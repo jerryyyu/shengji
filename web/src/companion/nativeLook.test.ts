@@ -80,7 +80,7 @@ async function soloLooks(): Promise<unknown[]> {
 async function nearbyJoinLook(own: OwnModule): Promise<{ hello: unknown; shown: unknown }> {
   const t = new NearbyTable(11, 1);
   await t.open();
-  const sock = new NearbySocket(t.fake, t.code, null, t.clock, null, own.deviceLook);
+  const sock = new NearbySocket(t.fake, t.code, null, t.clock, null, () => ({ look: own.deviceLook() }));
   const frames: Frame[] = [];
   sock.onmessage = (ev) => frames.push(JSON.parse(ev.data as string) as Frame);
   sock.onopen = () => sock.send(JSON.stringify({ type: "table_join", code: t.code, name: "Ann", expect: "room" }));

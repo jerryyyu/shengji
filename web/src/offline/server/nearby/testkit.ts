@@ -85,14 +85,13 @@ export class NearbyTable {
   }
 
   /** The host page creates a nearby table and starts advertising it. */
-  async open(drive = false, name = "Host", botLevel?: BotLevel, look?: string, ring?: string): Promise<void> {
+  async open(drive = false, name = "Host", botLevel?: BotLevel, worn: { look?: string; ring?: string } = {}): Promise<void> {
     const sock = new LocalSocket(this.server);
     this.host = { name, sock, frames: [], token: null, driver: null, seat: null, left: false };
     this.wire(this.host, drive);
     sock.onopen = () => sock.send(JSON.stringify({ type: "create_room", nearby: true, name,
                                                          ...(botLevel ? { bot_level: botLevel } : {}),
-                                                         ...(look !== undefined ? { look } : {}),
-                                                         ...(ring !== undefined ? { ring } : {}) }));
+                                                         ...worn }));
     await this.clock.run(() => this.host.frames.some((f) => f.type === "room"), 10_000);
     this.room = [...this.server.rooms.values()][0];
     this.nearbyHost = new NearbyHost(this.server, this.room);

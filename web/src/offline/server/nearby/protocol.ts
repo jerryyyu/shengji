@@ -97,7 +97,7 @@ export interface NearbyHello {
   look?: string;
   /** The board whose ring the joiner's picture wears; none for no ring and
    *  from an older build. */
-  ring?: string;
+  ring?: string | undefined;
 }
 
 const isInt = (v: unknown, lo: number, hi: number): v is number =>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOARDS, BOARD_PRODUCTS, CLASSIC, parseBoard, playable, productOf } from "./registry";
+import { BOARDS, BOARD_PRODUCTS, CLASSIC, parseBoard, playable, previewed, productOf } from "./registry";
 
 describe("the board registry", () => {
   it("opens on Classic, the table as it is, and names every board once in each language", () => {
@@ -14,6 +14,20 @@ describe("the board registry", () => {
       expect(parseBoard(raw)).toBe(CLASSIC);
     }
     for (const id of ["parlour", "newyear", "market", "koi"]) expect(parseBoard(id).id).toBe(id);
+  });
+
+  it("one still being made is no product and is drawn for nobody but the account given it, its art here or not", () => {
+    const made = BOARDS.filter((b) => b.sale === "soon");
+    expect(made.map((b) => b.id)).toEqual(["teahouse", "moon", "inkwash"]);
+    const art = parseBoard("koi").drawn;
+    for (const board of made) {
+      for (const drawn of [board.drawn, art]) {
+        const b = { ...board, drawn };
+        expect([playable(b), productOf(b), previewed(b), previewed(b, ["koi"])]).toEqual([false, null, false, false]);
+        expect(previewed(b, [b.id])).toBe(drawn.kind !== "undrawn");
+      }
+      expect(parseBoard(board.id)).toBe(CLASSIC);
+    }
   });
 
   it("sells only boards it can draw", () => {

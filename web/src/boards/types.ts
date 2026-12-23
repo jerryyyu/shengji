@@ -8,8 +8,9 @@
 
 export interface Names { en: string; zh: string; hant: string }
 
-/** `free`; `sold`, one App Store product (`productOf`); or `soon`, listed
- *  as Coming soon and never put in use. */
+/** `free`; `sold`, one App Store product (`productOf`); or `soon`, still
+ *  being made: shown to nobody but an account the server gives it to look at
+ *  (`previewed`), and no product, whether its art is here or not. */
 export type Sale = "free" | "sold" | "soon";
 
 /** The colours a board gives the table; one it leaves out stays Classic's. */

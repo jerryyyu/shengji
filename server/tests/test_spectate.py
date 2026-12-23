@@ -155,25 +155,15 @@ def test_someone_leaving_a_full_table_sends_the_presence_again(feed):
         _seat(t, seat)
     t.play_round()
 
-    class Lobby:
-        user_id = None
-
-        def __init__(self):
-            self.got = []
-
-        def push(self, msg):
-            self.got.append(msg)
-
-    now = [0.0]
+    got, now = [], [0.0]
     mm = matchmaking.Matchmaker(clock=lambda: now[0], open_tables=list, watch=spectate.presence,
                                 watch_key=spectate.presence_key, autorun=False)
-    conn = Lobby()
-    mm.lobby[conn] = None
+    mm.lobby[type("Conn", (), {"user_id": None, "push": staticmethod(got.append)})] = None
 
     def tick():
         now[0] += matchmaking.COUNT_DEBOUNCE
         mm._flush_presence()
-        return [_playing(m) for m in conn.got]
+        return [_playing(m) for m in got]
 
     assert tick() == [(4, 0)]
     assert tick() == [(4, 0)]                # nothing changed: nothing sent

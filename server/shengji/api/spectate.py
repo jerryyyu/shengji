@@ -874,8 +874,7 @@ def presence(user_id: int | None = None) -> dict | None:
     people are at the tables a tap opens; ``playing`` counts open seats' tables."""
     if access(user_id) is None:
         return None
-    tables, rerun, ranked, casual = presence_key() or (0, False, 0, 0)
-    return {"watch": tables, "rerun": rerun, "playing_ranked": ranked, "playing_casual": casual}
+    return dict(zip(("watch", "rerun", "playing_ranked", "playing_casual"), presence_key(), strict=True))
 
 
 def pick(mode: str | None, skip: str | None, token: str, now: float,

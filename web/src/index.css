@@ -5947,9 +5947,9 @@ body.keyboard-open .tabbar { display: none; }
 .topbar .account-pill { max-width: 280px; }
 @media (max-width: 799px) { .topbar .account-pill { max-width: 220px; } }
 @media (min-width: 1200px) { .topbar .account-pill { max-width: 320px; } }
-/* drawn 40px tall; ::before makes the tap area 44px */
+/* drawn 40px tall; ::before, set from inside its 1px border, makes the tap area 44px */
 .account-pill { position: relative; }
-.account-pill::before { content: ""; position: absolute; inset: -2px 0; }
+.account-pill::before { content: ""; position: absolute; inset: -3px 0; }
 .account-pill-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-pill-rating { color: var(--text-dim); font-variant-numeric: tabular-nums; }
 /* a guest's line stays on one line; the name gives way first */

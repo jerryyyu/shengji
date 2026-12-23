@@ -74,6 +74,12 @@
 }
 .play-tab .howto-link::after { content: none; }
 .play-tab .howto-sep { margin: 0; color: var(--text-faint); }
+/* a short phone (a small one's browser, an SE) gives the wider gaps up to the
+   code box and the links, so they start clear of the tab bar */
+@media (max-height: 680px) {
+  .home-narrow .play-tab:not(.play-table-up) .join-row { margin-top: 0; }
+  .home-narrow .play-tab:not(.play-table-up) .play-foot { margin-top: 0; padding-top: 0; }
+}
 /* under a table panel the link keeps the page's height */
 .play-table-up .play-foot { margin: -12px 0; padding-top: 0; }
 

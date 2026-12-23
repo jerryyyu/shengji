@@ -1,6 +1,6 @@
 // What the game does while a widget is playing: a flourish that is over when
 // it ends is let go, and a change that lasts is made once it can be.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import koi from "./art/koi";
 import market from "./art/market";
 import newyear from "./art/newyear";
@@ -68,3 +68,38 @@ it.each<[string, BoardArt, SlotId]>([["Winter Pines", winter, "E"], ["Night Mark
     vi.advanceTimersByTime(20_000);
     expect([lighting.look(), dousing.look()]).toEqual([DARK, LIT]);
   });
+
+describe("New Year's firecrackers going off as the lanterns wait to change", () => {
+  /** Both widgets as the table has them, the firecrackers setting off the wheel under the lanterns; `lit` whether those are. */
+  function courtyard() {
+    const runners = new Map<string, WidgetRunner>();
+    const parts = new Map<string, HTMLElement>();
+    for (const w of newyear.widgets) {
+      for (const id of idsOf(w.parts)) {
+        const el = document.createElement("span");
+        el.animate = vi.fn(() => ({ cancel: () => {}, playState: "finished" })) as unknown as typeof el.animate;
+        parts.set(`${w.slot}/${id}`, el);
+      }
+      runners.set(w.slot, new WidgetRunner(w, idsOf(w.parts), {
+        part: (id) => parts.get(`${w.slot}/${id}`) ?? null, place: () => ({ felt: [-715, -46, 844, 390], centre: [-293, 104] }),
+        spark: ({ to, how = "sparked" }) => runners.get(to)?.cue(how), middleOf: () => [0, 0],
+      }));
+    }
+    const tap = (slot: string) => runners.get(slot)?.tap();
+    return { tap, cue: (name: Cue) => { for (const r of runners.values()) r.cue(name); }, lit: () => parts.get("R/lit")?.style.opacity !== "0" };
+  }
+  const wait = (ms: number) => vi.advanceTimersByTime(ms);
+
+  it.each<[string, boolean, Cue]>([["a new deal still puts them out", false, "deal"], ["a win still lights them", true, "won"]])("%s", (_, before, cue) => {
+    const { tap, cue: say, lit } = courtyard();
+    if (before) { tap("R"); wait(20_000); }
+    expect(lit()).toBe(before);
+    tap("E");
+    wait(500);
+    tap("R");
+    wait(100);
+    say(cue);
+    wait(20_000);
+    expect(lit()).toBe(before);
+  });
+});

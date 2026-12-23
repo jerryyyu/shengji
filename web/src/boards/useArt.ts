@@ -9,10 +9,10 @@ const loaded = new Map<string, BoardArt>();
 export function useArt({ id, drawn }: TableBoard): BoardArt | null {
   const [, setN] = useState(0);
   useEffect(() => {
-    if (drawn.kind !== "art" || loaded.has(id)) return;
+    if (drawn.kind === "undrawn" || loaded.has(id)) return;
     let live = true;
     drawn.load().then((m) => { loaded.set(id, m.default); if (live) setN((n) => n + 1); }, () => {});
     return () => { live = false; };
   }, [id, drawn]);
-  return drawn.kind === "art" ? loaded.get(id) ?? null : null;
+  return loaded.get(id) ?? null;
 }

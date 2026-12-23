@@ -28,7 +28,7 @@ import { watchUsage } from "./usage";
 import type { WatchBy } from "../telemetry";
 import TableCompanions, { CHEER_POINTS } from "../companion/TableCompanions";
 import { boardProps } from "../boards/tokens";
-import { useBoard } from "../boards/use";
+import { useBoard, useDressed } from "../boards/use";
 import { PopLayer, usePopLayer } from "../popLayer";
 import "./watch.css";
 
@@ -262,6 +262,7 @@ export default function WatchScreen({ mode, ladder }: {
   const [live, setLive] = useState<{ round: number | null; code: string | null; watchers?: number | undefined }>({ round: null, code: null });
   const root = useRef<HTMLDivElement>(null);
   const board = useBoard();
+  const dressed = useDressed();
   const handRects = useRef<HandRects>(new Map());
 
   const dropNext = () => {
@@ -617,7 +618,7 @@ export default function WatchScreen({ mode, ladder }: {
       </div>
       <PopLayer />
       <div className="felt">
-        {board.drawn.kind === "art" ? <Suspense fallback={null}><TableBoard board={board} state={state} watching /></Suspense> : null}
+        {dressed ? <Suspense fallback={null}><TableBoard board={dressed} state={state} watching /></Suspense> : null}
         <TableCompanions key={doc.table} state={state} watch={{ quiet: jumped, fast: speed === 2, cardShown, cheer: big }} />
         {opponents.map((p) => (
           <div key={p.seat} className="watch-seat" onClick={() => setSeat(p.seat)}>

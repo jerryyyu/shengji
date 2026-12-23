@@ -45,7 +45,7 @@ import { Portrait } from "../companion/Companion";
 import { useCollection } from "../companion/feature";
 import TableCompanions from "../companion/TableCompanions";
 import { boardProps } from "../boards/tokens";
-import { useBoard } from "../boards/use";
+import { useBoard, useDressed } from "../boards/use";
 import type { SharedMoves } from "../companion/TableCompanions";
 
 // the debug overlay loads on its first open, so a player's page never carries it
@@ -377,6 +377,7 @@ function TableContent({ state }: { state: GameState }) {
   if (state.round_result === null) lastLive.current = receipt ? { receipt, levels: state.levels } : null;
   const liveHere = lastLive.current !== null && sameSocket(lastLive.current.receipt, receipt);
   const board = useBoard();
+  const dressed = useDressed();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [shownLastTrick, setShownLastTrick] = useState<LastTrick | null>(null);
   // Hidden debug overlay — only reachable when localStorage["shengji.debug"]
@@ -777,7 +778,7 @@ function TableContent({ state }: { state: GameState }) {
       <Hud state={state} />
       <PopLayer />
       <div className="felt">
-        {board.drawn.kind === "art" ? <Suspense fallback={null}><TableBoard board={board} state={state} /></Suspense> : null}
+        {dressed ? <Suspense fallback={null}><TableBoard board={dressed} state={state} /></Suspense> : null}
         <TableCompanions state={state} shared={shared} onShare={(m) => conn.send(m)} />
         {opponents.map((p) => (
           <OpponentPanel key={p.seat} player={p} state={state} />

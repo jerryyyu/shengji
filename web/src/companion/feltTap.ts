@@ -23,3 +23,11 @@ export function framed(el: Element, b: { left: number; top: number; width: numbe
 export function framedPoint(el: Element, x: number, y: number): Spot {
   return el.closest(".app.rotated") ? { x: y, y: window.innerWidth - x } : { x, y };
 }
+
+/** The played and declared cards and their labels. The trick area lets a touch
+ *  through to the felt, so one on them is told by where they are drawn. */
+const PLAYED = ".trick-play .card, .trick-play .trick-tag > *";
+export const onPlayed = (felt: Element, { clientX: x, clientY: y }: MouseEvent): boolean => [...felt.querySelectorAll(PLAYED)].some((el) => {
+  const b = el.getBoundingClientRect();
+  return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+});

@@ -7,13 +7,14 @@
 // the page shows as owned.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { auth, useAuth, verifyPurchase } from "../auth";
-import type { AuthUser } from "../auth";
+import type { AuthState, AuthUser } from "../auth";
+import { boardsShown } from "../boards/own";
 import { BOARD_PRODUCTS } from "../boards/registry";
 import { COMPANION_PRODUCTS } from "../companion/look";
 import { refreshAccount, takeGrant } from "../companion/writes";
 import { viewerScope } from "../home/session";
 import type { MessageKey } from "../i18n";
-import { haptic } from "../native";
+import { haptic, isNative } from "../native";
 import {
   onStoreTransaction, storeFinish, storeKitAvailable, storePending, storeProducts, storePurchase, storeRestore,
   storeStorefront,
@@ -32,11 +33,10 @@ let storefront: string | null = null;
 
 const signedIn = (): AuthUser | null => (auth.state.status === "in" ? auth.state.user : null);
 
-/** Whether the account and this build may show the store (the storefront
- *  aside, which `useShop` reads from the store). */
-export function shopAllowed(user: AuthUser | null | undefined): boolean {
-  return !!user && user.features?.store === true && storeKitAvailable();
-}
+/** Whether the server's store is on for this viewer: by the account's own
+ *  word, or, for someone signed out who can sign in, by everyone's. */
+const storeOn = (state: AuthState): boolean =>
+  (state.status === "out" ? state.store === true && !!state.clientId : state.user?.features?.store === true);
 
 /** The refusals no later presentation can turn into a grant (the server's
  *  `purchases.PERMANENT_REFUSALS`): another account holds it (the payer, once
@@ -293,12 +293,12 @@ export async function restorePurchases(): Promise<void> {
   throw kind("held_by_other") ?? kind("revoked") ?? refused[0];
 }
 
-/** Whether the account must sign in with Apple or Google before it buys or
- *  restores: the app's own device account. Restoring onto it would bind the
- *  purchases to an account only this device knows. */
+/** Whether the viewer must sign in with Apple or Google before buying or
+ *  restoring: nobody signed in, or the app's own device account. Restoring
+ *  onto that would bind the purchases to an account only this device knows. */
 export function useSignInFirst(): boolean {
   const account = useAuth();
-  return account.status === "in" && account.user?.linked === false;
+  return account.status === "out" || (account.status === "in" && account.user?.linked === false);
 }
 
 const priceListeners = new Set<() => void>();
@@ -314,24 +314,26 @@ export interface ShopState {
   shown: boolean;
   /** StoreKit's localized price per product, once it answers. */
   prices: Record<string, string>;
-  /** Whether `shown` is final: false while an account the store may be
-   *  shown to waits for the App Store's storefront. */
+  /** Whether `shown` is final: false while the account loads or cannot be
+   *  read, and while the App Store's storefront or prices are out or failed. */
   settled: boolean;
+  /** On the website, which sells nothing: the app sells to this viewer. */
+  inApp: boolean;
   /** Restore purchases may be offered: the storefront sells to this
-   *  account, whether or not StoreKit has priced any product. */
+   *  account, whether or not StoreKit has priced any product. Never signed out. */
   restore: boolean;
 }
 
-/** The store's visibility and prices for the signed-in account; while it is
+/** The store's visibility and prices for this viewer; while it is
  *  shown, transactions the App Store delivers outside a purchase (Ask to
  *  Buy approved, a purchase on another device) are verified as they come,
  *  and any the App Store still holds unfinished are handed over again. */
 export function useShop(): ShopState {
   const account = useAuth();
   const user = account.status === "in" ? account.user : null;
-  const allowed = shopAllowed(user);
-  const products = user?.features?.boards === true ? WITH_BOARDS : SOLD_PRODUCTS;
-  const [state, setState] = useState<Omit<ShopState, "restore">>({ shown: false, prices: {}, settled: false });
+  const allowed = storeOn(account) && storeKitAvailable();
+  const products = boardsShown(account) ? WITH_BOARDS : SOLD_PRODUCTS;
+  const [state, setState] = useState<Pick<ShopState, "shown" | "prices" | "settled">>({ shown: false, prices: {}, settled: false });
   // the storefront sells: purchases the App Store holds are handed over
   // whether or not StoreKit has priced anything yet
   const [selling, setSelling] = useState(false);
@@ -345,16 +347,17 @@ export function useShop(): ShopState {
     let live = true;
     // The store is shown once StoreKit has priced at least one product; a
     // product it did not price is not sold here (Coming soon), never a Buy
-    // with no price. While any product is unpriced, a pull to refresh asks
-    // StoreKit again for all of them.
+    // with no price. While any product is unpriced, a pull to refresh or the
+    // network coming back asks StoreKit again for all of them. An asking that
+    // failed says nothing of what is sold: the store stays unsettled.
     let ready = false;
     let loading = false;
     let prices: Record<string, string> = {};
     const loadPrices = async () => {
       if (loading) return;
       loading = true;
-      const found = await storeProducts(products).catch(() => []).finally(() => { loading = false; });
-      if (!live) return;
+      const found = await storeProducts(products).catch(() => null).finally(() => { loading = false; });
+      if (!live || !found) return;
       prices = { ...prices, ...Object.fromEntries(found.filter((p) => p.displayPrice).map((p) => [p.id, p.displayPrice])) };
       setState({ shown: Object.keys(prices).length > 0, prices, settled: true });
     };
@@ -362,6 +365,7 @@ export function useShop(): ShopState {
       if (ready && products.some((id) => !prices[id])) void loadPrices();
     };
     priceListeners.add(retry);
+    window.addEventListener("online", retry);
     void (async () => {
       storefront = await storeStorefront();
       if (!live) return;
@@ -374,7 +378,7 @@ export function useShop(): ShopState {
       await loadPrices();
     })();
     const off = onStoreTransaction((t) => { void handOver(t); });
-    return () => { live = false; off(); priceListeners.delete(retry); };
+    return () => { live = false; off(); priceListeners.delete(retry); window.removeEventListener("online", retry); };
   }, [allowed, products]);
   // The App Store's unfinished transactions go to the server whenever the
   // account that would receive them changes while the store is shown: on
@@ -426,6 +430,8 @@ export function useShop(): ShopState {
       window.removeEventListener("online", now);
     };
   }, [selling, payer]);
-  // an account the store is never shown to is settled at once
-  return allowed ? { ...state, restore: selling } : { shown: false, prices: {}, settled: true, restore: false };
+  // a viewer the store is never shown to is settled as soon as they are known
+  const known = account.status !== "loading" && account.status !== "error";
+  return allowed ? { ...state, restore: selling && user !== null, inApp: false }
+    : { shown: false, prices: {}, settled: known, restore: false, inApp: !isNative() && storeOn(account) };
 }

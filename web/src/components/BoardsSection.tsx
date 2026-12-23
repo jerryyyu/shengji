@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useAuth } from "../auth";
 import type { AuthUser } from "../auth";
 import { BoardStage, BoardStrip } from "../boards/BoardStage";
 import type { BoardView } from "../boards/BoardStage";
@@ -40,16 +41,18 @@ function BoardTile({ board, price, soon, worn, selected, arrive, onOpen, onArriv
 const LISTED = BOARDS.filter((b) => b.drawn.kind !== "undrawn");
 
 /** Every listed board as this viewer may have it: `yours` (the one in use first),
- *  `forSale`, with StoreKit's price, and `soon`, everything else, one the server holds back from them included. */
-function shelves(inUse: TableBoard, user: AuthUser | null, shop: ShopState) {
+ *  `forSale`, with StoreKit's price or, on the website, in the app, and `soon`, everything else, one the
+ *  server holds back (`held`) included. While the store has not settled, only those held back are known to be coming. */
+function shelves(inUse: TableBoard, user: AuthUser | null, shop: ShopState, held: readonly string[] = []) {
   const products = user?.products ?? [];
   const owns = (b: TableBoard) => b.sale === "free" || products.some((p) => p === productOf(b));
-  const priceOf = (b: TableBoard) => (shop.shown && !owns(b) && !user?.boards_soon?.includes(b.id) ? shop.prices[productOf(b) ?? ""] : undefined);
+  const priceOf = (b: TableBoard) => (shop.shown && !owns(b) && !held.includes(b.id) ? shop.prices[productOf(b) ?? ""] : undefined);
+  const sold = (b: TableBoard) => !!priceOf(b) || (shop.inApp && !owns(b) && !held.includes(b.id));
   return {
     priceOf,
     yours: LISTED.filter(owns).sort((a, b) => Number(b === inUse) - Number(a === inUse)),
-    forSale: LISTED.filter(priceOf),
-    soon: LISTED.filter((b) => !owns(b) && !priceOf(b)),
+    forSale: LISTED.filter(sold),
+    soon: LISTED.filter((b) => !owns(b) && !sold(b) && (shop.settled || held.includes(b.id))),
   };
 }
 
@@ -114,7 +117,8 @@ export default function BoardsSection({ user, shop, start, onPick }: {
   const [view, setView] = useState<BoardView>("table");
   const [arrived, setArrived] = useState<string | null>(null);
   const board = picked ?? inUse;
-  const shelf = shelves(inUse, user, shop);
+  const account = useAuth();
+  const shelf = shelves(inUse, user, shop, (user ?? account).boards_soon);
 
   const replay = useThirdTap(() => { if (user) previewGift(user); });
   const select = (b: TableBoard) => {

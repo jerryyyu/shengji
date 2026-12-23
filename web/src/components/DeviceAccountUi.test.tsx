@@ -29,6 +29,7 @@ import GuestChip, { IdentitySheet } from "./GuestChip";
 import { RankedSection } from "../queue/Ranked";
 import { forgetHomeSession } from "../home/session";
 import { guestName } from "../guestName";
+import { setLanguageChoice } from "../i18n";
 import { resetNativeForTests } from "../native";
 import { resetNativeAuthForTests } from "../nativeAuth";
 import { telemetry } from "../telemetry";
@@ -90,6 +91,7 @@ beforeEach(() => {
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 afterEach(() => {
+  setLanguageChoice("system");
   act(() => root.unmount());
   host.remove();
   delete (window as unknown as { Capacitor?: unknown }).Capacitor;
@@ -210,6 +212,8 @@ describe("the identity sheet", () => {
   });
 });
 
+const signInButton = () => host.querySelector<HTMLButtonElement>(".me-signin");
+
 describe("Me", () => {
   it("in the app: 'On this device only', Stats and Games, the name row, the switch and Delete account, no Sign out", async () => {
     iosShell();
@@ -219,7 +223,7 @@ describe("Me", () => {
     expect([...host.querySelectorAll(".segmented-btn")].map((b) => b.textContent)).toEqual(["Stats", "Games"]);
     expect(host.querySelectorAll(".me-tile")).toHaveLength(3);
     const labels = rowLabels();
-    expect(labels.slice(labels.indexOf("How to play") + 1)).toEqual(["Gentle Tractor", "Sign in", "Show me on the leaderboard",
+    expect(labels.slice(labels.indexOf("How to play") + 1)).toEqual(["Gentle Tractor", "Show me on the leaderboard",
       "Privacy policy", "Terms of use", "Support", "Delete account"]);
     expect(labels).not.toContain("Sign out");
     expect(labels).not.toContain("Edit name");
@@ -244,7 +248,7 @@ describe("Me", () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
     const focused = vi.spyOn(HTMLInputElement.prototype, "focus");
-    act(() => rowNamed("Sign in").click());
+    act(() => signInButton()!.click());
     await settle();
     const s = sheet()!;
     expect(document.querySelectorAll(".identity-sheet")).toHaveLength(1);
@@ -268,23 +272,32 @@ describe("Me", () => {
     focused.mockRestore();
   });
 
-  it("no Sign in row without the sign-in config (the sheet would have no buttons)", async () => {
+  it("no Sign in without the sign-in config (the sheet would have no buttons)", async () => {
     iosShell();
     authState.current = { status: "in", clientId: null, user: DEVICE };
     await render(<MePage section="stats" />);
     expect(rowLabels()).toContain("Gentle Tractor");
-    expect(rowLabels()).not.toContain("Sign in");
+    expect(signInButton()).toBeNull();
   });
 
-  it("on the website: no Sign in row for a web guest or a signed-in account", async () => {
-    authState.current = { status: "out", clientId: "cid", user: null };
+  it.each([["en", "Sign in"], ["zh-Hans", "登录"], ["zh-Hant", "登入"]] as const)("one Sign in under the name and above the numbers for whoever has not signed in (%s)", async (lang, label) => {
+    iosShell();
+    setLanguageChoice(lang);
+    const out: AuthState = { status: "out", clientId: "cid", user: null };
+    const whole = { ...DEVICE, email: "g@x", linked: true };
+    for (const [state, shown] of [[out, true], [authState.current, true], [{ ...out, clientId: null, status: "off" }, false],
+      [{ ...authState.current, user: whole }, false]] as [AuthState, boolean][]) {
+      authState.current = state;
+      await render(<MePage section="stats" />);
+      expect([...host.querySelectorAll("button")].filter((b) => b.textContent === label)).toEqual(shown ? [signInButton()] : []);
+      if (shown) {
+        const order = [...host.querySelectorAll(".me-who, .me-signin, .me-tiles")].map((e) => e.classList[0]);
+        expect(order).toEqual(["me-who", "btn", "me-tiles"]);
+      }
+      act(() => root.unmount());
+      host.remove();
+    }
     await render(<MePage section="stats" />);
-    expect(rowLabels()).not.toContain("Sign in");
-    act(() => root.unmount());
-    host.remove();
-    authState.current = { status: "in", clientId: "cid", user: { ...DEVICE, email: "g@x", linked: true } };
-    await render(<MePage section="stats" />);
-    expect(rowLabels()).not.toContain("Sign in");
   });
 
   it("Delete account deletes after the confirm and forgets the account", async () => {
@@ -305,7 +318,7 @@ describe("Me", () => {
     await render(<MePage section="stats" />);
     expect(rowLabels()).toContain("Sign out");
     expect(rowLabels()).toContain("Edit name");
-    expect(rowLabels()).not.toContain("Sign in");
+    expect(signInButton()).toBeNull();
     expect(host.querySelector(".me-sub")?.textContent).not.toBe("On this iPhone only");
   });
 });

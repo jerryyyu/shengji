@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { auth, useAuth } from "../auth";
+import { appStoreUrl } from "../appStore";
 import { refreshAccount } from "../companion/writes";
 import { guestName } from "../guestName";
 import { viewerScope } from "../home/session";
@@ -43,8 +44,8 @@ export function RestoreRow({ onStatus }: { onStatus: (s: string) => void }) {
 }
 
 /** A store character's (or board's) foot on its page, in the one button's place: Buy
- *  with StoreKit's price, Sign in to buy (the price shown above it) for the
- *  app's device account, or the price button held until the server has
+ *  with StoreKit's price, Sign in to buy (the price shown above it) for
+ *  someone signed out and the app's device account, Get the app on the website, or the price button held until the server has
  *  given the account its payer token. A purchase ends in `onOwned` (the
  *  character's cheer and its tile's move into Yours) and the success haptic;
  *  Ask to Buy and a refusal use the one status line (`onStatus`), whose
@@ -61,11 +62,18 @@ export function BuyFoot({ product, shop, onOwned, onStatus }: {
   const running = useRef(false);
   const price = shop.prices[product];
   const signInFirst = useSignInFirst();
-  const token = account.status === "in" && isPayerToken(account.user?.store_token);
+  const token = isPayerToken(account.user?.store_token);
   const tokenMissing = account.status === "in" && !signInFirst && !token;
   // an account shown the store without a payer token reads the account once more
   useEffect(() => { if (tokenMissing) void refreshAccount(); }, [tokenMissing]);
 
+  if (shop.inApp) {
+    return (
+      <div className="coll-use-row">
+        <a className="btn big coll-use gold" href={appStoreUrl("collection-web")}>{t("home.getApp")}</a>
+      </div>
+    );
+  }
   if (signInFirst) {
     // the price stands above the button, never beside it in the button's row
     return (

@@ -2914,11 +2914,9 @@ async def _set_board(row: dict | None, board: str | None) -> dict | None:
 
 @router.put("/me/look")
 async def put_look(body: LookPut, request: Request) -> dict:
-    """Equip a companion and colour from ``LOOKS`` that the account has
-    unlocked (``look_catalogue``), and/or set where companions are drawn
-    (``COMPANION_MODES``), and/or put a table board it owns in use
-    (``boards.owns``); the account payload. An account not shown the boards
-    is told of none (404)."""
+    """Equip an unlocked look, set companion visibility or use an owned board.
+
+    Return the account payload. Board requests get 404 if boards are hidden."""
     if not LIMITER.allow(client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many changes; try again in a minute.")
     user = await STORE.run(STORE.session_user, request.cookies.get(COOKIE))

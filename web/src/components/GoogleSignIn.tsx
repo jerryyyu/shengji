@@ -7,9 +7,13 @@ import { isNative } from "../native";
 import {
   nativeAppleCredential, nativeAppleReady, nativeGoogleAvailable, nativeGoogleCredential, SignInCancelled,
 } from "../nativeAuth";
-import { telemetry, type DeviceStep, type Provider } from "../telemetry";
+import { telemetry, type DeviceStep, type Provider, type SigninWhy } from "../telemetry";
+import { SignInError } from "../refusal";
 import ConfirmSheet from "./ConfirmSheet";
 import { isZh, locale, useT } from "../i18n";
+
+/** The fixed word for a failed sign-in, never its message. */
+const whyFailed = (e: unknown): SigninWhy => (e instanceof SignInError ? e.why : "other");
 
 /** GIS's own button wording ("Sign in with Google"), drawn by Google. */
 const GIS_WORDING = "signin_with";
@@ -59,7 +63,7 @@ function WebGoogleSignIn({ clientId }: { clientId: string }) {
                 auth.signedIn(user);
               })
               .catch((e: Error) => {
-                telemetry.signin("error", "google");
+                telemetry.signin("error", "google", whyFailed(e));
                 setError(e.message);
               });
           },
@@ -142,7 +146,7 @@ function signInTurn(login: () => Promise<AuthUser>, provider: Provider, device?:
 function signInFailed(e: unknown, provider: Provider): void {
   if (e instanceof SignInCancelled) telemetry.signin("closed", provider);
   else if (e instanceof AccountExists) telemetry.deviceAccount("conflict_shown");
-  else telemetry.signin("error", provider);
+  else telemetry.signin("error", provider, whyFailed(e));
 }
 
 /** A sign-in from the app's own account whose identity already has an

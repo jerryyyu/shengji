@@ -5,7 +5,7 @@ import type { Beside } from "../../audio";
 
 export interface SoundHost {
   besideNow: () => AudioContext | null;
-  startBeside: (node: AudioScheduledSourceNode, durationMs: number, start: () => void, onFree: () => void) => void;
+  startBeside: (node: AudioScheduledSourceNode, durationMs: number, how: { start: () => void; onFree: () => void; last: boolean }) => void;
   fetchBeside: (url: string) => Promise<AudioBuffer>;
   isMuted: () => boolean;
   subscribeMuted: (cb: (muted: boolean) => void) => () => void;
@@ -15,7 +15,7 @@ export interface SoundHost {
 let host: SoundHost | null = null;
 const listeners = new Set<() => void>();
 
-/** Null while no board makes a sound for this viewer. */
+/** Null while nothing but the voice makes a sound for this viewer. */
 export const soundHost = (): SoundHost | null => host;
 
 export function setSoundHost(next: SoundHost | null): void {

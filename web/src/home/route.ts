@@ -7,6 +7,7 @@
 // history entry, so back (or the app's edge swipe) returns to the tab before,
 // as it does from a sub-page such as How to play or a replay.
 import { useEffect, useState } from "react";
+import { pageOpened } from "../pageSound";
 import { tabMemory } from "./session";
 
 export type Tab = "play" | "leaderboard" | "collection" | "me";
@@ -52,7 +53,9 @@ export function openTab(tab: Tab, section?: MeSection): void {
   try {
     if (hash && currentHash() === hash) return;
     if (!hash && !currentHash()) return;
+    const from = currentHash() ? parseHome(currentHash())?.tab : "play";
     window.history.pushState(null, "", window.location.pathname + window.location.search + hash);
+    if (from !== tab) pageOpened();
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   } catch {
     /* a sandboxed location */
@@ -62,7 +65,9 @@ export function openTab(tab: Tab, section?: MeSection): void {
 /** Go to the Collection with `item`, a character or a board, selected. */
 export function openCollectionItem(item: string): void {
   try {
+    const from = parseHome(currentHash())?.tab;
     window.history.pushState(null, "", `${window.location.pathname}${window.location.search}#/collection/${item}`);
+    if (from !== "collection") pageOpened();
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   } catch {
     /* a sandboxed location */

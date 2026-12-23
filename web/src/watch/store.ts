@@ -1,6 +1,7 @@
 // Whether this page is watching a table, and in which mode it asked. The
 // watch screen owns everything else; App only swaps it in for the Play tab.
 import { useSyncExternalStore } from "react";
+import { pageOpened } from "../pageSound";
 import type { WatchBy, WatchFrom } from "../telemetry";
 import { watchUsage } from "./usage";
 
@@ -73,6 +74,7 @@ if (typeof window !== "undefined") window.addEventListener("popstate", onPop);
 
 export const watch = {
   open(mode: "ranked" | "casual", from: WatchFrom = "presence"): void {
+    if (current === null) pageOpened();
     session = ++sessions;
     watchUsage.begin(from);
     // while a close's back is on its way, the entry waits for it to land

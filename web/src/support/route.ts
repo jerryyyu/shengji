@@ -3,6 +3,7 @@
 // with the app, so a deep link or a reload lands on the page. Inside the app a
 // link moves with pushState, so a game in progress keeps its socket.
 import { useEffect, useState } from "react";
+import { pageOpened } from "../pageSound";
 import { syncCanonical } from "../siteOrigin";
 
 export type InfoPage = "support" | "privacy" | "terms";
@@ -29,6 +30,7 @@ function emit(): void {
 }
 
 export function openInfoPage(page: InfoPage): void {
+  if (parseInfoPath(currentPath()) !== page) pageOpened();
   try {
     window.history.pushState({ [STATE_KEY]: true }, "", `/${page}`);
   } catch {

@@ -35,7 +35,7 @@ import { useMediaQuery, TABLET_SCREEN } from "../phoneLayout";
 import { Companion, Room } from "./Companion";
 import { DRAWINGS } from "./kinds";
 import type { Pose } from "./Companion";
-import { useCollection } from "./feature";
+import { useCompanions } from "./feature";
 import { parseLook } from "./look";
 import { shownAtTable, useCompanionMode } from "./mode";
 import { countPoke, countWalk } from "./usage";
@@ -1299,7 +1299,7 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   /** Send one of yours to the table: its special on a tap, the spot a tap parked it. */
   onShare?: (m: CompanionShare) => void;
 }) {
-  const shown = useCollection();
+  const shown = useCompanions();
   const account = useAuth();
   const mode = useCompanionMode(account.status === "in" ? account.user : null);
   const tablet = useMediaQuery(TABLET_SCREEN);

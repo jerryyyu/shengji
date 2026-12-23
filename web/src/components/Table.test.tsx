@@ -5,7 +5,7 @@ import type { GameState, StatePlayer } from "../protocol";
 import Table, { OpponentPanel } from "./Table";
 
 // the viewer is shown the Collection: a person's seat draws their portrait
-vi.mock("../companion/feature", () => ({ useCollection: () => true }));
+vi.mock("../companion/feature", () => ({ useCompanions: () => true }));
 
 function makePlayer(overrides: Partial<StatePlayer> = {}): StatePlayer {
   return {

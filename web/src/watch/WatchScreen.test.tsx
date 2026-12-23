@@ -16,7 +16,7 @@ import { forgetWatcherToken } from "./api";
 import { setLanguageChoice } from "../i18n";
 
 // a watcher shown the Collection: companions on the felt, no portrait on the round end
-vi.mock("../companion/feature", () => ({ useCollection: () => true }));
+vi.mock("../companion/feature", () => ({ useCompanions: () => true }));
 
 const joined: string[] = [];
 vi.mock("../audio", () => ({ prewarmAudio: () => {}, isMuted: () => true, setMuted: () => {},

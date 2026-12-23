@@ -1,13 +1,16 @@
 // The viewer's own look: the account's, or for a guest the one its device
 // key draws, which is the look the server shows the table for that seat.
 import type { AuthUser } from "../auth";
+import { bundledPage } from "../bundledPage";
 import { deviceKey } from "../deviceKey";
 import { keptChoice } from "./kept";
 import { guestLookFor, lookId, parseLook } from "./look";
 
-/** The look `user` wears (null for a guest: this device's). */
+/** The look `user` wears (null for a guest: this device's, or on the app's
+ *  bundled page, which loads no account, the one kept for it). */
 export function ownLook(user: AuthUser | null): string {
-  return user ? user.look ?? "" : guestLookFor(deviceKey());
+  if (user) return user.look ?? "";
+  return bundledPage() ? deviceLook() : guestLookFor(deviceKey());
 }
 
 export const OWN_LOOK_KEY = "shengji.ownLook";

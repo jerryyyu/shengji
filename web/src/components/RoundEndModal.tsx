@@ -18,7 +18,7 @@ import { guestName } from "../guestName";
 import { displayName, t, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { Portrait } from "../companion/Companion";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 import { refreshAccount } from "../companion/writes";
 
 /** Leave beside Next round (Next game), the same in every room. It asks through the one
@@ -96,7 +96,7 @@ function teamTitle(team: 0 | 1, state: GameState, outcome: Outcome): string {
 function TeamFaces({ team, state, replay }: { team: 0 | 1; state: GameState; replay: boolean }) {
   // a watched replay is another table's round: it carries no looks and says
   // nothing about the watcher's own counts
-  const companions = useCollection() && !replay;
+  const companions = useCompanions() && !replay;
   // a round just counted: what it unlocks shows on the Collection's dot
   useEffect(() => {
     if (companions) void refreshAccount();

@@ -13,7 +13,7 @@ import { Portrait } from "../companion/Companion";
 import GoogleSignIn, { SignInUnavailable } from "./GoogleSignIn";
 import { followInfoLink } from "../support/route";
 import { useScreen } from "../telemetry";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 import { LineIcon } from "../LineIcon";
 
 /** A guest's chip, in the signed-in chip's place: the name's initial (the
@@ -27,7 +27,7 @@ export default function GuestChip({ compact = false }: { compact?: boolean }) {
   // in the app, before its first Play makes the account: the name alone
   const pending = deviceAccountPending(useAuth());
   const shown = name.trim() || t("common.guest");
-  const companions = useCollection();
+  const companions = useCompanions();
   return (
     <button type="button" className="account-pill guest-pill" onClick={() => guestName.open("chip")}
             aria-label={t(pending ? "home.guestChipAriaPending" : "home.guestChipAria", { name: shown })}>

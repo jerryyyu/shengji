@@ -1824,6 +1824,20 @@ describe("the table", () => {
       expect(during.length).toBeLessThanOrEqual(1);
     });
 
+    it("as a deal begins and a side name card rises under a companion, it steps off the card", async () => {
+      await render(state());
+      await advance(1000);
+      const was = spotOf(1);
+      const side = "pos-right";
+      const covers = () => { const { x, y } = spotOf(1); return meets({ x, y, w: 44, h: 44 }, rects[side]); };
+      rects[side] = { ...rects[side], x: was.x - 10, y: was.y + 20 };
+      expect(covers()).toBe(true);
+      await render(state({ phase: "deal", trick: null } as unknown as Partial<GameState>));
+      await act(async () => { window.dispatchEvent(new Event("resize")); });
+      await advance(1500);
+      expect(covers()).toBe(false);
+    });
+
     it("after a tap sets its home it still wanders round it, a figure or so away, and fidgets, while its team takes tricks", async () => {
       await render(state());
       tap(felt(), 420, 220);

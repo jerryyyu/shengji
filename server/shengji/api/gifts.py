@@ -19,6 +19,7 @@ Callers hold the connection.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import sqlite3
@@ -117,9 +118,16 @@ def given(conn: sqlite3.Connection, user_id: int, environments: Collection[str])
         "SELECT product_id, seen_at FROM given_products WHERE user_id = ?", (user_id,))}
 
 
-def mark_seen(conn: sqlite3.Connection, user_id: int, now: float) -> None:
-    """The player was shown what the account was given; the first time stands."""
-    conn.execute("UPDATE given_products SET seen_at = ? WHERE user_id = ? AND seen_at IS NULL", (now, user_id))
+def gift_id(row: Mapping[str, Any], product: str) -> str:
+    """The name of the gift of ``product`` to the account ``row``, and to no
+    other: the app says it back once it was shown (``Store.gift_shown``)."""
+    return hashlib.sha256(f"gift:{row['id']}:{row['created_at']}:{product}".encode()).hexdigest()[:32]
+
+
+def mark_seen(conn: sqlite3.Connection, user_id: int, product: str, *, now: float) -> None:
+    """The player was shown the gift of ``product``; the first time stands."""
+    conn.execute("UPDATE given_products SET seen_at = ? WHERE user_id = ? AND product_id = ? AND seen_at IS NULL",
+                 (now, user_id, product))
 
 
 def merge(conn: sqlite3.Connection, device_id: int, target_id: int, *, environments: Collection[str]) -> None:
@@ -137,8 +145,9 @@ def merge(conn: sqlite3.Connection, device_id: int, target_id: int, *, environme
     settle(conn, (target_id,), environments)
 
 
-def waiting(held: Mapping[str, float | None], owned: Collection[str], purchased: Collection[str]) -> str | None:
-    """The board of a gift (``given``) its player has not been shown, among
-    the products ``owned`` they may be told of and did not buy."""
-    return next((boards.board_of(p) for p, seen in held.items()
-                 if seen is None and p in owned and p not in purchased), None)
+def waiting(row: Mapping[str, Any], held: Mapping[str, float | None], untold: Collection[str]) -> dict[str, str | None]:
+    """What ``/api/me`` says of a gift (``given``) the player has not been
+    shown, among the products ``untold`` they may be told of: its board and
+    its ``gift_id``; nothing for none."""
+    product = next((p for p, seen in held.items() if seen is None and p in untold), None)
+    return {} if product is None else {"gift_waiting": boards.board_of(product), "gift_id": gift_id(row, product)}

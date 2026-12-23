@@ -40,6 +40,7 @@ export function toUser(body: Partial<AuthUser> & { name: string; email: string }
       : {}),
     ...(Array.isArray(body.gifts) ? { gifts: body.gifts.filter((p) => typeof p === "string") } : {}),
     ...(typeof body.gift_waiting === "string" ? { gift_waiting: body.gift_waiting } : {}),
+    ...(typeof body.gift_id === "string" ? { gift_id: body.gift_id } : {}),
     ...(typeof body.gift_preview === "string" ? { gift_preview: body.gift_preview } : {}),
     ...(typeof body.store_token === "string" && body.store_token ? { store_token: body.store_token } : {}),
     ...(typeof body.board === "string" ? { board: body.board } : {}),

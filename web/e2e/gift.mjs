@@ -113,12 +113,12 @@ const RESULT = { attacker_points: 50, kitty_points: 15, kitty_cards: ["S5", "H10
   ranks_gained: 1, new_levels: ["3", "2"], next_banker: 2, banker_team_won: false, point_scored: false, game_over: false };
 /** The gift's own moment: a round played to its end, then Leave, and Play is calm again. Told once, it is not shown twice. */
 async function moment(browser, device) {
-  let me = { ...account("Mei"), gift_waiting: "parlour", products: ["com.jerryyu.shengji.board.winter"], gift_preview: undefined };
+  let me = { ...account("Mei"), gift_waiting: "parlour", gift_id: "one", products: ["com.jerryyu.shengji.board.winter"], gift_preview: undefined };
   let told = 0;
   const page = await open(browser, device, { storage: { "shengji.language": "en", "shengji.coach": "off", "shengji.heard": "1" }, fakeSocket: fakeSocketScript([]), setup: async (p) => {
     await signedIn(me)(p);
     await p.route("**/api/me", (r) => r.fulfill({ json: me }));
-    await p.route("**/api/store/gift-seen", (r) => { told++; me = { ...me, gift_waiting: undefined }; return r.fulfill({ json: me }); });
+    await p.route("**/api/store/gift-seen", (r) => { told++; me = { ...me, gift_waiting: undefined, gift_id: undefined }; return r.fulfill({ json: me }); });
   } });
   const play = async () => {
     await push(page, base({}));

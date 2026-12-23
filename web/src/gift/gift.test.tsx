@@ -17,7 +17,11 @@ vi.mock("../ws", () => ({ conn: { onlineTransportId: null, reconnect: () => {}, 
 const WINTER = "com.jerryyu.shengji.board.winter";
 const given = (over: Partial<AuthUser> = {}): AuthUser => ({
   name: "Ann", email: "ann@x", picture: null, display_name: null, name_shown: "Ann", look: "bun/plain", products: [WINTER], gifts: [WINTER],
-  board: "classic", gift_waiting: "parlour", features: { collection: true, store: true, boards: true }, ...over });
+  board: "classic", gift_waiting: "parlour", gift_id: "ann-1", features: { collection: true, store: true, boards: true }, ...over });
+
+/** `user` with no gift waiting. */
+const none = ({ gift_waiting: _board, gift_id: _id, ...rest }: AuthUser): AuthUser => rest;
+const kim = (over: Partial<AuthUser> = {}) => given({ name: "Kim", name_shown: "Kim", email: "kim@x", gift_id: "kim-1", ...over });
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -48,12 +52,13 @@ beforeEach(async () => {
   localStorage.clear();
   told = 0;
   reachable = true;
-  globalThis.fetch = vi.fn(async (url: string) => {
+  globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/store/gift-seen") {
       told++;
       if (!reachable) throw new TypeError("offline");
-      const { gift_waiting: _seen, ...rest } = server;
-      server = rest;
+      // the server's own check: the gift is the one of the account whose cookie this is
+      if (JSON.parse(String(init?.body)).gift !== server.gift_id) return { status: 409, json: async () => ({ detail: "other_gift" }) } as Response;
+      server = none(server);
     }
     return { status: 200, json: async () => server } as Response;
   }) as unknown as typeof fetch;
@@ -85,7 +90,7 @@ describe("when the gift shows", () => {
   });
 
   it("never shows to a player with none waiting, or a guest", async () => {
-    for (const u of [given({ gift_waiting: undefined as unknown as string }), null]) {
+    for (const u of [none(given()), null]) {
       start(u);
       await back();
       expect(sheet()).toBeNull();
@@ -104,7 +109,7 @@ describe("when the gift shows", () => {
     expect(sheet()).not.toBeNull();
     act(() => closeGift());
 
-    start(given({ email: "bo@x", name: "Bo" }));
+    start(given({ email: "bo@x", name: "Bo", gift_id: "bo-1" }));
     await draw(false);
     noteFinished();
     act(() => openHeard());                        // the other ask took the moment
@@ -131,7 +136,7 @@ describe("when the gift shows", () => {
 
   it("not once another device has shown it since this page read the account", async () => {
     start(given());
-    server = given({ gift_waiting: undefined as unknown as string });
+    server = none(given());
     await back();
     expect(sheet()).toBeNull();
     expect(told).toBe(0);
@@ -167,36 +172,60 @@ describe("when the gift shows", () => {
 });
 
 describe("whose gift it is", () => {
-  const kim = (over: Partial<AuthUser> = {}) => {
-    const { gift_waiting: _none, ...rest } = given({ name: "Kim", name_shown: "Kim", email: "kim@x", products: [], gifts: [], ...over });
-    return rest;
-  };
-
   it("is not shown to a viewer who signed in while its pictures were loading", async () => {
     let arrive = () => {};
     HTMLImageElement.prototype.decode = () => new Promise<void>((r) => { const was = arrive; arrive = () => { was(); r(); }; });
     start(given());
     await back();
     expect(sheet()).toBeNull();
-    await act(async () => { start(kim()); });
+    await act(async () => { start(none(kim())); });
     await act(async () => { arrive(); });
     await wait(50);
     expect(sheet()).toBeNull();
     // nor kept for them by the round the last viewer played, even with a gift of their own
-    await act(async () => { start(kim({ gift_waiting: "parlour" }) as AuthUser); server = given({ ...kim(), gift_waiting: "parlour" }); });
+    await act(async () => { start(kim()); });
     await wait(GIFT_DELAY_MS * 2);
     expect(sheet()).toBeNull();
     expect(told).toBe(0);
   });
 
   it("goes at once when another viewer signs in, or this one signs out", async () => {
-    for (const leave of [() => start(kim()), () => { auth.signedIn(kim()); start(null); }]) {
+    for (const leave of [async () => start(none(kim())), async () => start(kim()), () => auth.signOut()]) {
       forgetVisit();
+      localStorage.clear();
       start(given());
       await back();
       expect(document.querySelector(".gift-dear")!.textContent).toBe("Dear Ann,");
-      await act(async () => leave());
+      await act(async () => { await leave(); });
       expect(sheet()).toBeNull();
+    }
+    expect(auth.state.status).toBe("out");
+  });
+
+  it("marks nothing of another account's when its cookie came in from another tab, and is told again later", async () => {
+    let arrive = () => {};
+    HTMLImageElement.prototype.decode = () => new Promise<void>((r) => { const was = arrive; arrive = () => { was(); r(); }; });
+    start(given());
+    await back();
+    server = kim();                                 // this page still shows Ann
+    await act(async () => { arrive(); });
+    await wait(50);
+    expect(document.querySelector(".gift-dear")!.textContent).toBe("Dear Ann,");
+    expect([told, server.gift_waiting]).toEqual([1, "parlour"]);
+    act(() => closeGift());
+    forgetVisit();
+    await act(async () => { start(given()); });      // Ann's next visit: told, not shown
+    await wait(50);
+    expect([told, server.gift_waiting, sheet()]).toEqual([2, undefined, null]);
+  });
+
+  it("two accounts with one email each have their own", async () => {
+    for (const gift_id of ["apple-1", "google-1"]) {
+      start(given({ gift_id }));
+      reachable = false;                            // the first one's marker is still here
+      await back();
+      expect(sheet(), gift_id).not.toBeNull();
+      act(() => closeGift());
     }
   });
 
@@ -215,7 +244,7 @@ describe("the gift", () => {
       ["zh-Hans", "江南第一拖拉机手小王爱打升级到天亮啊啊", "江南第一拖拉机手小王爱打升级到天亮啊啊，你好！", "升级团队"], ["zh-Hant", "小王", "小王，你好！", "升級團隊"]] as const) {
       setLanguageChoice(lang);
       forgetVisit();
-      start(given({ name_shown: name, email: `${lang}@x` }));
+      start(given({ name_shown: name, email: `${lang}@x`, gift_id: lang }));
       await back();
       expect(document.querySelector(".gift-dear")!.textContent).toBe(dear);
       expect(document.querySelector(".gift-dear")!.children).toHaveLength(0);
@@ -248,7 +277,7 @@ describe("the gift", () => {
   it("plays again on three taps of the board's tile, only for an account the server names, and tells nobody", async () => {
     vi.useRealTimers();
     for (const named of [false, true]) {
-      start(given({ gift_waiting: undefined as unknown as string, ...(named ? { gift_preview: "parlour" } : {}) }));
+      start({ ...none(given()), ...(named ? { gift_preview: "parlour" } : {}) });
       window.history.replaceState(null, "", "/#/collection/parlour");
       await act(async () => { root.render(<><CollectionPage key={String(named)} /><GiftAsk calm={false} /></>); });
       await vi.waitFor(async () => {

@@ -1,6 +1,6 @@
 {
  "classic": {
-  "v": "2db980e07b",
+  "v": "ba0cb845a0",
   "first": 52,
   "sounds": {
    "lamp": {
@@ -17,13 +17,13 @@
    },
    "shuffle": {
     "when": ["R/shuffle"],
-    "at": 290,
+    "at": 285,
     "gain": 1,
-    "from": "shuffle",
-    "peak": -7.6,
+    "from": "shuffle_soft",
+    "peak": -9,
     "takes": [
-     [980, 650],
-     [1690, 650]
+     [980, 680],
+     [1720, 680]
     ]
    }
   }

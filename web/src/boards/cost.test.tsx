@@ -157,7 +157,7 @@ describe("what a board loads", () => {
   const MODULES = { classic: "classic", parlour: "winter", newyear: "newyear", market: "market", koi: "koi" } as const;
   /** The most each board's own files may take, compressed, in kB: its code as written and its pictures.
    *  New Year Courtyard's is mostly its painted tray, 88, and the light across the table, 13 for a phone's and 9 for a larger table's, of which a player loads one. */
-  const MOST: Record<keyof typeof MODULES, number> = { classic: 6, parlour: 115, newyear: 151, market: 14, koi: 24 };
+  const MOST: Record<keyof typeof MODULES, number> = { classic: 6, parlour: 225, newyear: 151, market: 14, koi: 24 };
   /** What every table with a board loads, whichever it is. */
   const shared = loads(join(HERE, "TableBoard.tsx"));
   const own = (name: string) => [...loads(join(HERE, "art", `${name}.ts`))].filter((f) => !shared.has(f));

@@ -26,7 +26,11 @@ import { AccountExists } from "../auth";
 import MePage from "./MePage";
 import AccountChip from "./AccountChip";
 import { IdentitySheet } from "./GuestChip";
+import Leaderboard from "./Leaderboard";
 import Lobby from "./Lobby";
+import HowTo from "../howto/HowTo";
+import { setOffline } from "../offlineMode";
+import { beforeOnlineSetup } from "../deviceAccount";
 import { forgetHomeSession } from "../home/session";
 import { guestName } from "../guestName";
 import { setLanguageChoice } from "../i18n";
@@ -40,6 +44,9 @@ const STATS = { name: "Gentle Tractor", rating: 962, rank: 7, rounds: 12, provis
                 won_pct: 58, defender_won_pct: 61, attacker_won_pct: 54, best_streak: 7, games_won: 1,
                 week_delta: -38, history: [1000, 962], visible: true, recent_games: [] };
 
+/** Under the name: what a signed-in player's header says of the same stats. */
+const LINE = "962 · #7 all time · ▼ 38 this week";
+
 let STATS_BODY: typeof STATS & { day_streak?: number } = STATS;
 
 beforeAll(() => {
@@ -50,7 +57,7 @@ beforeAll(() => {
 let calls: { url: string; method: string; body?: unknown }[];
 let patch: { status: number; body: unknown };
 
-function iosShell(withGoogle = false, idiom = "phone") {
+function iosShell(withGoogle = false, idiom = "phone", keychain = false) {
   const shell = { ShengjiShell: { idiom: vi.fn(() => Promise.resolve({ idiom })) } };
   const Plugins: Record<string, unknown> = withGoogle ? {
     ...shell,
@@ -60,6 +67,7 @@ function iosShell(withGoogle = false, idiom = "phone") {
       logout: vi.fn(),
     },
   } : { ...shell };
+  if (keychain) Plugins.ShengjiKeychain = { get: vi.fn(() => Promise.resolve({ value: null })) };
   (window as unknown as { Capacitor: unknown }).Capacitor = {
     isNativePlatform: () => true,
     getPlatform: () => "ios",
@@ -198,7 +206,7 @@ describe("the identity sheet", () => {
     iosShell(false, "pad");
     await render(<MePage section="stats" />);
     await settle();
-    expect(host.querySelector(".me-sub")?.textContent).toBe("On this iPad only");
+    expect(here()).toEqual(["On this iPad only"]);
     act(() => guestName.open());
     await settle();
     expect(sheet()?.querySelector(".identity-status")?.textContent).toBe("On this iPad only");
@@ -212,14 +220,17 @@ describe("the identity sheet", () => {
   });
 });
 
+/** Under Me's Sign in: where the account lives. */
+const here = () => [...host.querySelectorAll(".me-signin + .me-here")].map((e) => e.textContent);
 const signInButton = () => host.querySelector<HTMLButtonElement>(".me-signin");
 
 describe("Me", () => {
-  it("in the app: 'On this device only', Stats and Games, the name row, the switch and Delete account, no Sign out", async () => {
+  it("in the app: the rating, rank and week, 'On this iPhone only' under Sign in, Stats and Games, the name row, the switch and Delete account, no Sign out", async () => {
     iosShell();
     await render(<MePage section="stats" />);
     expect(host.querySelector(".me-name")?.textContent).toBe("Gentle Tractor");
-    expect(host.querySelector(".me-sub")?.textContent).toBe("On this iPhone only");
+    expect(host.querySelector(".me-sub")?.textContent).toBe(LINE);
+    expect(here()).toEqual(["On this iPhone only"]);
     expect([...host.querySelectorAll(".segmented-btn")].map((b) => b.textContent)).toEqual(["Stats", "Games"]);
     expect(host.querySelectorAll(".me-tile")).toHaveLength(3);
     const labels = rowLabels();
@@ -231,14 +242,14 @@ describe("Me", () => {
     expect(sheet()).not.toBeNull();
   });
 
-  it("in the app a signed-in device account sees the server's day streak after its name, and keeps its device line", async () => {
+  it("in the app a signed-in device account sees the server's day streak after its name, over the rating line", async () => {
     iosShell();
     STATS_BODY = { ...STATS, day_streak: 6 };
     await render(<MePage section="stats" />);
     const line = host.querySelector(".me-name-line")!;
     expect([...line.children].map((c) => [c.className, c.textContent]))
       .toEqual([["me-name", "Gentle Tractor"], ["streak-chip", "🔥6"]]);
-    expect(host.querySelector(".me-sub")?.textContent).toBe("On this iPhone only");
+    expect(host.querySelector(".me-sub")?.textContent).toBe(LINE);
   });
 
   it("Sign in opens the same identity sheet at its sign-in buttons, with no keyboard", async () => {
@@ -319,7 +330,79 @@ describe("Me", () => {
     expect(rowLabels()).toContain("Sign out");
     expect(rowLabels()).toContain("Edit name");
     expect(signInButton()).toBeNull();
-    expect(host.querySelector(".me-sub")?.textContent).not.toBe("On this iPhone only");
+    expect(host.querySelector(".me-sub")?.textContent).toBe(LINE);
+    expect(here()).toEqual([]);
+  });
+
+  it("before the first Play the app shows the name alone, and the website says Guest", async () => {
+    const pending: AuthState = { status: "out", clientId: "cid", user: null, deviceAccounts: true };
+    authState.current = pending;
+    await render(<MePage section="stats" />);
+    expect(host.querySelector(".me-sub")?.textContent).toBe("Guest");
+    expect(here()).toEqual([]);
+    act(() => root.unmount());
+    host.remove();
+    iosShell();
+    await render(<MePage section="stats" />);
+    expect(host.querySelector(".me-name")?.textContent).toBeTruthy();
+    expect(host.querySelector(".me-sub")).toBeNull();
+    expect(signInButton()).not.toBeNull();
+    expect(here()).toEqual([]);
+  });
+
+  it("opened with no network it is a guest's, settings and all, until the page is online and asks", async () => {
+    authState.current = { status: "loading", clientId: null, user: null };
+    await render(<MePage section="stats" />);
+    expect(host.querySelector(".lb-note")?.textContent).toBe("Loading…");
+    act(() => setOffline(true));
+    try {
+      expect(host.querySelector(".lb-note")).toBeNull();
+      expect(rowLabels()).toEqual(expect.arrayContaining(["Coach", "Sound", "Language", "How to play", "Support"]));
+      expect(signInButton()).toBeNull();
+    } finally {
+      act(() => setOffline(false));
+    }
+  });
+});
+
+describe("who is told to sign in to be ranked", () => {
+  const out: AuthState = { status: "out", clientId: "cid", user: null };
+  const said = async (state: AuthState) => {
+    authState.current = state;
+    await render(<><Leaderboard /><HowTo route={{ step: 10 }} game={null} onPractice={null} /></>);
+    return { row: host.querySelector(".lb-signin")?.textContent ?? null, howto: host.querySelector(".howto-caption")!.textContent! };
+  };
+  const RATED = "The top bar keeps the games score. A full Ranked round counts toward your rating; Casual rounds don't.";
+
+  it("a website guest is, on the Leaderboard and at How to play's end", async () => {
+    const { row, howto } = await said(out);
+    expect(row).toBe("Sign in to be ranked");
+    expect(howto).toContain("Signed in, a full Ranked round counts");
+  });
+
+  it.each<[string, AuthState]>([
+    ["the app before its first Play", { ...out, deviceAccounts: true }],
+    ["the app's own account", { status: "in", clientId: "cid", user: DEVICE }],
+  ])("%s is not", async (_, state) => {
+    iosShell(false, "phone", true);
+    expect(await said(state)).toEqual({ row: null, howto: RATED });
+  });
+
+  it("the app with the account service down is promised no rating, and its Join goes at once as a guest", async () => {
+    iosShell(false, "phone", true);
+    const { row, howto } = await said({ status: "error", clientId: null, user: null });
+    expect(row).toBeNull();
+    expect(howto).toContain("Signed in, a full Ranked round counts");
+    const join = vi.fn();
+    beforeOnlineSetup(join);
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(calls.filter((c) => c.url === "/api/auth/device")).toEqual([]);
+    expect(authState.current.user).toBeNull();
+  });
+
+  it("an app that can make no account is told as the website is", async () => {
+    iosShell();
+    expect((await said(out)).row).toBe("Sign in to be ranked");
   });
 });
 

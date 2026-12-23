@@ -45,7 +45,8 @@ export const WINTER: BoardTokens = {
   ink: "5, 10, 28",
   pillAlpha: 0.8,
   textDim: "#cfd9ee",
-  surface: "radial-gradient(ellipse 58% 46% at 14% 0%, rgba(200, 220, 255, 0.11), transparent 70%), radial-gradient(ellipse 34% 15% at 27% 63%, rgba(205, 222, 255, 0.075), transparent 72%), radial-gradient(ellipse 30% 13% at 73% 30%, rgba(205, 222, 255, 0.06), transparent 72%), radial-gradient(ellipse 40% 12% at 62% 72%, rgba(205, 222, 255, 0.065), transparent 72%), linear-gradient(176deg, transparent 58%, rgba(205, 222, 255, 0.05) 78%, transparent 96%), radial-gradient(ellipse 120% 100% at 50% 44%, transparent 54%, rgba(2, 6, 22, 0.46))",
+  // the moon's side and the shade round the edge; the snow itself is the art's own (`ground`, art/winter.ts)
+  surface: "radial-gradient(ellipse 58% 46% at 14% 0%, rgba(200, 220, 255, 0.11), transparent 70%), radial-gradient(ellipse 120% 100% at 50% 44%, transparent 54%, rgba(2, 6, 22, 0.46))",
   vignette: "rgba(0, 4, 18, 0.60)",
   tag: "rgba(5, 10, 28, 0.82)",
   emblem: "transparent",

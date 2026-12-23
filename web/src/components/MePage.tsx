@@ -7,6 +7,7 @@ import { deltaText, fetchStats, setVisibility, signed } from "../ratings/api";
 import type { Loaded, MyStats as Stats } from "../ratings/api";
 import { followInfoLink } from "../support/route";
 import { isNative } from "../native";
+import { useOffline } from "../offlineMode";
 import { appStoreUrl } from "../appStore";
 import { Avatar, Segmented } from "../home/HomeShell";
 import { WIDE, openTab } from "../home/route";
@@ -55,16 +56,12 @@ function Row({ label, value, chevron, onClick, className = "", children }: {
   return <li><div className={`grp-row ${className}`}><span className="grp-label">{label}</span>{end}</div>{children}</li>;
 }
 
-/** Name, rating, all-time rank and this week's change; for the app's own
- *  account with no Apple or Google sign-in, the one line that it lives on
- *  this iPhone (or iPad) only. */
+/** Name, rating, all-time rank and this week's change, for every account. */
 function Identity({ user, stats }: { user: AuthUser; stats: Stats | null }) {
   // tx reads the locale; subscribing redraws the line on a change
   useT();
-  const where = useOnThisDeviceLine();
   let sub: ReactNode = " ";
-  if (isUnlinkedDevice(user)) sub = where;
-  else if (stats) {
+  if (stats) {
     const delta = <b className={deltaClass(stats.week_delta)}>{deltaText(stats.week_delta)}</b>;
     sub = stats.rank !== null
       ? tx("me.who.ranked", { delta }, { rating: stats.rating.toLocaleString(), rank: stats.rank })
@@ -86,12 +83,17 @@ function Identity({ user, stats }: { user: AuthUser; stats: Stats | null }) {
 
 /** Sign in, under the name of anyone not signed in with Apple or Google; it
  *  opens the identity sheet at its sign-in buttons. Without the sign-in config
- *  the sheet has none to show, so there is no button. */
+ *  the sheet has none to show, so there is no button. Under it, for the app's
+ *  own account, the one line that it lives on this iPhone (or iPad) only. */
 function SignInButton() {
   const t = useT();
-  const { clientId } = useAuth();
+  const { clientId, user } = useAuth();
+  const where = useOnThisDeviceLine();
   return clientId ? (
-    <button type="button" className="btn gold big me-signin" onClick={() => guestName.open("me_signin")}>{t("me.signIn")}</button>
+    <>
+      <button type="button" className="btn gold big me-signin" onClick={() => guestName.open("me_signin")}>{t("me.signIn")}</button>
+      {isUnlinkedDevice(user) ? <p className="identity-status me-here">{where}</p> : null}
+    </>
   ) : null;
 }
 
@@ -261,7 +263,7 @@ function Settings({ user, stats, statsKey }: { user: AuthUser; stats: Stats | nu
  *  its initial, as the one row that opens the identity sheet the chip opens
  *  (the name, and Sign in where it works), Sign in, the three stat tiles
  *  empty, so a guest sees what playing fills in, then the settings and the
- *  help rows. */
+ *  help rows. The app calls nobody a guest, as on its Play tab. */
 function GuestMe() {
   const t = useT();
   const { name } = useGuestName();
@@ -278,7 +280,7 @@ function GuestMe() {
             <Avatar user={null} size="lg" guestName={shown} />
             <span className="me-who-text">
               <span className="me-name">{shown}</span>
-              <span className="me-sub">{t("common.guest")}</span>
+              {isNative() ? null : <span className="me-sub">{t("common.guest")}</span>}
             </span>
             <span className="grp-value chev" />
           </button>
@@ -323,6 +325,10 @@ export default function MePage({ section }: { section: MeSection }) {
   const wide = useMediaQuery(WIDE);
   const account = useAuth();
   const user = account.status === "in" ? account.user : null;
+  // a page opened with no network has not asked who this is: its Me is a
+  // guest's, with the settings and the help rows, until it is online
+  const offline = useOffline();
+  const asking = account.status === "loading" && !offline;
   useEffect(() => { tabMemory.meSection = section; }, [section]);
   // everything shown for an account is keyed by who is viewing and in which
   // session, so another account's stats are never drawn while these load
@@ -337,7 +343,7 @@ export default function MePage({ section }: { section: MeSection }) {
   const [gamesReady, setGamesReady] = useState(false);
   useEffect(() => { if (section !== "games") setGamesReady(false); }, [section]);
   const markGamesReady = useCallback(() => setGamesReady(true), []);
-  const ready = account.status === "loading" ? false
+  const ready = asking ? false
     : !user ? true
     : section === "games" ? gamesReady : res !== null;
   const scroller = useTabScroll(`me:${section}`, ready);
@@ -347,7 +353,7 @@ export default function MePage({ section }: { section: MeSection }) {
     { value: "games", label: t("me.section.games") },
   ] as const;
   let body: ReactNode;
-  if (account.status === "loading") body = <p className="lb-note" role="status">{t("common.loading")}</p>;
+  if (asking) body = <p className="lb-note" role="status">{t("common.loading")}</p>;
   else if (!user) {
     body = <GuestMe />;
   }

@@ -128,6 +128,8 @@ export interface Part {
   /** The point it turns and scales about, in the box's own frame; its middle by default. */
   origin?: readonly [number, number];
   at?: "centre" | "zone" | CornerId | WindowId;
+  /** The small thing it lies on, where a table that stands that elsewhere must take this along (boards.css). */
+  on?: PropId;
   src?: string;
   flip?: Flip;
   /** What it is drawn as in place of that on a table larger than a phone's, for one at the `zone`. */

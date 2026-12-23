@@ -313,6 +313,11 @@ def test_signin_and_device_account_steps_are_enums_only():
         "e": "signin", "t": 3, "step": "done", "provider": "apple"}
     for step in ("provider_tap", "error", "closed"):
         assert telemetry.clean_event({"e": "signin", "step": step})["step"] == step
+    for why in ("sheet_failed", "no_token", "refused", "no_connection", "other"):
+        assert telemetry.clean_event({"e": "signin", "step": "error", "provider": "apple", "why": why}) == {
+            "e": "signin", "step": "error", "provider": "apple", "why": why}
+    assert telemetry.clean_event({"e": "signin", "step": "error", "why": "Sign-in rejected (nonce)."}) == {
+        "e": "signin", "step": "error"}
     for step in ("created", "restored", "fell_back_guest", "linked", "conflict_shown", "switched"):
         assert telemetry.clean_event({"e": "device_account", "step": step}) == {
             "e": "device_account", "step": step}

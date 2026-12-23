@@ -186,6 +186,10 @@ SIGNIN_FROM = frozenset({"play_line", "chip", "me_row", "me_signin", "leaderboar
 # website's Google button is Google's own frame), the account confirmed, a
 # refusal, or the provider's sheet dismissed.
 SIGNIN_STEPS = frozenset({"provider_tap", "done", "error", "closed"})
+# Why a sign-in ended in ``error``: the provider's sheet failed or never
+# opened, it returned no token, this server refused, nothing answered, or
+# anything else.
+SIGNIN_WHY = frozenset({"sheet_failed", "no_token", "refused", "no_connection", "other"})
 # The iOS app's own account: made, signed in again from the Keychain, the
 # device left a guest (device accounts off, a refused or unreadable secret,
 # no connection), a provider identity linked onto it, the "Switch to …?"
@@ -295,7 +299,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
                   "refused": _int(0, 100), "coach": _bool, "nth_turn": _int(1, 30),
                   "by": _enum(frozenset({"you", "timer", "bot"}))},
     "tap": {"id": _enum(TAPS), "from": _enum(SIGNIN_FROM)},
-    "signin": {"step": _enum(SIGNIN_STEPS), "provider": _enum(PROVIDERS)},
+    "signin": {"step": _enum(SIGNIN_STEPS), "provider": _enum(PROVIDERS), "why": _enum(SIGNIN_WHY)},
     "device_account": {"step": _enum(DEVICE_STEPS), "first_round_before": _bool},
     "app_open": {"cold": _bool, "ms_to_socket": _int(0, MAX_SOCKET_MS)},
     "round_start": {"mode": _enum(ROUND_MODES), "bots": _int(0, 3),

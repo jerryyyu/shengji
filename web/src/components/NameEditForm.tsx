@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { auth, checkDisplayName, DISPLAY_NAME_MAX, effectiveName, updateDisplayName } from "../auth";
 import type { AuthUser } from "../auth";
+import { holdAccount } from "../forAccount";
 import { useT } from "../i18n";
 
 /** One small inline form that changes the account's display name: used by
@@ -27,9 +28,10 @@ export default function NameEditForm({ user, onDone }: { user: AuthUser; onDone:
     }
     setBusy(true);
     setError(null);
+    const who = holdAccount();
     updateDisplayName(check.value)
       .then((next) => {
-        auth.updated(next);
+        who.now(() => auth.updated(next));
         onDone();
       })
       .catch((err: Error) => setError(err.message))

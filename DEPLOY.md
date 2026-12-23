@@ -620,6 +620,14 @@ python3 server/scripts/check_app_update.py 1.0.8
 `APP_LEAST=<version>` beside it stops every older app with a card that has no way past. Use it only for a version that no
 longer works. Setting either restarts the machine, so it is a deploy decision (Jerry's).
 
+### The app's own account in the Collection: one switch
+
+`DEVICE_STORE` (`server/shengji/api/device_store.py`), unset, says nothing and every client's answers are what they were.
+`use` lets someone in the iOS app who has not played yet put a free companion in use without signing in: that tap makes
+the app's own account, as the first online Play does. It needs `SHENGJI_DEVICE_ACCOUNTS=1` and an app with the Keychain
+(1.0.2 and up); older apps and the website ignore it. An open app follows at its next launch. Unset again, accounts
+already made stay. Setting it restarts the machine, so it is a deploy decision (Jerry's).
+
 ### Table boards: one switch
 
 `BOARDS_ACCESS` decides who is shown the illustrated table boards (`server/shengji/api/boards.py`). Unset, nobody: no

@@ -53,10 +53,11 @@ export function toUser(body: Partial<AuthUser> & { name: string; email: string }
 
 /** What `/api/auth/config` may say is on for everyone, guests included: the
  *  Collection; the store; the table boards, and those not on sale yet; Classic
- *  Felt's lamp and deck; and the sound a toy on a board makes when it is
- *  tapped; and the app version to update to. What it does not say is undefined, so a later answer takes back an
+ *  Felt's lamp and deck; the sound a toy on a board makes when it is
+ *  tapped; the app version to update to; and that a Use may make the app's own account
+ *  (`store/firstUse.ts`). What it does not say is undefined, so a later answer takes back an
  *  earlier one. */
-const EVERYONE = ["collection", "store", "boards", "classic", "sounds"] as const;
+const EVERYONE = ["collection", "store", "boards", "classic", "sounds", "device_use"] as const;
 export type ForEveryone = Partial<Record<(typeof EVERYONE)[number], true | undefined>> & { boards_soon?: string[] | undefined; app_update?: AppUpdate | undefined };
 export const forEveryone = (raw: Partial<Record<string, unknown>>): ForEveryone =>
   ({ ...Object.fromEntries(EVERYONE.map((f) => [f, raw[f] === true || undefined])),

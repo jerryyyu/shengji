@@ -21,6 +21,7 @@ import { prefersReducedMotion } from "../motion";
 import { useMediaQuery } from "../phoneLayout";
 import { reloadShopPrices, useShop } from "../store/shop";
 import { useBuyLine } from "../store/useBuyLine";
+import { useFirstUse } from "../store/firstUse";
 import { showToast } from "../toast";
 import { telemetry, useScreen } from "../telemetry";
 import CharacterPage, { SHORT_SCREEN, Stage, StatusLine, Tick, ViewSwitch, kindName, stageSize, useStageView } from "./CharacterPage";
@@ -68,7 +69,8 @@ function Tile({ kind, colour, label, sub, gold, dim, worn, isNew, selected, arri
  *  one in use until a tile is tapped) live on felt: its moves cycle by
  *  themselves and a tap plays its special. Under it, its colours, Try on your
  *  table, the one status line and the one button (Use, In use, the unlock
- *  line, Buy, Sign in to buy, or Get the app); then the
+ *  line, Buy, Sign in to buy, or Get the app; before the first Play in the
+ *  app a Use makes its own account, `useFirstUse`); then the
  *  grid. Yours: the free companions and the ones bought, a tick on the one in
  *  use, the one in use first and the rest by last use (`yoursOrder`). Where the store can sell (`useShop`), More companions: the store's
  *  characters with StoreKit's price, and Restore purchases as the
@@ -93,7 +95,9 @@ export default function CollectionPage() {
   const short = useMediaQuery(SHORT_SCREEN);
   const scroller = useTabScroll("collection", true);
   useScreen("collection");
-  const inUse = lookId(parseLook(ownLook(user)));
+  // a Use whose account is still being made is shown at once, as any other is
+  const first = useFirstUse();
+  const inUse = lookId(parseLook(first.look ?? ownLook(user)));
   const shop = useShop();
   // the store's characters are listed as on sale: here, or, on the website, in the app
   const offered = shop.shown || shop.inApp;
@@ -194,6 +198,7 @@ export default function CollectionPage() {
   }, []);
 
   const show = (entry: LookEntry) => {
+    first.hush();
     manual.current = true;
     setShown(entry.id);
     if (fresh.includes(entry.id)) setVisit({ who, ids: fresh.filter((id) => id !== entry.id) });
@@ -201,9 +206,21 @@ export default function CollectionPage() {
     if (user && entry.id === inUse) intend("look");
   };
   const use = (entry: LookEntry) => {
-    if (!user || entry.id === inUse) return;
+    if (entry.id === inUse) return;
+    if (first.on) {
+      // the stage stays on this look while who is viewing changes
+      setPicked(parseLook(entry.id).kind);
+      manual.current = false;
+      first.use(entry.id, () => putInUse(entry));
+      return;
+    }
+    if (!user) return;
+    first.drop();
     manual.current = false;
     if (who !== null) markSeen(who, [entry.id], looks);
+    putInUse(entry);
+  };
+  const putInUse = (entry: LookEntry) => {
     // a failure puts the confirmed look back on the account, and with it here
     equip(entry.id, entry.unlocked).then((ok) => { if (ok) telemetry.tap("look_use"); }, (err: unknown) => {
       showToast(err instanceof Error ? err.message : String(err));
@@ -213,6 +230,7 @@ export default function CollectionPage() {
   // Select a character into the stage, in place.
   const choose = (k: CompanionKind) => {
     buyLine.clear();
+    first.hush();
     setPicked(k);
     if (!previewed(k)) {
       const list = entriesOf(k);
@@ -323,8 +341,8 @@ export default function CollectionPage() {
     ) : undefined;
     stage = (
       <CharacterPage key={kind} kind={kind} shown={shown} entries={entriesOf(kind)} inUse={inUse} user={user} phone={phone} short={short}
-                     fresh={fresh} onShow={show} onUse={use} price={price}
-                     status={buyLine.text} cheer={cheer} arrives={taps} view={view} />
+                     fresh={fresh} onShow={show} onUse={use} price={price} own={first.on}
+                     status={first.failed === shown ? t("home.lookNotSaved") : buyLine.text} cheer={cheer} arrives={taps} view={view} />
     );
   }
 

@@ -4,6 +4,7 @@ import { useTopModalHost } from "../modalHosts";
 import { auth, checkDisplayName, effectiveName, isUnlinkedDevice, updateDisplayName, useAuth } from "../auth";
 import { useOnThisDeviceLine } from "../deviceAccount";
 import type { AuthState, AuthUser } from "../auth";
+import { holdAccount } from "../forAccount";
 import { guestName, useGuestName } from "../guestName";
 import { isNative } from "../native";
 import { useQueue } from "../queue/store";
@@ -177,9 +178,10 @@ function DeviceSheet({ account, user }: { account: AuthState; user: AuthUser }) 
     }
     setSaving(true);
     setError(null);
+    const who = holdAccount();
     updateDisplayName(check.value)
       .then((saved) => {
-        auth.updated(saved);
+        who.now(() => auth.updated(saved));
         close();
       })
       .catch((e: Error) => setError(e.message))

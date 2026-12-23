@@ -7,8 +7,12 @@
 // flight waits, and only the latest waiting choice is sent after it, so the
 // server ends at the last choice. All of it belongs to one session
 // (`viewerScope`, which every sign-in, sign-out and switch changes); a
-// session's answers never touch another's.
+// session's answers never touch another's, and each write is sent through
+// the session's `holdAccount`.
 import { auth, fetchMe, putLook } from "../auth";
+import { holdAccount } from "../forAccount";
+import type { AccountHold } from "../forAccount";
+import { t } from "../i18n";
 import type { AuthUser } from "../auth";
 import { onSessionChange, viewerScope } from "../home/session";
 import { lookCatalogue } from "./look";
@@ -35,7 +39,7 @@ interface FieldState {
 type Confirmed = { gen: number; value: Value; recent?: string[] };
 type Settle = { resolve: (ok: boolean) => void; reject: (err: unknown) => void };
 
-let session: { scope: string; fields: Record<Field, FieldState>; reads: number; applied: number } | null = null;
+let session: { scope: string; hold: AccountHold; fields: Record<Field, FieldState>; reads: number; applied: number } | null = null;
 
 const scopeNow = () => viewerScope(auth.state);
 const signedInUser = () => (auth.state.status === "in" ? auth.state.user : null);
@@ -45,7 +49,7 @@ function fields(): Record<Field, FieldState> {
   if (session?.scope !== scope) {
     if (session) settleSession(session.fields);
     const fresh = (): FieldState => ({ intent: 0, gen: 0, confirmed: null, sending: null, waiting: null });
-    session = { scope, fields: { look: fresh(), companions: fresh(), board: fresh() }, reads: 0, applied: 0 };
+    session = { scope, hold: holdAccount(), fields: { look: fresh(), companions: fresh(), board: fresh() }, reads: 0, applied: 0 };
   }
   return session.fields;
 }
@@ -148,7 +152,9 @@ function send(field: Field, gen: number, value: Value, scope: string, settle: Se
     const now = signedInUser();
     if (now) f[field].confirmed = confirmedOf(now, field, 0);
   }
-  putLook(fieldOf(field, value)).then(
+  // a choice that waited, or one tapped as somebody signs in, is this session's or nobody's
+  const put = session?.hold.now((as) => putLook(as, fieldOf(field, value)));
+  (put?.sent ? put.value : Promise.reject(new Error(t("home.lookNotSaved")))).then(
     (user) => {
       if (scopeNow() !== scope) return finish(false, null);
       const st = fields()[field];

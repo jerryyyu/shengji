@@ -15,8 +15,8 @@ import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import type { MessageKey } from "./i18n";
 import { failed, SignInError, signInOffline } from "./refusal";
-import { firstName, forEveryone, toUser } from "./features";
-import type { ForEveryone } from "./features";
+import { firstName, forEveryone, toUser, type ForEveryone } from "./features";
+import type { Moment } from "./forAccount";
 import { forgetOwn, rememberOwn } from "./ownKept";
 import type { CompanionMode, LookEntry } from "./companion/look";
 
@@ -223,10 +223,10 @@ export async function updateDisplayName(name: string | null): Promise<AuthUser> 
   return toUser(body);
 }
 
-/** `PUT /api/me/look`: equip a look the account has unlocked, and/or set
- *  where companions are drawn, and/or put a table board in use. Resolves with the updated account; rejects on
- *  any refusal (a locked look, no session). */
-export async function putLook(change: { look?: string; companions?: CompanionMode; board?: string }): Promise<AuthUser> {
+/** `PUT /api/me/look`, for the account of `as` (`forAccount.ts`): equip a look it has unlocked, and/or set where
+ *  companions are drawn, and/or put a table board in use. Resolves with the account; rejects on any refusal. */
+export async function putLook(as: Moment, change: { look?: string; companions?: CompanionMode; board?: string }): Promise<AuthUser> {
+  void as.user;
   const { status, body } = await api<AuthUser>("/api/me/look", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },

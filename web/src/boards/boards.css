@@ -81,11 +81,10 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-press[data-hangs] { transform-origin: 50% 0; }
 .board-press[data-pressed] { scale: 1.06; translate: 0 -2px; transition-duration: var(--dur-instant); }
 .board-press[data-hangs][data-pressed] { translate: none; }
-.board-spark { opacity: 0.9; transition: opacity var(--dur-fast) linear; }
-[data-resting] .board-spark { opacity: 0.35; }
+.board-spark { opacity: 0.9; }
 @media (prefers-reduced-motion: reduce) {
   .board-press[data-pressed] { scale: none; translate: none; }
-  .board-press, .board-spark { transition: none; }
+  .board-press { transition: none; }
 }
 
 @media (prefers-contrast: more) {
@@ -108,17 +107,57 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
   --board-mid: 150px;
 }
 .board-frame .table-emblem { top: var(--board-mid); font-size: 48px; }
-.board-strip { position: relative; display: block; width: 0; height: 92px; }
+.board-strip { position: absolute; left: 40%; top: 0; width: 0; height: 92px; }
+/* the corner widget at its tile's lower right */
+.board-hero { position: absolute; right: 8px; bottom: 6px; width: 52px; height: 52px; transform: scale(0.8); transform-origin: 100% 100%; pointer-events: none; --safe-l: 0px; clip-path: inset(-10px -24px -12px); }
 .board-strip > .board-frame { top: 46px; }
+/* the tile's picture is the centre art and the one widget, in the mat's own shade */
+.board-strip :is(.board-slot, .board-window) { display: none; }
+.coll-tile-stage:has(.board-strip)::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 30px rgba(var(--black-rgb), 0.45); pointer-events: none; }
+.board-strip ~ .coll-tick { z-index: 1; }
 .board-stage {
   padding: 0;
   overflow: hidden;
-  aspect-ratio: var(--board-window);
+  aspect-ratio: 3 / 2;
+  background: var(--felt-3);
+  box-shadow: none;
 }
 /* the foot of the stage: a board's widgets are at its top */
-.board-view { top: auto; bottom: 12px; }
+.board-view { top: auto; right: auto; bottom: 10px; left: 10px; }
+.board-view .segmented { height: 34px; }
+/* the boards' tab stands on the page's own margins, its rows closer than the companions' */
+.boards > .coll-stage-host > .board-stage, .boards .coll-grid { margin-left: 0; margin-right: 0; }
+.boards :is(.coll-section, .coll-status, .coll-use-row) { margin-left: 0; margin-right: 0; }
+.boards .board-stage { margin-top: 0; }
+.boards .coll-status { margin-top: 10px; }
 .board-stage .board-spark { scale: var(--board-mark); }
 .board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .board-tap:focus-visible { outline: 2px solid var(--gold); border-radius: var(--r-s); }
-.coll-tabs { margin: 8px 16px 12px; }
-.coll-tile-stage:has(.board-strip) { padding: 0; overflow: hidden; }
+.coll-tabs { margin: -6px 0; }
+.coll-tile-stage:has(.board-strip) { height: 92px; padding: 0; overflow: hidden; }
+
+/* The game on the stage (StageGame.tsx), in the frame's own px. */
+.stage-game { position: absolute; inset: 0; pointer-events: none; color: var(--text); }
+.stage-game > * { position: absolute; }
+.stage-pill {
+  display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-pill);
+  background: rgba(var(--felt-ink-rgb), var(--board-pill-a, 0.72)); font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.stage-pill .seat-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.stage-pill .t0 { background: var(--team0); }
+.stage-pill .t1 { background: var(--team1); }
+.stage-hud { gap: 12px; }
+.stage-hud span { display: flex; align-items: center; gap: 5px; }
+.stage-trump { color: var(--gold); }
+.stage-trump b { color: var(--trump-red-ink); }
+.stage-points { gap: 0; color: var(--text-dim); font-weight: 400; }
+.stage-points b { color: var(--team0); font-size: 16px; }
+.stage-round { width: 40px; font-size: 20px; padding: 0; justify-content: center; }
+.stage-last { width: 85px; padding: 0; justify-content: center; border-radius: var(--r-s); font-size: 13px; }
+.stage-seat { width: 100px; padding: 0 10px 0 6px; }
+.stage-seat.on { box-shadow: 0 0 0 2px var(--gold); }
+.stage-seat .banker-crown { color: var(--gold); font-size: 13px; }
+.stage-you { position: absolute; left: 100%; top: 15px; padding: 0 6px; border-radius: var(--r-pill); background: rgba(var(--felt-ink-rgb), var(--board-pill-a, 0.72)); font-size: 10px; font-weight: 700; line-height: 15px; }
+.stage-cards { display: flex; }
+.stage-cards .card + .card { margin-left: var(--lap); }
+.stage-cards .lead-tag { position: absolute; left: 50%; top: calc(100% + 4px); translate: -50% 0; }

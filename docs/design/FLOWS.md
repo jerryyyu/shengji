@@ -808,15 +808,22 @@ keeps the table on screen.
   so nobody sees any of this): a board is your own view of the table. It is stored on your account, sent to no one
   else, and draws the mat, its rail, art in the middle of the trick cross and up to four small widgets under the
   cards. Entry points touched: the Collection tab only. Surfaces added: 0. Strings under controls: 0.
-  - **Collection**: with boards on, one segmented control under the title, Companions · Boards (伙伴 · 桌布). Boards takes
-    the companions page's shape: the stage (Table · Close-up, 牌桌 · 近景, at the stage's foot since widgets hang at its
-    top; in both views, on a board not owned too, a tap on a widget plays it as at the table, and one on the middle or a
-    prop plays the widget that moves it), one status line, one button (Use, In use, Buy with
-    StoreKit's price, Sign in to buy), then Yours (the one in use first), More boards and Coming soon. A board StoreKit has not
-    priced, or that cannot be sold here, is Coming soon with no price and no button. A guest has Classic Felt.
-  - **At the table**: a tap on bare felt over a widget plays it, for you alone, and your companion hops where it stands;
-    it does not walk. Widgets take no tap while the table waits on you, during the deal, or under anything open. A card,
-    seat, pill or control always wins its own tap. A widget with a control in its place moves up or down, then shrinks,
+  - **Collection** (as the approved mock draws it; Jerry 2026-12-22: "i thought the collection we mocked and aligned look
+    like this"): with boards on, one segmented control under the title, Companions · Tables (伙伴 · 桌布). Tables is one
+    rounded stage, 3 to 2 in both views, then one status line, one full-width button, Yours and More tables.
+    - The stage shows the board with a game on it, a still picture: Table is the whole table across the stage's middle,
+      Close-up its upper right corner; the switch (近景 · 牌桌) is at its lower left. In both, on a board not owned too, a tap
+      on a widget plays it as at the table, and one on the middle or a prop plays the widget that moves it.
+    - The button is Use, In use, Buy with StoreKit's price, Sign in to buy, or Soon, which cannot be pressed and says so
+      where a companion coming has no button at all.
+    - More tables lists what is on sale, then what is coming, dimmed with Soon under its name, Winter Pines first. A board
+      StoreKit has not priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and
+      its corner widget. A guest has Classic Felt.
+  - **At the table**: a tap on anything the board draws that plays (a widget, the middle, a prop, a lily) plays it, for you
+    alone, in every phase from the deal to the last trick, on anyone's turn and as a watcher (Jerry 2026-12-22: "If I
+    click widget, it shouldn't move companion"). Only the round's result, or anything else open, stops it. Such a tap
+    never moves your companion, played or too soon to play: only bare felt walks it. A card, seat, pill or control
+    always wins its own tap. A widget with a control in its place moves up or down, then shrinks,
     and only with no room at all is not drawn. The art keeps its place from the deal to the round's end. Companions walk
     round the two at the top right, and may pass a prop but do not stop on one. Reduce Motion changes a widget's state
     with no motion.

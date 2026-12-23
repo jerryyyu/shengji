@@ -17,17 +17,10 @@ const game = (over: object = {}) => ({ room: "AB", you: 0, phase: "play", turn: 
 
 describe("when widgets take taps", () => {
   it.each([
-    ["another seat's turn", {}, true], ["your turn", { turn: 0 }, false],
-    ["the deal", { phase: "deal", turn: null }, false], ["the round's result", { phase: "round_end", turn: null }, false],
-    ["a declaration waiting on you", { phase: "declare", turn: null }, false],
-    ["the declaration once you passed", { phase: "declare", turn: null, passed: [0] }, true],
-    ["your bury", { phase: "bury", turn: null, banker: 0 }, false], ["another's bury", { phase: "bury", turn: 1 }, true],
-  ])("%s", (_, over, on) => expect(widgetsOn(game(over), false)).toBe(on));
-
-  it("a watcher has no turn", () => {
-    expect(widgetsOn(game({ turn: 0 }), true)).toBe(true);
-    expect(widgetsOn(game({ phase: "round_end" }), true)).toBe(false);
-  });
+    ["another seat's turn", {}, true], ["your turn", { turn: 0 }, true], ["the deal", { phase: "deal", turn: null }, true],
+    ["a declaration", { phase: "declare", turn: null }, true], ["your bury", { phase: "bury", turn: null, banker: 0 }, true],
+    ["the round's result", { phase: "round_end", turn: null }, false],
+  ])("%s", (_, over, on) => expect(widgetsOn(game(over))).toBe(on));
 });
 
 describe("the moments a widget answers", () => {
@@ -170,7 +163,7 @@ describe("a tap on the felt", () => {
   /** The board only the tests draw: a globe that fills in steps, and a tree to poke. */
   const standInBoard = { ...parseBoard("koi"), drawn: { kind: "art", tokens: NEWYEAR, load: async () => ({ default: standIn }) } } as const;
 
-  it.each([["raises it by two", {}, 2], ["is dropped when your turn comes", { turn: 0 }, 1], ["is dropped when the phase changes", { phase: "bury" }, 1]])("a second quick shake of the globe %s", async (_, over, level) => {
+  it.each([["raises it by two", {}, 2], ["is still played when your turn comes", { turn: 0 }, 2], ["is dropped when the phase changes", { phase: "bury" }, 1]])("a second quick shake of the globe %s", async (_, over, level) => {
     RECTS.push(['[data-slot="F"]', [700, 225, 44, 36]]);
     const show = (state: GameState) => act(async () => {
       root.render(<div className="table-screen"><div className="felt"><TableBoard board={standInBoard} state={state} /></div></div>);
@@ -199,7 +192,7 @@ describe("a tap on the felt", () => {
     await vi.waitFor(() => expect(host.querySelector('[data-window="window-br"]')).not.toBeNull());
     const sway = vi.fn(() => ({ cancel: () => {} }));
     for (const el of host.querySelectorAll<HTMLElement>(".board-part")) el.animate = sway as unknown as typeof el.animate;
-    await show(game({ turn: 0 }), false);
+    await show(game({ phase: "round_end" }), false);
     expect(taken(".felt", 550, 240)).toBe(false);
     await show(game(), true);
     expect([taken(".felt", 550, 240), sway.mock.calls.length]).toEqual([false, 0]);
@@ -215,10 +208,30 @@ describe("a tap on the felt", () => {
     RECTS.splice(-3);
   });
 
-  it("is the felt's on your turn", async () => {
-    await draw(game({ turn: 0 }));
-    expect(taken(".felt", 741, 86)).toBe(false);
-    expect(host.querySelector(".board")!.hasAttribute("data-resting")).toBe(true);
+  it.each([["your turn", { turn: 0 }], ["the deal", { phase: "deal", turn: null }], ["your bury", { phase: "bury", banker: 0 }]])("is the board's on %s", async (_, over) => {
+    await draw(game(over));
+    expect(taken(".felt", 741, 86)).toBe(true);
+    // one made too soon is the board's too, and goes no further
+    expect(taken(".felt", 741, 86)).toBe(true);
+  });
+
+  it("is the board's through the deck and the row your controls stand in, and never through a card", async () => {
+    RECTS.push([".board-centre", [422, 150, 0, 0]]);
+    await act(async () => {
+      root.render(<div className="table-screen"><div className="felt"><TableBoard board={board} state={game({ phase: "deal" })} />
+        <div className="deal-deck"><span className="deck-back" /></div><div className="you-row"><button type="button" className="over" /></div>
+        <div className="trick-play"><div className="card" /></div></div></div>);
+    });
+    await vi.waitFor(() => expect(host.querySelectorAll(".board-slot")).toHaveLength(2));
+    // a touch on a played card reaches the felt under it: it is the card's by where the card is, and nobody's to answer
+    RECTS.push([".trick-play .card", [400, 120, 60, 84]]);
+    const moved = vi.fn(() => ({ cancel: () => {} }));
+    for (const el of host.querySelectorAll<HTMLElement>(".board-part")) el.animate = moved as unknown as typeof el.animate;
+    expect([taken(".felt", 440, 170), moved.mock.calls.length]).toEqual([true, 0]);
+    expect([taken(".felt", 470, 170), moved.mock.calls.length > 0]).toEqual([true, true]);
+    expect([".deck-back", ".you-row", ".over", ".trick-play .card"].map((sel) => taken(sel, 440, 170))).toEqual([true, true, false, false]);
+    expect(taken(".felt", 422, 290)).toBe(false);
+    RECTS.splice(-2);
   });
 
   it("the board is decoration: no name, no tab stop, and Classic adds nothing to the table", async () => {

@@ -136,12 +136,122 @@ async function table(browser, device, board) {
     await sleep(700);
     await tap(cx, cy);
     await sleep(150);
-    await expect("on your turn a widget takes no tap", (await seen(page)).moving === 0, "it answered");
+    await expect("on your turn a widget takes its tap", (await seen(page)).moving > 0, "it did not answer");
     const card = await page.evaluate(() => { const b = document.querySelector(".hand .card").getBoundingClientRect(); return [b.left + 12, b.top + b.height / 2]; });
     await tap(...card);
     await sleep(300);
     const chosen = await page.evaluate(() => document.querySelectorAll(".hand .card.selected").length);
     await expect("a card still takes its tap", chosen === 1, chosen);
+  });
+  await page.context().close();
+}
+
+/** What a board draws that plays, on the page now: a point of each that no card or control covers, and what covers it where all are. */
+const things = (page) => page.evaluate(() => {
+  const OTHERS = "button, .card, .opponent, .hud-group, .trick-tag > *, .tc-walk, .hand";
+  const mid = (e) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
+  const centre = document.querySelector(".board-centre");
+  const [cx, cy] = mid(centre);
+  const k = Math.hypot(...((m) => [m.a, m.b])(new DOMMatrix(getComputedStyle(centre).transform)));
+  const at = (e, step = 9) => { const [x, y] = mid(e); return [[0, 0], [step, 0], [-step, 0], [0, step], [0, -step]].map(([a, b]) => [x + a, y + b]); };
+  // round the medallion, inside its rim
+  const ring = [30, 60, 85].flatMap((r) => Array.from({ length: 12 }, (_, n) => [cx + r * k * Math.cos((n * Math.PI) / 6), cy + r * k * Math.sin((n * Math.PI) / 6)]));
+  const all = [...document.querySelectorAll(".board-slot")].map((e) => [`widget ${e.dataset.slot}`, at(e)]).concat([...document.querySelectorAll(".board-prop")].map((e, n) => [`prop ${n}`, at(e, 6)]), [["middle", ring]]);
+  // the trick area lets a touch through, so a card on it is known by where it is
+  const cards = [...document.querySelectorAll(".trick-play .card, .trick-play .trick-tag > *")].map((e) => e.getBoundingClientRect());
+  const under = (b, x, y) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+  const bare = ([x, y]) => { const e = document.elementFromPoint(x, y); return e?.closest(".felt") && !e.closest(OTHERS) && !cards.some((b) => under(b, x, y)); };
+  return all.map(([name, points]) => { const free = points.find(bare); return { name, at: free ?? points[0], free: !!free }; });
+});
+/** Puts every widget at rest at once, as a page left for a moment does. */
+const settle = (page) => page.evaluate(() => {
+  for (const v of ["hidden", "visible"]) { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v }); document.dispatchEvent(new Event("visibilitychange")); }
+  delete document.visibilityState;
+});
+/** Whether a tap at `at` set something of the board's going, and whether your companion moved for it, played or, tapped again, too soon to play. */
+async function answered(page, [x, y]) {
+  const tap = () => (page.qa.d.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  const look = () => page.evaluate(() => ({ board: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length,
+    you: document.querySelector(".tc-walk.tc-mine").style.transform + document.getAnimations().filter((a) => a.effect.target.closest(".tc-walk.tc-mine")).length }));
+  const before = await look();
+  await tap();
+  await sleep(110);
+  const mid = await look();
+  await tap();
+  await sleep(160);
+  const after = await look();
+  return { played: mid.board > before.board, moved: mid.you !== before.you || after.you !== before.you };
+}
+/** The middle of each card on the page that is not dealt from the deck: played, declared, in your hand or in an open Last trick. */
+const cardsShown = (page) => page.evaluate(() => {
+  const at = (sel, what, where) => [...document.querySelectorAll(sel)].map((e) => ({ what, at: where(e.getBoundingClientRect()) }));
+  const middle = (b) => [b.left + b.width / 2, b.top + b.height / 2];
+  // in the hand a card's left end is what shows of it
+  const end = (b) => [b.left + Math.min(12, b.width / 2), b.top + Math.min(12, b.height / 2)];
+  return [...at(".trick-play .card", "played", middle), ...at(".last-trick-card", "last trick", middle), ...at(".hand .card", "hand", end)];
+});
+/** Every card keeps its own tap, whatever art lies under it: nothing of the board plays and your companion stays. */
+async function cardsWin(browser, device, board) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([phases(TABLES_OF.bots).deal]) });
+  await scenario(rep, `${device} ${board} cards`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2 && document.querySelector(".tc-walk.tc-mine"));
+    const { declare, theirs, yours, four } = phases(TABLES_OF.bots);
+    const all = base({ turn: null, trick: { leader: 1, plays: plays(1, 4, 2) } }, { ...TABLES_OF.bots, banker: 3 });
+    const wrong = [];
+    let tapped = 0;
+    const each = async (phase, wanted) => {
+      for (const { what, at } of (await cardsShown(page)).filter(wanted)) {
+        await settle(page);
+        await sleep(1300);
+        let got = await answered(page, at);
+        if (got.moved) { await settle(page); await sleep(3500); got = await answered(page, at); }
+        tapped++;
+        if (got.played || got.moved) wrong.push([phase, what, at.map(Math.round), got]);
+      }
+    };
+    for (const [phase, f] of Object.entries({ declare, yours, theirs, four, all })) {
+      await push(page, f);
+      await sleep(1300);
+      await each(phase, (c) => c.what === "played");
+    }
+    // two of your own hand, then an open Last trick
+    let n = 0;
+    await each("all", (c) => c.what === "hand" && n++ < 2);
+    await push(page, four);
+    await sleep(900);
+    await page.evaluate(() => document.querySelector(".last-trick-btn").click());
+    await sleep(400);
+    await each("four", (c) => c.what === "last trick");
+    await rep.check(`${device} ${board}: a card played, declared, in your hand or in Last trick keeps its own tap`, wrong.length || tapped < 20 ? JSON.stringify([tapped, wrong]) : null, page);
+  });
+  await page.context().close();
+}
+
+/** Every thing a board draws that plays, tapped in every phase: it plays, and your companion stays as it is. */
+async function anytime(browser, device, board) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([phases(TABLES_OF.bots).deal]) });
+  await scenario(rep, `${device} ${board} anytime`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2 && document.querySelector(".tc-walk.tc-mine"));
+    const bury = (seat) => base({ phase: "bury", banker: seat, turn: seat, trick: null, attacker_points: 0 }, { ...TABLES_OF.bots, banker: seat });
+    const { deal, declare, theirs, yours } = phases(TABLES_OF.bots);
+    const wrong = [];
+    const covered = [];
+    for (const [phase, f] of Object.entries({ deal, declare, bury: bury(0), "their bury": bury(3), yours, theirs })) {
+      await push(page, f);
+      await sleep(1300);
+      for (const { name, at, free } of await things(page)) {
+        if (!free) { covered.push(`${phase} ${name}`); continue; }
+        await settle(page);
+        // past the longest cooldown
+        await sleep(1300);
+        let got = await answered(page, at);
+        // a stroll of its own may have come just then: twice is the tap's doing
+        if (got.moved) { await settle(page); await sleep(3500); got = await answered(page, at); }
+        if (!got.played || got.moved) wrong.push([phase, name, got]);
+      }
+    }
+    if (covered.length) console.log(`     ${device} ${board}: under cards or controls: ${covered.join(", ")}`);
+    await rep.check(`${device} ${board}: everything that plays does in every phase, and your companion never moves for it`, wrong.length ? JSON.stringify(wrong) : null, page);
   });
   await page.context().close();
 }
@@ -231,8 +341,8 @@ const STAGE = {
   "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
   "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
 };
-/** Each view's part of the frame: left, top, width. */
-const VIEW = { Table: [0, 0, 844], "Close-up": [441, 0, 403] };
+/** Each view's part of the frame: left, top, width. The whole table stands across the stage's middle. */
+const VIEW = { Table: [0, (390 - 844 / 1.5) / 2, 844], "Close-up": [560, 0, 252] };
 const moving = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest(".board-stage .board")).length);
 const marks = (page) => page.evaluate(() => [...document.querySelectorAll(".board-stage .board-spark")].filter((e) => e.getBoundingClientRect().width >= 7).length);
 /** The stage's box, once the page has stopped scrolling back to it. */
@@ -273,10 +383,9 @@ async function dragged(page) {
   return after > before + 40;
 }
 
-/** Close-up's lower right is under the view's own switch, which keeps its taps.
- *  Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
+/** Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
 async function stage(page, device, press) {
-  const shown = Object.entries(STAGE).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, box]) => ({ name, view, box, spots: Object.entries(spots).filter(([, [x, y]]) => x >= box[0] && !(view === "Close-up" && x > 620 && y > 215)) })));
+  const shown = Object.entries(STAGE).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, box]) => ({ name, view, box, spots: Object.entries(spots).filter(([, [x, y]]) => x >= box[0] + 10 && y < box[1] + box[2] / 1.5) })));
   for (const { name, view, box: [left, top, width], spots } of shown) {
     await page.locator(".coll-tile", { hasText: name })[press]();
     // the page scrolls back up to the stage; a touch meanwhile would stop it
@@ -301,7 +410,7 @@ async function collection(browser, device) {
   const page = await open(browser, device, { ...OPTIONS, url: "#/collection", setup: signedIn(account("classic")), fakeSocket: fakeSocketScript([]) });
   const press = page.qa.d.touch ? "tap" : "click";
   await scenario(rep, `${device} Collection boards`, page, async () => {
-    await page.locator(".coll-tabs .segmented-btn", { hasText: "Boards" })[press]();
+    await page.locator(".coll-tabs .segmented-btn", { hasText: "Tables" })[press]();
     await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 2);
     await stage(page, device, press);
     await page.locator(".coll-yours .coll-tile", { hasText: "New Year Courtyard" })[press]();
@@ -381,6 +490,7 @@ async function seated(browser, device, board) {
 
 const browser = await launch();
 try {
+  for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of Object.keys(BOARDS)) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
   for (const d of SEATED) for (const board of Object.keys(BOARDS)) await seated(browser, d, board);
   for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);
   for (const d of TABLES.slice(0, 1)) {

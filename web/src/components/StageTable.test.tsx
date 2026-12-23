@@ -1,4 +1,4 @@
-// The Collection stage's Stage · Table switch: the switch is labels only and
+// The Collection stage's Close-up · In game switch: the switch is labels only and
 // each visit opens on Stage; the Table view mounts the table's own companion layer
 // on a fixture seat, so yours stands at the size the table gives the bottom
 // seat on the same screen, with no hand, no nameplate and nobody else's; the
@@ -122,7 +122,7 @@ async function pressHop(extra?: () => void): Promise<number> {
   await flush(40);
   return anims.slice(from).filter((a) => a.box === "tc-move" && isHop(a.frames)).length;
 }
-const toTable = async () => { await act(async () => { option("Table").click(); }); await flush(); };
+const toTable = async () => { await act(async () => { option("In game").click(); }); await flush(); };
 
 /** The size the real table draws the bottom seat (you) at on this screen. */
 async function realTable(): Promise<void> {
@@ -145,27 +145,27 @@ async function tableSeatSize(): Promise<number> {
   return px;
 }
 
-describe("the Stage · Table switch", () => {
-  it("reads Stage · Table, labels only, Stage by default", async () => {
+describe("the Close-up · In game switch", () => {
+  it("reads Close-up · In game, labels only, Close-up by default", async () => {
     await stage();
     const sw = host.querySelector(".char-view")!;
-    expect([...sw.querySelectorAll(".segmented-btn")].map((b) => b.textContent)).toEqual(["Stage", "Table"]);
-    expect(sw.textContent).toBe("StageTable");
-    expect(option("Stage").getAttribute("aria-pressed")).toBe("true");
+    expect([...sw.querySelectorAll(".segmented-btn")].map((b) => b.textContent)).toEqual(["Close-up", "In game"]);
+    expect(sw.textContent).toBe("Close-upIn game");
+    expect(option("Close-up").getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector(".char-stage .char-figures svg.cmp")).not.toBeNull();
     expect(host.querySelector(".table-companions")).toBeNull();
   });
 
-  it("in Chinese it reads 展示 · 牌桌", async () => {
+  it("in Chinese it reads 近景 · 实战", async () => {
     setLanguageChoice("zh-Hans");
     await stage();
-    expect([...host.querySelectorAll(".char-view .segmented-btn")].map((b) => b.textContent)).toEqual(["展示", "牌桌"]);
+    expect([...host.querySelectorAll(".char-view .segmented-btn")].map((b) => b.textContent)).toEqual(["近景", "实战"]);
   });
 
-  it("opens on Stage on every new visit, even after Table, and clears a choice kept before", async () => {
+  it("opens on Close-up on every new visit, even after In game, and clears a choice kept before", async () => {
     window.localStorage.setItem("shengji.collectionView", "table");
     await stage();
-    expect(option("Stage").getAttribute("aria-pressed")).toBe("true");
+    expect(option("Close-up").getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector(".table-companions")).toBeNull();
     expect(window.localStorage.getItem("shengji.collectionView")).toBeNull();
     await toTable();
@@ -174,37 +174,37 @@ describe("the Stage · Table switch", () => {
     act(() => root.unmount());
     root = createRoot(host);
     await stage();
-    expect(option("Stage").getAttribute("aria-pressed")).toBe("true");
+    expect(option("Close-up").getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector(".table-companions")).toBeNull();
   });
 
-  it("keeps Table across tile taps within the visit", async () => {
+  it("keeps In game across tile taps within the visit", async () => {
     await stage();
     await toTable();
     await stage(1, "chick");
-    expect(option("Table").getAttribute("aria-pressed")).toBe("true");
+    expect(option("In game").getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector(".table-companions")).not.toBeNull();
     await stage(2, "bun");
-    expect(option("Table").getAttribute("aria-pressed")).toBe("true");
+    expect(option("In game").getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector(".table-companions")).not.toBeNull();
   });
 
-  it("with storage blocked it opens on Stage and switches as before", async () => {
+  it("with storage blocked it opens on Close-up and switches as before", async () => {
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
     const del = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("blocked"); });
     try {
       await stage();
-      expect(option("Stage").getAttribute("aria-pressed")).toBe("true");
+      expect(option("Close-up").getAttribute("aria-pressed")).toBe("true");
       await toTable();
       expect(host.querySelector(".table-companions")).not.toBeNull();
       await stage(1, "chick");
-      expect(option("Table").getAttribute("aria-pressed")).toBe("true");
+      expect(option("In game").getAttribute("aria-pressed")).toBe("true");
     } finally { get.mockRestore(); set.mockRestore(); del.mockRestore(); }
   });
 });
 
-describe("the Table view", () => {
+describe("the In game view", () => {
   it.each([[false, 44], [true, 60]])("draws yours at the bottom seat's size at the table (tablet %s: %i px)", async (tab, px) => {
     tablet = tab;
     const seat = await tableSeatSize();
@@ -235,7 +235,7 @@ describe("the Table view", () => {
     await stage();
     await toTable();
     expect(host.querySelector(".tc-move svg.cmp-bun")).not.toBeNull();
-    await act(async () => { option("Stage").click(); });
+    await act(async () => { option("Close-up").click(); });
     await flush();
     expect(host.querySelector(".char-figures svg.cmp-bun")).not.toBeNull();
     expect(host.querySelector(".table-companions")).toBeNull();
@@ -366,7 +366,7 @@ describe("the Table view inside the scrolling Collection", () => {
     // 25% of the 44 px figure above it, 15% each side, its margins taking it back
     expect(room.style.padding).toBe("11px 7px 3px");
     expect(room.style.margin).toBe("-11px -7px -3px");
-    await act(async () => { option("Stage").click(); });
+    await act(async () => { option("Close-up").click(); });
     await flush();
     const stageRoom = host.querySelector<HTMLElement>(".char-box > .cmp-room")!;
     expect(stageRoom.style.padding).toBe("44px 27px 9px");
@@ -379,13 +379,13 @@ describe("the view outlives the character", () => {
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
     try {
       await stage();
-      const btn = option("Table");
+      const btn = option("In game");
       btn.focus();
       await act(async () => { btn.click(); });
       await flush();
       expect(document.activeElement).toBe(btn);
       await stage(1, "chick");
-      expect(option("Table")).toBe(btn);
+      expect(option("In game")).toBe(btn);
       expect(btn.isConnected).toBe(true);
       expect(document.activeElement).toBe(btn);
       expect(btn.getAttribute("aria-pressed")).toBe("true");

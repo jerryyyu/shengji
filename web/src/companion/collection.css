@@ -22,7 +22,7 @@
 }
 /* a live figure out of view holds still where it is */
 .live-paused .cmp, .live-paused .cmp * { animation-play-state: paused !important; }
-.coll-status { min-height: 1.4em; margin: 4px 0 0; color: #e8ede8; font-size: var(--fs-15); text-align: center; }
+.coll-status { min-height: 1.4em; margin: 12px 0 0; color: #e8ede8; font-size: var(--fs-15); text-align: center; }
 .coll-swatches {
   display: flex;
   flex-wrap: wrap;
@@ -105,9 +105,15 @@
 .coll-kind-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13, 13px); font-weight: 600; }
 
 /* a character's page: the live figure, its states, its colours, its portraits, its foot */
-.char-stage { padding-top: 36px; overflow: hidden; }
+.char-stage { padding-top: 0; justify-content: flex-end; overflow: hidden; }
+/* Both tabs from the top down: the stage, the switch, the chips, the colours or your own picture, the
+   line, the button. The stage is one height for every companion, table and view: the whole table's at its
+   full width, or what a figure needs. */
+.coll-stage-space { box-sizing: border-box; width: 100%; aspect-ratio: 844 / 390; min-height: 196px; }
+@media (max-height: 700px) { .coll-stage-space { min-height: 160px; } }
+@media (min-width: 700px) and (min-height: 501px) { .coll-stage-space { min-height: 260px; } }
 /* one line of chips whatever the fonts: a narrow phone gives up the chips' own padding first */
-.char-poses { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; margin: 12px 0 0; }
+.char-poses { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; margin: 54px 0 0; }
 /* an iPhone SE's width: a narrower gap */
 @media (max-width: 380px) {
   .char-poses { gap: 4px; }
@@ -129,21 +135,19 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-/* the stage's Stage · Table switch over its top right: the app's segmented control,
-   compact on the felt (24px segments), each tap area stretched to 44px. It
-   is the page's, not the stage's, so the stage's clipped corner cannot trim
-   it */
+/* the switch, centred under a stage's height of space (24px segments), each tap area stretched to 44px;
+   the chips' margin leaves its place */
 .coll-stage-host { position: relative; }
-.char-view { position: absolute; top: 4px; right: 8px; z-index: 3; }
-.char-view .segmented { height: 30px; padding: 2px; background: rgba(16, 19, 26, 0.78); }
+.char-view { position: absolute; inset: 0 0 auto; z-index: 3; pointer-events: none; }
+.char-view .segmented { width: fit-content; height: 30px; margin: 12px auto 0; padding: 2px; pointer-events: auto; }
 .char-view .segmented-btn { flex: none; padding: 0 12px; font-size: var(--fs-13, 13px); }
 .char-view .segmented-btn::before { inset: -10px 0; }
-/* the Table view: the table's own felt under the stage's corners, and below
-   the switch the felt the table's companion layer measures, your seat's empty
+/* the In game view: the table's own felt under the stage's corners, and
+   the felt the table's companion layer measures, your seat's empty
    hand line along its foot, its one slot centred (the slot's width is set
    inline from the seat's figure size) so a table stands yours mid-felt */
 .char-table .char-table-felt { position: absolute; inset: 0; }
-.char-table .char-seat { position: absolute; left: 0; right: 0; top: 44px; bottom: 0; }
+.char-table .char-seat { position: absolute; left: 0; right: 0; top: 8px; bottom: 0; }
 .char-table .char-hand { position: absolute; left: 8px; right: 8px; bottom: 0; height: 1px; padding: 0; justify-content: center; visibility: hidden; pointer-events: none; }
 .char-table .char-hand .hand-slot { flex: none; min-width: 0; height: 1px; }
 /* the figure's area: one height (the figure's size), the figure at its foot */
@@ -161,8 +165,10 @@
   grid-template-columns: repeat(4, 60px);
   justify-content: center;
   gap: 14px;
-  margin-bottom: 8px;
+  margin: 14px 0 0;
 }
+.coll-profile { display: flex; }
+.coll-profile-picture { display: grid; place-items: center; height: 60px; }
 .char-swatches .coll-swatch { width: 60px; height: 60px; }
 /* the tick on what is in use */
 .coll-tick {

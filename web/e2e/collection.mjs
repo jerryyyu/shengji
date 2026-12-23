@@ -3,9 +3,9 @@
 // stays #/collection, no history entry, the tile ringed); on a phone, a tablet
 // and a desktop a tile tapped further down scrolls the page back up to the stage; a link to
 // #/collection/<kind> selects that character and leaves the plain address;
-// the phone's sideways tab swipe still works on the page. The stage's Stage ·
-// Table switch sits at its top right, clear of the title and the figure, and
-// Table draws the figure centred on the felt at the size a table seats yours there. Real touch input
+// the phone's sideways tab swipe still works on the page. The Close-up ·
+// In game switch sits centred under the stage, clear of it and of the chips, and
+// In game draws the figure centred on the felt at the size a table seats yours there. Real touch input
 // (CDP Input.dispatchTouchEvent) lets the browser's own hit testing pick
 // targets. A guest, who cannot buy, sees the store characters as Coming soon.
 //   node e2e/collection.mjs [device-regex]
@@ -280,7 +280,7 @@ try {
         };
       });
       await rep.check(`${device} a Coming soon tile selects its character with the status Coming soon and no button`,
-        got.tiles === 7 && got.rabbit && got.status === "Coming soon" && !got.button && !got.price && (got.inView || !phone)
+        got.tiles === 7 && got.rabbit && got.status === "Jade Rabbit · Coming soon" && !got.button && !got.price && (got.inView || !phone)
           ? null : JSON.stringify(got), page);
     });
 
@@ -431,26 +431,26 @@ try {
       await ctx.close();
     }
   }
-  // the Stage · Table switch on a phone each way up, a tablet and a desktop window: at the stage's top right,
-  // tappable, clear of the title and of the stage's figure; Table puts the figure wholly on the felt, centred
+  // the Close-up · In game switch on a phone each way up, a tablet and a desktop window: centred under the stage,
+  // tappable, clear of the stage and of the chips; In game puts the figure wholly on the felt, centred
   // across it, at the size a real table (a scripted socket) seats yours on the same screen, within 1 px
   for (const device of ["phone-port", "phone-land", "ipad11-land", "desktop"].filter((d) => !only || only.test(d))) {
     const page = await open(browser, device, { url: "#/collection", setup, fakeSocket: fakeSocketScript([]),
       storage: { "shengji.coach": "off", "shengji.muted": "1" } });
-    await scenario(rep, `${device} Stage · Table`, page, async () => {
+    await scenario(rep, `${device} Close-up · In game`, page, async () => {
       await until(page, () => document.querySelector(".char-view .segmented-btn") !== null);
       const press = (loc) => (page.qa.d.touch === false ? loc.click() : loc.tap());
       const rect = (sel) => page.evaluate((sel) => { const e = document.querySelector(sel); if (!e) return null;
         const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom }; }, sel);
       const meets = (a, b) => a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b;
-      const sw = await rect(".char-view"), st = await rect(".char-stage"), title = await rect(".large-title"), fig = await rect(".char-figures svg.cmp");
-      const top = sw && st && sw.y - st.y <= 12 && st.r - sw.r <= 12 && sw.y >= st.y && sw.r <= st.r;
-      await rep.check(`${device} the switch sits at the stage's top right`, top ? null : JSON.stringify({ sw, st }), page);
-      await rep.check(`${device} the switch overlaps neither the title nor the figure`,
-        sw && (!title || !meets(sw, title)) && fig && !meets(sw, fig) ? null : JSON.stringify({ sw, title, fig }), page);
+      const sw = await rect(".char-view .segmented"), st = await rect(".char-stage"), chips = await rect(".char-poses");
+      const under = sw && st && Math.abs(sw.x + sw.r - st.x - st.r) <= 2 && sw.y >= st.b && sw.y - st.b <= 16;
+      await rep.check(`${device} the switch sits centred under the stage`, under ? null : JSON.stringify({ sw, st }), page);
+      await rep.check(`${device} the switch overlaps neither the stage nor the chips`,
+        sw && st && chips && !meets(sw, st) && !meets(sw, chips) ? null : JSON.stringify({ sw, st, chips }), page);
       const hit = await page.evaluate(() => { const b = [...document.querySelectorAll(".char-view .segmented-btn")][1].getBoundingClientRect();
         return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest(".segmented-btn")?.textContent ?? null; });
-      await rep.check(`${device} Table is the topmost thing under its own centre`, hit === "Table" ? null : `hit ${hit}`, page);
+      await rep.check(`${device} In game is the topmost thing under its own centre`, hit === "In game" ? null : `hit ${hit}`, page);
       // each segment answers a tap over its full 44 px of height, nothing of it clipped by the stage
       const reach = () => page.evaluate(() => [...document.querySelectorAll(".char-view .segmented-btn")].map((b) => {
         const r = b.getBoundingClientRect(), x = r.left + r.width / 2, mid = r.top + r.height / 2;
@@ -462,11 +462,11 @@ try {
       }).filter(Boolean));
       const missed = await reach();
       await rep.check(`${device} each segment is hit-testable over 44 px`, missed.length ? missed.join("; ") : null, page);
-      await press(page.locator(".char-view .segmented-btn", { hasText: "Table" }));
+      await press(page.locator(".char-view .segmented-btn", { hasText: "In game" }));
       await until(page, () => document.querySelector(".char-seat .tc-move svg.cmp") !== null, { timeout: 6000 });
       await sleep(600);
       const missedTable = await reach();
-      await rep.check(`${device} in Table each segment is still hit-testable over 44 px`, missedTable.length ? missedTable.join("; ") : null, page);
+      await rep.check(`${device} in In game each segment is still hit-testable over 44 px`, missedTable.length ? missedTable.join("; ") : null, page);
       const on = await page.evaluate(() => {
         const f = document.querySelector(".char-table").getBoundingClientRect(), s = document.querySelector(".char-seat .tc-move svg.cmp").getBoundingClientRect();
         return { inside: s.left >= f.left && s.right <= f.right && s.top >= f.top && s.bottom <= f.bottom, w: s.width, h: s.height,
@@ -474,7 +474,7 @@ try {
           cards: document.querySelectorAll(".char-table .card, .char-table .opponent").length,
           you: document.querySelector(".char-table .tc-you")?.textContent ?? null };
       });
-      await rep.check(`${device} Table puts the figure wholly on the felt, tagged You, centred across it (within 4 px)`,
+      await rep.check(`${device} In game puts the figure wholly on the felt, tagged You, centred across it (within 4 px)`,
         on.inside && on.you === "You" && Math.abs(on.off) <= 4 && on.fromFoot < on.h && on.cards === 0 ? null : JSON.stringify(on), page);
       // a tap on the felt either side walks it there, and a tap under the felt's middle walks it back to the centre
       const seated = () => page.evaluate(() => {
@@ -511,9 +511,9 @@ try {
       await table.context().close();
       await rep.check(`${device} the figure is the table's bottom seat's size (${seat} px) within 1 px`,
         !settled ? "the table's figure never came to rest" : Math.abs(Math.max(on.w, on.h) - seat) <= 1 ? null : `stage ${Math.max(on.w, on.h)} vs table ${seat}`, page);
-      await press(page.locator(".char-view .segmented-btn", { hasText: "Stage" }));
+      await press(page.locator(".char-view .segmented-btn", { hasText: "Close-up" }));
       await sleep(300);
-      await rep.check(`${device} Stage brings the stage back`, (await rect(".char-figures svg.cmp")) && !(await rect(".char-table")) ? null : "still the table", page);
+      await rep.check(`${device} Close-up brings the stage back`, (await rect(".char-figures svg.cmp")) && !(await rect(".char-table")) ? null : "still the table", page);
     });
     await page.context().close();
   }
@@ -608,11 +608,11 @@ try {
           }
           return worst;
         }, sel);
-        await view("Table");
+        await view("In game");
         const bad = [];
         for (const name of ["Little Dragon", "Spirit Fox", "Jade Rabbit", "Dancing Lion", "Lucky Cat", "Spring Lamb", "Baby Panda", "Tractor"]) {
           await page.evaluate(() => { document.querySelector(".coll-page").scrollTop = 0; });
-          await view("Table");
+          await view("In game");
           await page.locator(".coll-tile", { hasText: name }).first().scrollIntoViewIfNeeded();
           await sleep(200);
           await page.locator(".coll-tile", { hasText: name }).first().tap();
@@ -623,7 +623,7 @@ try {
           const t = await spill(".char-table .tc-move svg.cmp");
           if (t !== 0 && !(t <= 1)) bad.push(`${name} table special spills ${t} px past its room`);
           await sleep(1500);
-          await view("Stage");
+          await view("Close-up");
           await sleep(600);
           await page.locator(".char-poses .char-move").nth(3).tap();
           const s = await spill(".char-stage .char-box svg.cmp");
@@ -633,7 +633,7 @@ try {
         await rep.check("webkit store table: every store character (owned and for sale) stands centred on the felt with the iPhone's safe areas, its special inside its room",
           bad.length ? bad.join("; ") : null, page);
         // a tap on the felt walks yours there and back to the centre
-        await view("Table");
+        await view("In game");
         await sleep(800);
         const f = await page.evaluate(() => { const b = document.querySelector(".char-table").getBoundingClientRect(); return { x: b.right - 40, y: b.bottom - 30 }; });
         await page.touchscreen.tap(f.x, f.y);

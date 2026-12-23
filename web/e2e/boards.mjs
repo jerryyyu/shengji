@@ -464,8 +464,11 @@ const STAGE = {
   "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
   "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
 };
-/** Each view's part of the frame: left, top, width. */
-const VIEW = { Table: [0, 0, 844], "Close-up": [560, 0, 252] };
+/** Where the frame's point (x, y) is on the stage `r` in each view, and what every screen's view shows of it: from x, down to y. */
+const VIEW = {
+  "In game": { at: (r, x, y) => [r.x + (x * r.width) / 844, r.y + (y * r.width) / 844], shows: [0, 390] },
+  "Close-up": { at: (r, x, y) => [r.x + r.width - ((812 - x) * r.height) / 167, r.y + (y * r.height) / 167], shows: [510, 160] },
+};
 const moving = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest(".board-stage .board")).length);
 const marks = (page) => page.evaluate(() => [...document.querySelectorAll(".board-stage .board-spark")].filter((e) => e.getBoundingClientRect().width >= 7).length);
 /** The stage's box, once the page has stopped scrolling back to it. */
@@ -508,15 +511,16 @@ async function dragged(page) {
 
 /** Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
 async function stage(page, device, press) {
-  const shown = Object.entries(STAGE).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, box]) => ({ name, view, box, spots: Object.entries(spots).filter(([, [x, y]]) => x >= box[0] + 10 && y < box[1] + box[2] / 1.5) })));
-  for (const { name, view, box: [left, top, width], spots } of shown) {
+  const shown = Object.entries(STAGE).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
+    name, view, at, spots: Object.entries(spots).filter(([, [x, y]]) => x >= left + 10 && y < foot) })));
+  for (const { name, view, at, spots } of shown) {
     await page.locator(".coll-tile", { hasText: name })[press]();
     // the page scrolls back up to the stage; a touch meanwhile would stop it
     await stood(page);
     await page.locator(".char-view .segmented-btn", { hasText: view })[press]();
     await sleep(900);
     const found = [];
-    for (const [what, [x, y]] of spots) found.push([what, await played(page, press, (r) => [r.x + ((x - left) * r.width) / width, r.y + ((y - top) * r.width) / width])]);
+    for (const [what, [x, y]] of spots) found.push([what, await played(page, press, (r) => at(r, x, y))]);
     await rep.check(`${device} ${name}, ${view}: a tap on each object, the middle and a prop plays, and bare felt does not`,
       found.every(([what, on]) => on === (what !== "felt")) ? null : JSON.stringify(found), page);
     if (process.env.SHOTS) await shot(page, `stage-${device}-${name.split(" ")[0]}-${view}`);

@@ -3,9 +3,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { parseBoard } from "./registry";
-import { RingPreview } from "./RingPreview";
 import { SeatPortrait } from "./SeatPortrait";
+import { ProfileCircle } from "../components/ProfileCircle";
 
 vi.mock("./Rings", () => { throw new Error("Failed to fetch dynamically imported module"); });
 
@@ -23,12 +22,12 @@ it("leaves the picture as it is and the table standing", async () => {
   host.remove();
 });
 
-it("leaves the Collection's preview with neither ring nor picture", async () => {
+it("leaves the Collection's picture plain, in its own row", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  await act(async () => { root.render(<main><RingPreview board={parseBoard("koi")} /><p>the page</p></main>); });
+  await act(async () => { root.render(<ProfileCircle look="bun/plain" ring="koi" />); });
   await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-  expect([host.querySelector(".ring-preview")?.childElementCount, host.querySelector("p")?.textContent]).toEqual([0, "the page"]);
+  expect([host.querySelectorAll(".coll-profile .portrait").length, host.querySelector(".ring")]).toEqual([1, null]);
   act(() => root.unmount());
   host.remove();
 });

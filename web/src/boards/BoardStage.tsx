@@ -2,7 +2,7 @@
 // small. The stage shows the whole table, or its upper right corner, with a
 // game on it. In both, on any board, a tap on a widget, on the centre art or
 // on a prop plays what it plays at the table, by the table's own runner.
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { haptic } from "../native";
 import { BoardArt } from "./BoardArt";
@@ -18,24 +18,32 @@ import type { VarStyle } from "./tokens";
 import type { BoardArt as Art, Box, TapId, Widget } from "./types";
 import { hopsIn, playedAt } from "./under";
 import { useArt } from "./useArt";
+import type { StageView } from "../components/CharacterPage";
 
 /** The frame's safe areas, a phone's held sideways. */
 const SAFE = 47;
 /** The smallest a widget's button is on screen, in px. */
 const TOUCH = 44;
-export type BoardView = "table" | "closeUp";
-/** What of the frame each view shows, from its top: its left edge and width.
- *  The stage has the shape of what it shows (boards.css). */
-const WINDOW: Record<BoardView, readonly [number, number]> = { table: [0, FRAME.w], closeUp: [560, 252] };
+/** The right edge of what the close-up shows of the frame, and how far down it reaches. */
+const CLOSE = { right: 812, down: 167 } as const;
+/** What a stage `w` by `h` px shows of the frame in `view`: its px to a unit and the frame's left edge. The whole
+ *  table fills the width, on felt as tall as the stage; the close-up is its upper right corner, filling the height. */
+const windowOf = (view: StageView, [w, h]: readonly [number, number]): { k: number; x: number } => {
+  if (view === "inGame") return { k: w / FRAME.w, x: 0 };
+  const k = h / CLOSE.down;
+  return { k, x: CLOSE.right - w / k };
+};
+/** What the page's own chips ask of the stage: a widget played as a tap on it is, and its sound made ready. */
+export interface StageHandle { play(slot: TapId): void; ready(): void }
 
-/** The whole frame at `k` px to its own, its point (x, y) at the box's top left. */
-function Frame({ board, k, x = 0, y = 0, sparks = "", handle, onTapped, children }: {
-  board: TableBoard; k: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; onTapped?: BoardSound["tapped"]; children?: ReactNode;
+/** The whole frame, `h` of its px tall, at `k` px to its own, its point (x, y) at the box's top left. */
+function Frame({ board, k, h = FRAME.h, x = 0, y = 0, sparks = "", handle, onTapped, children }: {
+  board: TableBoard; k: number; h?: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; onTapped?: BoardSound["tapped"]; children?: ReactNode;
 }) {
   const art = useArt(board);
   const felt = useRef<HTMLDivElement>(null);
   const { style, ...props } = boardProps(board);
-  const framed: VarStyle = { ...style, "--safe-l": `${SAFE}px`, "--safe-r": `${SAFE}px`, transform: `scale(${k}) translate(${-x}px, ${-y}px)` };
+  const framed: VarStyle = { ...style, "--safe-l": `${SAFE}px`, "--safe-r": `${SAFE}px`, height: h, transform: `scale(${k}) translate(${-x}px, ${-y}px)` };
   const boxOf = (el: Element | null): Box => {
     const f = felt.current?.getBoundingClientRect();
     const b = el?.getBoundingClientRect();
@@ -105,23 +113,24 @@ function spotUnder(stage: Element, art: Art, point: readonly [number, number], k
 }
 
 /** The selected board in the Collection's stage. */
-export function BoardStage({ board, view }: { board: TableBoard; view: BoardView }) {
+export function BoardStage({ board, view, ref }: { board: TableBoard; view: StageView; ref?: Ref<StageHandle> }) {
   const box = useRef<HTMLDivElement>(null);
   const widgets = useRef<BoardHandle>(null);
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState<readonly [number, number]>([0, 0]);
   const art = useArt(board);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const read = () => setWidth(el.clientWidth);
+    const read = () => setSize([el.clientWidth, el.clientHeight]);
     read();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const [x, w] = WINDOW[view];
-  const k = (width || w) / w;
+  const [w, h] = size[0] && size[1] ? size : [FRAME.w, FRAME.h];
+  const { k, x } = windowOf(view, [w, h]);
+  const tall = Math.max(FRAME.h, h / k);
   // the tap marks keep a size that can be seen however small the table is drawn
   const shape: VarStyle = { background: board.drawn.kind === "art" ? board.drawn.tokens.mat[2] : undefined, "--board-mark": Math.max(1, Math.min(2, 0.9 / k)) };
   const taps = art?.widgets ?? [];
@@ -131,11 +140,12 @@ export function BoardStage({ board, view }: { board: TableBoard; view: BoardView
     if (key) return taps.find((w) => w.slot === key.dataset["taps"])?.slot ?? null;
     return art ? spotUnder(e.currentTarget, art, [e.clientX, e.clientY], k) : null;
   };
-  const tap = (e: MouseEvent<HTMLElement>) => {
-    const spot = under(e);
+  const play = (spot: TapId | null) => {
     if (spot && widgets.current?.tap(spot) && taps.some((w) => w.slot === spot)) haptic("board");
   };
+  const tap = (e: MouseEvent<HTMLElement>) => play(under(e));
   const sound = useBoardSound(board.id, "collection");
+  useImperativeHandle(ref, () => ({ play, ready: () => sound.load() }));
   const down = (e: MouseEvent<HTMLElement>) => {
     const spot = under(e);
     widgets.current?.press(spot);
@@ -144,10 +154,10 @@ export function BoardStage({ board, view }: { board: TableBoard; view: BoardView
   };
   const lift = () => { widgets.current?.press(null); };
   return (
-    <div ref={box} className="coll-felt board-stage" data-view={view} style={shape} onClick={tap}
+    <div ref={box} className="coll-felt coll-stage-space board-stage" data-view={view} style={shape} onClick={tap}
          onPointerDown={down} onPointerUp={lift} onPointerLeave={lift} onPointerCancel={lift}>
-      <Frame board={board} k={k} x={x} sparks={taps.map((w) => w.slot).join("")} handle={widgets} onTapped={sound.tapped}>
-        <StageGame close={view === "closeUp"} />
+      <Frame board={board} k={k} h={tall} x={x} sparks={taps.map((w) => w.slot).join("")} handle={widgets} onTapped={sound.tapped}>
+        <StageGame close={view === "closeUp"} lower={tall - FRAME.h} />
         {taps.map((widget) => <WidgetTap key={widget.slot} widget={widget} k={k} />)}
       </Frame>
     </div>

@@ -361,29 +361,38 @@ describe("the stage's move chips", () => {
   });
 });
 
-describe("the Stage · Table switch", () => {
-  it("holds Table across a tile tap within the visit with storage blocked, the switch kept mounted and focused", async () => {
+describe("the Close-up · In game switch", () => {
+  it("holds In game across a tile tap within the visit with storage blocked, the switch kept mounted and focused", async () => {
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
     try {
       authState.current = { status: "in", clientId: "cid", user };
       await draw();
       const opt = (name: string) => [...host.querySelectorAll<HTMLButtonElement>(".char-view .segmented-btn")].find((b) => b.textContent === name)!;
-      const table = opt("Table");
+      const table = opt("In game");
       table.focus();
       await act(async () => { table.click(); });
       expect(host.querySelector(".char-table")).not.toBeNull();
       await act(async () => { tile("Bun").click(); });
       await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-      expect(opt("Table")).toBe(table);
+      expect(opt("In game")).toBe(table);
       expect(table.getAttribute("aria-pressed")).toBe("true");
       expect(document.activeElement).toBe(table);
       expect(host.querySelector(".char-table")).not.toBeNull();
-      // Stage comes back on the next tile too
-      await act(async () => { opt("Stage").click(); });
+      // Close-up comes back on the next tile too
+      await act(async () => { opt("Close-up").click(); });
       await act(async () => { tile("Chick").click(); });
       expect(host.querySelector(".char-table")).toBeNull();
-      expect(opt("Stage").getAttribute("aria-pressed")).toBe("true");
+      expect(opt("Close-up").getAttribute("aria-pressed")).toBe("true");
     } finally { get.mockRestore(); set.mockRestore(); }
   });
+});
+
+it("a companion still to come stands as a table does: its moves to try, its own picture where the colours would be, and one line", async () => {
+  authState.current = { status: "in", clientId: "cid", user };
+  await draw();
+  await act(async () => { host.querySelector<HTMLButtonElement>(".coll-soon .coll-tile")!.click(); });
+  const all = (sel: string) => host.querySelectorAll(`.char-page ${sel}`).length;
+  expect([all(".char-move"), all(".coll-profile .portrait"), all(".coll-swatch"), all(".coll-use")]).toEqual([4, 1, 0, 0]);
+  expect(host.querySelector(".char-page .coll-status")?.textContent).toMatch(/^.+ · Coming soon$/);
 });

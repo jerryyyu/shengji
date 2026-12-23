@@ -44,8 +44,6 @@ export const home = defineMessages({
   "home.moveCheer": { en: "Cheer", zh: "欢呼", hant: "歡呼" },
   "home.moveBigPlay": { en: "Big play", zh: "大牌", hant: "大牌" },
   // the stage's switch: the figure large on its own felt, or as the table draws it
-  "home.viewStage": { en: "Stage", zh: "展示", hant: "展示" },
-  "home.viewTable": { en: "Table", zh: "牌桌", hant: "牌桌" },
   "home.specialTractor": { en: "Wheelie", zh: "翘头", hant: "翹頭" },
   "home.specialBun": { en: "Steamer pop", zh: "出笼", hant: "出籠" },
   "home.specialChick": { en: "Flutter", zh: "扑腾", hant: "撲騰" },
@@ -79,6 +77,8 @@ export const home = defineMessages({
   "home.moreCompanions": { en: "More companions", zh: "更多伙伴", hant: "更多夥伴" },
   "home.boards": { en: "Tables", zh: "桌布", hant: "桌布" },
   "home.moreBoards": { en: "More tables", zh: "更多桌布", hant: "更多桌布" },
+  "home.playPiece": { en: "{name} animation", zh: "{name}动画", hant: "{name}動畫" },
+  "home.viewInGame": { en: "In game", zh: "实战", hant: "實戰" },
   "home.viewCloseUp": { en: "Close-up", zh: "近景", hant: "近景" },
   "home.soon": { en: "Soon", zh: "敬请期待", hant: "敬請期待" },
   "home.comingSoon": { en: "Coming soon", zh: "即将推出", hant: "即將推出" },

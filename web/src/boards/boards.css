@@ -120,20 +120,10 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-stage {
   padding: 0;
   overflow: hidden;
-  aspect-ratio: 3 / 2;
   background: var(--felt-3);
   box-shadow: none;
 }
-/* The whole table is drawn at its own shape and the close-up fills 3 to 2.
-   The space they stand in is the close-up's in both, so nothing under it moves
-   with the switch, which stands midway down what the table leaves free. */
-.board-stage[data-view="table"] { aspect-ratio: 844 / 390; }
-.boards > .coll-stage-host { aspect-ratio: 3 / 2; }
-.board-view { top: calc((1 + 1.5 * 390 / 844) * 50%); right: auto; left: 10px; translate: 0 -50%; }
-.board-view .segmented { height: 34px; }
-/* the board's ring on your own picture, across from the switch */
-.ring-preview.ringed { position: absolute; top: calc((1 + 1.5 * 390 / 844) * 50%); right: 20px; translate: 0 -50%; pointer-events: none; }
-.boards .coll-status { margin-top: 10px; }
+.board-pieces { min-height: 36px; }
 .board-stage .board-spark { scale: var(--board-mark); }
 .board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
 .board-tap:focus-visible { outline: 2px solid var(--gold); border-radius: var(--r-s); }

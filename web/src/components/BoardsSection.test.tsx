@@ -117,7 +117,7 @@ describe("the Collection's boards", () => {
       expect(tiles(".coll-yours")).toEqual(["Classic Felt", "Winter Pines"]);
       expect(tiles(".coll-more")).toEqual(["New Year Courtyard$3.99", ...OTHERS]);
       await press("Winter Pines");
-      expect([status(), button()]).toEqual(["Winter Pines", "Use"]);
+      expect([status(), button()]).toEqual(["Winter Pines · Gift", "Use"]);
       act(() => root.unmount());
       root = createRoot(host);
     }

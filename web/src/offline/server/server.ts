@@ -32,7 +32,8 @@ import { BOT_LEVELS, type BotLevel } from "../../queue/messages";
 import { isQuickPhrase } from "../../quickPhrases";
 import { type ActionEntry, BotGate, DEFAULT_BOT_LEVEL, type DecisionKind, type RemoteBot, requestFor } from "./pybot";
 import { DeckRng, randomSeed } from "./rng";
-import { DEFAULT_LOOK, lookId, parseLook } from "../../companion/look";
+import { joinWorn, seatWorn } from "./worn";
+import type { Worn } from "./worn";
 import { CANONICAL, LOBBY, RETIRED_MESSAGE, forQueue, forRoom, retired } from "./tables";
 import { newNearbyCode } from "./nearby/codes";
 import { NEARBY_COPY } from "./nearby/copy";
@@ -179,12 +180,12 @@ export class Seat {
   /** The companion look its device sent with the join, null when it sent
    *  none (an older build): the seat then shows the default. */
   look: string | null = null;
+  ring: string | undefined;
 
-  constructor(name: string, isBot: boolean, token: string, look: string | null = null) {
+  constructor(name: string, isBot: boolean, token: string) {
     this.name = name;
     this.isBot = isBot;
     this.token = token;
-    this.look = look;
   }
 }
 
@@ -533,7 +534,7 @@ export function stateFor(room: LocalRoom, seat: number, now = 0): Json {
       seat: s,
       name: sd.name,
       is_bot: sd.isBot,
-      look: seatLook(sd),
+      ...seatWorn(sd),
       connected: sd.connected || sd.isBot,
       team: s % 2,
       cards_left: rnd.hands[s].length,
@@ -636,19 +637,6 @@ export function nearbyPeekJson(room: LocalRoom, now = 0, token: string | null = 
   };
 }
 
-/** A person's companion look: the one their device sent, else the default;
- *  a bot shows an initial (null), as online. */
-function seatLook(sd: { isBot: boolean; look: string | null }): string | null {
-  return sd.isBot ? null : sd.look ?? DEFAULT_LOOK;
-}
-
-/** The look a join or create names, held to the looks this client draws: an
- *  unknown one is the default, and none (an older build) is null. No server
- *  checks ownership here, so a look is the device's own word, as its name is. */
-export function joinLook(raw: unknown): string | null {
-  return typeof raw === "string" ? lookId(parseLook(raw)) : null;
-}
-
 export function roomJson(room: LocalRoom, seat: number, now = 0): Json {
   return {
     type: "room",
@@ -660,7 +648,7 @@ export function roomJson(room: LocalRoom, seat: number, now = 0): Json {
     allow_joiners: room.allowJoiners,
     players: room.slots().flatMap((s, i) =>
       s === null ? [] : [{ seat: i, name: s.name, is_bot: s.isBot, connected: s.connected || s.isBot,
-                           look: seatLook(s) }]),
+                           ...seatWorn(s) }]),
     ...(room.nearby ? { bot_level: room.botLevel } : {}),
     ...(room.lobby ? { nearby: nearbyJson(room, now) } : {}),
   };
@@ -677,9 +665,9 @@ export interface LocalServerOptions {
   /** SmartBot also plays the human's seat: a whole game runs untouched, to
    *  watch the bots and time them on a device. Never on outside that. */
   autoplay?: boolean;
-  /** The look of this page's own player, sent with its create or join when
+  /** What this page's own player wears, sent with its create or join when
    *  the page names none; none at all shows the default. */
-  ownLook?: () => string;
+  worn?: () => Worn;
 }
 
 function randomCode(): string {
@@ -714,7 +702,7 @@ export class LocalServer {
   /** Guards the release bot; null when there is none. */
   readonly remote: BotGate | null;
   readonly autoplay: boolean;
-  readonly ownLook: (() => string) | null;
+  readonly worn: (() => Worn) | null;
   private seed: () => number;
 
   /** The page's own pauses, told while a nearby host holds the watch. */
@@ -727,7 +715,7 @@ export class LocalServer {
     this.seed = opts.seed ?? randomSeed;
     this.remote = opts.remote ? new BotGate(opts.remote, this.clock) : null;
     this.autoplay = opts.autoplay ?? false;
-    this.ownLook = opts.ownLook ?? null;
+    this.worn = opts.worn ?? null;
   }
 
   /** Whether the server moves for `seat`: a bot seat, any seat under
@@ -1607,8 +1595,8 @@ export class LocalConnection {
         }
         const nearby = msg.nearby === true;
         const room = server.newRoom(level as string, { nearby, botLevel: bots as BotLevel });
-        const me = new Seat(nearby ? nearbyName(msg.name, 0) : String(msg.name || "Player"), false, randomToken(),
-                            joinLook(msg.look));
+        const me = new Seat(nearby ? nearbyName(msg.name, 0) : String(msg.name || "Player"), false, randomToken());
+        Object.assign(me, joinWorn(msg));
         if (room.lobby) room.lobby[0] = me;
         else room.seats.push(me);
         this.room = room;
@@ -1653,7 +1641,8 @@ export class LocalConnection {
             this.sendDirect({ type: "error", code: "room_full", message: NEARBY_COPY.full });
             return;
           }
-          seat = new Seat(nearbyName(msg.name, free), false, randomToken(), joinLook(msg.look));
+          seat = new Seat(nearbyName(msg.name, free), false, randomToken());
+          Object.assign(seat, joinWorn(msg));
           room.lobby![free] = seat;
           room.joinedOnce = true;
           this.room = room;
@@ -1756,7 +1745,7 @@ export class LocalConnection {
     const fromPerson = !seat.isBot;
     seat.isBot = false;
     seat.name = nearbyName(msg.name, pick);
-    seat.look = joinLook(msg.look);
+    Object.assign(seat, joinWorn(msg));
     seat.token = randomToken();
     seat.away = false;
     seat.timeoutsInRow = 0;

@@ -842,6 +842,9 @@ keeps the table on screen.
     down and once for a round their team wins, and is otherwise still, always so under Reduce Motion. It keeps clear of
     the crown, the name and the turn colour. Before launch only players the switch covers are sent anyone's; at `all`
     everyone is, guests too. A bot, a seat its player left, a watched table and a rerun have none.
+    At a Nearby table each phone sends its own with its companion, so every phone there sees them, in the lobby too; an
+    older version sends and shows none. The app's bundled offline page draws the board you last had in use, and Classic
+    Felt with its lamp and deck.
   - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
   - **Answering the game**: a widget may play for a big trick or a round won, on anyone's turn, on every board but
     Classic Felt. One already playing lets such a flourish go, never playing it late; a change that lasts (lights on for

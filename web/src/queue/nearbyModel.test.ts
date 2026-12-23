@@ -27,3 +27,16 @@ describe("the nearby lobby's Bots row", () => {
     expect(nearbyRoomModel(room(1), { now: 0, botsAt: null }).rows?.bots).toBe("standard");
   });
 });
+
+describe("the nearby lobby's seats", () => {
+  it("show each person's own companion and ring", () => {
+    const players = [
+      { seat: 0, name: "Host", is_bot: false, connected: true, look: "bun/plain", ring: "koi" },
+      { seat: 1, name: "Ann", is_bot: false, connected: true, look: "chick/yellow" },
+    ];
+    const [host, ann] = nearbyRoomModel({ ...room(2), players }, { now: 0, botsAt: null }).seats!;
+    expect([host!.companion, host!.ring]).toEqual(["bun/plain", "koi"]);
+    expect(ann!.companion).toBe("chick/yellow");
+    expect(ann).not.toHaveProperty("ring");
+  });
+});

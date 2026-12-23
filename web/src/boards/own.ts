@@ -1,6 +1,7 @@
 // The board this device's player sees. It is the account's own view: all a
 // table is told of it is the ring round their picture.
 import type { AuthState, AuthUser } from "../auth";
+import { bundledPage } from "../bundledPage";
 import { keptChoice } from "../companion/kept";
 import { CLASSIC, parseBoard } from "./registry";
 import type { TableBoard } from "./registry";
@@ -19,8 +20,9 @@ export function boardsShown(state: AuthState): boolean {
 }
 
 /** Whether this viewer's Classic Felt has its lamp and deck: with the boards,
- *  or by the server's word for everyone. */
-export const classicDressed = (state: AuthState): boolean => state.classic === true || boardsShown(state);
+ *  by the server's word for everyone, or on the app's bundled page, which has
+ *  no server to say so. */
+export const classicDressed = (state: AuthState): boolean => state.classic === true || boardsShown(state) || bundledPage();
 
 /** Keeps the board of an account the server has just confirmed. Classic is
  *  kept as nothing, so an account that never chose one stores nothing. */
@@ -37,8 +39,12 @@ export function forgetOwnBoard(): void {
 
 /** The boards that put a ring round their player's picture (the server's `boards.RINGS`). */
 const RINGS: readonly string[] = ["parlour", "newyear", "market", "koi"];
+/** `raw` as a ring this client draws; none for any other board, a newer build's among them. */
+export const ringOf = (raw: unknown): string | undefined => RINGS.find((id) => id === raw);
 /** The board whose ring your own picture wears, if any. */
-export const ownRing = (state: AuthState): string | undefined => RINGS.find((id) => id === ownBoard(state).id);
+export const ownRing = (state: AuthState): string | undefined => ringOf(ownBoard(state).id);
+/** The ring this device's player has at a table the device serves: the kept board's. */
+export const deviceRing = (): string | undefined => ringOf(kept.value());
 
 /** The board in use: the signed-in account's; with no account loaded the
  *  one kept on the device (a bundled offline page); Classic for a guest. */

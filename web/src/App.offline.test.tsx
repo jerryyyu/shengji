@@ -507,6 +507,8 @@ async function mountWeb() {
 async function watchOfflineServer(): Promise<{ loaded: boolean }> {
   // an earlier test's page may still have its idle-time load queued
   await act(async () => { await new Promise((r) => setTimeout(r, 2100)); });
+  // what it loaded was read at that page's address, not this test's
+  vi.resetModules();
   const seen = { loaded: false };
   const real = await vi.importActual<typeof import("./offline/server")>("./offline/server");
   vi.doMock("./offline/server", () => { seen.loaded = true; return real; });

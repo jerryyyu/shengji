@@ -1,0 +1,55 @@
+// The boards where the app plays with no server: the bundled page's Classic
+// Felt, the board kept for the tables the device serves, and the art loaded
+// before the network goes.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthState } from "../auth";
+
+const OUT: AuthState = { status: "off", clientId: null, user: null };
+
+async function page(protocol: "capacitor:" | "https:", kept?: string) {
+  vi.resetModules();
+  localStorage.clear();
+  if (kept) localStorage.setItem("shengji.ownBoard", kept);
+  vi.stubGlobal("location", { protocol, search: "", hash: "", pathname: "/", href: `${protocol}//localhost/`, host: "localhost" });
+  return import("./own");
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
+
+describe("the app's bundled page", () => {
+  it("draws Classic Felt's lamp and deck, which a page with a server draws at its word", async () => {
+    expect((await page("capacitor:")).classicDressed(OUT)).toBe(true);
+    expect((await page("https:")).classicDressed(OUT)).toBe(false);
+  });
+
+  it("shows the board kept there, with its ring, and offers no other", async () => {
+    const own = await page("capacitor:", "koi");
+    expect([own.ownBoard(OUT).id, own.deviceRing(), own.boardsShown(OUT)]).toEqual(["koi", "koi", false]);
+    expect((await page("capacitor:", "classic")).deviceRing()).toBeUndefined();
+    expect((await page("capacitor:")).deviceRing()).toBeUndefined();
+  });
+});
+
+describe("the art loaded ahead", () => {
+  it("is drawn at once later, with no request then", async () => {
+    vi.resetModules();
+    const load = vi.fn(() => Promise.resolve({ default: { widgets: [] } }));
+    const { loadAhead, useArt } = await import("./useArt");
+    const board = { id: "koi", sale: "sold", names: {}, drawn: { kind: "art", tokens: {}, load } } as unknown as Parameters<typeof loadAhead>[0];
+    await loadAhead(board);
+    const { renderToString } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const Probe = () => createElement("i", null, useArt(board) ? "art" : "none");
+    expect(renderToString(createElement(Probe))).toContain("art");
+    await loadAhead(board);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fail where a file does not arrive", async () => {
+    vi.resetModules();
+    const { loadAhead } = await import("./useArt");
+    const board = { id: "market", drawn: { kind: "art", load: () => Promise.reject(new Error("offline")) } } as unknown as Parameters<typeof loadAhead>[0];
+    await expect(loadAhead(board)).resolves.toBeDefined();
+  });
+});

@@ -418,7 +418,8 @@ export class NearbyHost {
     // and the resume and state frames go out after that
     peer.conn.receive(JSON.stringify({ type: "table_join", code: this.room.code, name: hello.name, token,
                                        seat: hello.seat ?? null, ...(hello.chosen ? { chosen: true } : {}),
-                                       ...(hello.look !== undefined ? { look: hello.look } : {}) }));
+                                       ...(hello.look !== undefined ? { look: hello.look } : {}),
+                                       ...(hello.ring !== undefined ? { ring: hello.ring } : {}) }));
     const room = peer.conn.currentRoom;
     // a newcomer's seat (no token, or one the table did not know) waits for
     // its phone to show it has the answer

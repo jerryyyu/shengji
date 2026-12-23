@@ -7,7 +7,7 @@
 // history entry, so back (or the app's edge swipe) returns to the tab before,
 // as it does from a sub-page such as How to play or a replay.
 import { useEffect, useState } from "react";
-import { pageOpened } from "../pageSound";
+import { pageOpened } from "../tapHaptic";
 import { tabMemory } from "./session";
 
 export type Tab = "play" | "leaderboard" | "collection" | "me";

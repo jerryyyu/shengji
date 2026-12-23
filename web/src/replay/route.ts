@@ -2,7 +2,7 @@
 // `#/games/<id>/rounds/<n>`), so the browser's back button walks them and the
 // game socket is never touched. No hash means the app's usual screens.
 import { useEffect, useState } from "react";
-import { pageOpened } from "../pageSound";
+import { pageOpened } from "../tapHaptic";
 
 export type GamesRoute =
   | { page: "list" }

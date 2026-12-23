@@ -127,7 +127,7 @@ describe("an answer that is not sure", () => {
   });
 });
 
-it.each([["was on", "on"], ["was never given", null]])("with no connection, where the last answer %s, a page and a toy play from the bundle's own files", async (_, given) => {
+it.each([["was on", "on"], ["was never given", null]])("with no connection, where the last answer %s, a toy plays from the bundle's own file", async (_, given) => {
   if (given) native.set(KEY, given);
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const asked: string[] = [];
@@ -154,16 +154,12 @@ it.each([["was on", "on"], ["was never given", null]])("with no connection, wher
     window.dispatchEvent(new Event("click"));
     await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
     await vi.dynamicImportSettled();
-    const { pageOpened } = await import("../../pageSound");
     const { loadSounds, playSound } = await import("./player");
     await loadSounds("koi");
-    const button = document.body.appendChild(document.createElement("button"));
-    button.onclick = () => { pageOpened(); playSound("koi", "R/lap"); };
-    button.click();
-    button.remove();
+    playSound("koi", "R/lap");
     p.close();
-    expect(started).toEqual(["/sounds/boards/app.m4a", "/sounds/boards/koi.m4a"]);
-    expect(asked.every((url) => url.startsWith("/sounds/boards/"))).toBe(true);
+    expect(started).toEqual(["/sounds/boards/koi.m4a"]);
+    expect(asked).toEqual([expect.stringMatching(/^\/sounds\/boards\/koi\.m4a\?v=/)]);
   } finally { vi.useRealTimers(); }
 });
 

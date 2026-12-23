@@ -11,7 +11,7 @@ import "./playLines.css";
 import { clock, queue, useNow, useQueue } from "./store";
 import { tx, useT } from "../i18n";
 import { telemetry } from "../telemetry";
-import { startPressed } from "../pageSound";
+import { startPressed } from "../tapHaptic";
 import { rounds } from "../roundTelemetry";
 import { watch } from "../watch/store";
 import type { MessageKey } from "../i18n";

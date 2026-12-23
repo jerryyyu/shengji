@@ -430,3 +430,31 @@ it.each(["native", "inline"])("reopens a seat outside the partial reply sweep (%
     spy.mockRestore();
   }
 });
+
+it("a final declaration answered after Leave frees the native bot for the next table", async () => {
+  const clock = new VirtualClock();
+  let answer!: () => void;
+  const remote = standIn(async (req) => {
+    if (req.final) await new Promise<void>((resolve) => { answer = resolve; });
+    return null;
+  });
+  const server = new LocalServer({ clock, seed: () => 3814, remote });
+  const socket = new LocalSocket(server);
+  const start = JSON.stringify({ type: "create_room", name: "You", start: true, bot_level: "advanced" });
+  socket.onopen = () => socket.send(start);
+  await clock.run(() => !!answer);
+  const old = remote.requests.at(-1)!;
+  expect(old.final).toBe(true);
+  socket.send(JSON.stringify({ type: "table_leave" }));
+  await clock.run(() => !server.rooms.size);
+  expect(server.rooms.size).toBe(0);
+  const count = remote.requests.length;
+  answer();
+  await clock.run(() => true);
+  expect(remote.requests).toHaveLength(count);
+  expect(server.remote!.usable()).toBe(true);
+  socket.send(start);
+  await clock.run(() => remote.requests.length > count);
+  expect(remote.requests[count].settle).toEqual([[old.token, false]]);
+  expect(remote.requests[count].final).toBe(false);
+});

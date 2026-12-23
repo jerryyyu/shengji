@@ -21,6 +21,7 @@ from tests.test_spectate import Table as WatchedTable
 from tests.test_spectate import _watch, feed  # noqa: F401
 
 KOI = "com.jerryyu.shengji.board.koi"
+WINTER = "com.jerryyu.shengji.board.winter"
 
 
 @pytest.fixture
@@ -149,6 +150,7 @@ def test_a_socket_learns_a_bought_boards_ring_and_a_refund_or_another_board_take
         assert _rings(_drain(own, "state")) == {0: "koi"}
     _put(client, shop, board="classic")
     assert ring(1) is None
+    assert _buy(client, shop, chain, WINTER, transactionId="5", originalTransactionId="5").status_code == 200
     _put(client, shop, board="parlour")
     assert ring(1) == "parlour"
     _put(client, shop, board="koi")

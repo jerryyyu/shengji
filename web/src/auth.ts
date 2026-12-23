@@ -58,6 +58,8 @@ export interface AuthUser {
   features?: { collection?: boolean; store?: boolean; boards?: boolean };
   /** The table board in use (`boards/registry.ts`), sent only to an account shown the boards. */
   board?: string;
+  /** The sold boards not on sale to this account yet, sent only while there is one. */
+  boards_soon?: string[];
 }
 
 /** The `/api/me` body as the server sends it; older servers lack the two
@@ -86,6 +88,7 @@ function toUser(body: Partial<AuthUser> & { name: string; email: string }): Auth
     ...(Array.isArray(body.gifts) ? { gifts: body.gifts.filter((p) => typeof p === "string") } : {}),
     ...(typeof body.store_token === "string" && body.store_token ? { store_token: body.store_token } : {}),
     ...(typeof body.board === "string" ? { board: body.board } : {}),
+    ...(Array.isArray(body.boards_soon) ? { boards_soon: body.boards_soon.filter((b) => typeof b === "string") } : {}),
     ...featuresOf(body.features),
   };
 }

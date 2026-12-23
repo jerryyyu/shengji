@@ -10,7 +10,7 @@ const drawn = (tokens: BoardTokens, load: () => Promise<{ default: BoardArt }>):
 
 const LIST = [
   { id: "classic", sale: "free", names: { en: "Classic Felt", zh: "经典绿毡", hant: "經典綠氈" }, drawn: TABLE },
-  { id: "parlour", sale: "free", names: { en: "Winter Pines", zh: "雪夜松林", hant: "雪夜松林" }, drawn: drawn(WINTER, () => import("./art/winter")) },
+  { id: "parlour", sale: "sold", names: { en: "Winter Pines", zh: "雪夜松林", hant: "雪夜松林" }, drawn: drawn(WINTER, () => import("./art/winter")) },
   { id: "newyear", sale: "sold", names: { en: "New Year Courtyard", zh: "新春院子", hant: "新春院子" }, drawn: drawn(NEWYEAR, () => import("./art/newyear")) },
   { id: "market", sale: "sold", names: { en: "Night Market", zh: "夜市", hant: "夜市" }, drawn: drawn(MARKET, () => import("./art/market")) },
   { id: "koi", sale: "sold", names: { en: "Koi Garden", zh: "锦鲤池", hant: "錦鯉池" }, drawn: drawn(KOI, () => import("./art/koi")) },
@@ -28,10 +28,14 @@ export const CLASSIC: TableBoard = LIST[0];
 /** Whether this client can put `b` in use: on offer, and with its art here. */
 export const playable = (b: TableBoard): boolean => b.sale !== "soon" && b.drawn.kind !== "undrawn";
 
+/** The last part of a board's product id where it is not the board's own id
+ *  (the server's `boards.PRODUCT_NAMES`). */
+const PRODUCT_NAMES: Partial<Record<BoardId, string>> = { parlour: "winter" };
+
 /** The App Store product that sells `b`; null for one not sold (a board
  *  whose art this client lacks included). */
 export const productOf = (b: TableBoard): string | null =>
-  b.sale === "sold" && playable(b) ? `com.jerryyu.shengji.board.${b.id}` : null;
+  b.sale === "sold" && playable(b) ? `com.jerryyu.shengji.board.${PRODUCT_NAMES[b.id] ?? b.id}` : null;
 
 /** The board an id draws here: Classic for none, for one this client does
  *  not know (a newer server's) and for one it has no art for. */

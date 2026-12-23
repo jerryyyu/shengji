@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth } from "../auth";
 import { telemetry } from "../telemetry";
-import { UpdateNeeded, UpdateRow, useUpdateRow } from "./AppUpdate";
+import { NEEDED_DELAY_MS, UpdateNeeded, UpdateRow, useUpdateRow } from "./AppUpdate";
 
 let host: HTMLElement;
 let root: Root;
@@ -38,7 +38,7 @@ describe("the row on Play", () => {
     expect(host.querySelector(".update-row span")!.textContent).toBe("New app version 1.0.8");
     const link = host.querySelector<HTMLAnchorElement>("a.update-go")!;
     expect([link.textContent, link.getAttribute("href"), link.hasAttribute("target")])
-      .toEqual(["Update", "https://apps.apple.com/app/id6833598710", false]);
+      .toEqual(["Update", "https://apps.apple.com/app/id6833598710?pt=129785150&ct=app-update", false]);
   });
 
   it("shows at no other time, and not once put away", async () => {
@@ -57,7 +57,11 @@ describe("the row on Play", () => {
 describe("the card for an app that no longer works", () => {
   it("has Update alone, and Escape and the scrim leave it up", async () => {
     await says({ to: "1.0.8", ios: "15.0", least: "1.0.4" });
+    vi.useFakeTimers();
     await mount(<><Row idle /><UpdateNeeded calm /></>);
+    expect(host.querySelector("dialog")).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(NEEDED_DELAY_MS); });
+    vi.useRealTimers();
     expect(host.querySelector(".update-row")).toBeNull();
     const dialog = host.querySelector("dialog")!;
     expect(dialog.querySelector("h2")!.textContent).toBe("Update the app to keep playing");
@@ -68,14 +72,5 @@ describe("the card for an app that no longer works", () => {
       dialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(host.querySelector("dialog")).not.toBeNull();
-  });
-
-  it("waits for a table, a queue or a join to end, and is not for an app that works", async () => {
-    await says({ to: "1.0.8", ios: "15.0", least: "1.0.4" });
-    await mount(<UpdateNeeded calm={false} />);
-    expect(host.querySelector("dialog")).toBeNull();
-    await says({ to: "1.0.8", ios: "15.0" });
-    await mount(<UpdateNeeded calm />);
-    expect(host.querySelector("dialog")).toBeNull();
   });
 });

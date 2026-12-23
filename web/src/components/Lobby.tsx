@@ -7,6 +7,7 @@ import AccountChip from "./AccountChip";
 import GuestChip from "./GuestChip";
 import LobbyPreview from "./LobbyPreview";
 import PlayFoot from "./PlayFoot";
+import { useNearbyPanel } from "../joinUnderWay";
 import { UpdateRow, useUpdateRow } from "./AppUpdate";
 import { RankedSection, TrophyIcon } from "../queue/Ranked";
 import { JoinCodePanel } from "../queue/TablePanel";
@@ -206,7 +207,7 @@ export default function Lobby({ status, room = null }: LobbyProps) {
     if (nearbyView && nearbyView.step === "denied") nb?.nearbyJoin.cancel();
     setRoomCode(c);
   };
-  const nearbyPanel = nearbyView !== null && nearbyView.step !== "denied" ? nearbyView : null;
+  const nearbyPanel = useNearbyPanel();
 
   // Not now: the panel goes and the link with it; Play is back.
   const closeJoin = () => {

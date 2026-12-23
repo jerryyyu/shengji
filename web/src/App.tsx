@@ -32,6 +32,7 @@ import { IdentitySheet } from "./components/GuestChip";
 import { HeardAsk } from "./components/HeardSheet";
 import { GiftAsk } from "./gift/GiftAsk";
 import { UpdateNeeded } from "./components/AppUpdate";
+import { useJoinUnderWay } from "./joinUnderWay";
 import { openTab, useHomeRoute } from "./home/route";
 import { noteReceipt } from "./stateReceipt";
 import { haptic, hideSplash, lockFor, setBackGesture, setGameMode, startShell } from "./native";
@@ -369,6 +370,7 @@ export default function App() {
   useEffect(() => { setSeatSafe(seatSafe); }, [seatSafe]);
   // a link to another table while you sit at one asks first
   const link = useCodes();
+  const joining = useJoinUnderWay();
   // a nearby joiner whose host stayed away past its window
   const nearbyUi = useNearbyUi();
   const hostLeft = useNearbyHostLeft();
@@ -444,7 +446,7 @@ export default function App() {
   }
 
   // the moment for an ask: Play, online, with nothing going on
-  const calm = playNoTable && status === "open" && !offline && linkPrompt === null;
+  const calm = playNoTable && status === "open" && !offline && !joining;
   return (
     <div className={`app${rotated ? " rotated" : ""}${offline ? " offline" : ""}`}>
       {screen}

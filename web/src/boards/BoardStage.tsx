@@ -22,13 +22,9 @@ const SAFE = 47;
 /** The smallest a widget's button is on screen, in px. */
 const TOUCH = 44;
 export type BoardView = "table" | "closeUp";
-/** The stage's height to its width, the same in both views. */
-const SHAPE = 2 / 3;
-/** What of the frame each view shows: its left edge, top and width. The whole
- *  table is wider than the stage, so it stands across its middle. */
-const WINDOW: Record<BoardView, readonly [number, number, number]> = {
-  table: [0, (FRAME.h - FRAME.w * SHAPE) / 2, FRAME.w], closeUp: [560, 0, 252],
-};
+/** What of the frame each view shows, from its top: its left edge and width.
+ *  The stage has the shape of what it shows (boards.css). */
+const WINDOW: Record<BoardView, readonly [number, number]> = { table: [0, FRAME.w], closeUp: [560, 252] };
 
 /** The whole frame at `k` px to its own, its point (x, y) at the box's top left. */
 function Frame({ board, k, x = 0, y = 0, sparks = "", handle, children }: {
@@ -122,7 +118,7 @@ export function BoardStage({ board, view }: { board: TableBoard; view: BoardView
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const [x, y, w] = WINDOW[view];
+  const [x, w] = WINDOW[view];
   const k = (width || w) / w;
   // the tap marks keep a size that can be seen however small the table is drawn
   const shape: VarStyle = { background: board.drawn.kind === "art" ? board.drawn.tokens.mat[2] : undefined, "--board-mark": Math.max(1, Math.min(2, 0.9 / k)) };
@@ -139,9 +135,9 @@ export function BoardStage({ board, view }: { board: TableBoard; view: BoardView
   };
   const lift = () => { widgets.current?.press(null); };
   return (
-    <div ref={box} className="coll-felt board-stage" style={shape} onClick={tap}
+    <div ref={box} className="coll-felt board-stage" data-view={view} style={shape} onClick={tap}
          onPointerDown={(e) => { widgets.current?.press(under(e)); }} onPointerUp={lift} onPointerLeave={lift} onPointerCancel={lift}>
-      <Frame board={board} k={k} x={x} y={y} sparks={taps.map((w) => w.slot).join("")} handle={widgets}>
+      <Frame board={board} k={k} x={x} sparks={taps.map((w) => w.slot).join("")} handle={widgets}>
         <StageGame close={view === "closeUp"} />
         {taps.map((widget) => <WidgetTap key={widget.slot} widget={widget} k={k} />)}
       </Frame>

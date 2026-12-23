@@ -124,8 +124,12 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
   background: var(--felt-3);
   box-shadow: none;
 }
-/* the foot of the stage: a board's widgets are at its top */
-.board-view { top: auto; right: auto; bottom: 10px; left: 10px; }
+/* The whole table is drawn at its own shape and the close-up fills 3 to 2.
+   The space they stand in is the close-up's in both, so nothing under it moves
+   with the switch, which stands midway down what the table leaves free. */
+.board-stage[data-view="table"] { aspect-ratio: 844 / 390; }
+.boards > .coll-stage-host { aspect-ratio: 3 / 2; }
+.board-view { top: calc((1 + 1.5 * 390 / 844) * 50%); right: auto; left: 10px; translate: 0 -50%; }
 .board-view .segmented { height: 34px; }
 /* the boards' tab stands on the page's own margins, its rows closer than the companions' */
 .boards > .coll-stage-host > .board-stage, .boards .coll-grid { margin-left: 0; margin-right: 0; }

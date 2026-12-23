@@ -810,9 +810,11 @@ keeps the table on screen.
   cards. Entry points touched: the Collection tab only. Surfaces added: 0. Strings under controls: 0.
   - **Collection** (as the approved mock draws it; Jerry 2026-12-22: "i thought the collection we mocked and aligned look
     like this"): with boards on, one segmented control under the title, Companions · Tables (伙伴 · 桌布). Tables is one
-    rounded stage, 3 to 2 in both views, then one status line, one full-width button, Yours and More tables.
-    - The stage shows the board with a game on it, a still picture: Table is the whole table across the stage's middle,
-      Close-up its upper right corner; the switch (近景 · 牌桌) is at its lower left. In both, on a board not owned too, a tap
+    rounded stage, then one status line, one full-width button, Yours and More tables. The stage's space is 3 to 2 in both
+    views, so nothing under it moves with the switch.
+    - The stage shows the board with a game on it, a still picture: Table is the whole table at its own shape, full width,
+      with the switch (近景 · 牌桌) under it on the page; Close-up is its upper right corner, filling the space, with the
+      switch over it in the same place. In both, on a board not owned too, a tap
       on a widget plays it as at the table, and one on the middle or a prop plays the widget that moves it.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy, or Soon, which cannot be pressed and says so
       where a companion coming has no button at all.

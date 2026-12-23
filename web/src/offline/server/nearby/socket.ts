@@ -192,6 +192,7 @@ export class NearbySocket {
   private onState: ((state: LinkState, detail?: string) => void) | null;
   private clock: Clock;
   private look: (() => string) | null;
+  private ring: (() => string | undefined) | null;
   /** Clock time of the host's latest frame, for the liveness check. */
   private heard = 0;
   /** Clock time of the ping still waiting for its pong, or null. */
@@ -230,12 +231,13 @@ export class NearbySocket {
    *  only once the host's answer (a room, state or error frame) is in, so
    *  the page shows the table as connected and sends a move only after the
    *  seat is bound to this link and its fresh state applied. `look` gives
-   *  this phone's companion look for a join that names none. */
+   *  this phone's companion look for a join that names none, and `ring` its board's ring. */
   constructor(transport: NearbyTransport, code: string, onState: ((state: LinkState, detail?: string) => void) | null = null,
               clock: Clock = realClock, greet: (() => Record<string, unknown> | null) | null = null,
-              look: (() => string) | null = null) {
+              look: (() => string) | null = null, ring: (() => string | undefined) | null = null) {
     this.onState = onState;
     this.look = look;
+    this.ring = ring;
     this.clock = clock;
     this.offKeepalive = subscribeNearbyKeepalive(() => this.resumeKeepalive());
     this.pauses = pauseWatch(clock);
@@ -311,7 +313,7 @@ export class NearbySocket {
           this.heard = this.clock.now();
           const hello = greet?.() ?? null;
           if (hello !== null && typeof hello.token === "string" && hello.token) this.token = hello.token;
-          const text = hello === null ? null : NearbySocket.outbound(JSON.stringify(hello), this.look);
+          const text = hello === null ? null : NearbySocket.outbound(JSON.stringify(hello), this.look, this.ring);
           if (text === null) {
             this.readyState = NearbySocket.OPEN;
             nearbyLog("socket", "open");
@@ -599,14 +601,15 @@ export class NearbySocket {
   }
 
   /** The text that would cross the link for `data`, or null when nothing
-   *  may; a join that names no look takes `look`'s. */
-  static outbound(data: string, look: (() => string) | null = null): string | null {
+   *  may; a join that names no look takes `look`'s, and one that names no ring `ring`'s. */
+  static outbound(data: string, look: (() => string) | null = null, ring: (() => string | undefined) | null = null): string | null {
     const msg = parseObject(data);
     if (msg === null) return null;
     let out: Record<string, unknown> | null;
     if (msg.type === "table_join" || msg.type === "table_peek") {
       const peek = msg.type === "table_peek";
       const seat = msg.seat;
+      const worn = peek ? undefined : typeof msg.ring === "string" ? msg.ring.slice(0, LIMITS.ring) : ring?.();
       const hello: NearbyHello = {
         type: "nearby_hello",
         nearby_v: NEARBY_V,
@@ -618,6 +621,7 @@ export class NearbySocket {
         ...(!peek && msg.chosen === true ? { chosen: true } : {}),
         ...(peek ? {} : typeof msg.look === "string" ? { look: msg.look.slice(0, LIMITS.look) }
           : look !== null ? { look: look() } : {}),
+        ...(worn === undefined ? {} : { ring: worn }),
       };
       out = { ...hello };
     } else {
@@ -630,7 +634,7 @@ export class NearbySocket {
 
   send(data: string): void {
     if (this.readyState !== NearbySocket.OPEN || !this.link) return;
-    const text = NearbySocket.outbound(data, this.look);
+    const text = NearbySocket.outbound(data, this.look, this.ring);
     if (text === null) return;
     const link = this.link;
     if (this.resentTexts.has(text)) {

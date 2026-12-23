@@ -56,6 +56,7 @@ export const LIMITS = {
   token: 64,
   name: 1000,
   look: 64,
+  ring: 32,
 } as const;
 
 type Json = Record<string, unknown>;
@@ -94,6 +95,9 @@ export interface NearbyHello {
   /** The joiner's companion look, "<companion>/<colour>"; an older build
    *  sends none, and the host shows the default for its seat. */
   look?: string;
+  /** The board whose ring the joiner's picture wears; none for no ring and
+   *  from an older build. */
+  ring?: string;
 }
 
 const isInt = (v: unknown, lo: number, hi: number): v is number =>
@@ -144,7 +148,8 @@ export function cleanHello(msg: Json): NearbyHello | null {
   const seat = isInt(msg.seat, 0, 3) ? msg.seat : null;
   return { type: "nearby_hello", nearby_v: msg.nearby_v, name, token: typeof tok === "string" && tok ? tok : null,
            peek: msg.peek === true, seat, ...(msg.chosen === true ? { chosen: true } : {}),
-           ...(typeof msg.look === "string" && msg.look.length <= LIMITS.look ? { look: msg.look } : {}) };
+           ...(typeof msg.look === "string" && msg.look.length <= LIMITS.look ? { look: msg.look } : {}),
+           ...(typeof msg.ring === "string" && msg.ring.length <= LIMITS.ring ? { ring: msg.ring } : {}) };
 }
 
 export function utf8Bytes(text: string): number {

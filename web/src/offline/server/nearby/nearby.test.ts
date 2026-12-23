@@ -561,6 +561,45 @@ describe("a nearby table's Bots", () => {
   });
 });
 
+describe("the ring of each player's board", () => {
+  type RingJson = { seat: number; ring?: string };
+  const rings = (f: Frame | undefined) => ((f?.players ?? []) as RingJson[]).map((p) => p.ring);
+
+  it("reaches every phone from the host and each joiner, in the lobby and the game; an older build's or an unknown one is none", async () => {
+    const t = new NearbyTable(11, 1);
+    await t.open(false, "Host", undefined, undefined, "koi");
+    await t.join("Ann", { ring: "market" });
+    await t.join("Bo", { ring: "a-later-board" });
+    await t.join("Cy");
+    expect(rings(lastRoom(t.host))).toEqual(["koi", "market", undefined, undefined]);
+    expect((lastRoom(t.host).players as RingJson[])[3]).not.toHaveProperty("ring");
+    t.send(t.host, { type: "table_start_bots" });
+    await t.settle(() => t.players().every((p) => t.lastState(p) !== undefined));
+    for (const p of t.players()) expect(rings(t.lastState(p))).toEqual(["koi", "market", undefined, undefined]);
+  });
+
+  it("goes with its person: a newcomer who takes their seat brings their own, and a Leave takes it away", async () => {
+    const t = new NearbyTable(11, 1);
+    await t.open(false, "Host");
+    const ann = await t.join("Ann", { ring: "market" });
+    t.send(t.host, { type: "table_start_bots" });
+    await t.settle(() => t.lastState(ann) !== undefined);
+    t.send(t.host, { type: "table_allow_joiners", on: true });
+    t.send(ann, { type: "table_leave" });
+    await t.settle(() => rings(t.lastState(t.host))[1] === undefined);
+    const dee = await t.join("Dee", { ring: "newyear", seat: 1 });
+    await t.settle(() => t.lastState(dee) !== undefined);
+    expect(rings(t.lastState(dee))).toEqual([undefined, "newyear", undefined, undefined]);
+  });
+
+  it("is this phone's own on a join that names none, never on a peek, and dropped at the host when oversized", () => {
+    const sent = (msg: object) => JSON.parse(NearbySocket.outbound(JSON.stringify({ code: "K7Q2M", name: "Ann", ...msg }), null, () => "koi")!);
+    expect(sent({ type: "table_join" }).ring).toBe("koi");
+    expect(sent({ type: "table_peek" })).not.toHaveProperty("ring");
+    expect(cleanHello({ type: "nearby_hello", nearby_v: NEARBY_V, name: "A", ring: "x".repeat(LIMITS.ring + 1) })).not.toHaveProperty("ring");
+  });
+});
+
 describe("each seat's companion look", () => {
   const BUN = `bun/${COMPANIONS.bun[1]}`;
   const CHICK = `chick/${COMPANIONS.chick[0]}`;

@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from "react";
+import { bundledPage } from "../bundledPage";
 import { OFFLINE, setOffline } from "../offlineMode";
 import { conn, getSavedName } from "../ws";
-import { effectiveName } from "../auth";
+import { auth, effectiveName } from "../auth";
 import type { AuthState } from "../auth";
+import { ownBoard } from "../boards/own";
+import { loadAhead } from "../boards/useArt";
 import { queue } from "../queue/store";
 import { clearToast } from "../toast";
 import { isNative } from "../native";
@@ -10,12 +13,6 @@ import type { BotLevel } from "../queue/messages";
 
 /** The live site, for the app's bundled page to load when back online. */
 export const ONLINE_URL = "https://playshengji.com/";
-
-/** True for the app's bundled page, which has no game server of its own: it
- *  goes online only by loading the live site. */
-function bundledPage(): boolean {
-  return typeof location !== "undefined" && location.protocol === "capacitor:";
-}
 
 function arrivedForTable(): boolean {
   if (!OFFLINE || typeof location === "undefined") return false;
@@ -100,13 +97,17 @@ export const offlineGame = {
     resetServerState();
     conn.useGameServer();
   },
-  /** Loads the on-device server ahead of need, once the page is idle, so
-   *  Play offline works after the network has gone. Only the app offers
+  /** Loads the on-device server, and the art of the board in use, ahead of
+   *  need, once the page is idle, so Play offline works, and is drawn as
+   *  chosen, after the network has gone. Only the app offers
    *  offline play, so a browser never downloads that server. */
   prefetch(): void {
     if (prefetched || OFFLINE || !offlineOffered()) return;
     prefetched = true;
-    const load = () => { void import("../offline/server").catch(() => { prefetched = false; }); };
+    const load = () => {
+      void import("../offline/server").catch(() => { prefetched = false; });
+      void loadAhead(ownBoard(auth.state));
+    };
     const idle = (globalThis as { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback;
     if (idle) idle(load);
     else window.setTimeout(load, 2000);

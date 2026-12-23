@@ -2,6 +2,7 @@
 // Connection (reconnects, leave barrier, chat buffer, resume token) runs
 // unchanged in offline mode. Frames cross it as JSON text, both ways, exactly
 // as they would cross the network.
+import { deviceRing } from "../../boards/own";
 import { deviceLook } from "../../companion/own";
 import { nativeRemoteBot } from "./pybot";
 import { LocalServer, type LocalConnection } from "./server";
@@ -17,7 +18,7 @@ let shared: LocalServer | null = null;
  *  in an App Store binary or its bundled page (testTools.ts). */
 export function localServer(): LocalServer {
   const autoplay = TEST_TOOLS && (globalThis as { __shengjiOfflineAutoplay?: unknown }).__shengjiOfflineAutoplay === true;
-  shared ??= new LocalServer({ remote: nativeRemoteBot(), autoplay, ownLook: deviceLook });
+  shared ??= new LocalServer({ remote: nativeRemoteBot(), autoplay, ownLook: deviceLook, ownRing: deviceRing });
   return shared;
 }
 
@@ -49,14 +50,14 @@ function localType(data: string): boolean {
   }
 }
 
-/** `data` with this page's own look on a create or join that names none,
- *  so the seat the page takes shows the player's companion. */
-function withOwnLook(data: string, look: (() => string) | null): string {
+/** `data` with this page's own look, and its board's ring, on a create or join
+ *  that names none, so the seat the page takes shows the player's companion. */
+function withOwnLook(data: string, look: (() => string) | null, ring: () => string | undefined): string {
   if (look === null) return data;
   try {
     const msg = JSON.parse(data) as Record<string, unknown>;
     if ((msg.type !== "create_room" && msg.type !== "table_join") || "look" in msg) return data;
-    return JSON.stringify({ ...msg, look: look() });
+    return JSON.stringify({ ...msg, look: look(), ring: ring() });
   } catch {
     return data;
   }
@@ -90,7 +91,7 @@ export class LocalSocket {
 
   send(data: string): void {
     if (this.readyState !== LocalSocket.OPEN || !localType(data)) return;
-    const text = withOwnLook(data, this.server.ownLook);
+    const text = withOwnLook(data, this.server.ownLook, this.server.ownRing);
     this.server.clock.setTimeout(() => this.conn.receive(text), 0);
   }
 

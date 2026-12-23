@@ -85,13 +85,14 @@ export class NearbyTable {
   }
 
   /** The host page creates a nearby table and starts advertising it. */
-  async open(drive = false, name = "Host", botLevel?: BotLevel, look?: string): Promise<void> {
+  async open(drive = false, name = "Host", botLevel?: BotLevel, look?: string, ring?: string): Promise<void> {
     const sock = new LocalSocket(this.server);
     this.host = { name, sock, frames: [], token: null, driver: null, seat: null, left: false };
     this.wire(this.host, drive);
     sock.onopen = () => sock.send(JSON.stringify({ type: "create_room", nearby: true, name,
                                                          ...(botLevel ? { bot_level: botLevel } : {}),
-                                                         ...(look !== undefined ? { look } : {}) }));
+                                                         ...(look !== undefined ? { look } : {}),
+                                                         ...(ring !== undefined ? { ring } : {}) }));
     await this.clock.run(() => this.host.frames.some((f) => f.type === "room"), 10_000);
     this.room = [...this.server.rooms.values()][0];
     this.nearbyHost = new NearbyHost(this.server, this.room);
@@ -113,7 +114,7 @@ export class NearbyTable {
   }
 
   /** A joiner types the code and joins (or resumes with `token`). */
-  async join(name: string, opts: { drive?: boolean; token?: string | null; player?: Player; device?: string; seat?: number; chosen?: boolean; look?: string } = {}): Promise<Player> {
+  async join(name: string, opts: { drive?: boolean; token?: string | null; player?: Player; device?: string; seat?: number; chosen?: boolean; look?: string; ring?: string } = {}): Promise<Player> {
     const sock = this.socket(opts.device);
     const p: Player = opts.player ?? { name, sock, frames: [], token: null, driver: null, seat: null, left: false };
     p.sock = sock;
@@ -124,7 +125,8 @@ export class NearbyTable {
     sock.onopen = () => sock.send(JSON.stringify({ type: "table_join", code: this.code, name, token, expect: "room",
                                                     ...(opts.seat !== undefined ? { seat: opts.seat } : {}),
                                                     ...(opts.chosen ? { chosen: true } : {}),
-                                                    ...(opts.look !== undefined ? { look: opts.look } : {}) }));
+                                                    ...(opts.look !== undefined ? { look: opts.look } : {}),
+                                                    ...(opts.ring !== undefined ? { ring: opts.ring } : {}) }));
     if (!opts.player) this.joiners.push(p);
     await this.clock.run(() => p.frames.slice(before).some((f) => f.type === "room" || f.type === "state" || f.type === "error"), 50_000);
     return p;

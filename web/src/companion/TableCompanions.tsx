@@ -244,12 +244,14 @@ export function translateOf(t: string | null | undefined): Spot | null {
 /** What the table measures for the walking zones, in px relative to the felt:
  *  every control of your row (the clock's ring, the crown, Declare and its
  *  options, Bury, Play, Clear, the turn pill), the deck and its count, the
- *  hint line, an open Last trick, and a board's widgets that stand in the way. */
+ *  hint line, an open Last trick, and a board's widgets and props, which a
+ *  walk may pass but no figure stops on. */
 const OBSTACLES = ".trick-play, .trick-tag, .you-row .btn, .action-bar .btn, .action-bar > *, .you-tagline, .you-tagline > *, "
   + ".timer-ring, .opponent, .last-trick-btn, .last-trick-panel, .deal-deck, .deal-deck-count, .hand-line, "
-  + ".watch-controls, .watch-tabs, .watch-kitty, .board-slot[data-solid]";
-/** Of those, what stays put while a hand is dealt: your name pill and your row's controls (Declare and its options among them). */
-const FIXED = ".you-tagline, .you-row .btn, .action-bar .btn, .action-bar > *, .timer-ring";
+  + ".watch-controls, .watch-tabs, .watch-kitty, .board-slot[data-solid], [data-prop]";
+/** Of those, what stays put while a hand is dealt: your name pill, your row's controls (Declare and its options among them), and on a
+ *  board its props and the seats' name cards, which rise as a deal begins. */
+const FIXED = "[data-prop], [data-board] .opponent, .you-tagline, .you-row .btn, .action-bar .btn, .action-bar > *, .timer-ring";
 const OVERLAYS = ".hud-group, .hud .chip, .hud button, .hud-menu, .chat-launch, .chat-panel, .chat-bubble, .away-pill";
 /** The room kept from the screen's safe-area edges (a notch, the Dynamic Island), in px. */
 const SAFE_MARGIN = 4;

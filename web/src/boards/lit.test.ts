@@ -25,8 +25,7 @@ describe.each([
 
   it("keeps them dark or lit with the rest, each over the still prop in its window", () => {
     expect(LIT_IDS.map((id) => [states.dark.pose[id].opacity, states.lit.pose[id]])).toEqual(LIT_IDS.map(() => [0, undefined]));
-    const boxes = LIT_IDS.map((id) => parts.find((p) => p.id === id)?.box.slice(0, 2));
-    expect(boxes).toEqual([[-152, -108], [104, -108], [104, 66], [-152, 66]]);
+    expect(LIT_IDS.map((id) => parts.find((p) => p.id === id)?.at)).toEqual(["window-tl", "window-tr", "window-br", "window-bl"]);
   });
 
   describe("once the middle is lit", () => {

@@ -6,17 +6,17 @@ import { NOT_FELT, PANELS, framed, framedPoint } from "../companion/feltTap";
 import { haptic } from "../native";
 import type { GameState } from "../protocol";
 import { BoardArt } from "./BoardArt";
-import type { BoardHandle } from "./BoardArt";
+import type { BoardHandle, Fits } from "./BoardArt";
 import { satAt, sparked, tapped } from "./cues";
 import { cueOf, widgetsOn } from "./moments";
 import { propsOf } from "./props";
 import type { TableBoard as Board } from "./registry";
-import { boardScale, hitArea, isPhoneFelt, meets, spotOf } from "./slots";
+import { boardScale, fitAmong, hitArea, isPhoneFelt, meets, spotOf } from "./slots";
 import type { BoardArt as Art, Box, SlotId, TapId } from "./types";
 import { useArt } from "./useArt";
 import { boardUsage } from "./usage";
 
-/** What a widget gives way to: it is not drawn where its touch area would meet one. */
+/** What a widget gives way to: its touch area moves off one, shrinks beside it or, with no room, is not drawn. */
 const CONTROLS = ".opponent, .hud-group, .hud-more, .chat-launch, .watchers-chip, .last-trick-btn, .watch-controls, .watch-tabs";
 
 /** An element's box in `felt`'s own px: a portrait phone draws the table turned a quarter turn. */
@@ -26,11 +26,11 @@ function boxIn(felt: Element, el: Element): Box {
   return [b.x - f.x, b.y - f.y, b.w, b.h];
 }
 
-/** Each of `art`'s widgets drawn on `felt` and where a tap on it may land. */
-const areasIn = (felt: Element, art: Art, u: number): { slot: SlotId; area: Box }[] =>
+/** Each of `art`'s widgets drawn on `felt` and where a tap on it may land, as `fits` has it. */
+const areasIn = (felt: Element, art: Art, u: number, fits: Fits): { slot: SlotId; area: Box }[] =>
   art.widgets.flatMap((w) => {
     const el = felt.querySelector(`.board-slot[data-slot="${w.slot}"]`);
-    return el ? [{ slot: w.slot, area: hitArea(spotOf(w).hit, boxIn(felt, el), u) }] : [];
+    return el ? [{ slot: w.slot, area: hitArea(spotOf(w).hit, boxIn(felt, el), u * (fits[w.slot]?.k ?? 1)) }] : [];
   });
 
 /** The prop a tap at `at` pokes: none where a companion stands. */
@@ -42,11 +42,17 @@ function propAt(felt: Element, art: Art, u: number, at: Box): TapId | null {
   })?.at ?? null;
 }
 
-/** The slots with no room here: another control stands where the widget's tap would land. */
-function crowded(felt: Element, art: Art, u: number): string {
+/** How each widget is drawn where a control stands in its own place. Its line
+ *  down the felt is where it is drawn now; how far down is the spot's own, so
+ *  a widget that moved aside comes back. */
+function fitsIn(felt: Element, art: Art, u: number): Fits {
   const controls = [...(felt.closest(".table-screen") ?? felt).querySelectorAll(CONTROLS)]
     .map((c) => boxIn(felt, c)).filter((b) => b[2] > 0 && b[3] > 0);
-  return areasIn(felt, art, u).filter(({ area }) => controls.some((c) => meets(area, c))).map((s) => s.slot).join("");
+  const spots = new Map(art.widgets.map((w) => [w.slot, spotOf(w)]));
+  return Object.fromEntries(areasIn(felt, art, u, {}).flatMap(({ slot, area: [x, , w, h] }) => {
+    const own: Box = [x, ((spots.get(slot)?.y ?? 0) * u) - h / 2, w, h];
+    return controls.some((c) => meets(own, c)) ? [[slot, fitAmong(own, controls)]] : [];
+  }));
 }
 
 /** On a phone the left wall is behind the left seat's companion, and the
@@ -131,14 +137,16 @@ export default function TableBoard({ board, state, watching = false }: { board: 
 function Live({ board, art, state, watching }: { board: Board; art: Art; state: GameState; watching: boolean }) {
   const widgets = useRef<BoardHandle>(null);
   const [felt, setFelt] = useState<Element | null>(null);
-  const [hidden, setHidden] = useState("");
+  const [fits, setFits] = useState<Fits>({});
   const size = useSize(felt);
   const u = boardScale(size.h);
 
   // the seats and the header settle with the phase, the players and who watches
   const around = JSON.stringify([state.phase, state.watchers, state.players.map((p) => [p.name, p.is_bot, p.left])]);
   useLayoutEffect(() => {
-    if (felt) setHidden(crowded(felt, art, u));
+    if (!felt) return;
+    const next = fitsIn(felt, art, u);
+    setFits((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
   }, [around, u, size, art, felt]);
 
   const hasWidgets = art.widgets.length > 0;
@@ -155,6 +163,7 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
     if (cue && !watching) widgets.current?.cue(cue);
   }, [state, watching]);
 
+  const hidden = art.widgets.map((w) => w.slot).filter((slot) => fits[slot] === null).join("");
   const off = hidden + blockedOn(state, size.h);
   const on = widgetsOn(state, watching);
   useEffect(() => { widgets.current?.forget(); }, [state.phase, on]);
@@ -166,7 +175,7 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
   }, [board, art, room]);
   /** The widget a tap at `at` is for. */
   const slotAt = (at: Box): SlotId | null =>
-    felt && on ? areasIn(felt, art, u).find(({ slot, area }) => !off.includes(slot) && meets(at, area))?.slot ?? null : null;
+    felt && on ? areasIn(felt, art, u, fits).find(({ slot, area }) => !off.includes(slot) && meets(at, area))?.slot ?? null : null;
   /** The widget it is for, or else the prop. */
   const under = (at: Box): TapId | null => slotAt(at) ?? (felt && on ? propAt(felt, art, u, at) : null);
   useFeltTap(felt, (at) => {
@@ -185,7 +194,7 @@ function Live({ board, art, state, watching }: { board: Board; art: Art; state: 
 
   return (
     <div className="board-host" ref={(el) => setFelt(el?.parentElement ?? null)}>
-      {size.h > 0 ? <BoardArt art={art} u={u} hidden={hidden} sparks={[...sparks].filter((s) => !off.includes(s)).join("")} resting={!on} handle={widgets} boxOf={boxOf} /> : null}
+      {size.h > 0 ? <BoardArt art={art} u={u} fits={fits} sparks={[...sparks].filter((s) => !off.includes(s)).join("")} resting={!on} handle={widgets} boxOf={boxOf} /> : null}
     </div>
   );
 }

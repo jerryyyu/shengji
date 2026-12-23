@@ -889,13 +889,11 @@ keeps the table on screen.
     sound is quieter under one, is left out if it would take the last voice, and one that would be late is not played.
     A sound for a round won is not approved: no board's file has one. With no connection the app goes by the last answer
     it was given, and one whose own store says it was never given an answer is heard (Jerry 2026-12-23: "Turn table sounds for everyone").
-  - **The app's own sounds** (Jerry 2026-12-23: "nav sounds are good / Can we use nav sound for play also"; the same
-    `BOARD_SOUNDS` secret and Sound switch; surfaces added 0, strings 0): the flick of a card's edge for each page a tap
-    opens (another tab, a swipe to one, How to play, a saved game and its replay, a table watched, Support, Privacy, Terms), and the
-    same a little louder for Play and Start. Silent: the page the app opens at, going back by any way, a step within a
-    page, and a page that changes with no tap. One tap has one sound, so Play has none for where it leads. In the app a
-    page opened also ticks with the Haptics switch on, and Play and Start give the light one a table's piece does (Jerry 2026-12-23); a swipe between tabs keeps the tick it had. A voice call goes
-    before a toy's sound, and a toy's before these.
+  - **Moving about is silent** (Jerry 2026-12-23, after hearing sounds there: "i dont like the sounds on tabs or play nav
+    sorry"): no sound for a tab, a page, Play or Start. In the app, with the Haptics switch on, a page a tap opens gives a
+    selection tick (another tab, How to play, a saved game and its replay, a table watched, Support, Privacy, Terms), and
+    Play and Start the light one a table's piece does; one tap gives one. None for the page the app opens at, going back
+    by any way, a step within a page, or a page that changes with no tap. A swipe between tabs keeps its own light tick.
   - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
   - **Answering the game**: a widget may play for a big trick or a round won, on anyone's turn, on every board but
     Classic Felt. One already playing lets such a flourish go, never playing it late; a change that lasts (lights on for

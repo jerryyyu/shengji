@@ -26,8 +26,8 @@ const KOI = parseBoard("koi");
 const RECTS: Record<string, readonly [number, number, number, number]> = { R: [715, 46, 52, 52], E: [577, 7, 44, 76] };
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
-/** The boards' files asked for; the page's own is fetched beside them. */
-const files = () => vi.mocked(player.loadSounds).mock.calls.filter(([set]) => set !== "app");
+/** The boards' files asked for. */
+const files = () => vi.mocked(player.loadSounds).mock.calls;
 const played = () => vi.mocked(player.playSound).mock.calls;
 
 beforeEach(() => {

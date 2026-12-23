@@ -1,7 +1,7 @@
 // Whether this page is watching a table, and in which mode it asked. The
 // watch screen owns everything else; App only swaps it in for the Play tab.
 import { useSyncExternalStore } from "react";
-import { pageOpened } from "../pageSound";
+import { pageOpened } from "../tapHaptic";
 import type { WatchBy, WatchFrom } from "../telemetry";
 import { watchUsage } from "./usage";
 

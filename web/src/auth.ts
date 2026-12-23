@@ -13,6 +13,7 @@ import { telemetry } from "./telemetry";
 import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
+import type { MessageKey } from "./i18n";
 import { failed } from "./refusal";
 import { firstName, toUser } from "./features";
 import { forgetOwn, rememberOwn } from "./ownKept";
@@ -127,6 +128,10 @@ async function api<T>(path: string, init?: RequestInit): Promise<{ status: numbe
   return { status: resp.status, body };
 }
 
+/** For a request that got no answer: the page's line `key`, in place of the
+ *  browser's own English one. */
+const offline = (key: MessageKey) => (): never => { throw new Error(t(key)); };
+
 /** Thrown when `/api/auth/config` could not answer: a network failure or a
  *  5xx. A server without the route (404) has no sign-in, which is "off". */
 export class AuthConfigUnavailable extends Error {}
@@ -210,7 +215,7 @@ export async function updateDisplayName(name: string | null): Promise<AuthUser> 
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ display_name: name }),
-  });
+  }).catch(offline("me.saveOffline"));
   if (status === 400 && body?.detail) throw new NameRejected(body.detail);
   if (status === 429) throw new Error(t("home.tooManyChanges"));
   if (status !== 200 || !body) throw failed("home.nameNotSaved", status);
@@ -225,7 +230,7 @@ export async function putLook(change: { look?: string; companions?: CompanionMod
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(change),
-  });
+  }).catch(offline("me.saveOffline"));
   if (status === 429) throw new Error(t("home.tooManyChanges"));
   if (status !== 200 || !body) throw failed("home.lookNotSaved", status);
   return toUser(body);
@@ -301,7 +306,7 @@ export async function loginWithGoogle(credential: string, nonce: string, confirm
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(confirm ? { credential, nonce, confirm } : { credential, nonce }),
-  });
+  }).catch(offline("me.noConnection"));
   return signInAnswer(status, body);
 }
 
@@ -329,7 +334,7 @@ export async function loginWithApple(login: AppleLogin, confirm = false): Promis
       family_name: login.familyName,
       ...(confirm ? { confirm } : {}),
     }),
-  });
+  }).catch(offline("me.noConnection"));
   return signInAnswer(status, body);
 }
 

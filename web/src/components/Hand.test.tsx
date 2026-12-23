@@ -143,6 +143,21 @@ describe("drag-select", () => {
     expect(chosen()).toEqual([1, 2, 3, 4]);
   });
 
+  it("a slide chooses its run on iOS 15.0, whose arrays have no findLastIndex", () => {
+    const real = Object.getOwnPropertyDescriptor(Array.prototype, "findLastIndex")!;
+    Reflect.deleteProperty(Array.prototype, "findLastIndex");
+    try {
+      mount();
+      act(() => root.render(<Harness codes={EIGHT} />));
+      finger("pointerdown", cards()[1], 15);
+      finger("pointermove", cards()[1], 45);
+      finger("pointerup", cards()[1], 45);
+      expect(chosen()).toEqual([1, 2, 3, 4]);
+    } finally {
+      Object.defineProperty(Array.prototype, "findLastIndex", real);
+    }
+  });
+
   it("a finger that leaves the hand and comes back further along skips what it went round", () => {
     mount();
     act(() => root.render(<Harness codes={EIGHT} />));

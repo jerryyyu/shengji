@@ -126,7 +126,9 @@ function onHand(hand: HTMLElement, x: number, y: number): boolean {
 function cardsCrossed(rest: Map<number, number>, from: number | null, x: number): number[] {
   const ids = [...rest.keys()];
   // each card lies over the one before, so the last to start by x shows there
-  const to = Math.max(0, ids.findLastIndex((id) => rest.get(id)! <= x));
+  // (a loop: iOS 15.0, which the app allows, has no findLastIndex)
+  let to = ids.length - 1;
+  while (to > 0 && rest.get(ids[to])! > x) to -= 1;
   const start = from === null ? -1 : ids.indexOf(from);
   if (start < 0) return ids.slice(to, to + 1);
   return start <= to ? ids.slice(start, to + 1) : ids.slice(to, start + 1).reverse();

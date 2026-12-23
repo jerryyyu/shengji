@@ -20,4 +20,13 @@ describe("the board registry", () => {
     expect(BOARD_PRODUCTS).toEqual(["winter", "newyear", "market", "koi"].map((id) => `com.jerryyu.shengji.board.${id}`));
     expect(BOARDS.filter((b) => productOf(b)).every(playable)).toBe(true);
   });
+
+  it("draws lines on every card back that can be told from it", () => {
+    const light = (hex: string) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0) / 3;
+    for (const { drawn } of BOARDS) {
+      if (drawn.kind !== "art" || !drawn.tokens.cardBack) continue;
+      // the lines are white unless a board names its own
+      expect(light(drawn.tokens.cardBack[0]) < 160 || !!drawn.tokens.cardBackLine).toBe(true);
+    }
+  });
 });

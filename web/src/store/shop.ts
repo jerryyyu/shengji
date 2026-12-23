@@ -10,7 +10,7 @@ import { auth, useAuth, verifyPurchase } from "../auth";
 import type { AuthUser } from "../auth";
 import { BOARD_PRODUCTS } from "../boards/registry";
 import { COMPANION_PRODUCTS } from "../companion/look";
-import { refreshAccount } from "../companion/writes";
+import { refreshAccount, takeGrant } from "../companion/writes";
 import { viewerScope } from "../home/session";
 import type { MessageKey } from "../i18n";
 import { haptic } from "../native";
@@ -78,12 +78,15 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
  *  once the server has settled it (a grant, or a permanent refusal).
  *  Resolves with the products the server confirmed for the presenting
  *  session, or null when there is no session to present it; rejects with
- *  the refusal (`reason`, `status`). The account is read again afterwards. */
+ *  the refusal (`reason`, `status`). The granted account is shown at once,
+ *  and read again afterwards. */
 function deliver(t: SignedTransaction): Promise<string[] | null> {
   return serial(async () => {
     if (!signedIn()) return null;
+    const scope = viewerScope(auth.state);
     try {
       const user = await verifyPurchase(t.jws, storefront);
+      takeGrant(user, scope);
       if (t.transactionId) await storeFinish(t.transactionId).catch(() => {});
       // the received purchase this transaction is has its outcome: granted, so the owned state says it
       settleDelivery(t, null);
@@ -191,6 +194,19 @@ function awaitDelivery(payer: string, product: string, t: SignedTransaction) {
   deliveries.set(deliveryKey(payer, product), { transaction: transactionOf(t), delivery: { state: "received" } });
   notifyDeliveries();
   awaitingListeners.forEach((f) => f());
+}
+
+/** Deliver a transaction that arrived outside a purchase. One only an outage
+ *  kept from the server is received like a direct purchase, for the account
+ *  signed in throughout; one of a product it owns (a refund) is not. */
+async function receive(t: SignedTransaction): Promise<void> {
+  const scope = viewerScope(auth.state);
+  await deliver(t).catch((err: unknown) => {
+    const user = signedIn();
+    const payer = payerOf(user);
+    if (!payer || viewerScope(auth.state) !== scope || user?.products?.includes(t.productId)) return;
+    if (isTransient(err) && !t.unverified) awaitDelivery(payer, t.productId, t);
+  });
 }
 
 export type BuyOutcome = "owned" | "cancelled" | "pending" | "none";
@@ -342,7 +358,7 @@ export function useShop(): ShopState {
       setSelling(true);
       await loadPrices();
     })();
-    const off = onStoreTransaction((t) => { void deliver(t).catch(() => null); });
+    const off = onStoreTransaction((t) => { void receive(t); });
     return () => { live = false; off(); priceListeners.delete(retry); };
   }, [allowed, products]);
   // The App Store's unfinished transactions go to the server whenever the

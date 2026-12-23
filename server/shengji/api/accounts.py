@@ -70,8 +70,7 @@ GOOGLE_ISSUERS = frozenset({"accounts.google.com", "https://accounts.google.com"
 GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v1/certs"
 CERTS_DEFAULT_TTL = 3600.0
 CLOCK_SKEW_SECONDS = 10
-# Per-IP budget for the login endpoint: a token verification is cheap, but a
-# flood of them is the only CPU an anonymous caller can spend here.
+# Per-address budget of sign-in, linking and account deletion alone (``LIMITER``).
 RATE_LIMIT = 10
 RATE_WINDOW = 60.0
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -2560,8 +2559,7 @@ def verify_google_id_token(token: str, audience: str | Collection[str],
 
 # ------------------------------------------------------------- rate limit
 class RateLimiter:
-    """``limit`` events per ``window`` seconds per key, in memory. One
-    process serves everything, so there is nothing to share."""
+    """``limit`` events per ``window`` seconds per key, in memory (one process serves everything)."""
 
     def __init__(self, limit: int = RATE_LIMIT, window: float = RATE_WINDOW):
         self.limit, self.window = limit, window
@@ -2585,6 +2583,9 @@ class RateLimiter:
 
 
 LIMITER = RateLimiter()
+NAME_LIMITER = RateLimiter()
+# Companion and table changes per address: four people each trying one on every second.
+LOOK_LIMITER = RateLimiter(limit=240)
 
 
 # ---------------------------------------------------------------- HTTP API
@@ -2857,10 +2858,8 @@ async def me(request: Request) -> dict:
 
 @router.patch("/me")
 async def patch_me(body: DisplayNamePatch, request: Request) -> dict:
-    """Set (or, with null, clear) the display name. Shares the sign-in
-    endpoint's per-IP budget: an anonymous caller spends a session lookup
-    here, and a signed-in one a write."""
-    if not LIMITER.allow(client_ip(request)):
+    """Set (or, with null, clear) the display name."""
+    if not NAME_LIMITER.allow(client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many changes; try again in a minute.")
     user = await STORE.run(STORE.session_user, request.cookies.get(COOKIE))
     if user is None:
@@ -2917,7 +2916,7 @@ async def put_look(body: LookPut, request: Request) -> dict:
     """Equip an unlocked look, set companion visibility or use an owned board.
 
     Return the account payload. Board requests get 404 if boards are hidden."""
-    if not LIMITER.allow(client_ip(request)):
+    if not LOOK_LIMITER.allow(client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many changes; try again in a minute.")
     user = await STORE.run(STORE.session_user, request.cookies.get(COOKIE))
     if user is None:

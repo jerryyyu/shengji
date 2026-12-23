@@ -59,7 +59,7 @@ def _claims(**over) -> dict:
 @pytest.fixture()
 def accounts_on(tmp_path, monkeypatch, keypair):
     """Sign-in configured, a private database, Google's certs mocked."""
-    from shengji.api import accounts
+    from shengji.api import accounts, purchases
 
     _private, public_pem = keypair
     monkeypatch.setenv("GOOGLE_CLIENT_ID", CLIENT_ID)
@@ -70,6 +70,8 @@ def accounts_on(tmp_path, monkeypatch, keypair):
     monkeypatch.setattr(accounts, "STORE", store)
     monkeypatch.setattr(accounts, "CERTS", certs)
     monkeypatch.setattr(accounts, "LIMITER", limiter)
+    for own in (accounts.NAME_LIMITER, accounts.LOOK_LIMITER, purchases.ACCOUNT_LIMITER, purchases.ADDRESS_LIMITER):
+        own.reset()
     return accounts
 
 
@@ -752,7 +754,6 @@ def test_patch_me_sets_clears_and_refuses_display_names(accounts_on, keypair, cl
     assert resp.json()["display_name"] is None and resp.json()["name_shown"] == "Jerry"
     # A later login refreshes the profile but never touches the chosen name.
     client.patch("/api/me", json={"display_name": "Cap"}, headers=session)
-    accounts_on.LIMITER.reset()    # the edits above spent the shared per-IP budget
     assert _login(client, _sign(private_pem, _claims(name="Jerome Yu"))).status_code == 200
     assert client.get("/api/me", headers=session).json() == {
         "name": "Jerome Yu", "email": "jerry@example.com", "picture": "https://img.example/jy.png",
@@ -767,7 +768,7 @@ def test_patch_me_is_rate_limited_per_ip(accounts_on, keypair, client, monkeypat
     private_pem, _ = keypair
     cookie = _session_cookie(accounts_on, client, private_pem)
     session = {"cookie": cookie}
-    monkeypatch.setattr(accounts_on, "LIMITER", accounts_on.RateLimiter(limit=2, window=60))
+    monkeypatch.setattr(accounts_on, "NAME_LIMITER", accounts_on.RateLimiter(limit=2, window=60))
     assert client.patch("/api/me", json={"display_name": "A"}, headers=session).status_code == 200
     assert client.patch("/api/me", json={"display_name": "B"}, headers=session).status_code == 200
     assert client.patch("/api/me", json={"display_name": "C"}, headers=session).status_code == 429

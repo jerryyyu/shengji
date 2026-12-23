@@ -31,6 +31,7 @@ def device_on(tmp_path, monkeypatch):
     store.schema_version()                  # create the file, so a test can count rows
     monkeypatch.setattr(accounts, "STORE", store)
     monkeypatch.setattr(accounts, "LIMITER", accounts.RateLimiter())
+    monkeypatch.setattr(accounts, "NAME_LIMITER", accounts.RateLimiter())
     monkeypatch.setattr(accounts, "DEVICE_HOURLY",
                         accounts.RateLimiter(accounts.DEVICE_CREATES_PER_HOUR, 3600.0))
     monkeypatch.setattr(accounts, "DEVICE_DAILY",

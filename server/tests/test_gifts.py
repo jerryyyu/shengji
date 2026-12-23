@@ -370,6 +370,16 @@ def test_the_new_app_shows_winter_as_coming_and_neither_free_nor_sold(client, sh
     assert client.post("/api/store/gift-seen", headers=shop).status_code == 404
 
 
+def test_only_an_account_listed_by_id_may_look_at_the_gift_early(client, shop, me, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("COLLECTION_ENABLED", "1")
+    for switch, early in (("1", True), ("all", False), ("9,classic", False)):
+        monkeypatch.setenv("BOARDS_ACCESS", switch)
+        assert me().get("gift_preview") == ("parlour" if early else None)
+    # looking early gives nothing and leaves nothing waiting
+    monkeypatch.setenv("BOARDS_ACCESS", "1")
+    assert me()["products"] == [] and "gift_waiting" not in me()
+
+
 def test_a_charge_that_arrives_before_the_moment_is_granted(client, shop, chain, me, monkeypatch):  # noqa: F811
     monkeypatch.setenv("BOARDS_ACCESS", "all")
     monkeypatch.setenv("WINTER_GIFT_AT", FUTURE)

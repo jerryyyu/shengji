@@ -56,6 +56,8 @@ export interface AuthUser {
    *  shown on any device; absent when none waits. `POST /api/store/gift-seen`
    *  says it was. */
   gift_waiting?: string;
+  /** The board whose gift this account may play again (GiftSheet.tsx), to look at it early. */
+  gift_preview?: string;
   /** The UUID every purchase carries as its `appAccountToken`, so Apple
    *  signs which account paid; sent only where the store is on. */
   store_token?: string | undefined;

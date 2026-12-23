@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 GIFT_ENV = "WINTER_GIFT_AT"
 GIFT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-GIFT_PRODUCT = boards.BOARD_PRODUCTS["parlour"]
+GIFT_PRODUCT = boards.BOARD_PRODUCTS[boards.GIFT_BOARD]
 
 # One row per product given to an account.
 _GIVEN_PRODUCTS = """CREATE TABLE IF NOT EXISTS given_products (

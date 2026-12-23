@@ -46,6 +46,7 @@ const SURFACES = [
   "components/LastTrickPanel.tsx", // the last trick played, over the table
   "components/OpponentActions.tsx", // a player's options at the table
   "components/ResultDialog.tsx", // the round end's modal frame
+  "gift/GiftSheet.tsx", // Winter Pines' gift, once per account after a round played
   "queue/Sheet.tsx", // the queue sheet frame every Sheet uses
   "queue/TablePanel.tsx", // the chat sheet
   "watch/WatchScreen.tsx", // the kitty peek: a watcher's look at the eight buried cards

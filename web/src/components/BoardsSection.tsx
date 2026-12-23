@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AuthUser } from "../auth";
 import { BoardStage, BoardStrip } from "../boards/BoardStage";
 import type { BoardView } from "../boards/BoardStage";
@@ -6,6 +6,7 @@ import { nameOf } from "../boards/names";
 import { BOARDS, productOf } from "../boards/registry";
 import type { TableBoard } from "../boards/registry";
 import { useBoard } from "../boards/use";
+import { previewGift } from "../gift/moment";
 import { putBoard } from "../companion/writes";
 import { Segmented } from "../home/HomeShell";
 import { useT } from "../i18n";
@@ -82,25 +83,42 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
   );
 }
 
+/** Calls `act` on the third call within a second of the first. */
+function useThirdTap(act: () => void): () => void {
+  const taps = useRef<number[]>([]);
+  return () => {
+    const now = Date.now();
+    taps.current = [...taps.current.filter((t) => now - t < 1000), now];
+    if (taps.current.length < 3) return;
+    taps.current = [];
+    act();
+  };
+}
+
 /** The Collection's boards, laid out as its companions are: the selected
  *  board on the stage, its one status line and one button, then Yours and
  *  the rest: the ones on sale, then the ones coming. A board that StoreKit did
  *  not price, or that this viewer cannot buy, is coming; selected, it is shown
  *  live. */
-export default function BoardsSection({ user, shop, onPick }: {
+export default function BoardsSection({ user, shop, start, onPick }: {
   user: AuthUser | null; shop: ShopState;
+  /** The board a link opened the page on. */
+  start?: string | null;
   /** A tile was tapped: the page brings the stage back into view. */
   onPick: () => void;
 }) {
   const t = useT();
   const inUse = useBoard();
-  const [picked, setPicked] = useState<TableBoard | null>(null);
+  const [picked, setPicked] = useState<TableBoard | null>(BOARDS.find((b) => b.id === start) ?? null);
   const [view, setView] = useState<BoardView>("table");
   const [arrived, setArrived] = useState<string | null>(null);
   const board = picked ?? inUse;
   const shelf = shelves(inUse, user, shop);
 
+  const replay = useThirdTap(previewGift);
   const select = (b: TableBoard) => {
+    // selected already, its tile stays under the finger: the page is not scrolled away
+    if (b === board && user?.gift_preview === b.id) { replay(); return; }
     telemetry.tap("board_tile");
     setPicked(b);
     onPick();

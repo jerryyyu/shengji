@@ -23,7 +23,7 @@ import type { SignedTransaction } from "./storeKit";
 import { holdAccount } from "../forAccount";
 import type { AccountHold, Moment, Sent } from "../forAccount";
 import { forgetBought, noteBought } from "./keep";
-import { buysFirst, forBuyer, isPayerToken, mayBuy } from "./ownBuyer";
+import { buysFirst, forBuyer, isPayerToken, useMayBuy, useTokenRead } from "./ownBuyer";
 
 /** The storefront that sells nothing. */
 export const NO_SALES_STOREFRONT = "CHN";
@@ -358,7 +358,8 @@ export async function restorePurchases(ready?: () => Promise<Sent<AccountHold>>)
  *  server lets that one buy (`ownBuyer.ts`). */
 export function useSignInFirst(): boolean {
   const account = useAuth();
-  if (account.status === "in") return !mayBuy(account.user);
+  const mayBuy = useMayBuy(account);
+  if (account.status === "in") return !mayBuy;
   return account.status === "out" && !buysFirst(account);
 }
 
@@ -481,7 +482,8 @@ export function useShop(): ShopState {
     if (deliveriesFor !== undefined && deliveriesFor !== who) forgetDeliveries();
     deliveriesFor = who;
   }, [who]);
-  const eligible = selling && mayBuy(user);
+  const eligible = useMayBuy(account) && selling;
+  useTokenRead(account, selling);
   const payer = eligible ? who : null;
   // One the server could not be asked about is handed over again on a doubling
   // wait while the store is shown, and at once when the network comes back.

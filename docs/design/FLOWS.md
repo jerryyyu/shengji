@@ -620,6 +620,8 @@ account has. Entry points: the Collection's Use, Buy and Restore purchases.
   first Buy makes the account as the first Play does, and reads it again if it came without its payer token, before
   Apple's sheet opens. No account, no sheet: "Couldn't complete the purchase.". If the Keychain's account owns the item
   already, nothing is charged and Use shows.
+- **An account whose payer token is not here yet** may buy but is not ready to: Buy shows and stays shut while the account is
+  read again. Only when it is read and still has none, as with the switch turned off since, does it say Sign in to buy.
 - **After a purchase** Use takes Buy's place, as for any account, and one quiet line stands under it on that visit only:
   "Sign in to keep it" (登录，换手机也在 / 登入後，換手機也還在). It opens the sign-in sheet that exists. No popup, nothing to
   dismiss. After that visit Me's "On this iPhone only" and Sign in are the reminder.

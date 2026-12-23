@@ -22,6 +22,9 @@ vi.mock("../ws", async (real) => ({ ...await real<typeof import("../ws")>(),
           subscribeStatus: (f: (s: string) => void) => { socket.listeners.add(f); return () => { socket.listeners.delete(f); }; } } }));
 const opens = () => act(async () => { for (const f of [...socket.listeners]) f("open"); await new Promise((r) => setTimeout(r, 5)); });
 
+// the sweeps draw the page once a step
+vi.setConfig({ testTimeout: 60_000 });
+
 const PANDA = "com.jerryyu.shengji.companion.panda";
 const KOI = "com.jerryyu.shengji.board.koi";
 const TOKEN = "22222222-2222-4222-8222-222222222222";
@@ -225,6 +228,74 @@ describe("the app's own account", () => {
     plugin.restore.mockResolvedValueOnce({ transactions: [sold(PANDA)] });
     await press(host.querySelector(".coll-restore")?.textContent ?? "");
     expect(restoreLine()?.textContent).toBe(held);
+  });
+});
+
+describe("the app's own account whose first answer has no payer token", () => {
+  const { store_token: _none, ...bare } = account();
+  /** `/api/me` answers without the token, or with `failed`, until told. */
+  let whole: boolean;
+  let failed: number | null;
+  beforeEach(() => {
+    whole = false;
+    failed = null;
+    me = bare;
+    const answered = globalThis.fetch;
+    let first = true;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url !== "/api/me" || first) { first = first && url !== "/api/me"; return answered(url, init); }
+      if (failed) return new Response("{}", { status: failed });
+      if (whole) me = account(me ?? {});
+      return answered(url, init);
+    });
+  });
+
+  it("is read again, and buys once the token is here", async () => {
+    whole = true;
+    await draw();
+    await press("Baby Panda");
+    expect(button()).toBe("Buy $3.99");
+    await press("Buy $3.99");
+    expect(plugin.purchase).toHaveBeenCalledExactlyOnceWith({ id: PANDA, appAccountToken: TOKEN });
+    expect([button(), keep(), sheet().editing]).toEqual(["Use", KEEP, false]);
+  });
+
+  it("while it cannot be read, keeps Buy shut and asks again; it is never sent to sign in", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    failed = 503;
+    await draw();
+    await press("Baby Panda");
+    const buy = () => host.querySelector<HTMLButtonElement>(".coll-use");
+    expect([buy()?.textContent, buy()?.disabled]).toEqual(["Buy $3.99", true]);
+    await press("Buy $3.99");
+    expect(plugin.purchase).not.toHaveBeenCalled();
+    failed = null;
+    whole = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect([buy()?.textContent, buy()?.disabled]).toEqual(["Buy $3.99", false]);
+    await press("Buy $3.99");
+    expect(plugin.purchase).toHaveBeenCalledExactlyOnceWith({ id: PANDA, appAccountToken: TOKEN });
+  });
+
+  it("a token that comes only on a later read brings Buy back by itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await draw();
+    await press("Baby Panda");
+    expect(button()).toBe("Sign in to buy");              // read twice by now, and none
+    whole = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(button()).toBe("Buy $3.99");
+    await press("Buy $3.99");
+    expect(plugin.purchase).toHaveBeenCalledExactlyOnceWith({ id: PANDA, appAccountToken: TOKEN });
+  });
+
+  it("read again and still without one, the server does not let it buy: Sign in to buy", async () => {
+    await draw();
+    await press("Baby Panda");
+    expect(button()).toBe("Sign in to buy");
+    await press("Restore purchases");
+    expect(sheet().editing).toBe(true);
+    expect(plugin.purchase).not.toHaveBeenCalled();
   });
 });
 

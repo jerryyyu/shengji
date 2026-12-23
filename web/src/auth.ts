@@ -134,10 +134,11 @@ async function api<T>(path: string, init?: RequestInit): Promise<{ status: numbe
 const offline = (key: MessageKey) => (): never => { throw new Error(t(key)); };
 
 /** Thrown when `/api/auth/config` could not answer: a network failure or a
- *  5xx. A server without the route (404) has no sign-in, which is "off". */
+ *  5xx. A server without the route (404) has no sign-in, which is "off"; any
+ *  other refusal reads as "off" too, and is `unread`. */
 export class AuthConfigUnavailable extends Error {}
 
-export async function fetchAuthConfig(): Promise<ForEveryone & { google_client_id: string | null; device_accounts?: true }> {
+export async function fetchAuthConfig(): Promise<ForEveryone & { google_client_id: string | null; device_accounts?: true; unread?: true }> {
   type Config = Partial<Record<string, unknown>> & { google_client_id: string | null };
   let got: { status: number; body: Config | null };
   try {
@@ -147,7 +148,7 @@ export async function fetchAuthConfig(): Promise<ForEveryone & { google_client_i
   }
   const { status, body } = got;
   if (status >= 500) throw new AuthConfigUnavailable(`status ${status}`);
-  if (status !== 200 || !body) return { google_client_id: null };
+  if (status !== 200 || !body) return { google_client_id: null, ...(status === 404 ? {} : { unread: true as const }) };
   return { google_client_id: body.google_client_id ?? null, ...(body.device_accounts === true ? { device_accounts: true as const } : {}), ...forEveryone(body) };
 }
 
@@ -448,20 +449,22 @@ export async function deviceAuth(token: string | null, name: string | null = nul
 /** At app launch: sign in with the Keychain's secret. A 401 means the
  *  account is gone (deleted, or purged), so the secret goes too and the
  *  next online Play makes a fresh one; any other failure keeps it for the
- *  next launch. Null when there is no secret or no sign-in. */
-export async function reauthFromKeychain(): Promise<AuthUser | null> {
-  if (!(await settleKeychain())) return null;
+ *  next launch. `user` is null when there is no secret or no sign-in, and
+ *  `sure` when that is an answer: no secret, a 401, or a server with device
+ *  accounts off (404), and not a Keychain or a server that could not be read. */
+export async function reauthFromKeychain(): Promise<{ user: AuthUser | null; sure: boolean }> {
+  if (!(await settleKeychain())) return { user: null, sure: false };
   let token: string | null = null;
   try {
     token = await keychainGet();
   } catch {
-    return null;
+    return { user: null, sure: false };
   }
-  if (!token) return null;
+  if (!token) return { user: null, sure: true };
   const got = await deviceAuth(token);
   if (got.status === 401) await forgetDeviceSecret();
   telemetry.deviceAccount(got.user ? "restored" : "fell_back_guest");
-  return got.user;
+  return { user: got.user, sure: [200, 401, 404].includes(got.status) };
 }
 
 // Signing in and out, by any path (the device's account, Apple or Google, a
@@ -679,22 +682,24 @@ class AuthStore {
     try {
       const cfg = await fetchAuthConfig();
       // the app's device account signs in again at every launch
-      const relaunched = deviceAccountsApply() ? await reauthFromKeychain() : null;
+      const restored = deviceAccountsApply() ? await reauthFromKeychain() : { user: null, sure: true };
+      const relaunched = restored.user;
       const device = {
         ...(cfg.device_accounts === true && deviceAccountsAvailable() ? { deviceAccounts: true as const } : {}),
         ...forEveryone(cfg),
       };
       if (!cfg.google_client_id) {
         this.set(relaunched ? { status: "in", clientId: null, user: relaunched, ...device, collectionLive: undefined }
-          : { status: "off", clientId: null, user: null, ...device });
+          : { status: "off", clientId: null, user: null, ...device, accountUnread: restored.sure && !cfg.unread ? undefined : true });
       } else {
         const me = relaunched ? { user: relaunched, sure: true } : await readMe();
         const user = me.user;
-        this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device, accountUnread: user || me.sure ? undefined : true,
+        const sure = me.sure && restored.sure;
+        this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device, accountUnread: user || sure ? undefined : true,
                    ...(relaunched ? { collectionLive: undefined } : {}) });
         // a session the server says has no account clears the kept look; an
-        // answer that is not sure (a 5xx) leaves it as it was
-        if (!user && me.sure) forgetOwn();
+        // answer that is not sure (a 5xx, or no answer to the restore) leaves it as it was
+        if (!user && sure) forgetOwn();
       }
       // the device's own tables keep only an account the server confirmed
       if (this.state.user) rememberOwn(this.state.user);

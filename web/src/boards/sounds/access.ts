@@ -2,7 +2,7 @@
 // the account or for everyone. The app's bundled page has no server to ask, and a
 // failed read is no answer: both take the last sure one this device was given.
 import { useEffect, useState } from "react";
-import { besideNow, fetchBeside, isMuted, playBeside, subscribeMuted } from "../../audio";
+import { besideNow, fetchBeside, isMuted, playBeside, startBeside, subscribeMuted } from "../../audio";
 import { useAuth } from "../../auth";
 import type { AuthState } from "../../auth";
 import { bundledPage } from "../../bundledPage";
@@ -12,7 +12,7 @@ import { setSoundHost } from "./host";
 const ON = "on";
 const kept = keptChoice("shengji.boardSounds", (raw) => (raw === ON ? ON : ""));
 
-const AUDIO = { besideNow, fetchBeside, isMuted, playBeside, subscribeMuted };
+const AUDIO = { besideNow, fetchBeside, isMuted, playBeside, startBeside, subscribeMuted };
 
 /** What the server said of this viewer; null where it has given no sure answer. */
 function answerIn(state: AuthState): boolean | null {

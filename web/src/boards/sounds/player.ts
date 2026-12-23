@@ -1,6 +1,6 @@
 // Plays the sound of a board's toy beside the voice calls, in their context.
-// A call always wins (`Beside` in audio.ts): this ducks while one is made,
-// leaves the last voice free, and gives its own up the moment a call needs it.
+// A call always wins: this ducks while one is made (`Beside`), and audio.ts,
+// which starts every sound, cuts this one wherever it would leave no voice free.
 // One sound is heard at a time, and one that is late is dropped.
 import type { Beside } from "../../audio";
 import { prefersReducedMotion } from "../../motion";
@@ -36,7 +36,7 @@ const ready = new Map<BoardId, Pack>();
 const failed = new Map<BoardId, number>();
 /** The next take of each sound. */
 const turns = new Map<string, number>();
-/** What is heard or about to be, the oldest first. */
+/** What is heard or about to be. */
 const playing = new Map<AudioBufferSourceNode, GainNode>();
 let out: { c: AudioContext; gain: GainNode } | null = null;
 let ducked = false;
@@ -45,9 +45,7 @@ let asked = 0;
 
 const GIVE_WAY: Beside = {
   calling: duck,
-  // one still fading out leaves a voice for the call after this one
-  room: (free) => { keep(free > 1 ? free - 1 : free); },
-  stop: () => { asked++; for (const node of [...playing.keys()]) cut(node); },
+  stop: () => { asked++; },
 };
 let heardBy: SoundHost | null = null;
 /** The page's audio while sounds are on, this giving way to its calls from the first time it is asked for. */
@@ -90,17 +88,6 @@ export function loadSounds(board: BoardId): Promise<Pack | null> {
   return loading;
 }
 
-function cut(node: AudioBufferSourceNode): void {
-  playing.delete(node);
-  try { node.stop(); } catch { /* already over */ }
-  node.disconnect();
-}
-
-/** Cuts all but the latest `n`: the oldest is one already fading out for the next. */
-function keep(n: number): void {
-  for (const node of [...playing.keys()].slice(0, Math.max(0, playing.size - n))) cut(node);
-}
-
 /** What is heard fades out, and nothing asked for before now still plays. */
 export function hushSounds(): void {
   asked++;
@@ -132,13 +119,11 @@ function outOf(c: AudioContext): GainNode {
 }
 
 function start({ buffer, shift }: Pack, [name, { at, gain, takes }]: readonly [string, Sound], since: number): void {
-  const now = attached()?.besideNow();
+  const host = attached();
+  const c = host?.besideNow();
   const wait = (prefersReducedMotion() ? 0 : at) - (performance.now() - since);
-  // a call may want a voice while this plays: one is always left for it, by the sound fading out too
-  if (!now || now.free < 2 || wait < -LATE_MS) return;
-  const { c } = now;
+  if (!host || !c || wait < -LATE_MS) return;
   hushSounds();
-  keep(now.free - 2);
   const turn = turns.get(name) ?? 0;
   turns.set(name, turn + 1);
   const [from, ms] = takes[turn % takes.length];
@@ -149,9 +134,10 @@ function start({ buffer, shift }: Pack, [name, { at, gain, takes }]: readonly [s
   node.connect(own);
   own.connect(outOf(c));
   playing.set(node, own);
-  node.onended = () => { playing.delete(node); own.disconnect(); };
   const lag = Math.min(MOST_LAG_S, c.outputLatency || c.baseLatency || 0);
-  node.start(c.currentTime + Math.max(0, wait / 1000 - lag), (from + shift) / 1000, ms / 1000);
+  const ahead = Math.max(0, wait / 1000 - lag);
+  host.startBeside(node, ahead * 1000 + ms, () => { node.start(c.currentTime + ahead, (from + shift) / 1000, ms / 1000); },
+    () => { playing.delete(node); own.disconnect(); });
 }
 
 /** Plays what `board` sounds for `when` (`Sound.when`), asked now: at its

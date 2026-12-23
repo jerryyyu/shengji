@@ -4,7 +4,8 @@
 import type { Beside } from "../../audio";
 
 export interface SoundHost {
-  besideNow: () => { c: AudioContext; free: number } | null;
+  besideNow: () => AudioContext | null;
+  startBeside: (node: AudioScheduledSourceNode, durationMs: number, start: () => void, onFree: () => void) => void;
   fetchBeside: (url: string) => Promise<AudioBuffer>;
   isMuted: () => boolean;
   subscribeMuted: (cb: (muted: boolean) => void) => () => void;

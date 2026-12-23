@@ -65,8 +65,11 @@ let pumping = false;
 /** Bumped whenever the context stops running, is replaced or the page hides:
  *  requests from an older epoch never play. */
 let epoch = 0;
-/** Cancels (stop, disconnect, free the slot) of every live source node. */
+/** Cancels (stop, disconnect, free the slot) of every live source node: the
+ *  clips and the clicks. */
 const live = new Set<() => void>();
+/** And of every node beside them, one fading out included, the oldest first. */
+const besideLive = new Set<() => void>();
 /** Contexts that have reached "running" at least once. */
 const ranOnce = new WeakSet<AudioContext>();
 /** Ran-once contexts that have left "running" since. */
@@ -85,19 +88,18 @@ function now(): number {
 function invalidate(): void {
   epoch++;
   queue.length = 0;
-  for (const cancel of [...live]) cancel();
+  for (const cancel of [...live, ...besideLive]) cancel();
   tellBeside((b) => b.stop());
 }
 
 /** What plays beside the calls and always gives way to them (a board's
  *  sounds, `boards/sounds/player.ts`). It is told and never asked, so nothing
- *  of its own can hold up, refuse or fail a call, and its nodes are never in `live`. */
+ *  of its own can hold up, refuse or fail a call, and `addVoice` alone says how
+ *  many nodes it keeps. */
 export interface Beside {
   /** Calls are waiting or being made (true), or none is left (false). */
   calling: (on: boolean) => void;
-  /** A voice is about to start, leaving `free` of the voices to others. */
-  room: (free: number) => void;
-  /** Every sound stops now: the context was held or replaced, or the page hidden. */
+  /** Every sound was stopped: the context was held or replaced, or the page hidden. */
   stop: () => void;
 }
 let beside: Beside | null = null;
@@ -112,25 +114,39 @@ export function playBeside(b: Beside): void {
   tellBeside((to) => to.calling(pumping));
 }
 
-/** The context as it stands and the voices left in it, for a sound beside the
- *  calls; null while none may start. It asks nothing of the context and
+/** The context as it stands, for a sound beside the calls; null while none may start. It asks nothing of the context and
  *  invalidates nothing, so a call waiting for it is left as it was. */
-export function besideNow(): { c: AudioContext; free: number } | null {
+export function besideNow(): AudioContext | null {
   if (muted || ctx === null || ctx.state !== "running" || heldAfterRun.has(ctx)) return null;
-  return document.visibilityState === "visible" ? { c: ctx, free: MAX_VOICES - live.size } : null;
+  return document.visibilityState === "visible" ? ctx : null;
+}
+
+/** Counts `node` beside the calls for `durationMs` from now, then has `start`
+ *  start it, unless there was no voice to spare. */
+export function startBeside(node: AudioScheduledSourceNode, durationMs: number, start: () => void, onFree: () => void): void {
+  const cancel = addVoice(node, durationMs, () => { try { onFree(); } catch { /* as above */ } }, besideLive);
+  try {
+    if (besideLive.has(cancel)) start();
+  } catch {
+    cancel();
+  }
 }
 
 /** Counts `node` as a live voice until it ends or is cancelled. `release` and
  *  `cancel` are idempotent: the slot is freed exactly once, however many of
- *  onended, the guard timer and an invalidation arrive. */
+ *  onended, the guard timer and an invalidation arrive.
+ *
+ *  Every sound starts through here (a clip, a click, a board's sound), so the
+ *  reserve is kept here for all of them: once this one is counted, what is
+ *  beside the calls is cut, the oldest first, until one voice is free. */
 function addVoice(
-  node: AudioScheduledSourceNode, durationMs: number, onFree?: () => void,
+  node: AudioScheduledSourceNode, durationMs: number, onFree?: () => void, among = live,
 ): () => void {
   let freed = false;
   const release = () => {
     if (freed) return;
     freed = true;
-    live.delete(cancel);
+    among.delete(cancel);
     window.clearTimeout(guard);
     onFree?.();
   };
@@ -139,10 +155,10 @@ function addVoice(
     try { node.disconnect(); } catch { /* already disconnected */ }
     release();
   };
-  live.add(cancel);
-  tellBeside((b) => b.room(MAX_VOICES - live.size));
+  among.add(cancel);
   node.onended = release;
   const guard = window.setTimeout(cancel, durationMs + END_GRACE_MS);
+  for (const cut of [...besideLive].slice(0, Math.max(0, besideLive.size + live.size + 1 - MAX_VOICES))) cut();
   return cancel;
 }
 let muted = localStorage.getItem(MUTE_KEY) === "1"; // default: unmuted

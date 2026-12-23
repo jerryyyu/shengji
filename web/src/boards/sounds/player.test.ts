@@ -58,6 +58,15 @@ class Ctx {
     gains.push(gain);
     return { gain, context: this, connect() {}, disconnect() {} };
   }
+  /** A follower's click: `stop` is told its end as it starts. */
+  createOscillator() {
+    const one: Started = { at: -1, from: undefined, long: 0, stopped: null, into: null };
+    let over: ReturnType<typeof setTimeout>;
+    const node = { frequency: new Param(), onended: null as null | (() => void), connect() {}, disconnect() {},
+      start: (at: number) => { one.at = at; calls.push(one); },
+      stop: (at = this.currentTime) => { one.stopped = at; clearTimeout(over); over = setTimeout(() => node.onended?.(), (at - this.currentTime) * 1000); } };
+    return node;
+  }
   createBufferSource() {
     let over: ReturnType<typeof setTimeout>;
     const one: Started = { at: -1, from: undefined, long: undefined, stopped: null, into: null };
@@ -218,13 +227,12 @@ describe("a voice call", () => {
     expect(gains[1].value).toBe(0.25);
   });
 
-  /** One more follower's click, which holds a voice for 70 ms. */
+  /** `n` followers' clicks at once. */
   const click = (audio: typeof import("../../audio"), n: number) => {
-    const osc = { frequency: new Param(), connect() {}, start() { calls.push({ at: now() } as Started); }, stop() {}, disconnect() {} };
-    (Ctx.last as unknown as { createOscillator: () => unknown }).createOscillator = () => osc;
     const plays = Array.from({ length: n + 1 }, (_, seat) => ({ seat, cards: ["H3"] }));
-    audio.announceState({ phase: "play", trump: { suit: "S", rank: "2" }, trick: { plays: plays.slice(0, 1) } } as never, true);
-    audio.announceState({ phase: "play", trump: { suit: "S", rank: "2" }, trick: { plays } } as never);
+    for (const some of [plays.slice(0, 1), plays]) {
+      audio.announceState({ phase: "play", trump: { suit: "S", rank: "2" }, trick: { plays: some } } as never, some.length === 1);
+    }
   };
 
   it("always finds a voice free: a board never takes the last, and gives its own up", async () => {
@@ -234,10 +242,51 @@ describe("a voice call", () => {
     playSound("koi", "R/lap");
     expect([calls.length, boards.length]).toEqual([2, 0]);
     await pass(1000);
-    playSound("koi", "won");
-    click(audio, 3);
-    await pass();
-    expect([calls.length, boards.length, boards[0].stopped]).toEqual([5, 1, now()]);
+    for (const [n, most] of [[1, null], [2, now()], [3, now()]] as const) {
+      const before = calls.length;
+      playSound("koi", "won");
+      click(audio, n);
+      await pass();
+      // one click leaves a voice free beside the board; with two the board has to go for it
+      expect([n, calls.length - before, boards.at(-1)!.stopped]).toEqual([n, n, most === null ? null : now()]);
+      await pass(3000);
+    }
+  });
+
+  /** A minute at a table by the dice of `seed`: calls, clicks and, if `tapping`, taps on toys. */
+  const evening = async (seed: number, tapping: boolean) => {
+    const { audio, playSound } = await table();
+    let x = seed;
+    const dice = (n: number) => { x = (x * 48271) % 2147483647; return x % n; };
+    const [from, first, toy] = [now(), calls.length, boards.length];
+    const most = { withBoard: 0, all: 0 };
+    const heard = (all: Started[]) => all.filter((n) => (n.stopped ?? n.at + (n.long ?? CLIP_S)) > now() + 1e-6).length;
+    const look = () => {
+      const [toys, voices] = [heard(boards.slice(toy)), heard(calls.slice(first))];
+      most.all = Math.max(most.all, toys + voices);
+      if (toys > 0) most.withBoard = Math.max(most.withBoard, toys + voices);
+    };
+    while (now() - from < 60) {
+      const [what, which, ms] = [dice(8), dice(5), dice(3) === 0 ? 0 : dice(160)];
+      if (what === 0) audio.play([["pair", "H9"], ["tractor"], ["bi"], ["nt"], ["S5"]][which]);
+      else if (what < 3) click(audio, 1 + (which % 3));
+      else if (tapping) playSound("koi", ["E/on", "R/lap", "E/light", "prop-stool/poke", "won"][which]);
+      look();
+      await pass();
+      look();
+      await pass(ms);
+    }
+    await pass(10_000); // the calls still queued are made, or they would be the next evening's
+    return { most, made: calls.slice(first).map((c) => [Math.round((c.at - from) * 1000), c.stopped === null ? null : Math.round((c.stopped - from) * 1000)]) };
+  };
+
+  it.each([1, 7, 1723, 90210])("whatever is tapped, in any order (%i): every call and click is made as without, and a board never leaves less than one voice free", async (seed) => {
+    const alone = await evening(seed, false);
+    const tapped = boards.length;
+    const both = await evening(seed, true);
+    expect(both.made).toEqual(alone.made);
+    expect([alone.most.all, tapped, both.most.withBoard, both.most.all]).toEqual([3, 0, 2, 3]);
+    expect(boards.length).toBeGreaterThan(50);
   });
 
   it("waiting for a held context's first unlock is not dropped by a tap on a board", async () => {
@@ -278,6 +327,12 @@ describe("fast taps in and before a call", () => {
     expect([calls.length - before, live()]).toEqual([1, 2]);
     expect(boards.at(-1)!.stopped).toBeNull();
   });
+});
+
+it("no other file makes a sound: each source is counted by audio.ts, which keeps the voice free", () => {
+  const files = Object.entries(import.meta.glob<string>(["../../**/*.ts", "../../**/*.tsx", "!../../**/*.test.*"], { query: "?raw", import: "default", eager: true }));
+  const makes = files.filter(([, text]) => /createBufferSource\(|createOscillator\(|createConstantSource\(|createMediaElementSource\(|new Audio\(/.test(text)).map(([name]) => name);
+  expect(makes.sort()).toEqual(["../../audio.ts", "./player.ts"]);
 });
 
 describe("a late sound is dropped", () => {

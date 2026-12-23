@@ -106,12 +106,21 @@ export class WidgetRunner {
     if (!this.playing) clearTimeout(this.timer);
   }
 
-  /** Something in the game: played now, or once the act playing ends. */
+  /** Something in the game, or set off by another widget: played now or, if it
+   *  changes something that lasts, once the act playing ends. */
   cue(name: Cue): void {
     if (this.festive && name === "deal") return;
+    if (this.playing && !setOff(name) && !this.lasts(name)) return;
     // a light going out gives way to a change that waits: that one sees to it
     if (this.playing) this.waiting = name === "dim" && this.waiting ? this.waiting : name;
     else this.answer(name);
+  }
+
+  /** Whether the game's `name` leaves this in another state. A flourish does
+   *  not, and played late it would answer something long over. */
+  private lasts(name: Exclude<Cue, SetOff>): boolean {
+    const step = this.widget.states[this.state].on[name];
+    return step !== undefined && step.to !== this.state;
   }
 
   /** Ends any act at once, on its next state's still pose, and starts nothing.

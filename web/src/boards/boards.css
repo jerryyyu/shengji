@@ -31,6 +31,8 @@
   /* the upper lilies clear the side seats' cards over them */
   .tablet-table [data-board="koi"] .board-corner.tl { translate: 0 -22px; }
   .tablet-table [data-board="koi"] [data-fixture="fixture-upper-right"] { translate: 0 -10px; }
+  /* the snowman and the snow on it clear the left seat's card under them */
+  .tablet-table [data-board="parlour"] :is([data-hop="prop-snowman"], [data-on="prop-snowman"]) { translate: 0 -14px; }
 }
 
 [data-board] .felt {

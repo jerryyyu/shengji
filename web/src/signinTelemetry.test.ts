@@ -83,7 +83,7 @@ describe("the identity sheet's entry points", () => {
     "store/useBuyLine.ts": ["shop"],
     "components/StoreFoot.tsx": ["shop", "shop", "shop", "shop"],
     "components/GuestChip.tsx": ["chip"],
-    "components/MePage.tsx": ["me_row", "me_signin", "me_row"],
+    "components/MePage.tsx": ["me_signin", "me_row", "me_row"],
     "components/Leaderboard.tsx": ["leaderboard_row"],
     "components/RoundEndModal.tsx": ["round_end"],
     "components/GamesStatus.tsx": ["lapsed"],

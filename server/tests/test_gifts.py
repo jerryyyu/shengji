@@ -514,3 +514,97 @@ def test_the_previous_schema_uses_a_newer_file_and_the_gift_survives(accounts_on
     with closing(store._open()) as conn:
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert store.given_products(1) == {WINTER: 7.0} and store.owned_products(third) == frozenset()
+
+
+# ------------------------------------------------------------ offered early, for App Review
+APP = "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 ShengjiApp/"
+
+
+@pytest.fixture
+def review(accounts_on, client, shop, monkeypatch):  # noqa: F811
+    """The live switches, with account 1 made before the moment. Reads whether
+    Winter Pines is held back (None: no board is shown) from a guest and from
+    account 1, met in the app before, by ``agent``."""
+    for name, value in (("COLLECTION_ENABLED", "1"), ("STORE_ENABLED", "1"), ("BOARDS_ACCESS", "9,classic,app:1.0.7")):
+        monkeypatch.setenv(name, value)
+    for name in ("WINTER_GIFT_AT", "WINTER_REVIEW"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(boards, "app_accounts", {1})
+    _set_created(accounts_on.STORE, 1, T - 1)
+
+    def held(agent: str) -> list[bool | None]:
+        said = [client.get("/api/auth/config", headers={"user-agent": agent}).json(),
+                client.get("/api/me", headers={**shop, "user-agent": agent}).json()]
+        shown = [said[0].get("boards"), said[1]["features"].get("boards")]
+        return [("boards_soon" in s) if on else None for s, on in zip(said, shown, strict=True)]
+    return held
+
+
+@pytest.mark.parametrize("gift_at", ["", "soon", FUTURE])
+def test_the_review_setting_offers_winter_in_the_covered_apps_alone(review, monkeypatch, gift_at):
+    monkeypatch.setenv("WINTER_GIFT_AT", gift_at)
+    website, older = "Mozilla/5.0 (Macintosh)", APP + "1.0.5"
+    before = [review(agent) for agent in (APP + "1.0.7", APP + "1.1", older, website)]
+    assert before == [[True, True], [True, True], [None, True], [None, True]]
+    for off in ("", "0", "true"):
+        monkeypatch.setenv("WINTER_REVIEW", off)
+        assert [review(agent) for agent in (APP + "1.0.7", APP + "1.1", older, website)] == before
+    monkeypatch.setenv("WINTER_REVIEW", "1")
+    assert [review(agent) for agent in (APP + "1.0.7", APP + "1.1", older, website)] == [
+        [False, False], [False, False], [None, True], [None, True]]
+
+
+def test_the_review_setting_changes_nothing_else_and_nothing_after_the_moment(
+        accounts_on, client, shop, review, monkeypatch):  # noqa: F811
+    app = {"user-agent": APP + "1.0.7"}
+
+    def answers() -> list[bytes]:
+        return [client.get(path, headers=headers).content for headers in ({**shop, **app}, shop, app, {})
+                for path in ("/api/auth/config", "/api/me")]
+
+    def said() -> dict:
+        return client.get("/api/me", headers={**shop, **app}).json()
+
+    held = said()
+    monkeypatch.setenv("WINTER_REVIEW", "1")
+    assert said() == {k: v for k, v in held.items() if k != "boards_soon"}      # nothing given, nothing waiting
+    assert client.put("/api/me/look", json={"board": "parlour"}, headers={**shop, **app}).status_code == 403
+    monkeypatch.setenv("WINTER_GIFT_AT", AT)
+    for made in (T - 1, T + 1):                                   # one given it, and one sold it
+        _set_created(accounts_on.STORE, 1, made)
+        on = answers()
+        monkeypatch.delenv("WINTER_REVIEW")
+        assert answers() == on
+        monkeypatch.setenv("WINTER_REVIEW", "1")
+
+
+def test_one_bought_in_review_is_a_purchase_and_no_second_gift(accounts_on, client, shop, chain, review, monkeypatch):  # noqa: F811
+    app = {**shop, "user-agent": APP + "1.0.7"}
+    monkeypatch.setenv("WINTER_REVIEW", "1")
+    bought = _buy(client, app, chain).json()
+    assert (bought["products"], set(bought["purchased_on"]), bought["gifts"]) == ([WINTER], {WINTER}, [])
+    monkeypatch.setenv("WINTER_GIFT_AT", AT)
+    after = client.get("/api/me", headers=app).json()
+    assert (after["products"], after["purchased_on"], after["gifts"]) == ([WINTER], bought["purchased_on"], [])
+    assert not {"gift_waiting", "gift_id", "boards_soon"} & set(after)
+    assert accounts_on.STORE.given_products(1)[WINTER] is not None       # written, and as already shown
+
+
+@pytest.mark.parametrize("refunded", ["before", "after"])
+def test_one_bought_in_review_and_refunded_is_still_given(client, shop, chain, review, monkeypatch, refunded):  # noqa: F811
+    """Refunded before the moment it is gone, and the gift comes as to anyone;
+    refunded after, the gift stays and there is nothing new to show."""
+    app = {**shop, "user-agent": APP + "1.0.7"}
+    monkeypatch.setenv("WINTER_REVIEW", "1")
+    assert _buy(client, app, chain).status_code == 200
+    if refunded == "before":
+        assert _refund(client, chain) == 200
+        assert client.get("/api/me", headers=app).json()["products"] == [] and review(APP + "1.0.7") == [False, False]
+        monkeypatch.setenv("WINTER_GIFT_AT", AT)
+    else:
+        monkeypatch.setenv("WINTER_GIFT_AT", AT)
+        assert client.get("/api/me", headers=app).json()["gifts"] == []
+        assert _refund(client, chain) == 200
+    told = client.get("/api/me", headers=app).json()
+    assert (told["products"], told["gifts"], told["purchased_on"]) == ([WINTER], [WINTER], {})
+    assert ("gift_waiting" in told) is (refunded == "before")

@@ -638,8 +638,16 @@ restarts the machine, so it is a deploy decision (Jerry's).
 fly secrets set WINTER_GIFT_AT=2026-12-31T05:00:00Z -a shengji
 ```
 
+`WINTER_REVIEW=1` offers Winter Pines before that time, for App Review: in the apps `BOARDS_ACCESS`'s `app:` entry covers,
+to guests and accounts alike. The website and older apps are answered as if it were unset, and so is everyone once the
+gift's time has passed. It gives nobody the board. Only Apple then keeps players from buying it early: until Winter Pines is
+approved and released, StoreKit prices it in the sandbox (App Review and TestFlight) and nowhere else, and the app shows a
+board with no price as Coming soon. So set App Store Connect's availability to "Remove from sale" first, and unset this
+before making it available, or wait for the gift's time. Setting it restarts the machine (Jerry's decision). A sandbox
+purchase counts as Winter Pines having sold, for the rollback rule below.
+
 **Once that time has passed, or Winter Pines has sold, whichever is first, do not roll back to an image from before #2822
-(v225 and older).** An older image opens the newer database, but it does not know the gift: a device account linked into
+(v228 and older).** An older image opens the newer database, but it does not know the gift: a device account linked into
 another while it runs loses its gift, or the record that it was shown, and Apple's refund notice for Winter Pines is
 dropped. While the setting is unset or still to come and nobody has bought Winter Pines, rolling back loses nothing.
 

@@ -606,6 +606,19 @@ fly secrets set STORE_COMP_ACCOUNTS=<id>,<id> -a shengji   # gift every sold com
 fly secrets unset STORE_COMP_ACCOUNTS -a shengji           # take every gift away
 ```
 
+### The app's update prompt
+
+`APP_UPDATE=<version>:<oldest iOS>`, as in `1.0.8:15.0`, shows older iOS apps a row on Play with a link to the App Store
+(`server/shengji/api/app_update.py`). Unset, nobody. Set it only when this prints the setting and exits 0, the day after
+the release:
+
+```bash
+python3 server/scripts/check_app_update.py 1.0.8
+```
+
+`APP_LEAST=<version>` beside it stops every older app with a card that has no way past. Use it only for a version that no
+longer works. Setting either restarts the machine, so it is a deploy decision (Jerry's).
+
 ### Table boards: one switch
 
 `BOARDS_ACCESS` decides who is shown the illustrated table boards (`server/shengji/api/boards.py`). Unset, nobody: no

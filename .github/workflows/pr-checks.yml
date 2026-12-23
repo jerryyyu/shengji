@@ -273,6 +273,7 @@ jobs:
           tests/test_health_activity.py
           tests/test_accounts.py
           tests/test_look.py
+          tests/test_app_update.py
           tests/test_boards.py
           tests/test_guest_store.py
           tests/test_gifts.py

@@ -87,6 +87,27 @@ counts none, and each count row holds the answer (if any) and the batch's
 version), in a day file of its own, ``ui-src-YYYYMMDD.jsonl``, so no other
 row can be joined to it.
 
+What the Collection listed (``offer``) and each step of its buy button
+(``store``) are never written as events, only added to the day's totals
+(``store_totals``): each socket counts each word once per kind of item, and an
+automated or a team socket none.
+
+``screen_end`` says which screen was up when the page was hidden or closed.
+A page that comes back writes more rows, so the last row of a ``sid`` being
+its ``screen_end`` is what says where that connection ended. A device with
+no closing signal leaves none.
+
+``app_open.back`` is a word each device says once: ``first_day``, ``week``
+(its first open 1 to 7 days after the day it was first seen) and ``later``.
+Counts of them give a return rate per device; which device said one is not
+kept anywhere, and the word it said last stays on the device.
+
+``SHENGJI_TEAM_ACCOUNTS`` lists our own accounts' ids, comma-separated. A
+socket signed in to one stamps ``team: true`` on its rows, so counts can leave
+us out. No other row says anything of an account, and the id is compared and
+not kept. A list of one account marks nothing, since the mark would then name
+it, and neither does a list with anything in it but plain ids.
+
 A successful sign-in is also counted server-side (``signin_count``): its
 provider and whether it made the account, with no ``sid`` and no ``ts``, in
 the identity file, so it joins no socket's events.
@@ -100,6 +121,7 @@ Files expire after ``RETENTION_DAYS``: the first write of each UTC day (so
 also the first after a restart) deletes day files whose whole day is older
 than that, at most ``MAX_PRUNE_PER_PASS`` per pass, and logs only the count.
 A pass that hits the cap leaves the day unmarked so the next write goes on.
+Each write of the store's totals runs a pass too.
 """
 from __future__ import annotations
 
@@ -114,6 +136,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import store_totals
+
 MAX_EVENTS_PER_MESSAGE = 50
 MAX_EVENTS_PER_HOUR = 600
 MAX_MESSAGE_BYTES = 2048
@@ -122,7 +146,7 @@ MAX_MS = 24 * 3600 * 1000
 DAY = 86400.0
 RETENTION_DAYS = 90
 MAX_PRUNE_PER_PASS = 64
-_DAY_FILE = re.compile(r"ui-(?:id-|src-)?(\d{8})\.jsonl")
+_DAY_FILE = re.compile(r"ui-(?:id-|src-|store-)?(\d{8})\.jsonl")
 
 log = logging.getLogger(__name__)
 # (directory, UTC day) of the last pass that finished; one pass a day per sink.
@@ -203,6 +227,8 @@ REVIEW_TRIGGERS = frozenset({"ranked2", "casual3", "casual5"})
 # Where a new player heard of the game (web/src/heardFrom.ts), or ``skip``
 # when the one ask was dismissed.
 HEARD_SOURCES = frozenset({"red", "tiktok", "app_store", "web_search", "friend", "other", "skip"})
+# A device's return, each word said once per device (web/src/telemetryStamps.ts).
+RETURNS = frozenset({"first_day", "week", "later"})
 QUEUE_EVENTS = frozenset({"join", "leave", "start", "start_failed"})
 QUEUE_MODES = frozenset({"ranked", "casual"})
 # The client's view of a round: a ranked (matched) table, a casual queue
@@ -301,7 +327,9 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "tap": {"id": _enum(TAPS), "from": _enum(SIGNIN_FROM)},
     "signin": {"step": _enum(SIGNIN_STEPS), "provider": _enum(PROVIDERS), "why": _enum(SIGNIN_WHY)},
     "device_account": {"step": _enum(DEVICE_STEPS), "first_round_before": _bool},
-    "app_open": {"cold": _bool, "ms_to_socket": _int(0, MAX_SOCKET_MS)},
+    # the page was hidden or closed on this screen, up for ``ms``
+    "screen_end": {"name": _enum(SCREENS), "ms": _int(0, MAX_MS)},
+    "app_open": {"cold": _bool, "ms_to_socket": _int(0, MAX_SOCKET_MS), "back": _enum(RETURNS)},
     "round_start": {"mode": _enum(ROUND_MODES), "bots": _int(0, 3),
                     "nth_round_this_load": _int(1, MAX_ROUNDS)},
     "round_finish": {"mode": _enum(ROUND_MODES), "won": _bool, "by": _enum(ROUND_BY),
@@ -341,10 +369,14 @@ SCHEMA: dict[str, dict[str, Any]] = {
     # counted apart from the socket's rows (``receive``), never written as an event
     "heard": {"source": _enum(HEARD_SOURCES)},
     "heard_shown": {},
+    "offer": {"what": _enum(store_totals.OFFERS), "item": _enum(store_totals.STORE_ITEMS)},
+    "store": {"step": _enum(store_totals.STORE_STEPS), "item": _enum(store_totals.STORE_ITEMS)},
 }
 # Counted apart from the socket's rows (``receive``): the install-source ask
 # drawn, and its answer.
 SOURCE_EVENTS = ("heard_shown", "heard")
+# Never written as events either, only added up per day (``store_totals``): the Collection's offer and its buy button's steps.
+STORE_EVENTS = ("offer", "store")
 # The field without which an event says nothing; missing or invalid drops it.
 # None: the event's name is all it says.
 REQUIRED: dict[str, str | None] = {"screen": "name", "turn_done": "phase", "tap": "id", "notice": "code",
@@ -353,7 +385,8 @@ REQUIRED: dict[str, str | None] = {"screen": "name", "turn_done": "phase", "tap"
             "offline_digest": "rounds_started", "howto_step": "step", "invite": "step",
             "companions": "shown", "companion_round": "walk_taps", "board_round": "board",
             "watch_open": "kind", "watch_leave": "by", "watch_to_play": "secs",
-            "screenshot": "screen", "heard": "source", "heard_shown": None}
+            "screenshot": "screen", "heard": "source", "heard_shown": None,
+            "screen_end": "name", "offer": "what", "store": "step"}
 
 # Server-side queue events (``queue_event``): field -> check.
 QUEUE_FIELDS: dict[str, Any] = {
@@ -407,16 +440,17 @@ def app_version(user_agent: Any) -> str | None:
 
 
 class SocketTelemetry:
-    """Per-socket state: the random sid, the hourly event budget and the
-    app version read at the handshake."""
+    """Per-socket state: the random sid, the hourly event budget, and the
+    app version and the team mark read at the handshake."""
 
-    __slots__ = ("sid", "window_start", "count", "app_version", "automated", "counted")
+    __slots__ = ("sid", "window_start", "count", "app_version", "automated", "team", "counted")
 
     def __init__(self) -> None:
         self.sid = secrets.token_hex(8)
         self.app_version: str | None = None
         self.automated = False
-        # the SOURCE_EVENTS this socket has had counted, one of each at most
+        self.team = False
+        # what this socket has had counted apart from its rows, one of each at most
         self.counted: set[str] = set()
         self.window_start = time.monotonic()
         self.count = 0
@@ -444,20 +478,34 @@ def state_for(conn: Any) -> SocketTelemetry:
     return st
 
 
-def handshake(conn: Any, user_agent: Any) -> None:
-    """Record the socket's app version from its handshake User-Agent."""
+def _is_team(user_id: int | None) -> bool:
+    """Whether the account is one of ours; never with fewer than two accounts
+    listed, nor when any entry is not a plain positive id (``071`` is not)."""
+    ids = [part.strip() for part in os.environ.get("SHENGJI_TEAM_ACCOUNTS", "").split(",")]
+    if not all(re.fullmatch(r"[1-9][0-9]*", part) for part in ids):
+        return False
+    return len(set(ids)) > 1 and str(user_id) in ids
+
+
+def handshake(conn: Any, user_agent: Any, user_id: int | None = None) -> None:
+    """Record the socket's app version from its handshake User-Agent, and
+    whether its account is one of ours."""
     try:
-        state_for(conn).app_version = app_version(user_agent)
+        st = state_for(conn)
+        st.app_version = app_version(user_agent)
+        st.team = _is_team(user_id)
     except Exception:          # noqa: BLE001
         pass
 
 
 def _socket_stamps(st: SocketTelemetry) -> dict[str, Any]:
-    """What the socket stamps on each row it writes: the app version, and
-    ``automated`` once any of its batches said so."""
+    """What the socket stamps on each row it writes: the app version,
+    ``automated`` once any of its batches said so, and ``team`` on ours."""
     out: dict[str, Any] = {"app_version": st.app_version} if st.app_version is not None else {}
     if st.automated:
         out["automated"] = True
+    if st.team:
+        out["team"] = True
     return out
 
 
@@ -633,6 +681,11 @@ def receive(conn: Any, msg: Any, kind: str) -> int:
             events = [ev for ev in events if ev["e"] not in SOURCE_EVENTS]
             for ev in source:
                 _count_source(st, ev, stamps.get("platform"))
+        store = [ev for ev in events if ev["e"] in STORE_EVENTS]
+        if store:
+            events = [ev for ev in events if ev["e"] not in STORE_EVENTS]
+            for ev in store:
+                _count_store(st, ev)
         if not events:
             return 0
         # classified before the quota cut: a dropped identity event still
@@ -661,6 +714,19 @@ def _count_source(st: SocketTelemetry, ev: dict[str, Any], platform: str | None)
     if platform is not None:
         rec["platform"] = platform
     return write([rec], source=True)
+
+
+def _count_store(st: SocketTelemetry, ev: dict[str, Any]) -> None:
+    """One word of the Collection's offer or its buy button, once per socket
+    and kind of item. A script's socket and one of ours count none."""
+    name, item = ev["e"], ev.get("item")
+    word = ev[store_totals.WORDS[name][0]]
+    key = f"{name}:{word}:{item}"
+    if item is None or st.automated or st.team:
+        return
+    if key not in st.counted and st.take(1):
+        st.counted.add(key)
+        store_totals.add(name, word, item)
 
 
 def queue_event(conn: Any, event: str, **fields: Any) -> bool:

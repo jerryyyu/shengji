@@ -194,8 +194,14 @@ export default function PrivacyPage() {
             table, how many bots, how many tricks, whether your side won, or whether you left). Rounds
             played on your device, offline or nearby, are only counted, and the counts are sent the next
             time you are online. When a sign-in fails, its event gives a general reason, such as no
-            connection, and never anything about who you are. Each event also says whether you
-            were a guest, signed in only on this device, or signed in with Apple or Google (not who),
+            connection, and never anything about who you are. In the Collection we count
+            whether you saw a price, a sign-in button, “Coming soon” or a link to the app, and whether a
+            purchase was started, cancelled or failed. We record only whether it was a companion or a table,
+            never which one or what it cost. We also count which screen you were on when you left, and
+            whether this device came back within a week or later. We mark events from our own team’s
+            accounts so we can leave them out. The Collection counts are kept only as daily totals,
+            with none of the details that follow. Our other events also say whether you were a guest,
+            signed in only on this device, or signed in with Apple or Google (not who),
             whether you were in the iPhone app, a browser or the site added to your home screen, whether
             the screen is a phone, a phone on its side or wide, whether this is the first visit on this
             device, roughly how long ago this device first opened the game (the same day, the next day,
@@ -204,7 +210,7 @@ export default function PrivacyPage() {
             browser reports it, so our own tests are left out of the counts), and a random id that
             lasts for one connection.
             To tell those, your device keeps the day it first opened the game, a count of its
-            visits, whether it has played a round, and, while a round is open, that round's kind and
+            visits, whether it has played a round or come back, and, while a round is open, that round's kind and
             trick count; only the rough ranges are sent. Each browser, and in the iPhone app each of
             its online and offline pages, keeps these on its own. Each sign-in is also
             counted, by Apple or Google and whether it made a new account, with no id at all.

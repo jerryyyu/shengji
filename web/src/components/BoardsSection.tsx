@@ -15,6 +15,7 @@ import { putBoard } from "../companion/writes";
 import { useT } from "../i18n";
 import type { ShopState } from "../store/shop";
 import { useBuyLine } from "../store/useBuyLine";
+import { useOffer } from "../store/usage";
 import { telemetry } from "../telemetry";
 import { showToast } from "../toast";
 import { StatusLine, Tick, UseButton, ViewSwitch, provenanceLine } from "./CharacterPage";
@@ -125,6 +126,7 @@ export default function BoardsSection({ user, shop, start, onPick }: {
   const ring = ringOf(board.id);
   const account = useAuth();
   const shelf = shelves(inUse, user, shop, (user ?? account).boards_soon);
+  useOffer("table", shop, { forSale: shelf.forSale.length > 0, soon: shelf.soon.length > 0 });
 
   const replay = useThirdTap(() => { if (user) previewGift(user); });
   const select = (b: TableBoard) => {

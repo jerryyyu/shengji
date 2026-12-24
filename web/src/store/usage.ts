@@ -6,14 +6,11 @@ import { BOARD_PRODUCTS } from "../boards/registry";
 import { telemetry } from "../telemetry";
 import type { Offer, StoreItem, StoreStep } from "../telemetry";
 import { useSignInFirst } from "./shop";
-import type { BuyOutcome, ShopState } from "./shop";
+import type { ShopState } from "./shop";
 
 const itemOf = (product: string): StoreItem => (BOARD_PRODUCTS.includes(product) ? "table" : "companion");
 
 export const storeStep = (step: StoreStep, product: string): void => telemetry.store(step, itemOf(product));
-
-/** What came of a Buy that did not fail; "none" is a purchase whose session changed under it. */
-export const OUTCOME_STEP = { owned: "bought", cancelled: "cancelled", pending: "pending", none: "pending" } as const satisfies Record<BuyOutcome, StoreStep>;
 
 /** The buy button of `product` is drawn: with its price, and with Sign in to buy.
  *  The website's, Get the app, has neither. */

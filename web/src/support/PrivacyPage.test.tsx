@@ -30,9 +30,11 @@ describe("the privacy page", () => {
     expect(text).toContain("you can buy companion looks and tables through Apple");
     expect(text).toContain("When a sign-in fails, its event gives a general reason, such as no connection, and never anything about who you are.");
     expect(text).toContain("In the Collection we count whether you saw a price, a sign-in button, “Coming soon” or a link to the app, "
-      + "and whether a purchase was started and how it ended. We record only whether it was a companion or a table, never which one or what it cost.");
+      + "and whether a purchase was started, cancelled or failed. We record only whether it was a companion or a table, never which one or what it cost.");
     expect(text).toContain("We also count which screen you were on when you left, and whether this device came back within a week or later. "
-      + "We mark events from our own team’s accounts so we can leave them out.");
+      + "We mark events from our own team’s accounts so we can leave them out. "
+      + "The Collection counts are kept only as daily totals, with none of the details that follow. Our other events also say whether you were a guest");
+    expect(text).not.toContain("Each event also says");
     expect(text).toContain("whether it has played a round or come back");
     expect(text).toContain("A purchase never gives us your card or other payment details");
     expect(text).toContain("An account signed in with Apple or Google, where the store is offered, gets a random");

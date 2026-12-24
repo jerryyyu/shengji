@@ -196,11 +196,12 @@ export default function PrivacyPage() {
             time you are online. When a sign-in fails, its event gives a general reason, such as no
             connection, and never anything about who you are. In the Collection we count
             whether you saw a price, a sign-in button, “Coming soon” or a link to the app, and whether a
-            purchase was started and how it ended. We record only whether it was a companion or a table,
+            purchase was started, cancelled or failed. We record only whether it was a companion or a table,
             never which one or what it cost. We also count which screen you were on when you left, and
             whether this device came back within a week or later. We mark events from our own team’s
-            accounts so we can leave them out. Each event also says whether you
-            were a guest, signed in only on this device, or signed in with Apple or Google (not who),
+            accounts so we can leave them out. The Collection counts are kept only as daily totals,
+            with none of the details that follow. Our other events also say whether you were a guest,
+            signed in only on this device, or signed in with Apple or Google (not who),
             whether you were in the iPhone app, a browser or the site added to your home screen, whether
             the screen is a phone, a phone on its side or wide, whether this is the first visit on this
             device, roughly how long ago this device first opened the game (the same day, the next day,

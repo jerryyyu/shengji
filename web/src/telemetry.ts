@@ -62,8 +62,9 @@ export type DeviceStep = "created" | "restored" | "fell_back_guest" | "linked" |
  *  them, for sale once signed in, coming, or (on the website) in the app. */
 export type Offer = "priced" | "sign_in" | "soon" | "get_app";
 /** The buy button's steps: its price drawn, Sign in to buy drawn, Buy tapped,
- *  and what came of it. `pending` is Ask to Buy, or paid and not yet granted. */
-export type StoreStep = "price_shown" | "sign_in_shown" | "buy_tap" | "bought" | "cancelled" | "pending" | "failed";
+ *  and a tap that ended cancelled or refused. A purchase made or waiting has no
+ *  word, so no count stands for a sale. */
+export type StoreStep = "price_shown" | "sign_in_shown" | "buy_tap" | "cancelled" | "failed";
 export type StoreItem = "companion" | "table";
 
 export type Platform = "ios_app" | "pwa" | "web";
@@ -461,8 +462,8 @@ export class Telemetry {
                 ...(back === null ? {} : { back }) });
   }
 
-  /** What the Collection lists for sale; the server counts each word once
-   *  per connection, apart from every other event. */
+  /** What the Collection lists for sale; the server adds each word once
+   *  per connection to the day's totals and keeps no event. */
   offer(what: Offer, item: StoreItem): void {
     this.push({ e: "offer", t: now(), what, item });
   }

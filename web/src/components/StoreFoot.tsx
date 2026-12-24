@@ -3,7 +3,7 @@ import { auth, useAuth } from "../auth";
 import { appStoreUrl } from "../appStore";
 import { refreshAccount } from "../companion/writes";
 import { guestName } from "../guestName";
-import { OUTCOME_STEP, storeStep, useBuyShown } from "../store/usage";
+import { storeStep, useBuyShown } from "../store/usage";
 import { viewerScope } from "../home/session";
 import { useT } from "../i18n";
 import type { MessageKey } from "../i18n";
@@ -98,13 +98,14 @@ export function BuyFoot({ product, shop, onOwned, onStatus }: {
     onStatus("");
     buy(product)
       .then((outcome) => {
-        storeStep(OUTCOME_STEP[outcome], product);
-        if (outcome === "owned") onOwned();
+        // a purchase made, waiting or of unknown end is never counted
+        if (outcome === "cancelled") storeStep("cancelled", product);
+        else if (outcome === "owned") onOwned();
         else if (outcome === "pending") onStatus(t("home.shopPending"));
       })
       .catch((err: unknown) => {
         const key = refusalMessage(err, "buy");
-        storeStep(key === "home.shopReceived" ? "pending" : "failed", product);
+        if (key !== "home.shopReceived") storeStep("failed", product);
         // a received purchase is said from its delivery (`useDelivery`), which outlasts this foot
         if (key === "home.shopReceived") onStatus("");
         else if (key) onStatus(t(key), key === "home.shopHeldByOther");

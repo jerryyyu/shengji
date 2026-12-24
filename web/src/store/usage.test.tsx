@@ -1,5 +1,5 @@
 // What the Collection reports of its store, in its own page: the list drawn,
-// the buy button drawn and each end of a Buy, in fixed words and once each.
+// the buy button drawn, tapped, and a Buy cancelled or failed, in fixed words and once each.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -67,7 +67,7 @@ beforeEach(() => {
   guestName.reset();
   telemetry.reset();
   verify = async () => { me = { ...linked, products: [PANDA, KOI] }; return Response.json(me); };
-  plugin.purchase.mockImplementation(async () => ({ status: "cancelled" }));
+  plugin.purchase.mockClear().mockImplementation(async () => ({ status: "cancelled" }));
   plugin.storefront.mockImplementation(async () => ({ countryCode: "USA" }));
   vi.stubGlobal("fetch", async (url: string) => {
     if (url === "/api/auth/config") return Response.json({ google_client_id: "cid", collection: true, boards: true, store: true });
@@ -98,14 +98,15 @@ it.each([["a guest", null], ["the app's own account", device]])("in the app, %s 
 });
 
 const paid = (productId: string) => async () => ({ status: "purchased", jws: "a.b.c", productId, transactionId: "1" });
+const other: AuthUser = { ...linked, name: "Bo", email: "bo@x", store_token: "22222222-2222-4222-8222-222222222222" };
 it.each([
   ["cancelled", async () => ({ status: "cancelled" }), null],
-  ["pending", async () => ({ status: "pending" }), null],
+  [null, async () => ({ status: "pending" }), null],
   ["failed", async () => { throw new Error("store_error"); }, null],
   ["failed", paid(PANDA), async () => Response.json({ detail: { code: "held_by_other" } }, { status: 409 })],
-  ["pending", paid(PANDA), async () => new Response("{}", { status: 503 })],
-  ["bought", paid(PANDA), null],
-] as const)("a Buy says its tap and one end: %s", async (end, purchase, answer) => {
+  [null, paid(PANDA), async () => new Response("{}", { status: 503 })],
+  [null, paid(PANDA), null],
+] as const)("a Buy says its tap, and its end only when cancelled or failed: %s", async (end, purchase, answer) => {
   native();
   plugin.purchase.mockImplementation(purchase);
   if (answer) verify = answer;
@@ -113,9 +114,35 @@ it.each([
   await press("Baby Panda");
   await press("Buy");
   await settle();
-  expect(said()).toEqual(["offer:priced:companion", "price_shown:companion", "buy_tap:companion", `${end}:companion`]);
+  expect(said()).toEqual(["offer:priced:companion", "price_shown:companion", "buy_tap:companion", ...(end ? [`${end}:companion`] : [])]);
+  expect(plugin.purchase).toHaveBeenCalledOnce();
   const text = JSON.stringify(telemetry.pending());
   for (const secret of ["3.99", "panda", "Ann", "a.b.c", "1111", "held", "store_error"]) expect(text).not.toContain(secret);
+});
+
+it("a Buy delivered after another account signed in says no end", async () => {
+  native();
+  plugin.purchase.mockImplementation(paid(PANDA));
+  const delivered = vi.fn(async () => { auth.signedIn(other); return Response.json(other); });
+  verify = delivered;
+  await draw(linked);
+  await press("Baby Panda");
+  const store = vi.spyOn(telemetry, "store");       // the sign-in sends what was waiting
+  await press("Buy");
+  await settle();
+  expect(delivered).toHaveBeenCalledOnce();
+  expect(store.mock.calls).toEqual([["buy_tap", "companion"]]);
+  store.mockRestore();
+});
+
+it("a Buy whose payer check keeps Apple's sheet shut says no end", async () => {
+  native();
+  await draw(linked);
+  await press("Baby Panda");
+  auth.state = { ...auth.state, user: { ...linked, store_token: "bad" } };       // gone since the button was drawn
+  await press("Buy");
+  expect(plugin.purchase).not.toHaveBeenCalled();
+  expect(said().slice(2)).toEqual(["buy_tap:companion"]);
 });
 
 it("a table's Buy says table", async () => {
@@ -126,7 +153,7 @@ it("a table's Buy says table", async () => {
   await press("Koi Garden");
   await press("Buy");
   await settle();
-  expect(said()).toEqual(["offer:priced:companion", "offer:priced:table", "price_shown:table", "buy_tap:table", "bought:table"]);
+  expect(said()).toEqual(["offer:priced:companion", "offer:priced:table", "price_shown:table", "buy_tap:table"]);
 });
 
 it("the website sends to the app, with no price, no wall and no purchase", async () => {

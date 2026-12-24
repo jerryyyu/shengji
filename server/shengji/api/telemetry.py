@@ -88,12 +88,9 @@ version), in a day file of its own, ``ui-src-YYYYMMDD.jsonl``, so no other
 row can be joined to it.
 
 What the Collection listed (``offer``) and each step of its buy button
-(``store``) are counted the same way, in ``ui-store-YYYYMMDD.jsonl``: each
-socket counts each word once per kind of item, and a row holds the words, the
-batch's ``platform``, ``who`` and the app version, with no ``sid`` and no
-``ts``. A ``bought`` beside a time or a socket's other events could be joined
-to a stored purchase, so neither is kept; which item and its price are never
-sent.
+(``store``) are never written as events, only added to the day's totals
+(``store_totals``): each socket counts each word once per kind of item, and an
+automated or a team socket none.
 
 ``screen_end`` says which screen was up when the page was hidden or closed.
 A page that comes back writes more rows, so the last row of a ``sid`` being
@@ -105,10 +102,11 @@ no closing signal leaves none.
 Counts of them give a return rate per device; which device said one is not
 kept anywhere, and the word it said last stays on the device.
 
-``SHENGJI_TEAM_ACCOUNTS`` lists our own accounts' ids. A socket signed in to
-one stamps ``team: true`` on its rows, so counts can leave us out. No other
-row says anything of an account, the id is compared and not kept, and a list
-of one id marks nothing, since the mark would then name that account.
+``SHENGJI_TEAM_ACCOUNTS`` lists our own accounts' ids, comma-separated. A
+socket signed in to one stamps ``team: true`` on its rows, so counts can leave
+us out. No other row says anything of an account, and the id is compared and
+not kept. A list of one account marks nothing, since the mark would then name
+it, and neither does a list with anything in it but plain ids.
 
 A successful sign-in is also counted server-side (``signin_count``): its
 provider and whether it made the account, with no ``sid`` and no ``ts``, in
@@ -136,6 +134,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from . import store_totals
 
 MAX_EVENTS_PER_MESSAGE = 50
 MAX_EVENTS_PER_HOUR = 600
@@ -226,14 +226,6 @@ REVIEW_TRIGGERS = frozenset({"ranked2", "casual3", "casual5"})
 # Where a new player heard of the game (web/src/heardFrom.ts), or ``skip``
 # when the one ask was dismissed.
 HEARD_SOURCES = frozenset({"red", "tiktok", "app_store", "web_search", "friend", "other", "skip"})
-# What the Collection listed of what the viewer does not own: for sale to them,
-# for sale once signed in with Apple or Google, coming, or (on the website) in the app.
-OFFERS = frozenset({"priced", "sign_in", "soon", "get_app"})
-# The buy button of an item on the stage: its price drawn, Sign in to buy
-# drawn, Buy tapped, and what came of the tap: bought, Apple's sheet
-# dismissed, not settled yet (Ask to Buy, or paid and not yet granted), or failed.
-STORE_STEPS = frozenset({"price_shown", "sign_in_shown", "buy_tap", "bought", "cancelled", "pending", "failed"})
-STORE_ITEMS = frozenset({"companion", "table"})
 # A device's return, each word said once per device (web/src/telemetryStamps.ts).
 RETURNS = frozenset({"first_day", "week", "later"})
 QUEUE_EVENTS = frozenset({"join", "leave", "start", "start_failed"})
@@ -376,13 +368,13 @@ SCHEMA: dict[str, dict[str, Any]] = {
     # counted apart from the socket's rows (``receive``), never written as an event
     "heard": {"source": _enum(HEARD_SOURCES)},
     "heard_shown": {},
-    "offer": {"what": _enum(OFFERS), "item": _enum(STORE_ITEMS)},
-    "store": {"step": _enum(STORE_STEPS), "item": _enum(STORE_ITEMS)},
+    "offer": {"what": _enum(store_totals.OFFERS), "item": _enum(store_totals.STORE_ITEMS)},
+    "store": {"step": _enum(store_totals.STORE_STEPS), "item": _enum(store_totals.STORE_ITEMS)},
 }
 # Counted apart from the socket's rows (``receive``): the install-source ask
 # drawn, and its answer.
 SOURCE_EVENTS = ("heard_shown", "heard")
-# Counted apart as well: the Collection's offer and its buy button's steps.
+# Never written as events either, only added up per day (``store_totals``): the Collection's offer and its buy button's steps.
 STORE_EVENTS = ("offer", "store")
 # The field without which an event says nothing; missing or invalid drops it.
 # None: the event's name is all it says.
@@ -486,9 +478,12 @@ def state_for(conn: Any) -> SocketTelemetry:
 
 
 def _is_team(user_id: int | None) -> bool:
-    """Whether the account is one of ours; never with fewer than two listed."""
-    ids = set(re.findall(r"\d+", os.environ.get("SHENGJI_TEAM_ACCOUNTS", "")))
-    return len(ids) > 1 and str(user_id) in ids
+    """Whether the account is one of ours; never with fewer than two accounts
+    listed, nor when any entry is not a plain positive id (``071`` is not)."""
+    ids = [part.strip() for part in os.environ.get("SHENGJI_TEAM_ACCOUNTS", "").split(",")]
+    if not all(re.fullmatch(r"[1-9][0-9]*", part) for part in ids):
+        return False
+    return len(set(ids)) > 1 and str(user_id) in ids
 
 
 def handshake(conn: Any, user_agent: Any, user_id: int | None = None) -> None:
@@ -626,10 +621,10 @@ def _prune_once_a_day(directory: Path, now: float, day: str) -> None:
 
 
 def write(records: list[dict[str, Any]], now: float | None = None,
-          identity: bool = False, *, source: bool = False, store: bool = False) -> bool:
+          identity: bool = False, *, source: bool = False) -> bool:
     """Append records to today's file (the identity file with ``identity``,
-    the install-source count file with ``source``, the store's with
-    ``store``); False when the sink is off or the write failed. Telemetry never breaks the game."""
+    the install-source count file with ``source``); False when the sink is
+    off or the write failed. Telemetry never breaks the game."""
     if not records:
         return False
     sink = telemetry_dir()
@@ -640,12 +635,12 @@ def write(records: list[dict[str, Any]], now: float | None = None,
     try:
         sink.mkdir(parents=True, exist_ok=True)
         _prune_once_a_day(sink, now, day)
-        prefix = "ui-id-" if identity else "ui-src-" if source else "ui-store-" if store else "ui-"
+        prefix = "ui-id-" if identity else "ui-src-" if source else "ui-"
         path = sink / f"{prefix}{day}.jsonl"
         with open(path, "a", encoding="utf-8") as f:
             for rec in records:
                 f.write(json.dumps(rec, separators=(",", ":"), sort_keys=True) + "\n")
-        if identity or store:
+        if identity:
             hour = int(now) - int(now) % 3600
             os.utime(path, (hour, hour))
         return True
@@ -689,7 +684,7 @@ def receive(conn: Any, msg: Any, kind: str) -> int:
         if store:
             events = [ev for ev in events if ev["e"] not in STORE_EVENTS]
             for ev in store:
-                _count_store(st, ev, stamps.get("platform"), kind)
+                _count_store(st, ev)
         if not events:
             return 0
         # classified before the quota cut: a dropped identity event still
@@ -720,18 +715,17 @@ def _count_source(st: SocketTelemetry, ev: dict[str, Any], platform: str | None)
     return write([rec], source=True)
 
 
-def _count_store(st: SocketTelemetry, ev: dict[str, Any], platform: str | None, kind: str) -> bool:
+def _count_store(st: SocketTelemetry, ev: dict[str, Any]) -> None:
     """One word of the Collection's offer or its buy button, once per socket
-    and kind of item: no ``sid``, no time, so nothing joins it to a purchase
-    or to the socket's other rows. An automated socket counts none."""
-    rec = {k: v for k, v in ev.items() if k != "t"}
-    key = ":".join(rec.values())
-    if key in st.counted or st.automated or not st.take(1):
-        return False
-    st.counted.add(key)
-    if platform is not None:
-        rec["platform"] = platform
-    return write([{**rec, "who": kind, **_socket_stamps(st)}], store=True)
+    and kind of item. A script's socket and one of ours count none."""
+    name, item = ev["e"], ev.get("item")
+    word = ev[store_totals.WORDS[name][0]]
+    key = f"{name}:{word}:{item}"
+    if item is None or st.automated or st.team:
+        return
+    if key not in st.counted and st.take(1):
+        st.counted.add(key)
+        store_totals.add(name, word, item)
 
 
 def queue_event(conn: Any, event: str, **fields: Any) -> bool:

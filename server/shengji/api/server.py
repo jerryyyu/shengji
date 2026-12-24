@@ -35,7 +35,7 @@ from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from ..ladder.house import HOUSE_POLICIES
 from ..ladder.pages import ladder_page
-from . import accounts, blocks, boards, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, support, tables, telemetry
+from . import accounts, blocks, boards, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, store_totals, support, tables, telemetry
 from .web_assets import accepted_encodings
 from .model_serving import run_model_search
 from .table_view import CardForm, round_core
@@ -199,14 +199,14 @@ async def flush_queued_writes() -> None:
 
 @contextlib.asynccontextmanager
 async def _lifespan(_app):
-    # the ladder never stops the server starting, so human play always
-    # starts: on any failure it stays off and its routes answer
-    # ladder_disabled
+    # the ladder never stops the server starting, so human play always starts:
+    # on any failure it stays off and its routes answer ladder_disabled
     try:
         await ladder_routes.startup()
     except Exception:
         logging.getLogger(__name__).exception("ladder did not start")
-    yield
+    async with store_totals.running(telemetry.telemetry_dir):
+        yield
     try:
         await ladder_routes.shutdown()
     except Exception:

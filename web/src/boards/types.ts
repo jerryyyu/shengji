@@ -130,8 +130,11 @@ export interface Part {
   /** The parts inside it show only within its box, or within the circle in it. */
   clip?: "box" | "round";
   src?: string;
-  /** Words painted in the box in the player's own script, one line about its middle and as tall as the box. */
-  words?: { text: Names; ink: string; glow?: string };
+  /** A tile laid over the whole box, thinning to nothing at its edge (`.board-cloth`). */
+  cloth?: string;
+  /** Words painted in the box in the player's own script, one line about its middle and as tall as the box; `only`, one
+   *  character of them, where it stands among the rest whatever the font's widths. */
+  words?: { text: Names; ink: string; glow?: string; only?: number };
   parts?: readonly Part[];
 }
 
@@ -141,14 +144,15 @@ export interface Part {
 export type Row = readonly [ms: number, transform: string | null, opacity?: number | null, ease?: string];
 export type Rows = readonly Row[] | ((at: Place) => readonly Row[]);
 
-/** A part's still look; a part not named is untransformed and opaque. */
+/** A part's still look; a part not named is untransformed and opaque. One of another
+ *  widget's, as `R/warm`, is this widget's alone to place, in every state. */
 export type Pose = Readonly<Record<string, { transform?: string; opacity?: number }>>;
 
 /** One animation of a widget. */
 export interface Act {
   /** When it is over and the next tap or cue is answered. A part whose rows
    *  run on past it plays them out behind whatever comes next, and an act that
-   *  moves that part takes it from as bright as it is. */
+   *  moves that part takes it from where it is and as bright as it is. */
   ms: number;
   /** Between one row and the next; `ease-in-out` by default. */
   ease?: string;
@@ -246,6 +250,8 @@ export interface Fixture extends Pick<Widget, "start" | "states" | "acts"> {
 export interface BoardArt {
   /** Pictures laid over the whole mat, under all else: a CSS background. They load with the art, not with the page. */
   ground?: string;
+  /** The mat's weave: a grey tile, pressed into the table's own felt (`.board[data-cloth]`). */
+  cloth?: string;
   still: readonly Still[];
   /** Drawn over the still art and under every widget. */
   fixtures?: readonly Fixture[];

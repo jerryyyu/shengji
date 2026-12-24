@@ -717,16 +717,26 @@ async function boardStyles() {
   return fs.readdirSync(assets).filter((f) => f.endsWith(".css")).map((f) => fs.readFileSync(path.join(assets, f), "utf8")).filter((css) => css.includes(".board-host")).join("\n");
 }
 /** Classic Felt's mark as the page draws it: the painted one's box and its middle from the board's centre, how bright
- *  its warm copy is, whether the plain mark a table with no board draws shows, and the tags' ground. */
+ *  each character's warm copy is and how far those two stand from the painted characters, whether the plain mark a table with no board draws shows, and the tags' ground. */
 const markSeen = (page) => page.evaluate(() => {
   const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 10) / 10); };
-  const [painted, warm] = [...document.querySelectorAll(".board-words")];
+  const [painted, ...warm] = [...document.querySelectorAll(".board-words")];
+  /** The box of character `n` of the words in `e`. */
+  const glyph = (e, n) => {
+    const line = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    let text = line.nextNode(), at = n;
+    while (at >= text.length) { at -= text.length; text = line.nextNode(); }
+    const r = document.createRange();
+    r.setStart(text, at); r.setEnd(text, at + 1);
+    return r.getBoundingClientRect();
+  };
   const plain = document.querySelector(".table-emblem");
   const centre = document.querySelectorAll(".board-centre")[1]?.getBoundingClientRect();
   const ground = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).backgroundColor.replace(/\s/g, "") : null; };
   const at = painted ? box(painted) : null;
   return { hosts: document.querySelectorAll(".board-host").length, at, off: at && centre ? [at[0] + at[2] / 2 - centre.left, at[1] + at[3] / 2 - centre.top].map(Math.round) : null,
-    warm: warm ? Number(getComputedStyle(warm.parentElement).opacity) : null, words: painted?.textContent ?? null,
+    warm: warm.map((e) => Number(getComputedStyle(e.parentElement).opacity)), words: painted?.textContent ?? null,
+    apart: Math.max(0, ...warm.map((e, n) => { const [a, b] = [glyph(e, n), glyph(painted, n)]; return Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top)); })),
     plain: plain ? getComputedStyle(plain).display !== "none" && Number(getComputedStyle(plain).opacity) > 0 : false,
     lead: ground(".trick-play .lead-tag"), declared: ground(".trick-play .declare-tag") };
 });
@@ -746,7 +756,7 @@ async function mark(browser) {
       const page = await open(browser, device, { ...OPTIONS, setup: dressed(lamp), fakeSocket: fakeSocketScript([deal]) });
       await scenario(rep, `${device} Classic's mark, ${lamp ? "with the lamp" : "with no lamp"}`, page, async () => {
         // with the lamp, the samples wait for the painted words: the board's art loads after the table
-        await until(page, (lit) => document.querySelector(".hand .card") && (lit ? document.querySelectorAll(".board-words").length === 2 : !document.querySelector(".board-host")), { arg: lamp });
+        await until(page, (lit) => document.querySelector(".hand .card") && (lit ? document.querySelectorAll(".board-words").length === 3 : !document.querySelector(".board-host")), { arg: lamp });
         if (lamp) await sleep(500);
         // a table with no lamp, in a page that drew a board before: its styles stay
         if (!lamp) await page.addStyleTag({ content: css });
@@ -755,7 +765,7 @@ async function mark(browser) {
         const all = Object.values(seen);
         const still = all.every((s) => JSON.stringify(s.at) === JSON.stringify(all[0].at));
         const ok = lamp
-          ? all.every((s) => s.hosts === 1 && s.words === "升级" && s.warm === 0.7 && !s.plain && s.off[0] === 0 && s.off[1] === 0) && still
+          ? all.every((s) => s.hosts === 1 && s.words === "升级" && s.warm.join() === "0.7,0.7" && s.apart < 0.5 && !s.plain && s.off[0] === 0 && s.off[1] === 0) && still
             && seen.play.lead === SOLID && seen.declaring.declared === SOLID
           : css.includes(".board-host") && all.every((s) => s.hosts === 0 && s.at === null) && seen.play.plain
             && (seen.play.lead === CLEAR) === !/^phone/.test(device);

@@ -321,11 +321,11 @@ describe("a tap on the felt", () => {
     });
     const drawn = () => [host.querySelector(".board-host"), host.querySelectorAll(".board-words").length] as const;
     await table(classic);
-    await vi.waitFor(() => expect(drawn()[1]).toBe(2));
+    await vi.waitFor(() => expect(drawn()[1]).toBe(3));
     const [first] = drawn();
     await table(board);
     expect([host.querySelector(".table-screen")!.getAttribute("data-board"), host.querySelectorAll(".board-slot").length, drawn()[1], drawn()[0] === first]).toEqual(["newyear", 2, 0, false]);
     await table(classic);
-    expect(drawn()[1]).toBe(2);
+    expect(drawn()[1]).toBe(3);
   });
 });

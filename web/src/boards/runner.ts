@@ -218,16 +218,22 @@ export class WidgetRunner {
   }
 
   /** `rows` for a part that may still be playing out an earlier act: that stops,
-   *  and these start from as bright as it was, so one not yet lit stays dark. */
+   *  and these start from where it stood and as bright as it was, so nothing jumps
+   *  and one not yet lit stays dark. */
   private takenOver(id: string, rows: readonly Row[]): readonly Row[] {
     const trail = this.trailing.get(id);
     const el = this.deps.part(id);
     if (!trail || !el) return rows;
     this.trailing.delete(id);
     if (trail.playState === "finished") return rows;
-    const bright = Number(getComputedStyle(el).opacity);
+    const now = getComputedStyle(el);
+    const bright = Number(now.opacity);
+    const stood = now.transform;
     trail.cancel();
-    return rows.map(([ms, transform, opacity = null]): Row => [ms, transform, opacity === null ? null : opacity * bright]);
+    const lights = rows.flatMap(([, , opacity]) => (typeof opacity === "number" ? [opacity] : []));
+    const [first = 1, last = 1] = [lights[0], lights[lights.length - 1]];
+    const from = (opacity: number) => (last < first ? (opacity * bright) / first : Math.max(opacity, bright));
+    return rows.map(([ms, transform, opacity = null, ...ease], n): Row => [ms, n === 0 && transform !== null ? stood : transform, opacity === null ? null : from(opacity), ...ease]);
   }
 
   private stopTrailing(): void {

@@ -40,7 +40,10 @@ function Stills({ art, place }: { art: Art; place: Still["at"] }) {
  *  board holds (a lamp lit or not) stays as it was. */
 function Words({ words, tall }: { words: NonNullable<Part["words"]>; tall: number }) {
   useLocale();
-  return <span className="board-words" style={{ fontSize: tall, color: words.ink, textShadow: words.glow }}>{nameOf(words.text)}</span>;
+  const { ink, glow, only } = words;
+  const text = nameOf(words.text);
+  const drawn = only === undefined ? text : <span>{text.slice(0, only)}<i style={{ color: ink, textShadow: glow }}>{text[only]}</i>{text.slice(only + 1)}</span>;
+  return <span className="board-words" style={{ fontSize: tall, ...(only === undefined ? { color: ink, textShadow: glow } : { color: "transparent" }) }}>{drawn}</span>;
 }
 
 type Keep = (id: string, el: HTMLElement | null) => void;
@@ -48,13 +51,14 @@ type KeepOf = (of: TapId | FixtureId) => Keep;
 
 /** `prop`: the first of them is a thing standing on the table (`Picture`). */
 function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly Part[]; from?: Point; keep: Keep; prop?: boolean }) {
-  return parts.map(({ id, box, origin, clip, src, words, on, parts: inner }, n) => {
+  return parts.map(({ id, box, origin, clip, src, cloth, words, on, parts: inner }, n) => {
     const [x, y, w, h] = box;
     const [ox, oy] = origin ?? [x + w / 2, y + h / 2];
     return (
       <span key={id} className={prop && n === 0 ? "board-part board-prop" : "board-part"} ref={(el) => keep(id, el)} data-on={on} data-clip={clip}
             style={{ ...at(box, from), transformOrigin: `${ox - x}px ${oy - y}px` }}>
         {src ? <Picture src={src} /> : null}
+        {cloth ? <span className="board-cloth" style={{ backgroundImage: `url(${cloth})` }} /> : null}
         {words ? <Words words={words} tall={h} /> : null}
         {inner ? <Parts parts={inner} from={[x, y]} keep={keep} /> : null}
       </span>
@@ -63,6 +67,8 @@ function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly P
 }
 
 const idsOf = (parts: readonly Part[]): string[] => parts.flatMap((p) => [p.id, ...idsOf(p.parts ?? [])]);
+/** The parts of others that `w` places in its own states, as `R/warm`. */
+const heldBy = (w: Widget): string[] => [...new Set(Object.values(w.states).flatMap(({ pose }) => Object.keys(pose)).filter((id) => id.includes("/")))];
 
 /** What stands about the middle of a window. */
 function Window({ id, children }: { id: WindowId; children: ReactNode }) {
@@ -194,7 +200,9 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle, onTapped 
   useLayoutEffect(() => {
     const own = runners.current;
     const tapped = (spot: TapId) => (act: string) => measure.current.onTapped?.(spot, act);
+    const held = art.widgets.flatMap(heldBy);
     for (const w of art.widgets) {
+      const places = [...idsOf(w.parts).filter((id) => !held.includes(`${w.slot}/${id}`)), ...heldBy(w)];
       const part = (id: string) => els.get(id.includes("/") ? id : `${w.slot}/${id}`) ?? null;
       /** Px to one of this widget's own units. */
       const unit = () => measure.current.u * (measure.current.fits[w.slot]?.k ?? 1);
@@ -213,7 +221,7 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle, onTapped 
         const [x, y, width, height] = box(els.get(`${to}/${art.fixtures?.find((f) => f.id === to)?.parts[0].id ?? "slot"}`) ?? null);
         return [(x + width / 2 - sx) / k, (y + height / 2 - sy) / k];
       };
-      own.set(w.slot, new WidgetRunner(w, idsOf(w.parts), { part, place, middleOf, tapped: tapped(w.slot), spark: ({ to, how = "sparked" }) => own.get(to)?.cue(how) }));
+      own.set(w.slot, new WidgetRunner(w, places, { part, place, middleOf, tapped: tapped(w.slot), spark: ({ to, how = "sparked" }) => own.get(to)?.cue(how) }));
     }
     for (const f of art.fixtures ?? []) {
       own.set(f.id, new WidgetRunner({ ...f, cooldown: 0 }, idsOf(f.parts), alone((id) => els.get(`${f.id}/${id}`) ?? null)));
@@ -244,8 +252,9 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle, onTapped 
   }), [els]);
 
   const transform = scaled(u);
+  const mat: VarStyle = { ...(art.ground === undefined ? {} : { background: art.ground }), ...(art.cloth === undefined ? {} : { "--board-cloth": `url(${art.cloth})`, "--board-u": u }) };
   return (
-    <div className="board" ref={root} aria-hidden="true" style={art.ground === undefined ? undefined : { background: art.ground }}>
+    <div className="board" ref={root} aria-hidden="true" data-cloth={art.cloth === undefined ? undefined : ""} style={mat}>
       <Ground art={art} u={u} keep={keep} />
       <div className="board-centre" style={{ transform }} ref={centre}>
         {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === "centre")} keep={keep(w.slot)} />)}

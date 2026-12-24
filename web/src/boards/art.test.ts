@@ -30,12 +30,13 @@ const sources = (a: BoardArt) => [...a.still.flatMap((s) => [s.src, s.hop?.shado
   ...(a.fixtures ?? []).flatMap((f) => [f.hop?.shadow, ...flat(f.parts).map((p) => p.src)]),
   ...a.widgets.flatMap((w) => [w.still, ...flat(w.parts).map((p) => p.src)])].filter((s) => s !== undefined);
 
+const tiles = (a: BoardArt) => [a.cloth, ...a.widgets.flatMap((w) => flat(w.parts).map((p) => p.cloth))].filter((s) => s !== undefined);
+
 /** What is wrong with one part's rows in an act `ms` long. */
 function rowProblems(rows: readonly Row[], ms: number): string[] {
   const late = rows.some(([at], i) => at < 0 || at > ms + MAX_TRAIL || (i > 0 && at < rows[i - 1][0]));
   const odd = rows.map(([, t]) => t).filter((t) => t !== null && !TRANSFORM.test(t));
-  const moving = rows[rows.length - 1]?.[0] > ms && rows.some(([, t]) => t !== null);
-  return [...(moving ? ["moves on past its act: only a fade may"] : []), ...(rows.length ? [] : ["no rows"]), ...(late ? ["times out of order"] : []), ...odd.map((t) => `transform ${t}`)];
+  return [...(rows.length ? [] : ["no rows"]), ...(late ? ["times out of order"] : []), ...odd.map((t) => `transform ${t}`)];
 }
 
 /** What is wrong with how something moves, which every state must answer `asked`. */
@@ -158,8 +159,11 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
   });
 
   it("its pictures are small, still and self-contained", async () => {
-    const all = sources(await load());
-    expect(all.join("").length).toBeLessThan(MAX_BYTES);
+    const art = await load();
+    // the tiles an art lays are small pictures of their own
+    for (const tile of tiles(art)) expect(tile).toMatch(/\.webp$|^data:image\/webp;base64,/);
+    const all = sources(art);
+    expect([...all, ...tiles(art)].join("").length).toBeLessThan(MAX_BYTES);
     for (const src of all) {
       const text = decodeURIComponent(src);
       expect(text).not.toMatch(/<(script|foreignObject|animate|filter|image|text)\b|mix-blend-mode|(?:href|src)\s*=|url\((?!#)/i);

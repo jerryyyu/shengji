@@ -260,6 +260,25 @@ describe("a widget's acts", () => {
     });
   });
 
+  it("a part still playing out its last act is taken from where it stands: a light going out fades from there, one coming on never dims first, a swing starts from its angle", () => {
+    const at = { opacity: "0.35", transform: "matrix(0.99, 0.02, -0.02, 0.99, 0, 0)" };
+    vi.spyOn(window, "getComputedStyle").mockImplementation(() => at as CSSStyleDeclaration);
+    animate = vi.fn(() => ({ cancel, playState: "running" }));
+    const swing: [number, string][] = [[0, "rotate(0deg)"], [100, "rotate(0deg)"], [900, "rotate(3deg)"]];
+    const w: Widget = { ...LAMP, cooldown: 0, acts: {
+      on: { ms: 100, rows: { glow: [[0, null, 0], [50, null, 0, "ease-out"], [900, null, 0.7]], lit: swing } },
+      off: { ms: 100, rows: { glow: [[0, null, 0.7], [400, null, 0.35], [900, null, 0]], lit: swing } } } };
+    const r = runner({ ...w, states: { dark: { pose: {}, on: { tap: { act: "on", to: "lit" } } }, lit: { pose: {}, on: { tap: { act: "off", to: "dark" } } } }, start: "dark" }, ["glow", "lit"]);
+    for (let n = 0; n < 3; n++) { r.tap(); vi.advanceTimersByTime(100); }
+    const frames = animate.mock.calls.map(([f]) => f as Keyframe[]);
+    expect(frames.map((f) => f.map((k) => k.opacity ?? k.transform))).toEqual([
+      [0, 0, 0.7], ["rotate(0deg)", "rotate(0deg)", "rotate(3deg)"],
+      [0.35, 0.175, 0], [at.transform, "rotate(0deg)", "rotate(3deg)"],
+      [0.35, 0.35, 0.7], [at.transform, "rotate(0deg)", "rotate(3deg)"]]);
+    expect(frames[4][1].easing).toBe("ease-out");
+    vi.restoreAllMocks();
+  });
+
   it("rows that cross the felt are worked out from the table as drawn", () => {
     const rows = vi.fn((at: Place) => [[0, `translate(${at.centre[0]}px, 0px)`], [100, "none"]] as const);
     const far: Widget = { ...BELL, acts: { ring: { ms: 100, rows: { bell: rows } } } };

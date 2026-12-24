@@ -402,6 +402,11 @@ Web-only deploys: `server/scripts/deploy_web_only.sh`.
    print(f"plays {len(d)} belief-drawn {len(bw)} belief fallbacks {len(bfb)} {sorted({x['belief_error'] for x in bfb if x.get('belief_error')})}")
    coverage = sum("belief_fallback_any" in x for x in bw)
    print(f"belief all-draw coverage {coverage}/{len(bw)}; legacy base-only {len(bw) - coverage}")
+   # Count worlds across all draws separately from belief preparation errors.
+   for field in ("history_unchecked_worlds_all_draws", "history_fill_worlds_all_draws"):
+       counts = [x[field] for x in d if type(x.get(field)) is int and x[field] >= 0]
+       total = sum(counts) if counts else "unknown"
+       print(f"{field} {total} across {len(counts)}/{len(d)} plays")
    print(f"exact-eligible leads {len(leads)} follows {len(follows)} abandons {len(ab)} fallbacks {len(fb)}")
    print(f"decision s all p50 {q(secs,.5)} p95 {q(secs,.95)} max {max(secs) if secs else None}; endgame p50 {q(endg,.5)} p95 {q(endg,.95)} max {max(endg) if endg else None}; belief_ms p50 {q(bms,.5)} p95 {q(bms,.95)}")
    # release 49: the lead confirmation (lcc32) and the singleton challenger (sc8)

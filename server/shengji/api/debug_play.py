@@ -506,6 +506,11 @@ def _pv_warnings(rec):
     for name, label in (("refusal_fallback_worlds", "refusal constraints"),
                         ("history_fallback_worlds", "history legality")):
         count = _number(rec.get(name)) or 0
+        if name == "history_fallback_worlds":
+            # The base count is already included in the two decision-wide totals.
+            unchecked = _number(rec.get("history_unchecked_worlds_all_draws")) or 0
+            fill = _number(rec.get("history_fill_worlds_all_draws")) or 0
+            count = max(count, unchecked + fill)
         if count > 0:
             warn.append(_warning(name, f"{count} worlds fell back from {label}"))
     if rec.get("legal_complete") is False:

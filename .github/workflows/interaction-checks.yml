@@ -40,7 +40,7 @@ jobs:
           - { part: boards-land, suites: "boards", devices: "^phone-land(-se)?$" }
           - { part: boards-land-large, suites: "boards", devices: "^phone-land-(874|932|max|safari-short)$" }
           - { part: boards-ipad-land, suites: "boards", devices: "^ipad(11|13|-mini)-land$" }
-          - { part: boards-ipad-port, suites: "boards", devices: "^(ipad(11|-mini)-port|phone-port-se)$" }
+          - { part: boards-ipad-port, suites: "boards", devices: "^(ipad(11|13|-mini)-port|phone-port-se)$" }
           - { part: boards-desktop, suites: "boards", devices: "^desktop" }
           - { part: boards-mark, suites: "boards", devices: "^mark$" }
     defaults:

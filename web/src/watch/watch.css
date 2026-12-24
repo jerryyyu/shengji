@@ -18,6 +18,16 @@
   --cross-avail: calc(var(--view-h) - var(--header-bottom) - var(--zone-bottom));
 }
 .watch-round { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); }
+:root.phone-landscape .watch-round-n { display: none; }
+:root.phone-landscape .watch-round-was { display: inline-block; }
+:root.phone-landscape .watch-round-was::first-letter { text-transform: uppercase; }
+/* the shortest phone keeps the label, the trump and the score */
+@media (max-width: 700px) {
+  :root.phone-landscape .watch-hud .watch-count,
+  :root.phone-landscape .watch-hud .points-target { display: none; }
+}
+/* a card being played rises, gold ring and all, only as far as the row above the hand */
+:root.phone-landscape .watch-screen .hand .card.selected { transform: translateY(calc(2px - var(--lift))); }
 .watch-close { display: inline-flex; align-items: center; justify-content: center; }
 .watch-round svg,
 .watch-close svg,

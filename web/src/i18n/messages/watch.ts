@@ -3,7 +3,7 @@ import { defineMessages } from "../define";
 // Watching a table: the round chip, the controls' names, the ⋯ menu, the
 // kitty peek and the round end's watcher line and buttons.
 export const watch = defineMessages({
-  "watch.previousRound": { en: "Round {n} · previous round", zh: "第 {n} 局 · 上一局", hant: "第 {n} 局 · 上一局" },
+  "watch.previousRound": { en: "previous round", zh: "上一局", hant: "上一局" },
   "watch.watching": { en: "{n} watching", zh: "{n} 人观战", hant: "{n} 人觀戰" },
   "watch.partnership": { en: "{a} & {b}", zh: "{a} 和 {b}", hant: "{a} 和 {b}" },
   "watch.playingNow": { en: "Playing now", zh: "对局中", hant: "對局中" },

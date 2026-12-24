@@ -707,7 +707,8 @@ ranked, we don't need to anonymize spectate", then "only if that player is shown
 account not on it is Player 1–4 (玩家 1–4), and bots keep their names. Its strip says Replay (回放), not a round
 number. A watcher sees the table's last FINISHED round, one round behind: it never opens the table's socket.
 The top-left strip of a live table says so: "Round 4 · previous round" (第 4 局 · 上一局), after the eye and the
-table's watcher count (watchers see a count, never names); a replay shows neither.
+table's watcher count (watchers see a count, never names); a replay shows neither. A phone's says "Previous round"
+(上一局), and the shortest phone's leaves out the count and the "/80", so the strip ends before the top seat's name.
 
 The players are told who watches (Jerry 2026-11-27, on the watchers mock: "Who's watching should be toast"). While
 anyone watches, an eye with the count (👁 3, 3 watching / 3 人观战 / 3 人觀戰 to a screen reader) sits just left of ⋯

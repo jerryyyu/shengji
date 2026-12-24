@@ -172,6 +172,24 @@ for (const device of ["phone-land-max", "phone-land", "phone-land-se", "ipad11-l
         return [t.scrollWidth > t.clientWidth + 1 ? `tabs overflow by ${t.scrollWidth - t.clientWidth}px` : null,
           b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.right > innerWidth ? `tabs ${b.left.toFixed(0)}-${b.right.toFixed(0)} outside the row ${r.left.toFixed(0)}-${r.right.toFixed(0)}` : null];
       }), page);
+      await rep.check(`${name}: the top strip ends before the top seat's name, at its longest`, await page.evaluate(() => {
+        const strip = document.querySelector(".watch-hud .hud-bar > .hud-group:nth-child(2)"), plate = document.querySelector(".opponent.pos-top").getBoundingClientRect();
+        const score = strip.querySelector(".points-big"), trump = strip.querySelector(".watch-round + *"), was = [score.textContent, trump.innerHTML];
+        score.textContent = "200";
+        trump.textContent = "NT 10";
+        const s = strip.getBoundingClientRect();
+        score.textContent = was[0];
+        trump.innerHTML = was[1];
+        return s.right > plate.left && s.bottom > plate.top + 0.5 ? `strip to ${s.right.toFixed(1)}, name from ${plate.left.toFixed(1)}` : null;
+      }), page);
+      await rep.check(`${name}: a lifted card and its gold ring stay clear of the row above`, await page.evaluate(async () => {
+        const card = document.querySelector(".watch-hand .card"), had = card.classList.contains("selected");
+        card.classList.add("selected");
+        await new Promise((r) => { setTimeout(r, 500); });
+        const top = card.getBoundingClientRect().top - 2, foot = document.querySelector(".watch-tabs").getBoundingClientRect().bottom;
+        card.classList.toggle("selected", had);
+        return top < foot ? `the card's ring at ${top.toFixed(1)}, the row to ${foot.toFixed(1)}` : null;
+      }), page);
       const tabs = await page.$$("[role=tab]");
       for (let i = 0; i < tabs.length; i++) {
         await tabs[i].click();

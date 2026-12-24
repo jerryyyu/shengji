@@ -45,7 +45,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--text-strong);
+  color: var(--text-dim);
   font: inherit;
   cursor: pointer;
   transition: opacity var(--dur-instant) var(--ease-out);
@@ -103,7 +103,7 @@
   align-items: center;
   min-height: 44px;
   padding: 0 10px;
-  color: var(--text-strong);
+  color: var(--text-dim);
   font-weight: 600;
   text-decoration: none;
 }

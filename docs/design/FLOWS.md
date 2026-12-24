@@ -66,7 +66,8 @@ this spec wins.
 - **White, grey, gold** (same mock): on the Play tab text that can be tapped is solid white, text that cannot is
   grey, and gold is Play, the title and the active tab only.
 - **The foot row** (same mock; `components/PlayFoot.tsx`): on the website "Sign in · How to play · Guides" for a guest
-  and "How to play · Guides" signed in, over the App Store badge; in the app "How to play · Play offline".
+  and "How to play · Guides" signed in, over the App Store badge; in the app "How to play · Play offline". These links
+  and the line under Play ("Watch a replay") are the grey of the mode not chosen, not white (Jerry 2026-12-23: "a bit bright").
 - **Update the app** (Jerry 2026-12-23: "we can make a please update button in app"; `components/AppUpdate.tsx`, picture
   approved the same day). When the server names a newer app version (`APP_UPDATE`, unset until he turns it on), an older
   app's Play tab shows one row where the website has its badge: "New app version 1.0.8" (App 有新版本 1.0.8), Update, which

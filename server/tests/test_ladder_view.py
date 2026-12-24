@@ -548,17 +548,23 @@ def _lead_check(rnd: Round, hands: list[list[str]]) -> tuple[list[str], str | No
                          [then[s] for s in range(4) if s != seat], rnd.ordering)
 
 
-def test_house_belief_keeps_seen_throw_when_hidden_cards_are_redrawn():
+def _past_throw_notice():
     table = _state("101/r1/play1")
     rnd = table.game.round
     seat = rnd.turn
-    ledger = RefusalLedger()
-    first = rebuild(seat_view(table, seat), 3)
-    refusal, = ledger.observe(first)
+    before = seat_view(table, seat)
     while rnd.notice is not None or rnd.turn != seat:
         rnd.play(rnd.turn, list(autoplay(rnd, rnd.turn, "play").cards))
         table.rev += 1
-    view = seat_view(table, seat)
+    return before, seat_view(table, seat), seat_view(table, (seat + 1) % 4)
+
+
+def test_house_belief_keeps_seen_throw_when_hidden_cards_are_redrawn():
+    before, view, neighbor = _past_throw_notice()
+    seat = view["you"]
+    ledger = RefusalLedger()
+    first = rebuild(before, 3)
+    refusal, = ledger.observe(first)
     later = rebuild(view, 12)
     assert first.deck != later.deck and later.notice is None
     assert type(later) is Round
@@ -572,8 +578,39 @@ def test_house_belief_keeps_seen_throw_when_hidden_cards_are_redrawn():
 
     # Keep the identical history so on_record alone cannot mask a missing reset.
     for other in (dict(view, game_id="another"), dict(view, match={**view["match"], "round_no": 2}),
-                  seat_view(table, (seat + 1) % 4)):
+                  neighbor):
         assert copy.deepcopy(ledger).observe(rebuild(other, 12)) == []
+
+
+def test_worker_scores_worlds_with_the_cards_returned_by_an_earlier_throw():
+    from shengji.ladder.model_worker import _Bots
+    from test_world_history_legal import served
+
+    before, later, _ = _past_throw_notice()
+    scored = []
+
+    def build(policy, seed):
+        bot = served(seed=seed, worlds=4, refusal_constraints=True, world_history_legal=True,
+                     world_history_draw=True)
+        bot.policy_name = policy
+        score = bot.scores
+
+        def capture(rnd, seat, actions, worlds):
+            scored.append([set(hands[2]) for hands, _ in worlds])
+            return score(rnd, seat, actions, worlds)
+
+        bot.scores = capture
+        return bot
+
+    bots = _Bots(build, {"test": "test"})
+    for seq, (view, seed) in enumerate([(before, 3), (later, 12), (dict(later, game_id="fresh"), 12)]):
+        reply = bots.answer((seq, "test", view["game_id"], view["you"], "play", view, seed))
+        assert reply[1] == "ok", reply
+    # Only the cached seat saw the failed throw. The same later view alone cannot pin both cards.
+    _, remembered, fresh = scored
+    assert len(remembered) == len(fresh) == 4
+    assert all({"D8", "DK"} <= hand for hand in remembered)
+    assert any(not {"D8", "DK"} <= hand for hand in fresh)
 
 
 def test_a_posted_failed_throw_still_fails_in_the_rebuilt_world():

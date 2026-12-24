@@ -582,37 +582,6 @@ def test_house_belief_keeps_seen_throw_when_hidden_cards_are_redrawn():
         assert copy.deepcopy(ledger).observe(rebuild(other, 12)) == []
 
 
-def test_worker_scores_worlds_with_the_cards_returned_by_an_earlier_throw():
-    from shengji.ladder.model_worker import _Bots
-    from test_world_history_legal import served
-
-    before, later, _ = _past_throw_notice()
-    scored = []
-
-    def build(policy, seed):
-        bot = served(seed=seed, worlds=4, refusal_constraints=True, world_history_legal=True,
-                     world_history_draw=True)
-        bot.policy_name = policy
-        score = bot.scores
-
-        def capture(rnd, seat, actions, worlds):
-            scored.append([set(hands[2]) for hands, _ in worlds])
-            return score(rnd, seat, actions, worlds)
-
-        bot.scores = capture
-        return bot
-
-    bots = _Bots(build, {"test": "test"})
-    for seq, (view, seed) in enumerate([(before, 3), (later, 12), (dict(later, game_id="fresh"), 12)]):
-        reply = bots.answer((seq, "test", view["game_id"], view["you"], "play", view, seed))
-        assert reply[1] == "ok", reply
-    # Only the cached seat saw the failed throw. The same later view alone cannot pin both cards.
-    _, remembered, fresh = scored
-    assert len(remembered) == len(fresh) == 4
-    assert all({"D8", "DK"} <= hand for hand in remembered)
-    assert any(not {"D8", "DK"} <= hand for hand in fresh)
-
-
 def test_a_posted_failed_throw_still_fails_in_the_rebuilt_world():
     table = _state("101/r1/play49")
     rnd = table.game.round

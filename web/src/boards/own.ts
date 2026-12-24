@@ -39,7 +39,7 @@ export function forgetOwnBoard(): void {
 }
 
 /** The boards that put a ring round their player's picture (the server's `boards.RINGS`). */
-const RINGS: readonly string[] = ["parlour", "newyear", "market", "koi", "moon"];
+const RINGS: readonly string[] = ["parlour", "newyear", "market", "koi", "teahouse", "moon"];
 /** `raw` as a ring this client draws; none for any other board, a newer build's among them. */
 export const ringOf = (raw: unknown): string | undefined => RINGS.find((id) => id === raw);
 /** The board whose ring your own picture wears, if any. */

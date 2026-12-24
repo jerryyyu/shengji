@@ -47,7 +47,7 @@ describe.each([
         return [id, el];
       }));
       vi.spyOn(window, "getComputedStyle").mockImplementation((el) => ({ opacity: bright[(el as HTMLElement).dataset.id ?? ""] ?? "1" }) as CSSStyleDeclaration);
-      const runner = new WidgetRunner(lights(art), [...els.keys()], { part: (id) => els.get(id) ?? null, place: () => ({ felt: [0, 0, 844, 390], centre: [0, 0] }), middleOf: () => [0, 0], spark: () => {} });
+      const runner = new WidgetRunner(lights(art), [...els.keys()], { part: (id) => els.get(id) ?? null, place: () => ({ felt: [0, 0, 844, 390], centre: [0, 0], window: () => [0, 0] }), middleOf: () => [0, 0], spark: () => {} });
       return { runner, moves, bright, look: (id: string) => els.get(id)?.style.opacity };
     };
 

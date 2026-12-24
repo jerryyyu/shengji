@@ -16,10 +16,10 @@ import type { BoardArt as Art, Box, Cue, Fixture, FixtureId, Flip, Hop, Part, Pl
 import "./boards.css";
 
 type Point = readonly [number, number];
-const NOWHERE: Place = { felt: [0, 0, 0, 0], centre: [0, 0] };
+const ORIGIN: Point = [0, 0];
+const NOWHERE: Place = { felt: [0, 0, 0, 0], centre: ORIGIN, window: () => ORIGIN };
 /** What a prop or a fixture is run with: it moves only where it stands, and sets off nothing. */
 const alone = (part: RunnerDeps["part"]): RunnerDeps => ({ part, place: () => NOWHERE, middleOf: () => ORIGIN, spark: () => {} });
-const ORIGIN: Point = [0, 0];
 const NONE: Fits = {};
 const ZONE_H = ZONE.up + ZONE.down;
 const CORNERS = ["tl", "tr", "bl", "br"] as const;
@@ -233,8 +233,9 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle, onTapped 
         const k = unit();
         const [sx, sy] = box(part("slot"));
         const [fx, fy, fw, fh] = box(root.current);
-        const [cx, cy] = box(centre.current);
-        return { felt: [(fx - sx) / k, (fy - sy) / k, fw / k, fh / k], centre: [(cx - sx) / k, (cy - sy) / k] };
+        /** The top left of an element, which is the middle of one with no size. */
+        const from = (el: Element | null): Point => { const [x, y] = box(el); return [(x - sx) / k, (y - sy) / k]; };
+        return { felt: [(fx - sx) / k, (fy - sy) / k, fw / k, fh / k], centre: from(centre.current), window: (id) => from(els.get(`${id}/over`)?.parentElement ?? null) };
       };
       const middleOf = (to: Spark["to"]): Point => {
         const { boxOf: box } = measure.current;

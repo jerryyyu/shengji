@@ -144,8 +144,32 @@ const KOI = (
   </>
 );
 
+const TEAHOUSE = (
+  <>
+    <Glow id="ring-tea" stops={[["0", "#ffe6a8"], [".6", "#ffb347"], ["1", "#e7741f"]]} />
+    <circle r="11.7" fill="none" stroke="#6fae9b" strokeWidth="2.2"/>
+    <circle r="11.7" fill="none" stroke="#a9d8c6" strokeWidth="1.5"/>
+    <path d="M-10.9 -4.3A11.7 11.7 0 0 1 -1.2 -11.64" fill="none" stroke="#f1fbf6" strokeWidth="0.8" strokeLinecap="round"/>
+    <path d="M4.4 -11.8l.6 1.5M9.2 -8.2l-1.3 1.2l.4 .9M-11.2 4.4l1.6 -.5M-6.4 10.6l.9 -1.6l-.6 -.6M-1 12.3l.3 -1.7" fill="none" stroke="#4f8f7c" strokeWidth="0.35" strokeLinecap="round" opacity="0.8"/>
+    <circle className="ring-glaze" r="11.7" fill="none" stroke="#ffcf86" strokeWidth="1.3" strokeLinecap="round" pathLength="100" strokeDasharray="16 84"/>
+    <g fill="none" stroke="#ffffff" strokeLinecap="round" strokeWidth="0.8">
+      <path className="ring-steam" style={own({ "--i": 0 })} d="M12.4 7.2q1.9 -1.5 .8 -3.1t1 -3.1"/>
+      <path className="ring-steam" style={own({ "--i": 1 })} d="M15 8.6q1.5 -1.2 .7 -2.5t.7 -2.4"/>
+    </g>
+    <g className="ring-pot">
+      <path d="M12.4 9.4q3 -.2 2.6 2.4q-.3 1.6 -2.4 1.6" fill="none" stroke="#8f3a2b" strokeWidth="1.1" strokeLinecap="round"/>
+      <path d="M7.2 11.6q-1.8 -.4 -2.6 -2.6l.9 -.5q1.2 1.4 2.4 1.7Z" fill="#b5523a"/>
+      <ellipse cx="10" cy="11.3" rx="3.7" ry="3.1" fill="#b5523a"/>
+      <ellipse className="ring-potlit" cx="10" cy="11.3" rx="3.7" ry="3.1" fill="url(#ring-tea)"/>
+      <path d="M7.8 8.9q2.2 -1.3 4.4 0" fill="none" stroke="#6e261e" strokeWidth="0.5"/>
+      <ellipse cx="10" cy="8" rx="1" ry="0.8" fill="#d86a48"/>
+      <ellipse cx="8.8" cy="10.3" rx="0.8" ry="1.2" transform="rotate(25 8.8 10.3)" fill="#fff" opacity="0.45"/>
+    </g>
+  </>
+);
+
 /** By board; a board with no ring, or one this build does not know, has none. */
-const RINGS: ReadonlyMap<string, ReactNode> = new Map([["parlour", WINTER], ["newyear", NEWYEAR], ["market", MARKET], ["koi", KOI], ["moon", MOON_RING]]);
+const RINGS: ReadonlyMap<string, ReactNode> = new Map([["parlour", WINTER], ["newyear", NEWYEAR], ["market", MARKET], ["koi", KOI], ["teahouse", TEAHOUSE], ["moon", MOON_RING]]);
 
 /** The ring of `board` round a picture `size` px across, playing `act` as it is drawn. */
 export function RingArt({ board, size, act }: { board: string; size: number; act: "sit" | "win" | "rest" }) {

@@ -972,6 +972,13 @@ keeps the table on screen.
   - **Koi Garden's flowers** (the lotus is the mock's "Mild", no two petals alike, turning as one flower): the koi and the willow both open and close the four lilies. What the willow opens lights from
     within, and the lotus with it; what the koi open is not lit (Jerry: "for the koi open ones, they dont need to light
     up"). The next pull or lap puts it all out.
+  - **Teahouse** (Jerry 2026-12-23, of its mock: "i like teh tea interaction too"; still being made, shown to nobody): a
+    celadon tray and bowl on a plum mat. The pot pours: the bowl fills and lights from within, the light runs out through
+    the cracks in the glaze, and the cup, the aroma pair, the tea pet and the gaiwan take tea in turn, 5.2 s. It stays
+    served, its steam still, through deals and tricks until the pot or the bowl is tapped again, which puts it out the way
+    it came. A round your team wins pours it if it is not out. The bird flies down to the upper right cup, drinks twice and
+    goes home, 5 s; the tea ripples if there is any. Under Reduce Motion the tea and its light fade in place, and the bird
+    is at the cup for a moment, then home. Its three sounds are the pour, the pot set down and the wings, 0.9, 0.3 and 0.6 s (Jerry approved them, shorter).
 - **The store's characters**, each in its own art with four colours and its own signature reaction: on sale, the
   Spring Lamb 小羊 (the horn butt: it crouches and backs off, charges and butts head-down in one big star, its spring petals fanning out ahead of its horns, and bounces back, 1.5 s) and the Baby Panda 熊猫宝宝 / 熊貓寶寶
   (the bamboo bite), the Lucky Cat 招财猫 / 招財貓 (beckons

@@ -767,7 +767,15 @@ async function dragged(page) {
 async function stage(page, device, press) {
   const shown = Object.entries(STAGE).filter(([name]) => !one || name === { teahouse: "Teahouse", moon: "Moon Rooftop", inkwash: "Ink-wash Mountains" }[one]).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
     name, view, at, spots: Object.entries(spots).filter(([, [x, y]]) => x >= left + 10 && y < foot) })));
+  // The unowned tiles arrive when the shop settles. Report missing previews
+  // independently so one absent board cannot hide the remaining interactions.
+  await page.locator(".boards .coll-more .coll-tile").first().waitFor();
+  const available = new Set(await page.locator(".boards .coll-tile-name").allTextContents());
+  for (const name of new Set(shown.map((item) => item.name))) {
+    await rep.check(`${device} Collection lists ${name}`, available.has(name) ? null : "missing table tile", page);
+  }
   for (const { name, view, at, spots } of shown) {
+    if (!available.has(name)) continue;
     await page.locator(".coll-tile", { hasText: name })[press]();
     // the page scrolls back up to the stage; a touch meanwhile would stop it
     await stood(page);
@@ -799,10 +807,14 @@ async function collection(browser, device) {
   const press = page.qa.d.touch ? "tap" : "click";
   await scenario(rep, `${device} Collection boards`, page, async () => {
     await page.locator(".coll-tabs .segmented-btn", { hasText: "Tables" })[press]();
-    await until(page, (n) => document.querySelectorAll(".coll-yours .coll-tile").length === 2 + n, { arg: PREVIEWS.length });
-    await stage(page, device, press);
+    await scenario(rep, `${device} Collection stage`, page, () => stage(page, device, press));
     await page.locator(".coll-yours .coll-tile", { hasText: "New Year Courtyard" })[press]();
-    await page.locator(".coll-use")[press]();
+    const [saved] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === "/api/me/look" && r.request().method() === "PUT", { timeout: 5000 }),
+      page.locator(".coll-use")[press](),
+    ]);
+    await rep.check(`${device} Use saves the selected table`,
+      saved.ok() && (await saved.json()).board === "newyear" ? null : "New Year Courtyard was not saved", page);
     await sleep(400);
     const used = await page.evaluate(() => [document.querySelector(".coll-use").textContent,
       document.querySelector(".coll-yours .coll-tile .coll-tick")?.closest(".coll-tile").querySelector(".coll-tile-name").textContent,

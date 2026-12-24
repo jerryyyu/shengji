@@ -13,7 +13,7 @@
 // the box's left edge while it dances.
 import { LION_COLOURS } from "./storePalette";
 import type { LionColour, LionColourId } from "./storePalette";
-import { ball, bits, confetti, curl, dataUrl, eye, glow, groundShadow, part, portraitSvg, puff, ramp, sharedDefs } from "./rig";
+import { ball, bits, confetti, curl, dataUrl, edge, eye, glow, groundShadow, part, portraitSvg, puff, ramp, sharedDefs } from "./rig";
 import type { CharOpts, CharPose, EyeMode } from "./rig";
 
 /** A colour by id, or a palette given whole (the CSS-variable master passes one). */
@@ -57,9 +57,12 @@ export function lionMarkup(colour: LionColourId | LionColour, id: string, { pose
   const torso = part("cmp-tail", `<path d="M112 306C92 304 86 290 92 274" fill="none" stroke="${p.body[2]}" stroke-width="12" stroke-linecap="round"/><path d="${puff(92, 264, 19, 17, 6, 0.3)}" fill="${u("mane")}"/>`, at.tail)
     + `<ellipse cx="150" cy="344" rx="28" ry="13" fill="${p.shoe}"/><ellipse cx="230" cy="344" rx="28" ry="13" fill="${p.shoe}"/>`
     + (detail ? `<path d="M130 341h40M210 341h40" stroke="${p.mane[1]}" stroke-width="3.6" stroke-linecap="round" opacity=".9"/>` : "")
-    + `<path d="M116 232Q190 212 264 232L290 322Q190 348 90 322Z" fill="${u("cape")}"/>`
-    + `<path d="${hem}" fill="none" stroke="${p.accent[1]}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`
-    + (detail ? `<g fill="none" stroke="${p.trim}" stroke-width="3.2" stroke-linecap="round" opacity=".9">${curl(120, 292, 0, 0.8)}${curl(238, 292, -10, 0.8)}</g>` : "")
+    + `<path d="M116 232Q190 212 264 232L290 322Q190 348 90 322Z" fill="${u("cape")}"/>` + `<path d="M116 232Q190 212 264 232L290 322Q190 348 90 322Z" fill="url(#form-${id})"/>`
+    // folds, and a second gold tier
+    + `<path d="M150 262L134 326M190 262V334M230 262L246 326" stroke="${p.body[3]}" stroke-width="6" stroke-linecap="round" opacity=".45"/>`
+    + `<path d="M106 280q13 14 28 3q14 14 28 3q14 14 28 2q14 12 28-2q14 11 28-3q15 11 28-3" fill="none" stroke="${p.accent[1]}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`
+    + `<path d="${hem}" fill="none" stroke="${p.accent[1]}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`
+    + (detail ? `<g fill="none" stroke="${p.trim}" stroke-width="3.2" stroke-linecap="round" opacity=".9">${curl(118, 306, 0, 0.6)}${curl(244, 306, -10, 0.6)}</g>` : "")
     + `<ellipse cx="190" cy="246" rx="84" ry="24" fill="${u("under")}"/>`;
 
   // The dance costume, drawn only for the special: three cloth segments, a tail and the two dancers' legs,
@@ -74,28 +77,30 @@ export function lionMarkup(colour: LionColourId | LionColour, id: string, { pose
     + (detail ? `<path d="M${x - 8} 344h24" stroke="${p.mane[1]}" stroke-width="3" stroke-linecap="round" opacity=".9"/>` : "");
   const dancing = pose === "react";
   const costume = dancing ? part("cmp-costume", `<g transform="translate(-20 0)">`
-    + part("cmp-legs-b", leg(82) + leg(118), at.legsB) + part("cmp-legs-f", leg(206) + leg(246), at.legsF)
+    + part("cmp-legs-b", leg(82) + leg(118), at.legsB) + part("cmp-legs-f", leg(188) + leg(222), at.legsF)
     + part("cmp-ctail", `<path d="M58 284C40 280 34 264 40 250" fill="none" stroke="${p.body[2]}" stroke-width="11" stroke-linecap="round"/><path d="${puff(40, 240, 18, 16, 6, 0.3)}" fill="${u("mane")}"/>`, at.ctail)
     + seg(3, 92, at.seg3) + seg(2, 140, at.seg2) + seg(1, 188, at.seg1) + `</g>`)
     + (still ? "" : bits("cmp-poof", 122, 270, 76, 7, ["#fff6e6", p.accent[1], "#fff6e6"], -210, 30, 1.1)) : "";
 
-  const brow = (cx: number) => `<path d="${puff(cx, 116, 27, 10.5, 5, 0.35, 0.62)}" fill="${u("mane")}"/>`;
+  const brow = (cx: number) => `<path d="${puff(cx, 114, 33, 14, 5, 0.35, 0.62)}" fill="${p.accent[2]}"/><path d="${puff(cx, 111, 32, 13, 5, 0.35, 0.62)}" fill="${u("mane")}"/>`;
   const mouth = face.mouth === "open"
     ? `<path d="M176 208q14 6 28 0q-2 18-14 18q-12 0-14-18z" fill="#7a1a26"/><path d="M182 220q8-5 16 0q-3 6-8 6q-5 0-8-6z" fill="#f08a8a"/>`
-    : face.mouth === "rest" ? `<path d="M183 211q7 5 14 0" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round"/>`
-      : `<path d="M190 202v7M176 210q7 8 14-1q7 9 14 1" fill="none" stroke="#8a5240" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    : face.mouth === "rest" ? `<path d="M183 211q7 5 14 0" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round"/>`
+      : `<path d="M190 202v7M176 210q7 8 14-1q7 9 14 1" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>`;
   const big = { k: 1.2, detail };
-  const head = part("cmp-mane", `<path d="${puff(190, 156, 120, 104, 14, 0.12, 0.58)}" fill="${u("mane")}"/>`, at.mane)
+  const head = part("cmp-mane", `<path d="${puff(190, 156, 122, 106, 14, 0.12, 0.58)}" fill="${u("mane")}"/>`
+      // the locks' shade, and the gold fringe that frames the lacquer
+      + `<path d="${puff(190, 158, 110, 97, 14, 0.12, 0.6)}" fill="${p.mane[3]}" opacity=".6"/><path d="${puff(190, 156, 103, 89, 20, 0.2, 0.56)}" fill="${u("accent")}"/>`, at.mane)
     + part("cmp-ear-l", `<circle cx="92" cy="96" r="25" fill="${u("accent")}"/>`, at.earL) + part("cmp-ear-r", `<circle cx="288" cy="96" r="25" fill="${u("accent")}"/>`, at.earR)
     + `<path d="${puff(190, 62, 24, 12, 5, 0.3)}" fill="${u("mane")}"/><circle cx="190" cy="46" r="15" fill="${u("accent")}"/>`
-    + `<path d="M94 156C94 104 136 72 190 72C244 72 286 104 286 156C286 206 246 236 190 236C134 236 94 206 94 156Z" fill="${u("body")}"/>`
+    + `<path d="M94 156C94 104 136 72 190 72C244 72 286 104 286 156C286 206 246 236 190 236C134 236 94 206 94 156Z" fill="${u("body")}"/>` + edge("M94 156C94 104 136 72 190 72C244 72 286 104 286 156C286 206 246 236 190 236C134 236 94 206 94 156Z", id)
     + `<circle cx="190" cy="100" r="13" fill="${u("accent")}"/><ellipse cx="186" cy="95" rx="4.6" ry="2.8" fill="#fff" opacity=".8" transform="rotate(-30 186 95)"/>`
-    + `<ellipse cx="148" cy="160" rx="31" ry="33" fill="${p.eyeRing}"/><ellipse cx="232" cy="160" rx="31" ry="33" fill="${p.eyeRing}"/>`
-    + brow(146) + brow(234)
-    + `<ellipse cx="190" cy="206" rx="46" ry="29" fill="${u("mane")}"/>`
+    + `<ellipse cx="146" cy="162" rx="36" ry="38" fill="${p.accent[1]}"/><ellipse cx="234" cy="162" rx="36" ry="38" fill="${p.accent[1]}"/><ellipse cx="146" cy="162" rx="30" ry="32" fill="${p.eyeRing}"/><ellipse cx="234" cy="162" rx="30" ry="32" fill="${p.eyeRing}"/>`
+    + brow(144) + brow(236)
+    + `<path d="M190 184C214 172 246 184 246 206C246 226 222 238 190 238C158 238 134 226 134 206C134 184 166 172 190 184Z" fill="${u("mane")}"/>`
     + `<ellipse cx="116" cy="200" rx="20" ry="13" fill="${u("blush")}"/><ellipse cx="264" cy="200" rx="20" ry="13" fill="${u("blush")}"/>`
     + eye(148, 162, face.eyes, id, big) + eye(232, 162, face.eyes, id, big)
-    + `<path d="M178 190Q190 183 202 190Q199 202 190 203Q181 202 178 190Z" fill="${p.nose}"/><ellipse cx="186" cy="191" rx="4.2" ry="1.9" fill="#fff" opacity=".5"/>`
+    + `<path d="M170 188Q190 176 210 188Q207 204 190 205Q173 204 170 188Z" fill="${p.nose}"/><ellipse cx="186" cy="189" rx="7" ry="3" fill="#fff" opacity=".5"/>`
     + mouth
     + `<path d="${puff(190, 240, 34, 12, 5, 0.2, 0.62)}" fill="${u("mane")}"/>`;
 

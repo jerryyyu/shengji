@@ -1049,6 +1049,13 @@ keeps the table on screen.
   at the table: all seven now paint inside it, and the Lion's dance runs 2.5 s. The stage plays each reaction to its end. At the
   table they are drawn as the free companions are: still drawings on their team's pads that walk, hop, cheer and
   grow.
+- **The drawings, December** (Jerry 2026-12-24 approved the before-and-after page): the Tractor, Bun, Chick and Sparrow are
+  drawn again on the same silhouettes and colours (real tyres and a mudguard; folded dough and a steamer with no hole;
+  down, feathered wings and feet; both of the bird's eyes on you, wing bars, its pink cheek kept, no dark cheek spot and
+  no bib); the Lucky Cat has a round paw; the Dancing Lion a gold fringe, gold-rimmed eyes and a cape in two tiers. All eleven
+  share a darker contact inside their soft shadow and a thicker mouth, and all but the Little Dragon, whose drawing is otherwise
+  as it was, take the table's own colour on their shaded edge. The portrait beside a name is the same drawing. Names, prices and
+  the room a figure takes are unchanged.
 - **Character is every companion's; material is a store character's** (Jerry 2026-11-27: "i just want the premium
   companions to have that \"premium\" feel to make it worth the money- how about like trail of petals when walking";
   then "yea for TFT- we can apply to free companions too"; "The new premium animations are good - can we ship it").

@@ -8,7 +8,7 @@
 // and tosses its head.
 import { LAMB_COLOURS } from "./storePalette";
 import type { LambColour, LambColourId } from "./storePalette";
-import { ball, confetti, curl, dataUrl, eye, glow, groundShadow, part, portraitSvg, puff, ramp, sharedDefs, spark } from "./rig";
+import { ball, confetti, curl, dataUrl, edge, eye, glow, groundShadow, part, portraitSvg, puff, ramp, sharedDefs, spark } from "./rig";
 import type { CharOpts, CharPose, EyeMode } from "./rig";
 
 /** A colour by id, or a palette given whole (the CSS-variable master passes one). */
@@ -75,9 +75,9 @@ export function lambMarkup(colour: LambColourId | LambColour, id: string, { pose
   };
   const mouth = face.mouth === "open"
     ? `<path d="M224 207q12 5 24 0q-2 17-12 17q-10 0-12-17z" fill="#8a3038"/><path d="M229 218q7-4 14 0q-3 6-7 6q-4 0-7-6z" fill="#f08a8a"/>`
-    : face.mouth === "flat" ? `<path d="M228 211h16" fill="none" stroke="#8a5240" stroke-width="3.2" stroke-linecap="round"/>`
-      : face.mouth === "rest" ? `<path d="M230 209q6 4 12 0" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round"/>`
-        : `<path d="M236 201v7M224 209q6 7 12-1q6 8 12 1" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    : face.mouth === "flat" ? `<path d="M228 211h16" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round"/>`
+      : face.mouth === "rest" ? `<path d="M230 209q6 4 12 0" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round"/>`
+        : `<path d="M236 201v7M224 209q6 7 12-1q6 8 12 1" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>`;
 
   // The special is drawn with both faces (the charge, then the delight), its dizzy stars, dust and petals; the still shows the butt alone.
   const special = pose === "react" && !still;
@@ -100,7 +100,7 @@ export function lambMarkup(colour: LambColourId | LambColour, id: string, { pose
     + (detail ? `<g clip-path="url(#horns-${id})"><path d="${RIDGES}" fill="none" stroke="${p.ridge}" stroke-width="3.2" stroke-linecap="round" opacity=".5"/></g>`
       + `<path d="M199 84C188 58 150 44 122 62M265 84C276 58 314 44 342 62" fill="none" stroke="${p.horn[0]}" stroke-width="3.4" stroke-linecap="round" opacity=".8"/>` : "")
     + part("cmp-ear-l", earL, at.earL) + part("cmp-ear-r", earR, at.earR)
-    + `<path d="M150 164C150 108 192 80 236 80C280 80 322 108 322 164C322 212 286 244 236 244C186 244 150 212 150 164Z" fill="${u("skin")}"/>`
+    + `<path d="M150 164C150 108 192 80 236 80C280 80 322 108 322 164C322 212 286 244 236 244C186 244 150 212 150 164Z" fill="${u("skin")}"/>` + edge("M150 164C150 108 192 80 236 80C280 80 322 108 322 164C322 212 286 244 236 244C186 244 150 212 150 164Z", id, 4)
     + `<path d="${puff(236, 98, 50, 26, 7, 0.45, 0.62)}" fill="${u("wool")}"/>`
     + (detail ? `<g fill="none" stroke="${p.curl}" stroke-width="3.4" stroke-linecap="round">${curl(206, 100, -10, 0.75)}${curl(240, 92, 15, 0.7)}</g>` : "")
     + `<ellipse cx="236" cy="208" rx="44" ry="31" fill="${u("muzzle")}"/>`

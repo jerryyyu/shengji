@@ -24,10 +24,11 @@ const BOARDS = {
   newyear: { ground: "rgb(71, 10, 17)", ms: 2760, changes: true },
   market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
   koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
+  teahouse: { ground: "rgb(31, 10, 27)", ms: 5550, changes: true },
   moon: { ground: "rgb(27, 16, 52)", ms: 3060, changes: true },
 };
 /** Those still being made, which only an account the server names is shown. */
-const PREVIEWS = ["moon"];
+const PREVIEWS = ["teahouse", "moon"];
 /** And the table every player has, which nothing stands in the middle of. */
 const ALL = ["classic", ...Object.keys(BOARDS)].filter((b) => !one || b === one);
 const DRAWN = Object.keys(BOARDS).filter((b) => ALL.includes(b));
@@ -606,6 +607,7 @@ const STAGE = {
   "Winter Pines": { "snow globe": [741, 72], lights: [650, 22], ...PLACES },
   "New Year Courtyard": { lanterns: [741, 72], firecrackers: [602, 45], ...PLACES },
   "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
+  Teahouse: { teapot: [743, 82], "bird cage": [650, 26], ...PLACES },
   "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
   "Moon Rooftop": { rabbit: [741, 72], branch: [599, 45], ...PLACES },
 };
@@ -664,7 +666,7 @@ async function dragged(page) {
 
 /** Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
 async function stage(page, device, press) {
-  const shown = Object.entries(STAGE).filter(([name]) => !one || (one === "moon" && name === "Moon Rooftop")).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
+  const shown = Object.entries(STAGE).filter(([name]) => !one || name === { teahouse: "Teahouse", moon: "Moon Rooftop" }[one]).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
     name, view, at, spots: Object.entries(spots).filter(([, [x, y]]) => x >= left + 10 && y < foot) })));
   for (const { name, view, at, spots } of shown) {
     await page.locator(".coll-tile", { hasText: name })[press]();
@@ -870,7 +872,7 @@ try {
   }
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) {
     if (!one || one === "newyear") await windows(browser, d);
-    if (!one || one === "moon") await windows(browser, d, "moon");
+    for (const board of PREVIEWS.filter((b) => !one || b === one)) await windows(browser, d, board);
   }
   for (const d of one ? [] : ["phone-land-app"].filter(wanted)) {
     await plain(browser, d, account("classic", false), "Classic");

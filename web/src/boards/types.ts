@@ -119,6 +119,8 @@ export interface Place {
   felt: Box;
   /** The middle of the trick cross. */
   centre: readonly [number, number];
+  /** The middle of a free window, which stands lower on a phone. */
+  window: (id: WindowId) => readonly [number, number];
 }
 
 /** One moving part. `box` is in its slot's px, or px from the middle of the

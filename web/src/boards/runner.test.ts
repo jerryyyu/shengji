@@ -5,7 +5,7 @@ import type { Place, Spark, Widget } from "./types";
 
 const [LAMP, BELL, GLOBE] = art.widgets;
 const middleOf = (to: Spark["to"]) => (to === "R" ? [7, 9] as const : [0, 0] as const);
-const PLACE: Place = { felt: [0, 0, 844, 390], centre: [-293, 90] };
+const PLACE: Place = { felt: [0, 0, 844, 390], centre: [-293, 90], window: () => [-165, 20] };
 let els: Map<string, HTMLElement>;
 let animate: ReturnType<typeof vi.fn>;
 let cancel: ReturnType<typeof vi.fn>;

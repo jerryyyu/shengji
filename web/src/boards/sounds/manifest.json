@@ -258,5 +258,44 @@
     ]
    }
   }
+ },
+ "teahouse": {
+  "v": "c3b7dd84ef",
+  "first": 55.5,
+  "sounds": {
+   "pour": {
+    "when": ["R/pour"],
+    "at": 430,
+    "gain": 1,
+    "from": "tea_pour",
+    "peak": -11.4,
+    "takes": [
+     [50, 900],
+     [1010, 900]
+    ]
+   },
+   "clear": {
+    "when": ["R/clear"],
+    "at": 384,
+    "gain": 1,
+    "from": "tea_clear",
+    "peak": -8,
+    "takes": [
+     [1970, 300],
+     [2330, 300]
+    ]
+   },
+   "wings": {
+    "when": ["E/visit"],
+    "at": 540,
+    "gain": 1,
+    "from": "tea_wings",
+    "peak": -9,
+    "takes": [
+     [2690, 600],
+     [3350, 600]
+    ]
+   }
+  }
  }
 }

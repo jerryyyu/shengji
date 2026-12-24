@@ -4,12 +4,12 @@
 .ringed { position: relative; }
 .tp-seat .tp-av.tp-av-portrait.ringed, .avatar.avatar-portrait.ringed { overflow: visible; }
 .ring { position: absolute; left: 50%; top: 50%; translate: -50% -50%; overflow: visible; pointer-events: none; }
-.ring :is(.ring-fl, .ring-wake) { opacity: 0; }
-.ring :is(.ring-lan, .ring-cup, .ring-lilyf) { transform-box: fill-box; }
+.ring :is(.ring-fl, .ring-wake, .ring-glaze, .ring-steam, .ring-potlit) { opacity: 0; }
+.ring :is(.ring-lan, .ring-cup, .ring-lilyf, .ring-pot) { transform-box: fill-box; }
 .ring .ring-lan { transform-origin: 50% 0; }
-.ring .ring-cup { transform-origin: 50% 100%; }
+.ring :is(.ring-cup, .ring-pot) { transform-origin: 50% 100%; }
 .ring .ring-lilyf { transform-origin: 50% 50%; }
-.ring .ring-koi { transform-origin: 0 0; }
+.ring :is(.ring-koi, .ring-glaze) { transform-origin: 0 0; }
 
 @media (prefers-reduced-motion: no-preference) {
   .ring .ring-fl { animation: ring-flake 1500ms ease-in calc(var(--i) * 160ms) backwards; }
@@ -22,8 +22,15 @@
   .ring .ring-seg { animation: ring-strike 700ms linear var(--d) backwards; }
   .ring .ring-sl { animation: ring-fade 260ms ease-out calc(520ms + var(--i) * 170ms) backwards; }
   .ring .ring-cup { animation: ring-rock 900ms ease-in-out 1400ms; }
+  .ring .ring-pot { animation: ring-tip 1100ms ease-in-out; }
+  .ring .ring-steam { animation: ring-steam 1500ms ease-out calc(420ms + var(--i) * 220ms) backwards; }
+  .ring .ring-glaze { animation: ring-glaze 1300ms cubic-bezier(0.4, 0, 0.3, 1) 150ms; }
   .ring-win .ring-sl { animation: ring-chase 1900ms linear calc(520ms + var(--i) * 150ms) backwards; }
   .ring-win .ring-cup { animation: ring-rock 700ms ease-in-out 1500ms 2; }
+  .ring-win .ring-pot { animation: ring-tip 900ms ease-in-out 2; }
+  .ring-win .ring-potlit { animation: ring-glow 2600ms ease-in-out; }
+  .ring-win .ring-steam { animation: ring-steam 1300ms ease-out calc(300ms + var(--i) * 200ms) 2 backwards; }
+  .ring-win .ring-glaze { animation: ring-glaze 1200ms linear 2; }
 }
 /* Moon Rooftop's, in its own px: 96 across the picture's box */
 .ring :is(.ring-moonglow, .ring-floret) { opacity: 0; }
@@ -59,5 +66,9 @@
 @keyframes ring-sprig { 30% { transform: rotate(-14deg); } 65% { transform: rotate(7deg); } }
 @keyframes ring-moonglow { 40% { opacity: 0.9; } }
 @keyframes ring-floret { 0% { transform: translate(0, 0); opacity: 0; } 12%, 80% { opacity: 1; } 100% { transform: translate(var(--dx), 34px) rotate(260deg); opacity: 0; } }
+@keyframes ring-tip { 25% { transform: rotate(-24deg) translateY(-1px); } 60% { transform: rotate(-20deg) translateY(-1px); } 82% { transform: rotate(4deg); } }
+@keyframes ring-steam { 0% { transform: translateY(2.5px); opacity: 0; } 30%, 60% { opacity: 0.9; } 100% { transform: translateY(-3.5px); opacity: 0; } }
+@keyframes ring-glaze { 0% { transform: rotate(60deg); opacity: 0; } 12%, 80% { opacity: 1; } 100% { transform: rotate(420deg); opacity: 0; } }
+@keyframes ring-glow { 20%, 78% { opacity: 1; } }
 /* a phone's crown stands close to the picture: a lily or a bulb keeps off it */
 .phone-landscape .banker-crown + .ringed { margin-left: 3px; }

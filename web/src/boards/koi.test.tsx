@@ -8,11 +8,11 @@ import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 import type { Box, Place, Row } from "./types";
 
-const PHONE: Place = { felt: [-715, -46, 844, 390], centre: [-293, 104] };
+const PHONE: Place = { felt: [-715, -46, 844, 390], centre: [-293, 104], window: () => [-165, 20] };
 /** A sideways iPad 13: a little wider, and the middle far lower. */
-const IPAD: Place = { felt: [-756, -46, 860, 600], centre: [-349, 233] };
+const IPAD: Place = { felt: [-756, -46, 860, 600], centre: [-349, 233], window: () => [-165, 20] };
 /** An upright iPad mini: narrow, with home high above the middle. */
-const UPRIGHT: Place = { felt: [-500, -46, 640, 800], centre: [-149, 243] };
+const UPRIGHT: Place = { felt: [-500, -46, 640, 800], centre: [-149, 243], window: () => [-165, 20] };
 /** The four pads from the corner of the koi's slot on a table, in the order the lap meets them. */
 const pads = ({ centre: [x, y] }: Place): [number, number][] => [[x + 230, y + 82], [x - 128, y + 91], [x - 230, y - 74], [x + 138, y - 78]];
 

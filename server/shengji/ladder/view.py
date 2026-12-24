@@ -372,7 +372,13 @@ def _items(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]
             items.append((code, (s,)))
         for code in shown[s].elements():
             free[code] -= 1
-            items.append((code, (s, REST) if s == places.burial_of else (s,)))
+            spots: tuple[int, ...] = (s,)
+            if s == places.burial_of:
+                # A declaration predates burial. A later void or forbidden twin
+                # can leave the burial as the only place for the shown card.
+                suit = ordering.eff_suit(code) if ordering is not None else None
+                spots = (REST,) if suit in places.voids[s] or code in places.forbidden[s] else (s, REST)
+            items.append((code, spots))
     others = [s for s in range(4) if s != places.you]
     for code in free.elements():
         suit = ordering.eff_suit(code) if ordering is not None else None

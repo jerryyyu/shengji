@@ -16,18 +16,34 @@
   },
   {
     "suite": "boards",
-    "match": "^phone-land-max (newyear|moon): no play, tag or seat reaches a window prop \\{\"prop\":[01],\"n\":4,\"name\":\"trick-cards\",\"d\":(19|2[01])(\\.\\d+)?\\}$",
+    "match": "^phone-land-max newyear: no play, tag or seat reaches a window prop \\{\"prop\":[01],\"n\":4,\"name\":\"trick-cards\",\"d\":(19|2[01])(\\.\\d+)?\\}$",
     "why": "four cards played at once come up to 3 px inside the margin of a board's small props on the largest iPhones"
   },
   {
     "suite": "boards",
-    "match": "^phone-land-max (newyear|moon): no play, tag or seat reaches a window prop \\{\"prop\":[01],\"n\":8,\"name\":\"trick-cards\",\"d\":19\\.[01]\\d*\\}$",
+    "match": "^phone-land-max moon: no play, tag or seat reaches a window prop \\{\"prop\":[01],\"n\":4,\"name\":\"trick-cards\",\"d\":(19|2[01])(\\.\\d+)?\\}$",
+    "why": "four cards played at once come up to 3 px inside the margin of Moon Rooftop's small props on the largest iPhones"
+  },
+  {
+    "suite": "boards",
+    "match": "^phone-land-max newyear: no play, tag or seat reaches a window prop \\{\"prop\":[01],\"n\":8,\"name\":\"trick-cards\",\"d\":19\\.[01]\\d*\\}$",
     "why": "eight cards played at once come 3 px inside the margin of New Year's top two props, the oranges and the red envelope, on the largest iPhones: nothing overlaps, and the spacing that clears four cards clears these"
   },
   {
     "suite": "boards",
-    "match": "^ipad-mini-land (newyear|moon): no play, tag or seat reaches a window prop \\{\"prop\":2,\"n\":[1248],\"name\":\"you-tagline\",\"d\":14\\.[45]\\d*\\}$",
+    "match": "^phone-land-max moon: no play, tag or seat reaches a window prop \\{\"prop\":[01],\"n\":8,\"name\":\"trick-cards\",\"d\":19\\.[01]\\d*\\}$",
+    "why": "eight cards played at once come 3 px inside the margin of Moon Rooftop's top two props, in New Year's places, on the largest iPhones: nothing overlaps, and the spacing that clears four cards clears these"
+  },
+  {
+    "suite": "boards",
+    "match": "^ipad-mini-land newyear: no play, tag or seat reaches a window prop \\{\"prop\":2,\"n\":[1248],\"name\":\"you-tagline\",\"d\":14\\.[45]\\d*\\}$",
     "why": "your own name tag comes 8 px inside the margin of New Year's bottom left prop, the blossom, on an iPad mini held sideways, in Linux's wider fonts: the flower stands clear and only its shadow goes behind the tag",
+    "platform": "linux"
+  },
+  {
+    "suite": "boards",
+    "match": "^ipad-mini-land moon: no play, tag or seat reaches a window prop \\{\"prop\":2,\"n\":[1248],\"name\":\"you-tagline\",\"d\":14\\.[45]\\d*\\}$",
+    "why": "your own name tag comes 8 px inside the margin of Moon Rooftop's bottom left prop, in New Year's place, on an iPad mini held sideways, in Linux's wider fonts",
     "platform": "linux"
   },
   {

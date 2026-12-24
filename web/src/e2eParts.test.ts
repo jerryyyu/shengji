@@ -81,3 +81,13 @@ it("a section taken by another part is no gap, and a finding seen by one part is
   parts.push({ suite: "boards", checks: 1, failed: 0, asked: ["a", "b"], ran: ["b"], hits: [["old", 0]] });
   expect(gaps(parts, [{ suite: "boards", match: "old", why: "w" }], "linux")).toEqual([]);
 });
+
+it.each([["newyear", "moon"], ["moon", "newyear"]])("clearing %s's props names its own entries and leaves %s's known", (fixed, still) => {
+  type Known = { suite: string; match: string };
+  const known = (JSON.parse(fs.readFileSync(new URL("../e2e/known.json", import.meta.url), "utf8")) as Known[]).filter((k) => k.match.includes("window prop"));
+  const parts = whole();
+  parts.find((r) => r.suite === "boards")!.hits = known.map((k) => [k.match, k.match.includes(` ${still}:`) ? 1 : 0]);
+  const found: string[] = gaps(parts, known, "linux");
+  expect(found).toHaveLength(3);
+  for (const line of found) expect(line).toContain(` ${fixed}: no play`);
+});

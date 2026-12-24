@@ -392,7 +392,7 @@ def _items(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]
     return items
 
 
-def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]]], places: _Places,
+def _draw_once(items: list[tuple[str, tuple[int, ...]]], slack: list[int], places: _Places,
                *, rnd: Round, rng: random.Random) -> list[list[str]] | None:
     """One random placement honouring every capacity, held card, void,
     forbidden code and pair ban; None at a dead end. The most constrained
@@ -403,10 +403,6 @@ def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[
     card-by-card deal can honour."""
     ordering = rnd.ordering
     left = [*places.need, places.rest]
-    items = _items(pool, held, places, ordering=ordering)
-    slack = _slack(items, left)
-    if slack is None:
-        return None
     rng.shuffle(items)
     items.sort(key=lambda item: len(item[1]))
     out: list[list[str]] = [[] for _ in range(5)]
@@ -511,8 +507,14 @@ def _deal_hidden(rnd: Round, view: Mapping[str, Any], rng: random.Random) -> Non
     rv = view["round"]
     you = view["you"]
     problem = _problem(rnd, view)
+    places = problem.places
+    items = _items(problem.pool, problem.held, places, ordering=rnd.ordering)
+    slack = _slack(items, [*places.need, places.rest])
+    if slack is None:
+        raise Unreconstructable("unseen cards cannot fit the available places")
     for _ in range(MAX_DRAWS):
-        out = _draw_once(problem.pool, problem.held, problem.places, rnd=rnd, rng=rng)
+        # Every shuffle starts in the same card order with all reservations intact.
+        out = _draw_once(items.copy(), slack.copy(), places, rnd=rnd, rng=rng)
         if out is None:
             continue
         hands = [list(rv["hand"]) if s == you else out[s] for s in range(4)]

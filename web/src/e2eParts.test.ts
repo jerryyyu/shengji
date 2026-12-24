@@ -17,35 +17,41 @@ const PROPS = "phone-land-max newyear: no play, tag or seat reaches a window pro
 const prop = (n: number, d: number) => JSON.stringify({ prop: 0, n, name: "trick-cards", d });
 const whole = (): Part[] => SCRIPTED.map((suite: string) => ({ suite, checks: 1, failed: 0, asked: ["a", "b"], ran: ["a", "b"], hits: [["old", 1]] }));
 
-it("a known finding is excused alone, and never excuses a new one beside it", async () => {
+function withKnownPlay() {
+  const rep = new Report("boards", { partial: true });
+  rep.known = [{ re: /"n":4,"name":"trick-cards","d":(19|20)\./, hits: 0, why: "fixture" }];
+  return rep;
+}
+
+it.each(["newyear", "moon"])("%s: the four and eight card plays both have to clear the top props", async (board) => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   const rep = new Report("boards", { partial: true });
+  for (const n of [4, 8]) await rep.check(PROPS.replace("newyear", board), [prop(n, 19.078125)]);
+  expect(rep.done()).toBe(1);
+  expect(rep.rows.every((r: { known?: string }) => !r.known)).toBe(true);
+});
+
+it("a known finding is excused alone, and never excuses a new one beside it", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const rep = withKnownPlay();
   await rep.check(PROPS, [prop(4, 19.1), prop(4, 20.9)]);
   await rep.check(PROPS, [prop(4, 19.2), prop(8, 0)]);
   await rep.check(PROPS, [prop(4, 12)]);
-  // eight cards at a top prop are known at one distance, and at no other prop
-  await rep.check(PROPS, [prop(4, 19.1), prop(8, 19.078125)]);
-  await rep.check(PROPS, [prop(8, 18.9)]);
-  await rep.check(PROPS, [prop(8, 19.078125).replace('"prop":0', '"prop":2')]);
-  expect(rep.rows.map((r: { known?: string }) => !!r.known)).toEqual([true, false, false, true, false, false]);
+  expect(rep.rows.map((r: { known?: string }) => !!r.known)).toEqual([true, false, false]);
 });
 
-it("your name tag beside New Year's blossom is known on an iPad mini in Linux's fonts, at one distance and nowhere else", async () => {
+it.each(["newyear", "moon"])("%s: your name tag must clear the lower left prop on an iPad mini in Linux's fonts", async (board) => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   const tag = { prop: 2, n: 1, name: "you-tagline", d: 14.488128860839863 };
-  const known = async (platform: string, changes: object[], screen = "ipad-mini-land") => {
-    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
-    Object.defineProperty(process, "platform", { ...real, value: platform });
-    try {
-      const rep = new Report("boards", { partial: true });
-      await rep.check(PROPS.replace("phone-land-max", screen), changes.map((c) => JSON.stringify({ ...tag, ...c })));
-      return !!rep.rows[0].known;
-    } finally { Object.defineProperty(process, "platform", real); }
-  };
-  expect(await known("linux", [1, 2, 4, 8].map((n) => ({ n })))).toBe(true);
-  for (const change of [{ d: 14.3 }, { d: 14.6 }, { prop: 3 }, { name: "win-tag" }]) expect(await known("linux", [{}, change])).toBe(false);
-  expect(await known("linux", [{}], "ipad11-land")).toBe(false);
-  expect(await known("darwin", [{}])).toBe(false);
+  const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...real, value: "linux" });
+  try {
+    const rep = new Report("boards", { partial: true });
+    for (const n of [1, 2, 4, 8]) {
+      await rep.check(PROPS.replace("newyear", board).replace("phone-land-max", "ipad-mini-land"), [JSON.stringify({ ...tag, n })]);
+    }
+    expect(rep.rows.every((r: { known?: string; ok: boolean }) => !r.ok && !r.known)).toBe(true);
+  } finally { Object.defineProperty(process, "platform", real); }
 });
 
 it("every play too near a prop is reported, not only its nearest: a known one hides neither a later play nor a tag beside it", async () => {
@@ -53,7 +59,7 @@ it("every play too near a prop is reported, not only its nearest: a known one hi
   const cards = (d: number) => ({ prop: 0, name: "trick-cards", d });
   const seen: Record<number, { prop: number; name: string; d: number }[]> = { 1: [cards(40)], 4: [cards(19.2)], 8: [cards(20)] };
   const measured = async (plays: number[], beside: { prop: number; name: string; d: number }[] = []) => {
-    const rep = new Report("boards", { partial: true });
+    const rep = withKnownPlay();
     const { least, close } = await clearances(plays.map((n) => ({ n })), async ({ n }: { n: number }) => [...seen[n], ...beside]);
     await rep.check(PROPS, close);
     return { least: least[0].d, reported: close.length, red: rep.done() };
@@ -80,14 +86,4 @@ it("a section taken by another part is no gap, and a finding seen by one part is
   parts.find((r) => r.suite === "boards")!.ran = ["a"];
   parts.push({ suite: "boards", checks: 1, failed: 0, asked: ["a", "b"], ran: ["b"], hits: [["old", 0]] });
   expect(gaps(parts, [{ suite: "boards", match: "old", why: "w" }], "linux")).toEqual([]);
-});
-
-it.each([["newyear", "moon"], ["moon", "newyear"]])("clearing %s's props names its own entries and leaves %s's known", (fixed, still) => {
-  type Known = { suite: string; match: string };
-  const known = (JSON.parse(fs.readFileSync(new URL("../e2e/known.json", import.meta.url), "utf8")) as Known[]).filter((k) => k.match.includes("window prop"));
-  const parts = whole();
-  parts.find((r) => r.suite === "boards")!.hits = known.map((k) => [k.match, k.match.includes(` ${still}:`) ? 1 : 0]);
-  const found: string[] = gaps(parts, known, "linux");
-  expect(found).toHaveLength(3);
-  for (const line of found) expect(line).toContain(` ${fixed}: no play`);
 });

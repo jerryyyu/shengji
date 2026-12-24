@@ -1,15 +1,12 @@
-// Classic Felt: fine wool felt with the table's mark, 升级, in its middle, a
+// Classic Felt: a quiet twill with the table's mark, 升级, in its middle, a
 // brass-lipped lamp over the table's edge, off until a tap lights it and with it
-// the middle, the felt's nap, the mark and the top of the deck, and a deck that
-// shuffles. Every
+// the middle, the mark and the top of the deck, and a deck that shuffles. Every
 // player has this board, so nothing here moves unless it is tapped: neither
 // answers anything the game does.
 import { ball, drawn, radial } from "../drawing";
 import { fade, fadeOut, heldAt, move, turn } from "../moves";
 import type { Act, BoardArt, Box, Names, Part, Pose, Row, Widget } from "../types";
-import grain from "./classic/grain.webp";
-// in the module itself, so the lit nap comes with the lamp and not after it
-import nap from "./classic/nap.webp?inline";
+import weave from "./classic/weave.webp";
 
 // the lamp
 
@@ -26,8 +23,7 @@ const WARM = "#ffe6b8";
 const over = (id: string, [rx, ry, dy]: readonly [number, number, number], color: string, stops: readonly (readonly [number, number])[]) => ({
   id, ...drawn([-rx, dy - ry, 2 * rx, 2 * ry],
     `${radial(id, stops.map(([at, a]) => [at, color, a] as const))}<rect x="${-rx}" y="${dy - ry}" width="${2 * rx}" height="${2 * ry}" fill="url(#${id})"/>`) }) satisfies Part;
-/** How bright the table is at the heart of the lamp's light: with the nap's fibres over it, 0.02 on average, as bright as a
- *  smooth felt at 0.17, so cards and the winning ring stand out from it as well. */
+/** How bright the table is at the heart of the lamp's light, where cards and the winning ring still stand out from it. */
 const PEAK = 0.15;
 /** The light on the table, and the shade that takes its place with the lamp off. */
 const TABLE = over("light", [360, 200, -12], WARM, [[0, PEAK], [0.3, PEAK * 0.7], [0.62, PEAK * 0.26], [1, 0]]);
@@ -39,9 +35,8 @@ const BULB = `${radial("bloom", [[0, "#fff4d8", 0.8], [1, WARM, 0]])}<ellipse cx
 const MARK: Names = { en: "升级", zh: "升级", hant: "升級" };
 /** Its height. */
 const TALL = 72;
-/** How bright the lamp makes it, of the warm mark at its fullest, and how far it brings up the nap. */
+/** How bright the lamp makes it, of the warm mark at its fullest. */
 const LIT = 0.7;
-const NAP = 0.28;
 const MARKED: Box = [-1.6 * TALL, -TALL / 2, 3.2 * TALL, TALL];
 /** The mark's `only`th character, warmed by the lamp over the faint one: a glow close in, and a fainter one about it. */
 const warmed = (only: 0 | 1): Part => ({ id: `warm${only}`, at: "centre", box: MARKED,
@@ -69,7 +64,7 @@ const lamp: Widget = {
     mark,
     { ...NIGHT, at: "centre" },
     warmed(0), warmed(1),
-    { id: "pool", at: "centre", box: TABLE.box, parts: [TABLE, { id: "nap", box: TABLE.box, cloth: nap }] },
+    { id: "pool", at: "centre", box: TABLE.box, parts: [TABLE] },
     // everything of the lamp hangs from one point, well above the table's edge
     { id: "hangs", box: [0, 0, 40, 44], origin: [20, -60], parts: [
       { id: "halo", ...drawn([-42, -38, 124, 100], HALO) },
@@ -81,15 +76,15 @@ const lamp: Widget = {
   ],
   start: "dark",
   states: {
-    lit: { pose: { night: { opacity: 0 }, warm0: { opacity: LIT }, warm1: { opacity: LIT }, nap: { opacity: NAP }, "R/warm": { opacity: 1 } }, on: { tap: { act: "off", to: "dark" } } },
-    dark: { pose: Object.fromEntries(["light", "nap", "warm0", "warm1", "halo", "glass", "bulb", "R/warm"].map((id) => [id, { opacity: 0 }])), on: { tap: { act: "on", to: "lit" } } },
+    lit: { pose: { night: { opacity: 0 }, warm0: { opacity: LIT }, warm1: { opacity: LIT }, "R/warm": { opacity: 1 } }, on: { tap: { act: "off", to: "dark" } } },
+    dark: { pose: Object.fromEntries(["light", "warm0", "warm1", "halo", "glass", "bulb", "R/warm"].map((id) => [id, { opacity: 0 }])), on: { tap: { act: "on", to: "lit" } } },
   },
-  // each is over, and a tap answered, as soon as the light has changed: the swing, the nap and the mark play on behind it
+  // each is over, and a tap answered, as soon as the light has changed: the swing and the mark play on behind it
   acts: {
     on: { ms: 400, rows: { hangs: swings(3.2), pool: sways(3.2), cord: pulled(3), light: catches, halo: catches, bulb: catches, glass: fade(70, 330), night: fadeOut(0, 400),
-      nap: dimmed([[0, null, 0], [120, null, 0, "ease-out"], [760, null, 1]], NAP), "R/warm": [[0, null, 0], [160, null, 0], [520, null, 1]], warm0: takes(300), warm1: takes(440) } },
+      "R/warm": [[0, null, 0], [160, null, 0], [520, null, 1]], warm0: takes(300), warm1: takes(440) } },
     off: { ms: 400, rows: { hangs: swings(2), pool: sways(2), cord: pulled(2), light: fadeOut(60, 180), halo: fadeOut(60, 180), bulb: fadeOut(60, 180), glass: fadeOut(60, 260), night: fade(60, 240),
-      nap: dimmed(fadeOut(60, 180), NAP), "R/warm": fadeOut(60, 180), warm1: cools(200, 950), warm0: cools(330, 1200) } },
+      "R/warm": fadeOut(60, 180), warm1: cools(200, 950), warm0: cools(330, 1200) } },
   },
   cooldown: 300,
 };
@@ -149,5 +144,5 @@ const deck: Widget = {
   cooldown: 1000,
 };
 
-const art: BoardArt = { cloth: grain, still: [], widgets: [deck, lamp] };
+const art: BoardArt = { cloth: weave, still: [], widgets: [deck, lamp] };
 export default art;

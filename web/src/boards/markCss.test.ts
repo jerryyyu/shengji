@@ -39,7 +39,7 @@ it("lies on felt that is the table's own, with a weave pressed in and no colour 
   const felt = /\n\.felt \{[^}]*background:\s*(radial-gradient[^;]*);\s*box-shadow: ([^;]*);/.exec(index)!;
   const cloth = /\.board\[data-cloth\] \{\s*background: var\(--board-cloth\)[^,]*,\s*(radial-gradient[^;]*);\s*background-blend-mode: soft-light, normal;\s*box-shadow: ([^;]*);/.exec(css)!;
   expect(cloth.slice(1)).toEqual(felt.slice(1));
-  expect(css).toMatch(/@media \(prefers-contrast: more\), \(forced-colors: active\) \{\s*\.board\[data-cloth\] \{ background: none; box-shadow: none; \}\s*\.board-cloth \{ display: none; \}/);
+  expect(css).toMatch(/@media \(prefers-contrast: more\), \(forced-colors: active\) \{\s*\.board\[data-cloth\] \{ background: none; box-shadow: none; \}\s*\}/);
 });
 
 it("stands about the centre every board's art does, at every size, with no rule of its own for a phase, a seat or the lamp", () => {

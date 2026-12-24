@@ -66,22 +66,14 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-host, .board { position: absolute; inset: 0; pointer-events: none; }
 .board { contain: layout; }
 /* A board's weave on the table's own mat (index.css's .felt, drawn here again): pressed into the one picture, once, and
-   nothing on the table blends with it after. An engine that cannot press it keeps the smooth felt under it. */
+   nothing on the table blends with it after. One size on every
+   screen, a third of its pixels, so its threads stay even. An engine that cannot press it keeps the smooth felt under it. */
 @supports (background-blend-mode: soft-light) {
   .board[data-cloth] {
-    background: var(--board-cloth) 0 0 / calc(112px * var(--board-u)) auto,
+    background: var(--board-cloth) 0 0 / 32px auto,
       radial-gradient(ellipse 130% 100% at 50% 30%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
     background-blend-mode: soft-light, normal;
     box-shadow: inset 0 0 120px rgba(var(--black-rgb), 0.45);
-  }
-}
-/* the fibres a light picks out, thinning with it; none where an engine has no mask, which would leave them a square */
-.board-cloth { display: none; position: absolute; inset: 0; background-size: 112px auto; }
-@supports ((-webkit-mask-image: none) or (mask-image: none)) {
-  .board-cloth {
-    display: block;
-    -webkit-mask-image: radial-gradient(closest-side, rgb(var(--black-rgb)) 0%, rgba(var(--black-rgb), 0.78) 30%, rgba(var(--black-rgb), 0.3) 62%, transparent 100%);
-    mask-image: radial-gradient(closest-side, rgb(var(--black-rgb)) 0%, rgba(var(--black-rgb), 0.78) 30%, rgba(var(--black-rgb), 0.3) 62%, transparent 100%);
   }
 }
 .board img { display: block; position: absolute; max-width: none; }
@@ -155,7 +147,6 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 /* the Collection draws a board there too: with no weave */
 @media (prefers-contrast: more), (forced-colors: active) {
   .board[data-cloth] { background: none; box-shadow: none; }
-  .board-cloth { display: none; }
 }
 
 /* The Collection's boards (BoardStage.tsx): the phone table's frame drawn small. */

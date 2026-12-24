@@ -21,7 +21,7 @@ describe("the privacy page", () => {
                               "IP addresses and server logs", "Where it is kept", "Deleting your account",
                               "Children", "Automated play", "Contact"]);
     const text = host.textContent ?? "";
-    expect(text).toContain("Last updated 2026-12-23");
+    expect(text).toContain("Last updated 2026-12-24");
     expect(text).toContain("whether a script is driving the page");
     expect(text).toContain("which screen you were on when you took a screenshot in the app (never the picture)");
     expect(text).toContain("checks Apple’s signature before using it");

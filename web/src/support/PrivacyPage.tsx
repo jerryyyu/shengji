@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import InfoHead from "./InfoHead";
 import { followInfoLink } from "./route";
 
-export const PRIVACY_UPDATED = "2026-12-23";
+export const PRIVACY_UPDATED = "2026-12-24";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

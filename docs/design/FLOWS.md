@@ -576,6 +576,14 @@ switch between accounts included, and goes once as whoever that leaves signed in
   accounts show one name, so a name already taken gets a number ("Bold Spades 2"), as a first Apple or Google sign-in's does;
   only a name the display-name checks refuse is replaced by a server-drawn one (Chinese when the interface is: the creation
   sends its `lang`). No message either way.
+- **Use before the first Play** (`DEVICE_STORE=use`, off): in the app a free companion's button says Use, not Sign in to
+  use. The tap shows it in use at once, makes the app's own account by the same turns and limits as the first Play
+  (`forOwnAccount`), and puts the companion in use on it, in place of the one it starts in; the latest tap wins, and a Play tapped meanwhile joins the same
+  sign-in. If no account can be made nothing changes, and the stage's status line says "Couldn't save that. Try again.".
+  A colour still to be won reads as it does to an account with no rounds: Use, inert, with what unlocks it. It stays Sign
+  in to use on the website, with device accounts or the switch off, in an app with no Keychain (1.0.1 and older), and when who is viewing could not be read
+  (they may have an account). A guest's one table, Classic Felt, is always in use, so a table never offers it. The app's
+  bundled offline page has no Collection.
 - **Chip:** the name and the rating, with the guest chip's pencil; a tap opens the identity sheet.
 - **Play tab:** the same in all three states but for the chip; its foot is How to play · Play offline.
 - **Round end:** the rating on the result line, as an account sees it; no "Sign in to be ranked".
@@ -812,7 +820,7 @@ keeps the table on screen.
   button puts it in use: Use, In use (inert), for a locked Tractor colour Use (inert, one size) with what unlocks
   it on the stage's status line ("Win 25 ranked rounds to unlock · 3 of 25", "Win a ranked round to unlock"; a guest too, since signing in unlocks no colour), for
   a guest Sign in to use on any other, which opens the
-  identity sheet, and for a store character not owned Buy with StoreKit's price. An unpriced character stays in Coming soon until pricing arrives. A tick marks the companion and the colour in use. A guest's own counts are none.
+  identity sheet (in the app Use, once "Use before the first Play" is on), and for a store character not owned Buy with StoreKit's price. An unpriced character stays in Coming soon until pricing arrives. A tick marks the companion and the colour in use. A guest's own counts are none.
 - **The store** (store plumbing, behind `features.store`: the Collection allowlist plus `STORE_ENABLED=1`, or
   for testing purchases before launch, the accounts listed in the `STORE_ACCOUNTS` secret):
   Restore purchases shows only in an app build with the StoreKit plugin, to an account the
@@ -1052,7 +1060,7 @@ keeps the table on screen.
   look is never replaced; a refunded companion's account is given a free one again. A guest's look is drawn the same
   way from its device key, so it stays the same on that device and the table shows it too, and the app's own account
   made at the first Play starts in it; a guest still cannot
-  change it (Sign in to use).
+  change it (Sign in to use; in the app see "Use before the first Play").
 - **The companions** (Jerry 2026-11-26: "we can start with tractor, bun, chick, sparrow"), all free from the start:
   the Tractor, now with its rider (a farm kid in a straw hat at the cab window), the Bun 包子, the Chick 小鸡 and the
   Sparrow 麻雀, four colours each beside the Tractor's eight. Hop and cheer are two different moves: hop one small

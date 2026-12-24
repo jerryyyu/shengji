@@ -3,6 +3,7 @@ import {
   auth, checkDisplayName, effectiveName, fetchAuthConfig, fetchMe, firstName, loadGis, loginWithApple,
   loginWithGoogle, logout, NameRejected, newNonce, putLook, sha256Hex, updateDisplayName,
 } from "./auth";
+import { holdAccount } from "./forAccount";
 import { setLanguageChoice } from "./i18n";
 import { COMPANIONS } from "./companion/look";
 import { OWN_LOOK_KEY } from "./companion/own";
@@ -179,8 +180,13 @@ describe("a write with no connection", () => {
   it.each(["en", "zh-Hans", "zh-Hant"] as const)("says so in the page's language, not in the browser's words (%s)", async (lang) => {
     setLanguageChoice(lang);
     globalThis.fetch = vi.fn(async () => { throw new TypeError("Load failed"); }) as typeof fetch;
-    await expect(putLook({ board: "koi" })).rejects.toThrow(SAVE[lang]);
-    await expect(putLook({ look: "bun/plain" })).rejects.toThrow(SAVE[lang]);
+    auth.signedIn({ name: "A", email: "a@x", picture: null, display_name: null, name_shown: "A" });
+    const put = async (change: Parameters<typeof putLook>[1]) => {
+      const sent = holdAccount().now((as) => putLook(as, change));
+      return sent.sent ? sent.value : null;
+    };
+    await expect(put({ board: "koi" })).rejects.toThrow(SAVE[lang]);
+    await expect(put({ look: "bun/plain" })).rejects.toThrow(SAVE[lang]);
     await expect(updateDisplayName("Cap")).rejects.toThrow(SAVE[lang]);
     await expect(loginWithGoogle("cred", "n")).rejects.toThrow(SIGN_IN[lang]);
     await expect(loginWithApple(apple)).rejects.toThrow(SIGN_IN[lang]);

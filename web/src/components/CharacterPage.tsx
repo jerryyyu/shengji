@@ -137,12 +137,13 @@ export function StatusLine({ text = "", name, how }: { text?: string | undefined
   );
 }
 
-/** What the one button may do for `entry` when `inUse` is worn. */
-export function ownershipOf(entry: LookEntry, inUse: string, user: AuthUser | null): Ownership {
+/** What the one button may do for `entry` when `inUse` is worn. With `own`
+ *  someone with no account yet is answered as the app's own new account is. */
+export function ownershipOf(entry: LookEntry, inUse: string, user: AuthUser | null, own = false): Ownership {
   if (entry.product && !entry.unlocked) return "store";
   // signing in does not unlock a colour, so a guest too is told what does
   if (!entry.unlocked) return "locked";
-  if (!user) return entry.id === inUse ? "equipped" : "guest";
+  if (!user && !own) return entry.id === inUse ? "equipped" : "guest";
   return entry.id === inUse ? "equipped" : "owned";
 }
 
@@ -460,7 +461,7 @@ export function stageSize(phone: boolean, short: boolean): number {
  *  store character not owned `price` (Buy, Sign in to buy). A tap on a colour
  *  only shows it; the button puts it in use. "New" marks the colours in `fresh`. */
 export default function CharacterPage({ kind, shown, entries, inUse, user, phone, short = false, strip, fresh, onShow, onUse, price,
-  status = "", cheer = 0, arrives = 0, view = "closeUp" }: {
+  status = "", cheer = 0, arrives = 0, view = "closeUp", own = false }: {
   /** The taps that selected it (`Stage`). */
   arrives?: number;
   /** What the stage shows (`useStageView`). */
@@ -473,6 +474,8 @@ export default function CharacterPage({ kind, shown, entries, inUse, user, phone
   status?: string;
   /** Each new value plays the cheer (a purchase granted). */
   cheer?: number;
+  /** Nobody is signed in, and a Use makes the app's own account (`useFirstUse`). */
+  own?: boolean;
 }) {
   const t = useT();
   const entry = entries.find((e) => e.id === shown) ?? entries[0];
@@ -483,7 +486,7 @@ export default function CharacterPage({ kind, shown, entries, inUse, user, phone
       {strip}
       <Swatches entries={entries} shown={entry.id} inUse={inUse} user={user} size={56} className="char-swatches" fresh={fresh} onPick={onShow} />
       <StatusLine text={status} {...statusParts(t, entry, inUse, user)} />
-      <UseButton ownership={ownershipOf(entry, inUse, user)} onUse={() => onUse(entry)} price={price} />
+      <UseButton ownership={ownershipOf(entry, inUse, user, own)} onUse={() => onUse(entry)} price={price} />
     </div>
   );
 }

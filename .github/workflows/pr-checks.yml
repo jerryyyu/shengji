@@ -277,6 +277,7 @@ jobs:
           tests/test_app_update.py
           tests/test_boards.py
           tests/test_guest_store.py
+          tests/test_device_store.py
           tests/test_gifts.py
           tests/test_rings.py
           tests/test_leaderboard_rings.py

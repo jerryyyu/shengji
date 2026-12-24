@@ -1,0 +1,17 @@
+/* On a table larger than a phone's the plays in the middle reach the lanterns round the tray, which lit are as bright as the
+   gold ring round a winning play: those beside a play burn low while it is down, and come back as the trick clears. */
+[data-board="newyear"] [data-beside] > img { transition: opacity var(--dur-reflow) ease-out; }
+/* ...but not on TABLET_UPRIGHT (phoneLayout.ts), whose plays stand by their seats, clear of the tray */
+@media not all and (pointer: coarse) and (orientation: portrait) and (min-width: 744px) and (min-height: 900px) {
+  :root:not(.phone-landscape) .table-screen[data-board="newyear"]:has(.trick-play.pos-bottom .card) [data-beside="yours"] > img,
+  :root:not(.phone-landscape) .table-screen[data-board="newyear"]:has(.trick-play.pos-bottom .card:nth-child(3)) [data-beside="yours wide"] > img,
+  :root:not(.phone-landscape) .table-screen[data-board="newyear"]:has(.trick-play.pos-top .card) [data-beside="top"] > img,
+  :root:not(.phone-landscape) .table-screen[data-board="newyear"]:has(.trick-play.pos-top .card:nth-child(3)) [data-beside="top wide"] > img { opacity: 0.3; }
+}
+/* a short one's top play comes down to the gilt lip of the tray, so the whole tray lies a shade darker there */
+@media (max-height: 780px) {
+  :root:not(.phone-landscape) .table-screen[data-board="newyear"] .board-centre > img { filter: brightness(0.86); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-board="newyear"] [data-beside] > img { transition: none; }
+}

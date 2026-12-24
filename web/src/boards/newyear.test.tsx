@@ -104,6 +104,20 @@ it("each corner's gilding lights over the same picture, turned the same way", ()
   expect(turned).toEqual([1, 2].flatMap(() => ["scale(1, 1)", "scale(-1, 1)", "scale(1, -1)", "scale(-1, -1)"]));
 });
 
+it("each lantern over the top play and under yours says so, and one eased for a play is eased in its picture, not its act", () => {
+  const ring = flat(LANTERNS.parts).filter((p) => p.id.startsWith("ring"));
+  for (const { beside, box: [, y, , h], src } of ring) {
+    const middle = y + h / 2;
+    expect([beside?.split(" ")[0], src !== undefined]).toEqual([middle < -40 ? "top" : middle > 40 ? "yours" : undefined, true]);
+  }
+  expect(ring.filter((p) => p.beside && !p.beside.includes("wide")).map(({ box: [x, , w] }) => x + w / 2)).toEqual([0, 0]);
+  const board = draw();
+  const lamps = [...host.querySelectorAll<HTMLElement>("[data-beside]")];
+  board.tap("R");
+  wait(LONG);
+  expect(lamps.map((e) => e.style.opacity + e.querySelector("img")!.style.opacity)).toEqual(Array(6).fill(""));
+});
+
 it("every string is heard, whatever paper lies there", () => {
   const strings = Object.values(STRING.states).map(({ on }) => on.tap!.act);
   expect(strings).toHaveLength(3);

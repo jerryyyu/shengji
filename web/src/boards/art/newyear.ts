@@ -36,6 +36,7 @@ import scrap4 from "./newyear/scrap4.webp";
 import scrap5 from "./newyear/scrap5.webp";
 import scrap6 from "./newyear/scrap6.webp";
 import scrap7 from "./newyear/scrap7.webp";
+import "./newyear/newyear.css";
 import shineSrc from "./newyear/shine.webp";
 import shineLargeSrc from "./newyear/shine_tablet.webp";
 import wheelSrc from "./newyear/wheel.webp";
@@ -58,6 +59,8 @@ const RING = EIGHT.map((n) => {
   const a = (Math.PI / 4) * (n + 1);
   return [Number((89 * Math.sin(a)).toFixed(1)), Number((-89 * Math.cos(a)).toFixed(1))] as const;
 });
+/** The play each of the ring's lanterns lies beside, by its place in the ring. */
+const BESIDE: Readonly<Partial<Record<number, NonNullable<Part["beside"]>>>> = { 6: "top wide", 7: "top", 0: "top wide", 2: "yours wide", 3: "yours", 4: "yours wide" };
 const PETALS = [petal0, petal1, petal2, petal3, petal4, petal5, petal6, petal7];
 /** The middle of each lit petal, clockwise from the top, on a whole px of its picture (3 to a unit), where it was cut from. */
 const PETAL_AT = EIGHT.map((n) => [Math.sin((Math.PI / 4) * n), -Math.cos((Math.PI / 4) * n)].map((v) => Math.round(156 * v) / 3));
@@ -136,7 +139,7 @@ const centreLights: Part[] = [
   { id: "wheel", at: "centre", box: WHEEL, parts: [
     { id: "unlit", box: WHEEL, src: wheelSrc },
     ...PETAL_AT.map(([x, y], n): Part => ({ id: `petal${n}`, box: [x - 24, y - 24, 48, 48], src: PETALS[n] })),
-    ...RING.map(([x, y], n): Part => ({ id: `ring${n}`, box: [x - 11, y - 11, 22, 28], src: ringSrc })),
+    ...RING.map(([x, y], n): Part => ({ id: `ring${n}`, box: [x - 11, y - 11, 22, 28], src: ringSrc, ...(BESIDE[n] ? { beside: BESIDE[n] } : {}) })),
   ] },
   on("roundel", heartLitSrc, BOSS),
 ];

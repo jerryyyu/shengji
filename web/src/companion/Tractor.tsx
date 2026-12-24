@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { TRACTOR_COLOURS } from "./palette";
 import type { TractorColour, TractorColourId } from "./palette";
 import { riderMarkup } from "./TractorRider";
-import { confetti, puff } from "./rig";
+import { confetti, edge, eye, groundShadow, puff, sharedDefs } from "./rig";
 import type { CharPose } from "./rig";
 
 export type Eyes = "open" | "sleep";
@@ -20,34 +20,34 @@ const CURLS: readonly (readonly [number, number, number, number])[] = [
   [104, 226, 0, 0.7], [138, 240, 160, 0.6], [214, 200, 20, 0.6], [300, 262, 190, 0.55],
 ];
 
+const CAB = "M92 118Q92 96 116 96H206Q228 96 228 118V258H92Z";
+const BONNET = "M196 178H308Q354 178 356 222V262Q356 284 336 284H196Z";
+const ROOF = "M74 100Q72 74 98 74H224Q250 74 248 100Q248 108 240 108H82Q74 108 74 100Z";
+const GUARD = "M60 252A82 82 0 0 1 218 246";
+
 const colourOf = (id: TractorColourId): TractorColour => TRACTOR_COLOURS[id] ?? TRACTOR_COLOURS.red;
 
-/** One headlight eye, centred on (cx, cy). `cmp-eye` is what a blink scales. */
-function eye(cx: number, cy: number, eyes: Eyes): string {
-  if (eyes === "sleep") {
-    return `<path d="M${cx - 10} ${cy + 1}q10 8 20 0" fill="none" stroke="#2b1713" stroke-width="4.4" stroke-linecap="round"/>`;
-  }
-  return `<g class="cmp-eye"><ellipse cx="${cx}" cy="${cy}" rx="10.5" ry="13.5" fill="#2b1713"/>`
-    + `<circle cx="${cx - 3.5}" cy="${cy - 5}" r="4.2" fill="#fff"/><circle cx="${cx + 4}" cy="${cy + 4}" r="1.8" fill="#fff" opacity=".85"/></g>`;
-}
-
-function wheel(cx: number, cy: number, r: number, id: string, detail: boolean): string {
-  let treads = "";
-  if (detail) {
-    for (let i = 0; i < 10; i++) {
-      const a = (i * Math.PI) / 5;
-      treads += `<path d="M${(cx + (r - 3) * Math.cos(a)).toFixed(1)} ${(cy + (r - 3) * Math.sin(a)).toFixed(1)}`
-        + `L${(cx + (r - 13) * Math.cos(a + 0.22)).toFixed(1)} ${(cy + (r - 13) * Math.sin(a + 0.22)).toFixed(1)}"`
-        + ` stroke="#12090c" stroke-width="5" stroke-linecap="round" opacity=".5"/>`;
-    }
-  }
-  return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#tyre-${id})"/>${treads}`
-    + `<circle cx="${cx}" cy="${cy}" r="${r * 0.5}" fill="url(#gold-${id})"/><circle cx="${cx}" cy="${cy}" r="${(r * 0.17).toFixed(2)}" fill="#8a5516"/>`;
+/** A tyre with lugs, a dark sidewall, a dished gold hub and its bolts; `lugs` go round it. The lugs and the bolts
+ *  turn (`cmp-wheel`) under a light that stays where it is. */
+function wheel(cx: number, cy: number, r: number, id: string, lugs: number): string {
+  const f1 = (v: number) => v.toFixed(1);
+  const lug = (2 * Math.PI * (r - 5)) / lugs;
+  const bolts = Array.from({ length: 5 }, (_, i) => {
+    const a = (i * 2 * Math.PI) / 5 - 0.6;
+    return `<circle cx="${f1(cx + r * 0.33 * Math.cos(a))}" cy="${f1(cy + r * 0.33 * Math.sin(a))}" r="${f1(r * 0.055)}"/>`;
+  }).join("");
+  const turns = `cmp-wheel ${r > 60 ? "cmp-wheel-b" : "cmp-wheel-f"}`;
+  const disc = (k: number, fill: string) => `<circle cx="${cx}" cy="${cy}" r="${f1(r * k)}" fill="${fill}"/>`;
+  return `<circle cx="${cx}" cy="${cy}" r="${r - 5}" fill="url(#tyre-${id})"/>`
+    + `<g class="${turns}"><circle cx="${cx}" cy="${cy}" r="${r - 5}" fill="none" stroke="#2a2128" stroke-width="10" stroke-dasharray="${(lug * 0.62).toFixed(2)} ${(lug * 0.38).toFixed(2)}"/></g>`
+    + `<path d="M${f1(cx - r * 0.74)} ${f1(cy - r * 0.22)}A${f1(r * 0.77)} ${f1(r * 0.77)} 0 0 1 ${f1(cx + r * 0.1)} ${f1(cy - r * 0.76)}" fill="none" stroke="#fff" stroke-width="${f1(r * 0.075)}" stroke-linecap="round" opacity=".28"/>`
+    + disc(0.56, "#120b10") + disc(0.5, `url(#gold-${id})`) + disc(0.41, `url(#dish-${id})`)
+    + `<g class="${turns}" fill="#8a5516">${bolts}</g><circle cx="${cx}" cy="${cy}" r="${f1(r * 0.17)}" fill="url(#gold-${id})" stroke="#8a5516" stroke-width="2.4"/>`;
 }
 
 /** The Tractor's shapes in its 400 box, as SVG markup. `id` keeps its
  *  gradient ids apart from another drawing's on the same page; `detail` adds
- *  the treads and scrollwork, which are noise under 40 px; `puffs` draws the
+ *  the scrollwork, which is noise under 40 px; `puffs` draws the
  *  exhaust smoke; `rider` seats the farm kid at the window (`TractorRider.tsx`);
  *  the waist stripe is the colour's own. Its signature reaction is the
  *  wheelie: it rears up on its big wheel in three clouds of exhaust and
@@ -60,9 +60,9 @@ export function tractorMarkup(colour: TractorColourId, id: string, { eyes = "ope
   const lg = (name: string, stops: readonly string[]) =>
     `<linearGradient id="${name}-${id}" x1="0" y1="0" x2="1" y2="1">${stops.map((c, i) =>
       `<stop offset="${stops.length === 3 ? [0, 0.6, 1][i] : i}" stop-color="${c}"/>`).join("")}</linearGradient>`;
-  const defs = `<defs>${lg("body", p.body)}${lg("roof", ["#fffdf7", "#fdf1dc", "#f1dcc0"])}${lg("glass", ["#e9fbff", "#8fc6d6"])}`
-    + `${lg("tyre", ["#4a4048", "#231c22"])}${lg("gold", ["#ffe9a8", "#eeb94f", "#b9781f"])}`
-    + `<radialGradient id="shadow-${id}" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".42"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>${r ? r.defs : ""}</defs>`;
+  const defs = `<defs>${sharedDefs(id)}${lg("dish", ["#b9781f", "#eeb94f", "#ffe9a8"])}${lg("lamp", ["#fffdf0", "#ffe08a", "#e2a23c"])}${lg("body", p.body)}${lg("roof", ["#fffdf7", "#fdf1dc", "#f1dcc0"])}${lg("glass", ["#e9fbff", "#8fc6d6"])}`
+    + `${lg("tyre", ["#6a5e68", "#2a2128"])}${lg("gold", ["#ffe9a8", "#eeb94f", "#b9781f"])}`
+    + `${r ? r.defs : ""}</defs>`;
   const motif = p.motif && detail
     ? `<g fill="none" stroke="#2a4fb0" stroke-width="3" stroke-linecap="round" opacity=".9">${CURLS.map(([x, y, r, s]) =>
       `<path transform="translate(${x} ${y}) rotate(${r}) scale(${s})" d="${CURL}"/>`).join("")}<path d="M96 250q12-8 24 0M236 268q10-7 20 0"/></g>`
@@ -74,23 +74,29 @@ export function tractorMarkup(colour: TractorColourId, id: string, { eyes = "ope
     + cloud("cmp-smoke cmp-smoke3", 198, 50, 26, "#fff8ea") : "";
   const dust = react && !still ? cloud("cmp-dust cmp-dust-l", 84, 336, 24, "#efe3cd") + cloud("cmp-dust cmp-dust-r", 350, 338, 22, "#efe3cd") : "";
   const reared = still && react;
-  return defs + (shadow ? `<ellipse class="cmp-shadow" cx="200" cy="356" rx="140" ry="17" fill="url(#shadow-${id})"/>` : "")
+  return defs + (shadow ? groundShadow(id, 204, 142) : "")
     + (reared ? `<g transform="translate(14 0) rotate(-24 140 354)">` : "") + `<g class="cmp-body">`
-    + `<rect x="286" y="96" width="20" height="96" rx="8" fill="#3a3038"/>`
+    + `<rect x="284" y="100" width="24" height="92" rx="7" fill="url(#tyre-${id})"/><rect x="278" y="92" width="36" height="16" rx="8" fill="#5a4e58"/><path d="M291 114v58" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".4"/>`
     + (puffs ? `<g fill="#fff8ea"><circle class="cmp-puff cmp-puff1" cx="300" cy="72" r="13"/><circle class="cmp-puff cmp-puff2" cx="318" cy="52" r="10"/><circle class="cmp-puff cmp-puff3" cx="328" cy="34" r="6.5"/></g>` : "")
-    + `<path d="M92 118Q92 96 116 96H206Q228 96 228 118V258H92Z" fill="url(#body-${id})"/>`
-    + `<path d="M80 98Q80 80 100 80H222Q240 80 240 98V104H80Z" fill="${p.roof ?? `url(#roof-${id})`}"/>`
-    + `<path d="M196 178H318Q352 178 352 212V268Q352 282 338 282H196Z" fill="${p.hood}"/>`
-    + `<rect x="112" y="118" width="96" height="62" rx="12" fill="url(#glass-${id})"/>`
+    + `<path d="${CAB}" fill="url(#body-${id})"/><path d="${CAB}" fill="url(#form-${id})"/>`
+    // the bonnet: lit along its top, dark under it, with a rounded nose
+    + `<path d="${BONNET}" fill="${p.hood}"/><path d="${BONNET}" fill="url(#form-${id})"/>` + edge(BONNET, id, 6)
+    + `<path d="M238 186H314Q336 187 342 204" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".55"/>`
+    + `<path d="M92 104H228V120H92Z" fill="#1a0410" opacity=".3"/>`
+    + `<path d="${ROOF}" fill="${p.roof ?? `url(#roof-${id})`}"/><path d="${ROOF}" fill="url(#form-${id})" opacity=".8"/>`
+    + `<rect x="106" y="114" width="108" height="70" rx="15" fill="#1a0410" opacity=".32"/><rect x="112" y="118" width="96" height="62" rx="12" fill="url(#glass-${id})"/>`
     + (r ? r.inside : "")
     + `<path d="M124 170L158 124h18L142 170Z" fill="#fff" opacity="${r ? ".3" : ".55"}"/>`
     + `<path d="M92 196H228" stroke="${p.stripe ?? `url(#gold-${id})`}" stroke-width="5"/>${motif}`
-    + `<rect x="332" y="226" width="22" height="38" rx="7" fill="#fff5d6"/>`
-    + `<path d="M336 238h14M336 246h14M336 254h14" stroke="#b9781f" stroke-width="2.4"/>`
-    + eye(262, 220, eyes) + eye(306, 220, eyes)
-    + `<path d="M274 248q10 8 20 0" fill="none" stroke="#2b1713" stroke-opacity=".7" stroke-width="3.4" stroke-linecap="round"/>`
-    + `<ellipse cx="244" cy="244" rx="11" ry="7" fill="#ffb0a0" opacity=".45"/><ellipse cx="324" cy="244" rx="9" ry="6" fill="#ffb0a0" opacity=".35"/>`
-    + wheel(140, 282, 72, id, detail) + wheel(306, 308, 46, id, detail) + (r ? r.outside : "")
+    // the lamp on its nose
+    + `<ellipse cx="354" cy="238" rx="13" ry="19" fill="#8a5516"/><ellipse cx="357" cy="238" rx="9.5" ry="15" fill="url(#lamp-${id})"/>`
+    + `<ellipse cx="238" cy="248" rx="15" ry="10" fill="#ffb0a0" opacity=".6"/><ellipse cx="330" cy="250" rx="13" ry="9" fill="#ffb0a0" opacity=".5"/>`
+    + eye(257, 222, eyes, id, { k: 1.14 }) + eye(311, 222, eyes, id, { k: 1.08 })
+    + `<path d="M273 247q11 12 22 0" fill="none" stroke="#2b1713" stroke-width="5.4" stroke-linecap="round"/>`
+    // the mudguard over the big wheel
+    + wheel(306, 308, 46, id, 11) + wheel(140, 282, 72, id, 15)
+    + `<path d="${GUARD}" fill="none" stroke="#1a0410" stroke-width="22" stroke-linecap="round" opacity=".35" transform="translate(0 6)"/><path d="${GUARD}" fill="none" stroke="${p.hood}" stroke-width="20" stroke-linecap="round"/>`
+    + `<path d="M72 236A81 81 0 0 1 172 206" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".5"/>` + (r ? r.outside : "")
     + `</g>` + (reared ? `</g>` : "") + smoke + dust + (pose === "cheer" ? confetti(200, 170) : "");
 }
 

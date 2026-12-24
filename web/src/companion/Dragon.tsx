@@ -7,7 +7,7 @@
 // rears, and touches the pearl, which flares red and gold; then it lands.
 import { DRAGON_COLOURS } from "./storePalette";
 import type { DragonColour, DragonColourId } from "./storePalette";
-import { ball, bits, confetti, curl, dataUrl, eye, glow, groundShadow, part, portraitSvg, puff, ramp, sharedDefs, spark } from "./rig";
+import { bits, confetti, curl, dataUrl, eye, glow, groundShadow, part, plainBall, portraitSvg, puff, ramp, sharedDefs, spark } from "./rig";
 import type { CharOpts, CharPose, EyeMode } from "./rig";
 
 const colourOf = (c: DragonColourId | DragonColour): DragonColour => (typeof c === "string" ? DRAGON_COLOURS[c] ?? DRAGON_COLOURS.red : c);
@@ -37,8 +37,8 @@ export function dragonMarkup(colour: DragonColourId | DragonColour, id: string, 
   const at = (still || pose === "sleep" ? STILL[pose] : undefined) ?? {};
   const u = (name: string) => `url(#${name}-${id})`;
 
-  const defs = `<defs>${sharedDefs(id)}${ball("body", id, p.body, [0.36, 0.26, 0.82])}${ball("horn", id, p.horn, [0.34, 0.28, 0.85])}${ball("mane", id, p.mane, [0.36, 0.28, 0.8])}`
-    + ball("pearl", id, p.pearl, [0.34, 0.28, 0.8]) + ramp("limb", id, [p.body[0], p.body[1], p.body[2]], [0, 0, 1, 1]) + ramp("cloud", id, p.cloud, [0, 0, 0, 1])
+  const defs = `<defs>${sharedDefs(id)}${plainBall("body", id, p.body, [0.36, 0.26, 0.82])}${plainBall("horn", id, p.horn, [0.34, 0.28, 0.85])}${plainBall("mane", id, p.mane, [0.36, 0.28, 0.8])}`
+    + plainBall("pearl", id, p.pearl, [0.34, 0.28, 0.8]) + ramp("limb", id, [p.body[0], p.body[1], p.body[2]], [0, 0, 1, 1]) + ramp("cloud", id, p.cloud, [0, 0, 0, 1])
     + glow("under", id, "#2a0a14", 0.35) + glow("blush", id, p.blush, 0.8, 0.25) + glow("sheen", id, p.pearl[0], 0.55)
     + `</defs>`;
 
@@ -87,10 +87,10 @@ export function dragonMarkup(colour: DragonColourId | DragonColour, id: string, 
   };
   const mouth = face.mouth === "open"
     ? `<path d="M177 200q13 6 26 0q-2 17-13 17q-11 0-13-17z" fill="#7a1a26"/><path d="M183 211q7-4 14 0q-3 6-7 6q-4 0-7-6z" fill="#f08a8a"/>`
-    : face.mouth === "rest" ? `<path d="M183 203q7 5 14 0" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round"/>`
-      : `<path d="M172 200q18 12 36 0" fill="none" stroke="#8a5240" stroke-width="3.2" stroke-linecap="round"/>`
+    : face.mouth === "rest" ? `<path d="M183 203q7 5 14 0" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round"/>`
+      : `<path d="M172 200q18 12 36 0" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round"/>`
         + (detail ? `<path d="M176 203l3 6l3-5M198 204l3 5l3-6" fill="#fff" />` : "");
-  const big = { k: 1.12, detail };
+  const big = { k: 1.12, detail, glint: 5.4 };
   const head = horn(1) + horn(-1)
     + part("cmp-ear-l", lock(1), at.earL) + part("cmp-ear-r", lock(-1), at.earR)
     + `<path d="M96 148C96 100 138 72 190 72C242 72 284 100 284 148C284 194 246 226 190 226C134 226 96 194 96 148Z" fill="${u("body")}"/>`

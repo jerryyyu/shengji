@@ -5,7 +5,7 @@
 // it takes off, flies one loop with a streak behind it, and lands in feathers.
 import { SPARROW_COLOURS } from "./storePalette";
 import type { SparrowColour, SparrowColourId } from "./storePalette";
-import { ball, confetti, dataUrl, eye, glow, groundShadow, n, part, portraitSvg, ramp, sharedDefs } from "./rig";
+import { ball, confetti, dataUrl, edge, eye, fluff, glow, groundShadow, n, part, portraitSvg, ramp, sharedDefs } from "./rig";
 import type { CharOpts, CharPose, EyeMode } from "./rig";
 
 /** A colour by id, or a palette given whole (the CSS-variable master passes one). */
@@ -34,22 +34,25 @@ export function sparrowMarkup(colour: SparrowColourId | SparrowColour, id: strin
   const u = (name: string) => `url(#${name}-${id})`;
 
   const defs = `<defs>${sharedDefs(id)}${ball("belly", id, p.belly, [0.4, 0.28, 0.8])}`
-    + ramp("wing", id, p.wing, [0, 0, 1, 1]) + ramp("cap", id, p.cap, [0, 0, 1, 1]) + glow("blush", id, p.blush, 0.8, 0.25)
+    + ramp("wing", id, p.wing, [0, 0, 1, 1]) + ramp("cap", id, p.cap, [0, 0, 1, 1]) + glow("blush", id, p.blush, 0.8, 0.25) + glow("under", id, "#3a2016", 0.42)
     + `</defs>`;
 
   const torso = part("cmp-tail", `<path d="M100 250L34 208Q22 250 40 292L110 294Z" fill="${u("wing")}" stroke-linejoin="round"/>`
       + (detail ? `<path d="M44 230L92 258M42 258L94 274" stroke="${p.wing[2]}" stroke-width="4" stroke-linecap="round" opacity=".6"/>` : ""), at.tail)
     + `<path d="M170 322v28M160 352h20M228 322v28M218 352h20" stroke="${p.leg}" stroke-width="8" stroke-linecap="round" fill="none"/>`
-    + `<ellipse cx="196" cy="238" rx="110" ry="98" fill="${u("belly")}"/>`
+    + `<path d="${fluff(196, 240, 108, 98, 96, 6, 5)}" fill="${u("belly")}"/>`
+    + `<ellipse cx="226" cy="224" rx="76" ry="22" fill="${u("under")}"/>`
     + part("cmp-arm-l", `<path d="M92 206C104 150 150 132 190 150C196 210 170 278 110 300C84 280 80 240 92 206Z" fill="${u("wing")}"/>`
-      + (detail ? `<g fill="none" stroke-linecap="round"><path d="M102 232C124 236 150 226 172 206M108 266C130 268 152 258 168 240" stroke="${p.bar}" stroke-width="6" opacity=".9"/></g>` : ""), at.wing);
+      // three rows of feathers, each lit along its edge
+      + `<path d="M98 268Q128 276 160 250M88 238Q132 252 176 218M94 206Q138 222 186 188" fill="none" stroke="${p.wing[2]}" stroke-width="13" stroke-linecap="round" opacity=".55"/>`
+      + `<path d="M98 262Q128 270 158 245M88 231Q132 245 174 212M95 199Q138 215 184 182" fill="none" stroke="${p.bar}" stroke-width="7" stroke-linecap="round" opacity=".92"/>`, at.wing);
 
   const head = `<circle cx="234" cy="150" r="84" fill="${u("belly")}"/>`
     + `<path d="M157 118C169 82 200 64 236 64C272 65 301 84 311 116C286 98 254 92 226 95C200 97 176 106 157 118Z" fill="${u("cap")}"/>`
-    + `<path d="M306 154L354 172L306 190Q298 172 306 154Z" fill="${p.beak}" stroke-linejoin="round"/>`
-    + (detail ? `<path d="M308 173h34" stroke="#000" stroke-width="2.4" stroke-linecap="round" opacity=".3"/>` : "")
+    + edge("M150 150A84 84 0 0 1 318 150A84 84 0 0 1 150 150Z", id, 4)
     + `<ellipse cx="226" cy="190" rx="21" ry="13.5" fill="${u("blush")}"/>`
-    + eye(258, 150, eyes, id, { k: 0.9, detail }) + eye(301, 148, eyes, id, { k: 0.82, detail });
+    + eye(232, 154, eyes, id, { k: 1.1, detail }) + eye(294, 152, eyes, id, { k: 0.98, detail })
+    + `<path d="M256 178Q272 164 290 170Q304 176 316 188Q298 197 280 197Q262 194 256 178Z" fill="${p.beak}"/><path d="M259 183Q284 189 316 188Q298 197 280 197Q264 195 259 183Z" fill="#5a2408" opacity=".3"/>`;
 
   // the streak: arcs round the loop's centre (196, 125), behind the tail
   const streak = (r: number, from: number, to: number) => {

@@ -63,8 +63,8 @@ export function rabbitMarkup(colour: RabbitColourId | RabbitColour, id: string, 
   const look = { detail, ink: p.lid };
   const mouth = face.mouth === "open"
     ? `<path d="M174 211q12 5 24 0q-2 17-12 17q-10 0-12-17z" fill="#8a3038"/><path d="M179 222q7-4 14 0q-3 6-7 6q-4 0-7-6z" fill="#f08a8a"/>`
-    : face.mouth === "rest" ? `<path d="M180 212q6 4 12 0" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round"/>`
-      : `<path d="M186 205v7M174 213q6 7 12-1q6 8 12 1" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    : face.mouth === "rest" ? `<path d="M180 212q6 4 12 0" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round"/>`
+      : `<path d="M186 205v7M174 213q6 7 12-1q6 8 12 1" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>`;
   // the sprig behind its left ear: two leaves and five florets, the same wherever it is drawn
   const sprig = `<path d="M126 128C104 122 90 104 90 84C110 90 124 106 126 128Z" fill="${u("leaf")}"/><path d="M124 130C102 136 82 128 70 112C92 104 112 110 124 130Z" fill="${u("leaf")}"/>`
     + (detail ? `<path d="M124 126Q106 110 94 90M122 130Q100 126 76 114" fill="none" stroke="${p.leaf[0]}" stroke-width="2" stroke-linecap="round" opacity=".7"/>` : "")

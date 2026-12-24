@@ -8,7 +8,7 @@
 // `data-suit` (s, h, c, d or j), set by the owner on each play, shows one.
 import { CAT_COLOURS } from "./storePalette";
 import type { CatColour, CatColourId } from "./storePalette";
-import { ball, confetti, dataUrl, eye, glow, groundShadow, part, portraitSvg, ramp, sharedDefs, spark } from "./rig";
+import { ball, confetti, dataUrl, edge, eye, glow, groundShadow, part, portraitSvg, ramp, sharedDefs, spark } from "./rig";
 import type { CharOpts, CharPose, EyeMode } from "./rig";
 
 /** A colour by id, or a palette given whole (the CSS-variable master passes one). */
@@ -45,34 +45,40 @@ export function catMarkup(colour: CatColourId | CatColour, id: string, { pose = 
 
   const defs = `<defs>${sharedDefs(id)}${ball("fur", id, p.fur, [0.36, 0.28, 0.8])}${ball("bell", id, p.bell, [0.34, 0.28, 0.8])}`
     + ramp("limb", id, [p.fur[0], p.fur[1], p.fur[2]], [0, 0, 1, 1]) + ramp("collar", id, [p.collar[0], p.collar[1], p.collar[2]], [0, 0, 1, 1])
-    + ramp("card", id, ["#ffffff", "#f1ede4"], [0, 0, 0, 1]) + ramp("back", id, ["#3a9a6c", "#1d5638"], [0, 0, 1, 1]) + glow("under", id, "#3a2a4a", 0.3) + glow("blush", id, p.blush, 0.8, 0.25)
+    + ramp("card", id, ["#ffffff", "#f1ede4"], [0, 0, 0, 1]) + ramp("back", id, ["#3a9a6c", "#1d5638"], [0, 0, 1, 1]) + glow("under", id, "#3a2a4a", 0.55) + glow("blush", id, p.blush, 0.8, 0.25)
     + (p.patches ? `<clipPath id="head-${id}"><ellipse cx="186" cy="152" rx="96" ry="82"/></clipPath><clipPath id="belly-${id}"><ellipse cx="186" cy="278" rx="82" ry="76"/></clipPath>` : "")
     + `</defs>`;
 
   const torso = part("cmp-tail", `<path d="M96 304C58 302 50 262 72 246C80 242 86 248 86 256C86 270 98 276 112 280Z" fill="${cool || u("limb")}"/>`, at.tail)
     + `<ellipse cx="146" cy="342" rx="34" ry="15" fill="${u("limb")}"/><ellipse cx="226" cy="342" rx="34" ry="15" fill="${u("limb")}"/>`
     + `<ellipse cx="186" cy="278" rx="82" ry="76" fill="${u("fur")}"/>`
+    // sitting: the haunch, the front leg and its toes
+    + `<path d="M212 334C204 300 218 282 240 280" fill="none" stroke="${p.fur[3]}" stroke-width="5" stroke-linecap="round" opacity=".6"/>`
+    + `<path d="M220 340v8M233 340v8M139 340v8M152 340v8" stroke="${p.fur[3]}" stroke-width="4" stroke-linecap="round" opacity=".7"/>`
     + (p.patches ? `<g clip-path="url(#belly-${id})"><ellipse cx="252" cy="306" rx="34" ry="40" fill="${warm}"/></g>` : "");
 
-  const arm = `<g transform="rotate(20 268 268)"><rect x="243" y="138" width="50" height="156" rx="25" fill="${warm || u("limb")}"/>`
-    + `<ellipse cx="268" cy="164" rx="11" ry="9" fill="${p.pad}" opacity=".9"/>`
-    + (detail ? `<g fill="${p.pad}" opacity=".9"><circle cx="254" cy="150" r="4.6"/><circle cx="268" cy="145" r="4.6"/><circle cx="282" cy="150" r="4.6"/></g>` : "") + `</g>`;
+  const arm = `<g transform="rotate(20 268 268)"><path d="M242 280C238 240 246 212 246 184H292C292 214 300 246 292 280C284 298 250 298 242 280Z" fill="${warm || u("limb")}"/>`
+    + `<path d="M246 196Q268 210 292 196V188H246Z" fill="#3a2030" opacity=".2"/>`
+    // the paw: a round mitt, folded over at the wrist
+    + `<path d="M232 162C228 134 246 120 268 120C292 120 308 136 304 164C300 190 286 198 268 198C248 198 236 188 232 162Z" fill="${warm || u("fur")}"/>` + edge("M232 162C228 134 246 120 268 120C292 120 308 136 304 164C300 190 286 198 268 198C248 198 236 188 232 162Z", id)
+    + `<ellipse cx="268" cy="172" rx="15" ry="11.5" fill="${p.pad}"/>`
+    + (detail ? `<g fill="${p.pad}" opacity=".9"><circle cx="249" cy="152" r="6.6"/><circle cx="268" cy="144" r="7"/><circle cx="287" cy="152" r="6.6"/></g>` : "") + `</g>`;
 
   const earL = `<path d="M100 128Q96 62 104 40Q108 30 118 36Q152 56 178 84Z" fill="${warm || u("limb")}"/><path d="M116 104Q114 70 119 56Q138 66 154 82Z" fill="${p.earIn}"/>`;
   const earR = `<path d="M272 128Q276 62 268 40Q264 30 254 36Q220 56 194 84Z" fill="${cool || u("limb")}"/><path d="M256 104Q258 70 253 56Q234 66 218 82Z" fill="${p.earIn}"/>`;
-  const look = { detail, ink: p.lid, fill: p.eye ?? "", pupil: p.pupil ?? "" };
+  const look = { k: 1.12, detail, ink: p.lid, fill: p.eye ?? "", pupil: p.pupil ?? "" };
   const mouth = face.mouth === "open"
     ? `<path d="M174 196q12 5 24 0q-2 17-12 17q-10 0-12-17z" fill="#8a3038"/><path d="M179 207q7-4 14 0q-3 6-7 6q-4 0-7-6z" fill="#f08a8a"/>`
     : face.mouth === "rest" ? `<path d="M180 197q6 4 12 0" fill="none" stroke="${p.whisker}" stroke-width="3" stroke-linecap="round"/>`
-      : `<path d="M186 189v8M174 198q6 7 12-1q6 8 12 1" fill="none" stroke="${p.eye ? p.whisker : "#8a5240"}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+      : `<path d="M186 189v8M174 198q6 7 12-1q6 8 12 1" fill="none" stroke="${p.eye ? p.whisker : "#7a4030"}" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>`;
   const head = part("cmp-ear-l", earL) + part("cmp-ear-r", earR)
-    + `<ellipse cx="186" cy="152" rx="96" ry="82" fill="${u("fur")}"/>`
+    + `<ellipse cx="186" cy="152" rx="96" ry="82" fill="${u("fur")}"/>` + edge("M90 152A96 82 0 0 1 282 152A96 82 0 0 1 90 152Z", id)
     + (p.patches ? `<g clip-path="url(#head-${id})"><path d="M84 138C92 84 140 60 182 64C176 100 152 128 112 146Z" fill="${warm}"/><path d="M206 62C250 66 284 100 290 144C258 134 224 108 206 62Z" fill="${cool}"/></g>` : "")
     + `<ellipse cx="121" cy="187" rx="21" ry="13.5" fill="${u("blush")}"/><ellipse cx="251" cy="187" rx="21" ry="13.5" fill="${u("blush")}"/>`
     + eye(150, 158, face.eyes, id, look) + eye(222, 158, face.eyes, id, look)
     + `<path d="M177 180Q186 175 195 180Q193 189 186 190Q179 189 177 180Z" fill="${p.nose}"/>`
     + mouth
-    + (detail ? `<path d="M108 170l-34-8M108 182l-36 4M264 170l34-8M264 182l36 4" stroke="${p.whisker}" stroke-width="2.6" stroke-linecap="round" opacity=".9"/>` : "");
+    + (detail ? `<path d="M108 170l-34-8M108 182l-36 4M264 170l34-8M264 182l36 4" stroke="${p.whisker}" stroke-width="4.4" stroke-linecap="round"/>` : "");
 
   // its collar is its colourway's own, the same wherever it is drawn; the bell hangs from it
   const collar = `<path d="M112 214Q186 256 260 214L264 236Q186 282 108 236Z" fill="${u("collar")}"/>`

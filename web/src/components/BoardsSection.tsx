@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth";
 import type { AuthUser } from "../auth";
 import { BoardPieces } from "../boards/BoardPieces";
-import { BoardStage, BoardStrip } from "../boards/BoardStage";
+import { BoardStage } from "../boards/BoardStage";
 import type { StageHandle } from "../boards/BoardStage";
+import { BoardTilePicture } from "../boards/BoardTile";
 import { nameOf } from "../boards/names";
 import { ringOf } from "../boards/own";
 import { BOARDS, playable, previewed, productOf } from "../boards/registry";
@@ -11,6 +12,7 @@ import type { TableBoard } from "../boards/registry";
 import { useBoard } from "../boards/use";
 import { previewGift } from "../gift/moment";
 import { ownLook } from "../companion/own";
+import { prefersReducedMotion } from "../motion";
 import { putBoard } from "../companion/writes";
 import { useT } from "../i18n";
 import type { ShopState } from "../store/shop";
@@ -24,17 +26,17 @@ import { ProfileCircle } from "./ProfileCircle";
 import { KeepLine } from "./SignInLine";
 import { BuyFoot } from "./StoreFoot";
 
-/** One board's tile: the middle of its table, its name and its price on
- *  sale, or Coming soon; the tick is the one in use, the ring the one on the stage. */
-function BoardTile({ board, price, soon, worn, selected, arrive, onOpen, onArrived }: {
-  board: TableBoard; price?: string | undefined; soon?: string | undefined; worn?: boolean; selected: boolean; arrive?: boolean;
+/** One board's tile: the middle of its table, its card back, its name and its price on
+ *  sale, or Coming soon; the tick is the one in use, the ring the one on the stage, which is lit. */
+function BoardTile({ board, price, soon, worn, selected, moment, arrive, onOpen, onArrived }: {
+  board: TableBoard; price?: string | undefined; soon?: string | undefined; worn?: boolean; selected: boolean; moment: number; arrive?: boolean;
   onOpen: () => void; onArrived?: () => void;
 }) {
   return (
     <button type="button" aria-pressed={selected ? "true" : "false"} onClick={onOpen}
             className={`coll-tile${soon ? " dim" : ""}${arrive ? " arrive" : ""}${selected ? " selected" : ""}`}
             onAnimationEnd={(e) => { if (e.currentTarget === e.target) onArrived?.(); }}>
-      <span className="coll-tile-stage"><BoardStrip board={board} />{worn ? <Tick /> : null}</span>
+      <span className="coll-tile-stage"><BoardTilePicture board={board} lit={selected} moment={moment} />{worn ? <Tick /> : null}</span>
       <span className="coll-tile-name">{nameOf(board.names)}</span>
       {price ? <span className="coll-tile-sub gold">{price}</span> : null}
       {soon ? <span className="coll-tile-sub">{soon}</span> : null}
@@ -93,6 +95,27 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
   );
 }
 
+/** Ms a tile's own answer to a tap is watched before the page goes up to the stage. */
+const LINGER_MS = 450;
+
+/** Which tile was tapped last, as `BoardTilePicture` counts its `moment`; and the page's way up to the stage, once that has been seen. */
+function useTileTaps(onLeave: () => void) {
+  const [tapped, setTapped] = useState<{ id: string | null; n: number }>({ id: null, n: 0 });
+  const leaving = useRef(0);
+  useEffect(() => () => { window.clearTimeout(leaving.current); }, []);
+  return {
+    momentOf: (b: TableBoard) => (tapped.id === b.id ? tapped.n : 0),
+    // any tap keeps the page where it is, one before it that was about to leave included
+    tap: (b: TableBoard) => {
+      window.clearTimeout(leaving.current);
+      setTapped(({ n }) => ({ id: b.id, n: n + 1 }));
+    },
+    leave: () => {
+      leaving.current = window.setTimeout(onLeave, prefersReducedMotion() ? 0 : LINGER_MS);
+    },
+  };
+}
+
 /** Calls `act` on the third call within a second of the first. */
 function useThirdTap(act: () => void): () => void {
   const taps = useRef<number[]>([]);
@@ -130,20 +153,23 @@ export default function BoardsSection({ user, shop, start, onPick }: {
   const shelf = shelves(inUse, user, shop, (user ?? account).boards_soon);
   useOffer("table", shop, { forSale: shelf.forSale.length > 0, soon: shelf.soon.length > 0 });
 
+  const { momentOf, tap, leave } = useTileTaps(onPick);
   const replay = useThirdTap(() => { if (user) previewGift(user); });
   const select = (b: TableBoard) => {
-    // selected already, its tile stays under the finger: the page is not scrolled away
+    tap(b);
+    // selected already, its tile stays under the finger: it plays again, and the page is not scrolled away
     if (b === board && user?.gift_preview === b.id) { replay(); return; }
     telemetry.tap("board_tile");
+    if (b === board) return;
     setPicked(b);
-    onPick();
+    leave();
   };
   const row = (title: string, className: string, boards: readonly TableBoard[]) => (boards.length === 0 ? null : (
     <>
       <h2 className="coll-section">{title}</h2>
       <div className={`coll-grid ${className}`}>
         {boards.map((b) => (
-          <BoardTile key={b.id} board={b} price={shelf.priceOf(b)} soon={shelf.soon.includes(b) ? t("home.comingSoon") : undefined} worn={b === inUse} selected={b === board}
+          <BoardTile key={b.id} board={b} price={shelf.priceOf(b)} soon={shelf.soon.includes(b) ? t("home.comingSoon") : undefined} worn={b === inUse} selected={b === board} moment={b === board ? momentOf(b) : 0}
                      arrive={arrived === b.id} onArrived={() => setArrived(null)} onOpen={() => select(b)} />
         ))}
       </div>

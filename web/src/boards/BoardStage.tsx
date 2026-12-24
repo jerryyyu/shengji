@@ -2,7 +2,7 @@
 // small. The stage shows the whole table, or its upper right corner, with a
 // game on it. In both, on any board, a tap on a widget, on the centre art or
 // on a prop plays what it plays at the table, by the table's own runner.
-import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { haptic } from "../native";
 import { BoardArt } from "./BoardArt";
@@ -15,7 +15,7 @@ import { useBoardSound } from "./sounds/useBoardSound";
 import type { BoardSound } from "./sounds/useBoardSound";
 import { boardProps } from "./tokens";
 import type { VarStyle } from "./tokens";
-import type { BoardArt as Art, Box, Spot, TapId, Widget } from "./types";
+import type { BoardArt as Art, Box, TapId, Widget } from "./types";
 import { hopsIn, playedAt } from "./under";
 import { useArt } from "./useArt";
 import type { StageView } from "../components/CharacterPage";
@@ -37,7 +37,7 @@ const windowOf = (view: StageView, [w, h]: readonly [number, number]): { k: numb
 export interface StageHandle { play(slot: TapId): void; ready(): void }
 
 /** The whole frame, `h` of its px tall, at `k` px to its own, its point (x, y) at the box's top left. */
-function Frame({ board, art, k, h = FRAME.h, x = 0, y = 0, sparks = "", handle, onTapped, children }: {
+export function Frame({ board, art, k, h = FRAME.h, x = 0, y = 0, sparks = "", handle, onTapped, children }: {
   board: TableBoard; art: Art | null; k: number; h?: number; x?: number; y?: number; sparks?: string; handle?: Ref<BoardHandle>; onTapped?: BoardSound["tapped"]; children?: ReactNode;
 }) {
   const felt = useRef<HTMLDivElement>(null);
@@ -55,40 +55,6 @@ function Frame({ board, art, k, h = FRAME.h, x = 0, y = 0, sparks = "", handle, 
         {children}
       </div>
     </div>
-  );
-}
-
-/** The tile's picture of the widget at the table's upper right: that widget
- *  alone, as it is in `Widget.hero`, in a box of its own. */
-function heroOf(art: Art): { art: Art; size: Spot["draw"] } | null {
-  const hero = art.widgets.find((w) => w.slot === "R");
-  if (!hero) return null;
-  const { draw, spark } = spotOf(hero);
-  const [w, h] = draw;
-  const { live: _live, ...drawn } = hero;
-  const alone: Art = { still: [], widgets: [{ ...drawn, parts: hero.parts.filter((p) => p.at === undefined), start: hero.hero ?? hero.start,
-    spot: { side: "left", x: w / 2, y: h / 2, draw, hit: draw, spark, solid: false } }] };
-  return { art: alone, size: draw };
-}
-/** The tile's picture of the middle of the table: where a widget has `heroCentre`, all that has a state of its `Widget.hero`'s name is in it. */
-function middleOf(art: Art): Art {
-  const state = art.widgets.find((w) => w.heroCentre)?.hero;
-  if (state === undefined) return art;
-  const as = <T extends Pick<Widget, "start" | "states">>(w: T): T => (state in w.states ? { ...w, start: state } : w);
-  return { ...art, widgets: art.widgets.map(as), fixtures: (art.fixtures ?? []).map(as) };
-}
-const nowhere = (): Box => [0, 0, 0, 0];
-
-/** A tile's strip of `board`: the middle of the table and its corner widget, still. */
-export function BoardStrip({ board }: { board: TableBoard }) {
-  const art = useArt(board);
-  const hero = useMemo(() => (art ? heroOf(art) : null), [art]);
-  const middle = useMemo(() => (art ? middleOf(art) : null), [art]);
-  return (
-    <>
-      <span className="board-strip"><Frame board={board} art={middle} k={0.42} x={FRAME.w / 2} y={150} /></span>
-      {hero ? <span className="board-hero" style={{ width: hero.size[0], height: hero.size[1] }}><BoardArt art={hero.art} u={1} handle={null} boxOf={nowhere} /></span> : null}
-    </>
   );
 }
 

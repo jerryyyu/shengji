@@ -64,7 +64,7 @@ const sways = (k: number): Row[] => SWING.map(([at, a]) => [at, `translateX(${(a
 const pulled = (k: number): Row[] => ([[0, 0, 0], [100, 7, 0], [240, -2, -1.6], [420, 0, -2.4], [700, 0, 1.9], [1000, 0, -1.1], [1290, 0, 0.5], [1500, 0, 0]] as const)
   .map(([at, y, a]) => [at, `translateY(${y}px) ${turn(Number((a * k).toFixed(1)))}`]);
 const lamp: Widget = {
-  slot: "E", names: { en: "Lamp", zh: "吊灯", hant: "吊燈" }, hero: "lit", heroCentre: true,
+  slot: "E", names: { en: "Lamp", zh: "吊灯", hant: "吊燈" }, heroCentre: true,
   parts: [
     mark,
     { ...NIGHT, at: "centre" },

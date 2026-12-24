@@ -149,7 +149,7 @@ const waiting = (light: number): Pose => ({ ring: { opacity: 0 }, leaf0: { opaci
 const FLOWER = round(110);
 const ringOf = (id: string, src: string, lit: string): Part => ({ id: `${id}Flare`, box: FLOWER, parts: [{ id, box: FLOWER, src, parts: [{ id: `${id}Light`, box: FLOWER, src: lit }] }] });
 const willow: Widget = {
-  slot: "E", names: { en: "Willow", zh: "柳枝", hant: "柳枝" }, plays: ["centre"],
+  slot: "E", names: { en: "Willow", zh: "柳枝", hant: "柳枝" }, plays: ["centre"], heroCentre: true,
   parts: [
     { id: "sweep", at: "centre", box: LIGHT_BOX, src: lightSrc },
     // the lit lotus's light on the water round it
@@ -332,7 +332,14 @@ const koi: Widget = {
   cooldown: 800,
 };
 
+/** On its Collection tile a koi swims under the lotus as that opens. */
+const crossing: NonNullable<BoardArt["passes"]> = { under: true,
+  parts: [{ id: "passer", at: "centre", box: round(49), parts: [{ id: "passerTail", box: round(49), src: redTail }, { id: "passerBody", box: round(49), src: redBody }] }],
+  rows: { passer: [[0, move(252, -36, 143), 1], [375, move(114, 44, 160), 1], [650, move(3, 62, 186), 1], [925, move(-108, 31, 208), 1], [1249, move(-255, -53, 216), 1], [1250, move(-255, -53, 216), 0]] },
+};
+
 const art: BoardArt = {
+  passes: crossing,
   floor: net,
   still: [
     // the deep round pool and its three rings

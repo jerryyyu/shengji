@@ -229,10 +229,10 @@ export interface Widget {
   spot?: Spot;
   /** Spoken in the Collection; never drawn. */
   names: Names;
-  /** Its state in the picture on its board's tile, where that is not its first. */
-  hero?: string;
-  /** And the centre art in that picture is as that state has it, with whatever else has a state of its name. */
+  /** It lights the centre art, and its board's Collection tile with it (`tile.ts`): from how it starts, by what a tap there plays. */
   heroCentre?: true;
+  /** For one whose act ends as it began: how many ms into it that tile rests. */
+  heroFrom?: number;
   /** What else it sets going: a tap on the centre art plays it. */
   plays?: readonly ["centre"];
   still?: string;
@@ -287,6 +287,9 @@ export interface BoardArt {
   fixtures?: readonly Fixture[];
   widgets: readonly Widget[];
   floor?: Floor;
+  /** What crosses the middle of its Collection tile as that lights, and is on nothing else: parts at the `centre`, and their
+   *  rows, over by `TILE_MS`. `under`, beneath the parts of the widget that lights it. */
+  passes?: { parts: readonly Part[]; rows: Readonly<Record<string, readonly Row[]>>; under?: true };
 }
 
 /** How a board is drawn: `table`, the table's own colours and layout, with

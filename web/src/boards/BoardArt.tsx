@@ -7,7 +7,7 @@ import { WINDOWS, WINDOW_IDS, ZONE, edgeOf, spotOf } from "./slots";
 import type { Fit } from "./slots";
 import { useLocale } from "../i18n/locale";
 import { nameOf } from "./names";
-import { hopping, hopsOf } from "./props";
+import { hopping, hopsOf, idsOf } from "./props";
 import { WidgetRunner, movesOf, settleAll } from "./runner";
 import type { RunnerDeps } from "./runner";
 import { TapMark } from "./art/TapMark";
@@ -70,7 +70,6 @@ function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly P
   });
 }
 
-const idsOf = (parts: readonly Part[]): string[] => parts.flatMap((p) => [p.id, ...idsOf(p.parts ?? [])]);
 /** The parts of others that `w` places in its own states, as `R/warm`. */
 const heldBy = (w: Widget): string[] => [...new Set(Object.values(w.states).flatMap(({ pose }) => Object.keys(pose)).filter((id) => id.includes("/")))];
 
@@ -206,6 +205,8 @@ export interface BoardHandle {
   cue(name: Cue): void;
   /** The table has moved on: no tap made before is still to play. */
   forget(): void;
+  /** Every act is over, on the still pose it was going to. */
+  settle(): void;
 }
 
 /** How each slot is drawn where its own place is taken; null, not at all. */
@@ -287,15 +288,15 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle, onTapped 
     },
     cue: (name) => { if (document.visibilityState !== "hidden") for (const r of runners.current.values()) r.cue(name); },
     forget: () => { for (const r of runners.current.values()) r.forget(); },
+    settle: () => { settleAll(runners.current); },
   }), [els]);
 
-  const transform = scaled(u);
   const mat: VarStyle = { ...(art.ground === undefined ? {} : { background: art.ground }), ...(art.cloth === undefined ? {} : { "--board-cloth": `url(${art.cloth})`, "--board-u": u }) };
   return (
     <div className="board" ref={root} aria-hidden="true" data-cloth={art.cloth === undefined ? undefined : ""} style={mat}>
       <Ground art={art} u={u} keep={keep} />
       <OverZone art={art} u={u} keep={keep} />
-      <div className="board-centre" style={{ transform }} ref={centre}>
+      <div className="board-centre" style={{ transform: scaled(u) }} ref={centre}>
         {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === "centre")} keep={keep(w.slot)} />)}
         {WINDOW_IDS.map((id) => (
           <Window key={id} id={id}>

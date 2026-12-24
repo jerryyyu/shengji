@@ -202,7 +202,7 @@ const douse: Act = { ms: 1400, rows: { wire: sway,
   ...each(HUNG, (n) => [`hung${n}`, fadeOut(950 + 70 * (4 - n), 120)]), ...each(ORDER, (n) => [`bulb${ORDER[n]}`, fadeOut(250 + 50 * n, 120)]), ...each(WINDOWS, (n) => [`up-${WINDOWS[n]}`, fadeOut(60 * n, 120)]),
   litCore: fadeOut(0, 220), litArms: [[60, null, ARMS], [380, null, 0]], frost3: [[160, null, FROST3], [540, null, 0]], frost2: [[320, null, FROST2], [700, null, 0]], frost1: fadeOut(480, 420) } };
 const lights: Widget = {
-  slot: "E", names: { en: "Lights", zh: "彩灯", hant: "彩燈" },
+  slot: "E", names: { en: "Lights", zh: "彩灯", hant: "彩燈" }, heroCentre: true,
   parts: [
     // they turn with the globe; under them, on the glass, the crystal and what the lights bring to it
     { id: "bulbs", at: "centre", box: BALL, parts: [
@@ -223,7 +223,15 @@ const lights: Widget = {
   cooldown: 300,
 };
 
+/** On its Collection tile a little snow comes down as the lights catch. */
+const FLAKES = [-152, -101, -46, 12, 70, 117, 157, -126].map((x, n) => ({ id: `flake${n}`, x, lands: (n % 3 - 1) * 16, from: 35 * n }));
+const passes: NonNullable<BoardArt["passes"]> = {
+  parts: FLAKES.map(({ id, x }): Part => ({ id, at: "centre", ...drawn([x - 4, -118, 8, 8], `<circle cx="${x}" cy="-114" r="3.9" fill="#fff"/>`) })),
+  rows: Object.fromEntries(FLAKES.map(({ id, lands, from }): [string, Row[]] => [id, [[from, move(0, 0), 0, "linear"], [from + 150, move(lands * 0.15, 32), 0.95, "linear"], [from + 800, move(lands * 0.8, 170), 0.9, "linear"], [from + 1000, move(lands, 213), 0]]])),
+};
+
 const art: BoardArt = {
+  passes,
   // crystals that catch the moon (157 px, sharing no factor with the grain's 64, so no pattern shows), the grain, and the
   // drifts stretched over the whole mat. Sizes are px on every table.
   ground: `url("${glintsSrc}") 0 0 / 157px 157px, url("${grainSrc}") 0 0 / 64px 64px, url("${driftsSrc}") 50% 50% / 100% 100% no-repeat`,

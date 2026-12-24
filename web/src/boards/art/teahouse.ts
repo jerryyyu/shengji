@@ -198,7 +198,7 @@ const stands = (served: boolean): Pose => ({
 const centred = (id: string, body: string, box: Box = TRAY): Part => ({ id, at: "centre", ...drawn(box, body) });
 const steam = (id: string, src: string, x: number, y: number): Part => ({ id, at: "centre", origin: [x + 13, y + 50], box: [x, y, 26, 50], src });
 const pot: Widget = {
-  slot: "R", names: { en: "Teapot", zh: "茶壶", hant: "茶壺" }, plays: ["centre"], hero: "served", heroCentre: true,
+  slot: "R", names: { en: "Teapot", zh: "茶壶", hant: "茶壺" }, plays: ["centre"], heroCentre: true,
   spot: { side: "right", x: 54, y: 82, draw: [64, 58], hit: [64, 60], spark: [61, 4], solid: true },
   parts: [
     centred("spill", SPILL), ...VEINS.map((src, n): Part => ({ id: `vein${n}`, at: "centre", box: TRAY, src })), centred("rim", RIM),

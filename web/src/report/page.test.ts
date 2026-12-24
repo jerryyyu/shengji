@@ -58,15 +58,18 @@ describe.each(PAGES)("the committed report at $edition.path", ({ lang, page, con
     const shown = mediaFiles(content);
     expect(shown.length).toBeGreaterThan(0);
     expect(shown).toEqual(shown.map(({ file }) => ({ file, hash: hashOf("media", file) })));
-    expect(new Set(shown.map((m) => m.file))).toEqual(new Set(readdirSync(join(PUBLIC, "report", "media"))));
+    const films = ["agent-bus", lang === "en" ? "tldr" : "tldr-zh"];
+    expect(new Set(shown.map((m) => m.file))).toEqual(new Set(films.flatMap((f) => [`${f}.jpg`, `${f}.mp4`])));
+    // the two editions between them show every file in the folder
+    expect(readdirSync(join(PUBLIC, "report", "media")).sort()).toEqual(["agent-bus", "tldr", "tldr-zh"].flatMap((f) => [`${f}.jpg`, `${f}.mp4`]).sort());
   });
 
   it("plays a film only when asked: controls, a poster, a fixed shape, words for it, and nothing fetched before", () => {
     const films = content.match(/<video[^>]*>/g) ?? [];
-    expect(films).toHaveLength(1);
+    expect(films).toHaveLength(2);
     for (const film of films) {
       for (const part of [" controls", " playsinline", ' preload="none"', ' poster="', ' width="1600" height="900"']) expect(film).toContain(part);
-      expect(film).not.toMatch(/ (?:autoplay|loop)\b/);
+      expect(film.replace(/ aria-label="[^"]*"/, "")).not.toMatch(/ (?:autoplay|loop)\b/);
       expect(/ aria-label="([^"]+)"/.exec(film)![1].length).toBeGreaterThan(80);
     }
   });

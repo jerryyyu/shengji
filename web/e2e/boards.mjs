@@ -310,6 +310,17 @@ async function hops(browser, device, board, { still = false, all = false } = {})
     const got = await page.evaluate(async () => {
       const pose = () => [...document.querySelectorAll(".board *")].map((e) => `${e.style.transform}|${e.style.opacity}`).join();
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      /** How high its own moves lift its foot from `from`, in px, read all through each one: how far a slow page has got does not matter,
+       *  nor does a stretch, which lifts only its head. */
+      const climb = (e, from) => {
+        let foot = from;
+        for (const a of e.getAnimations()) {
+          const at = a.currentTime;
+          for (let ms = 0; ms <= a.effect.getComputedTiming().endTime; ms += 10) { a.currentTime = ms; foot = Math.min(foot, e.getBoundingClientRect().bottom); }
+          a.currentTime = at;
+        }
+        return Math.round((from - foot) * 10) / 10;
+      };
       const wrong = [];
       const things = [...document.querySelectorAll(".board-hop")];
       let covered = 0;
@@ -332,7 +343,7 @@ async function hops(browser, device, board, { still = false, all = false } = {})
         took.push(tap());
         const moving = document.getAnimations().filter((a) => a.effect.target.closest(".board"));
         const only = moving.every((a) => a.effect.target.matches(".board-hop, .board-over") || a.effect.target.closest(".board-slot, .board-centre > .board-part"));
-        const rise = Math.round((b.top - e.getBoundingClientRect().top) * 10) / 10;
+        const rise = climb(e, b.bottom);
         await wait(400);
         const after = document.getAnimations().filter((a) => a.effect.target.closest(".board")).length;
         wrong.push([e.parentElement.dataset.hop, moving.length, only, rise, after, pose() === was && you() === stood && took.every(Boolean)]);

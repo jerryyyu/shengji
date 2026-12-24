@@ -23,7 +23,7 @@ class Holder(Protocol):
 def seen_by(user_id: int | None) -> bool:
     """Whether a viewer is sent the rings at their table: once the boards are
     on for everyone, guests too; before that, an account the switch covers."""
-    return boards.boards_enabled() or accounts.boards_for(user_id)
+    return boards.shown_to_all() or accounts.boards_for(user_id)
 
 
 def account_ring(user_id: int | None) -> str | None:

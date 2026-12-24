@@ -234,6 +234,46 @@ def test_winter_pines_is_coming_to_everyone_the_switch_does_not_list_by_id(
     assert "boards_soon" not in bought and _put(client, app, board="parlour").json()["board"] == "parlour"
 
 
+SHOWN_AS_COMING = "9,classic,app:1.0.7,soon:all"
+
+
+def test_everyone_may_be_shown_the_boards_with_every_sold_one_as_coming(
+        accounts_on, client, shop, chain, in_the_new_app, monkeypatch):  # noqa: F811
+    everything = ["parlour", "newyear", "market", "koi"]
+    new = {"user-agent": IPHONE + "1.0.7"}
+    covered = client.get("/api/auth/config", headers=new).json()
+    monkeypatch.setenv("BOARDS_ACCESS", SHOWN_AS_COMING)
+    for other in ({}, {"user-agent": IPHONE + "1.0.5"}):
+        config = client.get("/api/auth/config", headers=other).json()
+        assert (config["boards"], config["boards_soon"]) == (True, everything)
+        me = client.get("/api/me", headers={**shop, **other}).json()
+        assert (me["board"], me["features"]["boards"], me["boards_soon"]) == ("classic", True, everything)
+        assert "gift_preview" not in me and "boards_preview" not in me
+    assert _put(client, shop, board="newyear").status_code == 403
+    assert not {"teahouse", "moon", "inkwash"} & set(client.get("/api/me", headers=shop).text.replace('"', " ").split())
+    # one Apple has charged for, or that was given, is owned all the same
+    bought = _buy(client, shop, chain).json()
+    assert NEWYEAR in bought["products"] and bought["boards_soon"] == ["parlour", "market", "koi"]
+    # App Review's app, and an account listed by id, are answered as without it
+    assert client.get("/api/auth/config", headers=new).json() == covered
+    assert client.get("/api/me", headers={**shop, **new}).json()["boards_soon"] == ["parlour"]
+    assert boards.held_back(9, (), held=True) == []
+
+
+def test_the_winter_gift_reaches_an_account_shown_the_boards_as_coming(
+        accounts_on, client, shop, in_the_new_app, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("BOARDS_ACCESS", SHOWN_AS_COMING)
+    monkeypatch.setenv("WINTER_GIFT_AT", "2099-01-01T00:00:00Z")
+    monkeypatch.setenv("WINTER_GIFT_FROM", "2026-01-02T03:04:05Z")
+    old = {**shop, "user-agent": IPHONE + "1.0.5"}
+    me = client.get("/api/me", headers=old).json()
+    assert (me["gift_waiting"], me["boards_soon"]) == ("parlour", ["newyear", "market", "koi"])
+    assert _put(client, old, board="parlour").json()["board"] == "parlour"
+    # in the app under review, a new account is not offered Winter Pines before the sale's own moment
+    new = client.get("/api/auth/config", headers={"user-agent": IPHONE + "1.0.7"}).json()
+    assert new["boards_soon"] == ["parlour"]
+
+
 def test_a_choice_is_checked_and_stored(accounts_on, client, shop, on):  # noqa: F811
     me = client.get("/api/me", headers=shop).json()
     assert me["board"] == "classic" and me["features"]["boards"] is True

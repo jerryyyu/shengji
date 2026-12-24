@@ -13,7 +13,11 @@ A gift is no purchase: it has no ``entitlements`` row, so no sale, refund or
 restore counts it. ``seen_at`` is when the player was shown it, on any device;
 an account that had bought the board by then has nothing to be shown.
 
-The board goes on sale at that same moment, to the accounts made since
+``WINTER_GIFT_FROM``, in the same form, opens the gift before that moment and
+moves neither who is given it nor the sale: an account made between the two is
+given it as well. Unset, malformed or later, it does nothing.
+
+The board goes on sale at ``WINTER_GIFT_AT``, to the accounts made since
 (``on_sale``), so no player pays for what they are about to be given.
 ``WINTER_REVIEW=1`` offers it before then in the apps ``BOARDS_ACCESS`` covers,
 so that App Review can buy it. It gives nothing, and StoreKit prices the board
@@ -37,6 +41,7 @@ from . import boards
 log = logging.getLogger(__name__)
 
 GIFT_ENV = "WINTER_GIFT_AT"
+FROM_ENV = "WINTER_GIFT_FROM"
 REVIEW_ENV = "WINTER_REVIEW"
 GIFT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 GIFT_PRODUCT = boards.BOARD_PRODUCTS[boards.GIFT_BOARD]
@@ -51,22 +56,35 @@ _GIVEN_PRODUCTS = """CREATE TABLE IF NOT EXISTS given_products (
 
 
 @lru_cache(maxsize=8)
-def _moment(raw: str) -> int | None:
+def _moment(raw: str, env: str = GIFT_ENV) -> int | None:
     try:
         at = datetime.strptime(raw, GIFT_FORMAT).replace(tzinfo=UTC)
         if at.strftime(GIFT_FORMAT) == raw:
             return int(at.timestamp())
     except ValueError:
         pass
-    log.warning("%s is not a UTC time like 2026-12-31T05:00:00Z; nothing is given", GIFT_ENV)
+    log.warning("%s is not a UTC time like 2026-12-31T05:00:00Z; it does nothing", env)
     return None
+
+
+def _setting(env: str) -> int | None:
+    raw = os.environ.get(env, "")
+    return _moment(raw, env) if raw else None
+
+
+def _open(now: float) -> int | None:
+    """The moment an account must be older than, once ``now`` is in the time
+    the gift is given; None before then, and without a well-formed setting."""
+    at = _setting(GIFT_ENV)
+    if at is None:
+        return None
+    return at if now >= min(at, _setting(FROM_ENV) or at) else None
 
 
 def _passed(now: float) -> int | None:
     """The setting as unix time once ``now`` has reached it; None before
     then, and when it is unset or malformed."""
-    raw = os.environ.get(GIFT_ENV, "")
-    at = _moment(raw) if raw else None
+    at = _setting(GIFT_ENV)
     return at if at is not None and now >= at else None
 
 
@@ -97,7 +115,7 @@ def settle(conn: sqlite3.Connection, user_ids: Collection[int], environments: Co
     cannot be written is logged and left for the next time: a gift never stops
     a sign-in."""
     now = time.time()
-    at = _passed(now)
+    at = _open(now)
     if at is None or not user_ids:
         return
     due = f"""FROM users u WHERE u.id IN ({",".join("?" * len(user_ids))})

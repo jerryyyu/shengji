@@ -705,10 +705,10 @@ class Room:
                    "round": self.game.round_no if self.game else 0,
                    "e": kind, **data}
             # Binary append: the offset is an exact byte position, and the
-            # bytes are the same as a text write (json.dumps emits ASCII).
+            # dashboard scans for a space after the colon in event tags.
             with open(self.log_dir / f"{self.code}.jsonl", "ab") as f:
                 start = f.seek(0, os.SEEK_END)
-                f.write((json.dumps(rec) + "\n").encode("utf-8"))
+                f.write((json.dumps(rec, separators=(",", ": ")) + "\n").encode("utf-8"))
             offset = start
         except OSError as exc:
             ACTIVITY.record_failed(exc)

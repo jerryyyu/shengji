@@ -106,12 +106,20 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 /* On a shallow tablet the lower left prop needs room above even a full-width name tag. */
 @media (max-height: 800px) {
   .tablet-table .table-screen[data-board="moon"] [data-fixture="fixture-tea"],
+  .tablet-table .table-screen[data-board="koi"] [data-fixture="fixture-lower-left"],
   .tablet-table .table-screen:is([data-board="newyear"], [data-board="teahouse"], [data-board="inkwash"]) .board-window[data-at="window-bl"] { translate: 0 -12px; }
 }
+/* and a large screen's upper left lilies, of the larger cards beside them */
+@media (orientation: landscape) and (min-height: 1000px) {
+  .tablet-table .table-screen[data-board="koi"] .board-corner.tl { translate: 0 -8px; }
+}
+/* a phone's lower right lily stands clear of the tag under the right play */
+.phone-landscape .table-screen[data-board="koi"] [data-fixture="fixture-lower-right"] { translate: 0 6px; }
 /* Taller phones leave room above the top props to clear the widest plays. */
 @media (min-width: 410px) and (min-height: 410px) {
   .phone-landscape .table-screen[data-board="moon"] :is([data-fixture="fixture-lantern"], [data-fixture="fixture-far"]),
   .phone-landscape .table-screen:is([data-board="newyear"], [data-board="teahouse"], [data-board="inkwash"]) .board-window[data-at^="window-t"] { translate: 0 12px; }
+  .phone-landscape .table-screen[data-board="koi"] [data-fixture="fixture-lower-right"] { translate: 0 14px; }
 }
 .board-slot, .board-part, .board-spot, .board-hop, .board-over { position: absolute; }
 .board-part { display: block; }

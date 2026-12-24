@@ -12,7 +12,7 @@ import { WidgetRunner, movesOf, settleAll } from "./runner";
 import type { RunnerDeps } from "./runner";
 import { TapMark } from "./art/TapMark";
 import type { VarStyle } from "./tokens";
-import type { BoardArt as Art, Box, Cue, Fixture, FixtureId, Flip, Hop, Part, Place, SlotId, Spark, Spot, Still, TapId, Widget, WindowId } from "./types";
+import type { BoardArt as Art, Box, Cue, Fixture, FixtureId, Flip, Floor, Hop, Part, Place, SlotId, Spark, Spot, Still, TapId, Widget, WindowId } from "./types";
 import "./boards.css";
 
 type Point = readonly [number, number];
@@ -156,6 +156,17 @@ function OverZone({ art, u, keep }: { art: Art; u: number; keep: KeepOf }) {
   );
 }
 
+/** The light on the mat, at `u` px to a unit: the whole mat, which a board's CSS masks, and in it the picture. That starts a
+ *  picture's height over its own place, so it fills the mat above the cross too. */
+function OnFloor({ floor: { src, tile: [w, h], from: [x, y], strength }, u }: { floor: Floor; u: number }) {
+  const whole: VarStyle = { opacity: strength, "--unit": `${u}px` };
+  return (
+    <div className="board-floor" style={whole}>
+      <div style={{ top: `calc(var(--board-mid) - ${(h + y) * u}px)`, backgroundImage: `url("${src}")`, backgroundSize: `${w * u}px ${h * u}px`, backgroundPosition: `calc(50% + ${(w / 2 - x) * u}px) 0` }} />
+    </div>
+  );
+}
+
 /** What is under every widget: the still art, the things standing on it and the props to poke. */
 function Ground({ art, u, keep }: { art: Art; u: number; keep: KeepOf }) {
   const transform = scaled(u);
@@ -166,6 +177,7 @@ function Ground({ art, u, keep }: { art: Art; u: number; keep: KeepOf }) {
     </div>));
   return (
     <>
+      {art.floor ? <OnFloor floor={art.floor} u={u} /> : null}
       <div className="board-zone" style={zoneStyle(u)}>
         {art.still.filter((s) => s.at === "zone").map((s) => <Picture key={s.src} className="board-field" src={s.src} />)}
         {CORNERS.map((c) => <div key={c} className={`board-corner ${c}`} style={{ transform }}><Stills art={art} place={c} />{fixtures(c)}</div>)}

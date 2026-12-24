@@ -293,6 +293,7 @@ jobs:
           tests/test_table_frame.py
           tests/test_table_view_frames.py
           tests/test_ladder_view.py
+          tests/test_ladder_burial.py
           tests/test_ladder_actions.py
           tests/test_ladder_store.py
           tests/test_ladder_table.py
@@ -403,6 +404,7 @@ jobs:
           tests/test_native_check.py
           tests/test_table_view_frames.py
           tests/test_ladder_view.py
+          tests/test_ladder_burial.py
           tests/test_ladder_actions.py
           tests/test_ladder_table.py
           tests/test_ladder_table_resume.py

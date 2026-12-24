@@ -930,8 +930,15 @@ keeps the table on screen.
       to be given. Given once, it is theirs for good, with no Buy. `/api/me` `gift_waiting` names it until the player has
       been shown it on any device ("Winter Pines' gift", below).
     - More tables lists what is on sale, then what is coming, dimmed with Coming soon under its name. A board StoreKit has not
-      priced, or that cannot be sold here, is coming, with no price. A tile shows the board's centre art and its corner
-      widget. A guest has Classic Felt.
+      priced, or that cannot be sold here, is coming, with no price. A guest has Classic Felt.
+    - A tile shows the board's centre art, unlit, and in its lower right corner its own card back, as three cards (Jerry
+      2026-12-23: "i like the table tiles"; before, its corner widget). A tap selects it as before and plays the board's
+      own lights once on the tile, in 1.25 s, and the cards lift: the wreath's bulbs catch as a little snow falls, the lanterns'
+      light crosses the courtyard, the neon runs round, a koi swims under the lotus as it opens, the cloud leaves the moon, the
+      tea is poured, a brush crosses and the ink follows. It stays lit while it is the one on the stage. Classic Felt's is always lit: its lamp catches
+      again and its cards fan. The page goes up to the stage 0.45 s after the tap, once for several quick ones; a tap on the
+      one selected plays it again and scrolls nowhere. Another tile's tap stops the first at once. Nothing on a tile moves untapped,
+      off the screen or on a hidden page, there is no sound, and under Reduce Motion its lights fade up in 0.2 s.
     - Teahouse, Moon Rooftop and Ink-wash Mountains are being made (Jerry 2026-12-23: "we can also use subagents to start
       coding the new designs as well"). No list, link, price or App Store request names one, to anybody, until the switch
       gives it to one account to look at: there it stands in Yours, with Use. Its ring is not sent to a table before it is on sale.
@@ -966,7 +973,7 @@ keeps the table on screen.
     on and off, and by the upper right corner a deck that a tap shuffles and fans. Lit, the lamp lights the middle of
     the table and the 升级 mark there glows warm; off, the middle is in shade and the mark is as faint as it was (Jerry
     2026-12-23: "can we make light brighter or cause the middle shengji text to glow"; "Yes I love look 2"). Only the
-    tap moves it, and it starts off, as every table's lights do (Jerry 2026-12-23: "Yes switch off"); its Collection tile shows it lit. Cards, pills and layout are as they are without them. 升级 is this table's centre art, as the
+    tap moves it, and it starts off, as every table's lights do (Jerry 2026-12-23: "Yes switch off"); its Collection tile shows it lit, always. Cards, pills and layout are as they are without them. 升级 is this table's centre art, as the
     lotus is Koi Garden's (Jerry 2026-12-23: "shengji should just be like a middle part of the board similar to
     centerpiece of other boards"): painted on the felt about the centre every board's art stands about, 72 units tall
     (72 px on a phone, 115 on an 11-inch iPad), in the player's own script, and always there, from the empty table

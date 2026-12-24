@@ -106,7 +106,7 @@ const soaking = Object.fromEntries(DROPS.map(({ at }, n): [string, Row[]] => [`b
 const TIP: Box = [SUMMIT[0] - 3, SUMMIT[1] - FALL - 6, 6, 9];
 const DRY: Pose = { ghost: { opacity: 0 }, drop: { opacity: 0 }, blot0: { opacity: 0 }, blot1: { opacity: 0 }, blot2: { opacity: 0 }, brush: { transform: AT_REST } };
 const brush: Widget = {
-  slot: "R", spot: { ...SLOTS.R, spark: [5, 13] }, names: { en: "Brush", zh: "毛笔", hant: "毛筆" }, plays: ["centre"],
+  slot: "R", spot: { ...SLOTS.R, spark: [5, 13] }, names: { en: "Brush", zh: "毛笔", hant: "毛筆" }, plays: ["centre"], heroCentre: true, heroFrom: 1535,
   parts: [
     // what a wash leaves of the old painting
     { id: "ghost", at: "centre", box: [-320, -128, 640, 232], src: ghost },
@@ -170,7 +170,14 @@ const damp = ([x, y, rx, ry]: readonly [number, number, number, number], colour 
 const TRACES: Readonly<Record<WindowId, string>> = {
   "window-tl": damp([4, -4, 11, 11], "#c9421a"), "window-tr": damp([0, 2, 18, 17]), "window-bl": damp([0, 8, 19, 11]), "window-br": damp([0, 3, 17, 18]) };
 
+/** On its Collection tile the brush crosses, and the ink comes after it. */
+const passes: NonNullable<BoardArt["passes"]> = {
+  parts: [{ id: "passer", at: "centre", origin: [0, 0], ...brushAt(0, 0) }],
+  rows: { passer: [[0, held(-190, 26, -66, 1.5), 0], [105, held(-150, 14, -68, 1.5), 1], [370, held(-50, -4, -72, 1.5), 1], [680, held(88, 26, -64, 1.5), 1], [945, held(190, 6, -68, 1.5), 1], [1050, held(243, 0, -70, 1.5), 0]] },
+};
+
 const art: BoardArt = {
+  passes,
   // the near bank in ink along the foot, where the hand lies, over the paper's fibres
   ground: `url(${bank}) 38% 100% / auto 32.8% repeat-x, url(${fibre}) 0 0 / 256px 256px`,
   // the four are the brush's to paint, so only what they leave is still

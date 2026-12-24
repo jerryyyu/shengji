@@ -169,14 +169,23 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
   transform-origin: 0 0;
   --board-mid: 150px;
 }
-.board-strip { position: absolute; left: 40%; top: 0; width: 0; height: 92px; }
-/* the corner widget at its tile's lower right */
-.board-hero { position: absolute; right: 8px; bottom: 6px; transform: scale(0.8); transform-origin: 100% 100%; pointer-events: none; --safe-l: 0px; clip-path: inset(-10px -24px -12px); }
+.board-strip { position: absolute; left: 50%; top: 0; width: 0; height: 92px; }
+/* the board's own card back at its tile's lower right, three cards drawn 60 by 84 at half that, their foot under the tile's name */
+.board-deck { position: absolute; right: 8px; bottom: -3px; width: 60px; height: 84px; transform: scale(0.5) rotate(8deg); transform-origin: 100% 100%; pointer-events: none; }
+.board-deck [data-card] { position: absolute; inset: 0; transform-origin: 50% 100%; }
+.board-deck .card { width: 60px; height: 84px; margin: 0; border: 3px solid var(--card-back-edge); border-radius: var(--r-s); box-shadow: var(--elev-1); }
+.board-deck .card:nth-child(1) { translate: 5px 5px; filter: brightness(0.82); }
+.board-deck .card:nth-child(2) { translate: 2.5px 2.5px; filter: brightness(0.9); }
+.coll-tile.dim.selected .coll-tile-stage { opacity: 1; }
 .board-strip > .board-frame { top: 46px; }
-/* the tile's picture is the centre art and the one widget, in the mat's own shade */
+/* the tile's picture is the centre art alone, in the mat's own shade */
 .board-strip :is(.board-slot, .board-window) { display: none; }
 .coll-tile-stage:has(.board-strip)::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 30px rgba(var(--black-rgb), 0.45); pointer-events: none; }
 .board-strip ~ .coll-tick { z-index: 1; }
+/* Reduce Motion: a tile's lights only fade up */
+@media (prefers-reduced-motion: reduce) {
+  .board-strip .board-part { transition: opacity var(--dur-enter) linear, visibility var(--dur-enter); }
+}
 .board-stage {
   padding: 0;
   overflow: hidden;

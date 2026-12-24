@@ -247,7 +247,7 @@ const douse: Act = { ms: 1500, rows: {
   ...each(BULBS, "bulb", (n) => fadeOut(1350 - 100 * n, 130)), bulbpool: fadeOut(1150, 320),
   ...goDark(60, 150), ...Object.fromEntries(REFLECTED.map(({ id }, n) => [id, fadeOut(60 * n, 200)])) } };
 const lights: Widget = {
-  slot: "E", names: { en: "Lights", zh: "灯串", hant: "燈串" }, plays: ["centre"],
+  slot: "E", names: { en: "Lights", zh: "灯串", hant: "燈串" }, plays: ["centre"], heroCentre: true,
   parts: [
     ...WASHES, ...REFLECTED, at("bulbpool", bulbsSrc, [207, -84, 38, 26]),
     // a copy of the bowl stands on the glow, so the light is behind it

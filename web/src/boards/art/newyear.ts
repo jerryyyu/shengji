@@ -165,7 +165,7 @@ const douse: Act = { ms: 1500, rows: {
 /** Two whole turns, fast first with a long ease out, a little past and back: it rests as it was. */
 const spin: Act = { ms: 2600, ease: "cubic-bezier(0.12, 0.7, 0.2, 1)", rows: { wheel: [[0, turn(0)], [2150, turn(732)], [2600, turn(720)]] } };
 const lanterns: Widget = {
-  slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" }, hero: "lit",
+  slot: "R", names: { en: "Lanterns", zh: "灯笼", hant: "燈籠" }, heroCentre: true,
   parts: [
     ...centreLights, ...lit,
     { id: "cords", ...drawn([-18, EDGE - 4, 104, 22 - EDGE], RED_SILK + cords + small(-10) + small(66)) },

@@ -1,6 +1,7 @@
 // Classic Felt: fine wool felt with the table's mark, 升级, in its middle, a
-// brass-lipped lamp over the table's edge, lit, that lights the middle, the
-// felt's nap, the mark and the top of the deck, and a deck that shuffles. Every
+// brass-lipped lamp over the table's edge, off until a tap lights it and with it
+// the middle, the felt's nap, the mark and the top of the deck, and a deck that
+// shuffles. Every
 // player has this board, so nothing here moves unless it is tapped: neither
 // answers anything the game does.
 import { ball, drawn, radial } from "../drawing";
@@ -63,7 +64,7 @@ const sways = (k: number): Row[] => SWING.map(([at, a]) => [at, `translateX(${(a
 const pulled = (k: number): Row[] => ([[0, 0, 0], [100, 7, 0], [240, -2, -1.6], [420, 0, -2.4], [700, 0, 1.9], [1000, 0, -1.1], [1290, 0, 0.5], [1500, 0, 0]] as const)
   .map(([at, y, a]) => [at, `translateY(${y}px) ${turn(Number((a * k).toFixed(1)))}`]);
 const lamp: Widget = {
-  slot: "E", names: { en: "Lamp", zh: "吊灯", hant: "吊燈" },
+  slot: "E", names: { en: "Lamp", zh: "吊灯", hant: "吊燈" }, hero: "lit", heroCentre: true,
   parts: [
     mark,
     { ...NIGHT, at: "centre" },
@@ -78,7 +79,7 @@ const lamp: Widget = {
       { id: "cord", origin: [30, 11], ...drawn([26, 11, 8, 34], CORD) },
     ] },
   ],
-  start: "lit",
+  start: "dark",
   states: {
     lit: { pose: { night: { opacity: 0 }, warm0: { opacity: LIT }, warm1: { opacity: LIT }, nap: { opacity: NAP }, "R/warm": { opacity: 1 } }, on: { tap: { act: "off", to: "dark" } } },
     dark: { pose: Object.fromEntries(["light", "nap", "warm0", "warm1", "halo", "glass", "bulb", "R/warm"].map((id) => [id, { opacity: 0 }])), on: { tap: { act: "on", to: "lit" } } },

@@ -901,11 +901,11 @@ keeps the table on screen.
     and only with no room at all is not drawn. The art keeps its place from the deal to the round's end. Companions walk
     round the two at the top right, and may pass a prop but do not stop on one. Reduce Motion changes a widget's state
     with no motion.
-  - **Classic Felt** is today's table, with the approved mock's two things: a lamp at the top edge, lit, that a tap turns
-    off and on, and by the upper right corner a deck that a tap shuffles and fans. Lit, the lamp lights the middle of
+  - **Classic Felt** is today's table, with the approved mock's two things: a lamp at the top edge that a tap turns
+    on and off, and by the upper right corner a deck that a tap shuffles and fans. Lit, the lamp lights the middle of
     the table and the 升级 mark there glows warm; off, the middle is in shade and the mark is as faint as it was (Jerry
     2026-12-23: "can we make light brighter or cause the middle shengji text to glow"; "Yes I love look 2"). Only the
-    tap moves it. Cards, pills and layout are as they are without them. 升级 is this table's centre art, as the
+    tap moves it, and it starts off, as every table's lights do (Jerry 2026-12-23: "Yes switch off"); its Collection tile shows it lit. Cards, pills and layout are as they are without them. 升级 is this table's centre art, as the
     lotus is Koi Garden's (Jerry 2026-12-23: "shengji should just be like a middle part of the board similar to
     centerpiece of other boards"): painted on the felt about the centre every board's art stands about, 72 units tall
     (72 px on a phone, 115 on an 11-inch iPad), in the player's own script, and always there, from the empty table

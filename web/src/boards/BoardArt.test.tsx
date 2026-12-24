@@ -106,13 +106,13 @@ it("Classic Felt's mark is its centre art: faint on the felt always, and warm ov
   // the mark, the shade over the middle, each character warmed, and what sways together: the light and the nap it picks out
   const [LIT, DARK] = [["", "0", "0.7", "0.7", "", "", NAP], ["", "", "0", "0", "", "0", "0"]];
   expect(centre().map((el) => el.querySelector(".board-words")?.textContent ?? "")).toEqual(["升级", "", "升级", "升级", "", "", ""]);
-  expect(shown()).toEqual(LIT);
-  handle.current!.tap("E");
-  vi.advanceTimersByTime(1000);
+  // dark until it is tapped, as every board's lights are
   expect(shown()).toEqual(DARK);
-  handle.current!.tap("E");
-  vi.advanceTimersByTime(1000);
-  expect(shown()).toEqual(LIT);
+  for (const next of [LIT, DARK, LIT]) {
+    handle.current!.tap("E");
+    vi.advanceTimersByTime(1000);
+    expect(shown()).toEqual(next);
+  }
   // the swing, the nap and the mark were still playing out behind it: a page put away stops them, lit
   expect([live.size > 0, vi.getTimerCount()]).toEqual([true, 0]);
   show("hidden");
@@ -132,7 +132,7 @@ it("Classic Felt's deck is lit from the lamp's side as long as the lamp is, a sh
     vi.advanceTimersByTime(4000);
     seen.push(warm());
   }
-  expect(seen).toEqual(["1", "1", "1", "0", "0", "0", "0", "1", "1", "1", "1"]);
+  expect(seen).toEqual(["0", "0", "0", "1", "1", "1", "1", "0", "0", "0", "0"]);
 });
 
 it("Classic Felt's lamp answers again as soon as its light has changed, however fast it is tapped", () => {
@@ -158,12 +158,12 @@ it("Classic Felt's mark changes script with the language while the board is draw
     const parts = [...host.querySelectorAll(".board-part")];
     handle.current!.tap("E");
     vi.advanceTimersByTime(1000);
-    const dark = lamp();
-    expect([words(), dark]).toEqual([["升级", "升级", "升级"], ["", "", "0", "0", "", "0", "0"]]);
+    const lit = lamp();
+    expect([words(), lit]).toEqual([["升级", "升级", "升级"], ["", "0", "0.7", "0.7", "", "", NAP]]);
     const playing = live.size;
     act(() => setLanguageChoice("zh-Hant"));
-    // the same parts, still dark, in the other script; and nothing was started by it
-    expect([words(), lamp(), [...host.querySelectorAll(".board-part")].every((el, n) => el === parts[n]), live.size]).toEqual([["升級", "升級", "升級"], dark, true, playing]);
+    // the same parts, still lit, in the other script; and nothing was started by it
+    expect([words(), lamp(), [...host.querySelectorAll(".board-part")].every((el, n) => el === parts[n]), live.size]).toEqual([["升級", "升級", "升級"], lit, true, playing]);
     act(() => setLanguageChoice("en"));
     expect(words()).toEqual(["升级", "升级", "升级"]);
     // each warm copy paints one character of the two

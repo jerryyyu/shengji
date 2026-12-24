@@ -160,8 +160,15 @@ describe("the Collection's boards", () => {
     expect(ups).toBe(0);
     await wait(400);
     expect(ups).toBe(1);
+    // the player scrolls it back down
+    page.dispatchEvent(new Event("wheel"));
     page.scrollTop = 300;
     await press("Night Market");
+    await wait(600);
+    expect([ups, page.scrollTop]).toEqual([1, 300]);
+    // nor when the second tap comes before the page has left for the first
+    await press("Koi Garden");
+    await press("Koi Garden");
     await wait(600);
     expect([ups, page.scrollTop]).toEqual([1, 300]);
   });

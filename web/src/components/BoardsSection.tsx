@@ -105,9 +105,12 @@ function useTileTaps(onLeave: () => void) {
   useEffect(() => () => { window.clearTimeout(leaving.current); }, []);
   return {
     momentOf: (b: TableBoard) => (tapped.id === b.id ? tapped.n : 0),
-    tap: (b: TableBoard) => { setTapped(({ n }) => ({ id: b.id, n: n + 1 })); },
-    leave: () => {
+    // any tap keeps the page where it is, one before it that was about to leave included
+    tap: (b: TableBoard) => {
       window.clearTimeout(leaving.current);
+      setTapped(({ n }) => ({ id: b.id, n: n + 1 }));
+    },
+    leave: () => {
       leaving.current = window.setTimeout(onLeave, prefersReducedMotion() ? 0 : LINGER_MS);
     },
   };

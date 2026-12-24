@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from shengji.ai.belief_numpy import decision_inputs
-from shengji.ai.refusal import RefusalLedger, observe_refusal, refusal_consistent
+from shengji.ai.refusal import RefusalLedger, observe_refusal, plays_since, refusal_consistent
 from shengji.engine.legal import validate_lead
 
 from shengji.ai.history_legality import (first_throw_violation, first_violation, follow_events,
@@ -504,11 +504,11 @@ def _rebuilds_fit(rnd: Round, view: dict, world: Round) -> None:
         assert refusal_consistent(rnd, rnd.hands, refusal)
         assert observe_refusal(world) == refusal
         assert refusal_consistent(world, world.hands, refusal)
-    notice = rnd.notice
-    if notice is not None and notice["seat"] != you:
-        back = Counter(notice["attempted"]) - Counter(notice["forced"])
-        true_back = back & Counter(rnd.hands[notice["seat"]])
-        assert not true_back - Counter(world.hands[notice["seat"]])
+    if rnd.notice is not None and rnd.notice["seat"] != you:
+        assert refusal is not None
+        # The throw and subsequent plays reveal a minimum, even when the real hand holds another copy.
+        played = plays_since(rnd, refusal.trick_index)[refusal.seat]
+        assert Counter(refusal.attempted) - played <= Counter(world.hands[refusal.seat])
 
 
 def test_the_rebuilt_world_keeps_every_public_fact():
@@ -645,6 +645,21 @@ def test_a_shown_pair_the_banker_buried_rebuilds_for_an_opponent(tricks):
             _rebuilds_fit(rnd, view, world)
             if tricks == 25:
                 assert Counter(world.buried)["S2"] == 2
+
+
+def test_playing_a_returned_card_does_not_reveal_its_twin():
+    table = _shown_pair_buried(0)
+    rnd = table.game.round
+    assert rnd is not None
+    for play in (["D6", "D8"], ["D9"], ["DJ"], ["D3"], ["D7"], ["DA"], ["D8"], ["D5"]):
+        assert rnd.turn is not None
+        rnd.play(rnd.turn, play)
+    assert rnd.notice is not None and rnd.notice["forced"] == ["D6"]
+    assert rnd.turn == 3 and "D8" in rnd.hands[0]
+    view = seat_view(table, 3)
+    world = rebuild(view, 0)
+    assert "D8" not in world.hands[0]
+    _rebuilds_fit(rnd, view, world)
 
 
 def _twin(table: StubTable, world: Round) -> StubTable:

@@ -479,10 +479,14 @@ def _problem(rnd: Round, view: Mapping[str, Any]) -> _Problem:
     buried = _known_buried(view)
     pool = Counter(make_deck()) - Counter(rv["hand"]) - sum(played, Counter()) - Counter(buried or [])
     shown, back = _held(view, played)
+    # Only the banker can put a declared card in a visible burial.
+    # Returned cards must still be in hand, even if also declared.
+    if buried is not None and rnd.banker is not None:
+        shown[rnd.banker] -= Counter(buried)
+    if (shown[you] | back[you]) - Counter(rv["hand"]):
+        raise Unreconstructable("public cards missing from the viewing seat")
     shown[you] = back[you] = Counter()
-    back = [b & pool for b in back]
-    # a card both shown and handed back is one card, held in the hand
-    shown = [(shown[s] - back[s]) & (pool - sum(back, Counter())) for s in range(4)]
+    shown = [shown[s] - back[s] for s in range(4)]
     held = (shown, back)
     events = follow_events(rnd, you) if rnd.ordering is not None else []
     places = _places(rnd, view, pool=pool, events=events)

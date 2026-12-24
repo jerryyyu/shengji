@@ -648,6 +648,23 @@ def _twin(table: StubTable, world: Round) -> StubTable:
     return twin
 
 
+@pytest.mark.parametrize("you", [0, 1])
+def test_worker_refuses_a_declared_pair_split_across_seats(you):
+    table = StubTable(Game(rng=random.Random(0)))
+    rnd = table.game.start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.declare(0, ["S2", "S2"])
+    view = seat_view(table, you)
+    hand = view["round"]["hand"]
+    if you == 0:
+        hand[hand.index("S2")] = rnd.hands[1][0]
+    else:
+        hand[0] = "S2"
+    with pytest.raises(Unreconstructable):
+        rebuild(view, 0)
+
+
 def test_a_view_that_contradicts_itself_is_refused():
     table = _state("101/r1/play49")
     view = seat_view(table, 0)

@@ -8,15 +8,11 @@ from operator import itemgetter
 import os
 from pathlib import Path
 
-from dev.s176.paired_fidelity import compare, require_faithful_mode
+from dev.s176.paired_fidelity import compare, file_identity, require_faithful_mode
 from dev.s176.paired_fidelity_readout import read_schedule, schedule_roots
 from server.scripts import belief_debug as debug
 from shengji import releases
 from shengji.train.data import deal_key
-
-
-def _identity(stat):
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 def _snapshot(path, digest, verified):
@@ -24,12 +20,12 @@ def _snapshot(path, digest, verified):
         raise ValueError(f"expected a regular room snapshot: {path}")
     if path not in verified:
         with path.open("rb") as stream:
-            stamp = _identity(os.fstat(stream.fileno()))
+            stamp = file_identity(os.fstat(stream.fileno()))
             if file_digest(stream, "sha256").hexdigest() != digest:
                 raise ValueError(f"room snapshot SHA-256 differs: {path}")
         verified[path] = stamp
     stamp = verified[path]
-    if _identity(path.stat()) != stamp:
+    if file_identity(path.stat()) != stamp:
         raise ValueError(f"room snapshot changed: {path}")
     return stamp
 
@@ -43,7 +39,7 @@ def _positions(path, root_ids, stamp):
             found[key] = rnd, seat, fields
             if requested == found.keys():
                 break
-    if _identity(path.stat()) != stamp:
+    if file_identity(path.stat()) != stamp:
         raise ValueError(f"room snapshot changed while replaying: {path}")
     if missing := requested - found.keys():
         raise ValueError(f"scheduled roots absent from {path}: {sorted(missing)}")

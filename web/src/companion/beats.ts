@@ -145,6 +145,32 @@ const f = (y: number, r: number, sx: number, sy: number, offset?: number): Keyfr
 export interface Beat { name: string; frames: Keyframe[]; ms: number; easing: string; still?: string }
 const SPRING = "cubic-bezier(0.3, 0.7, 0.3, 1)";
 
+const riseOf = (k: Keyframe): number => Number(/translateY\((-?[\d.]+)/.exec(String(k.transform ?? ""))?.[1] ?? 0);
+/** The same keyframes and offsets, each step eased by what it does: a rise slows to its top, a fall gathers speed.
+ *  Played linear, a jump spends its time in the air; one ease over the whole move lands it before halfway. */
+export function timed(frames: readonly Keyframe[]): Keyframe[] {
+  return frames.map((k, i) => {
+    const next = frames[i + 1];
+    if (!next) return k;
+    const d = riseOf(next) - riseOf(k);
+    return { ...k, easing: d < -0.5 ? "cubic-bezier(0.15, 0.55, 0.45, 1)" : d > 0.5 ? "cubic-bezier(0.55, 0, 0.85, 0.45)" : "ease-in-out" };
+  });
+}
+const paced = (b: Omit<Beat, "easing">): Beat => ({ ...b, frames: timed(b.frames), easing: "linear" });
+
+/** The ground shadow's keyframes under a move of the box over it: it stays on the felt, and shrinks and softens as
+ *  the body rises. Null where the move neither rises, grows nor fades, so the shadow has nothing to play. */
+export function shadeFrames(frames: readonly Keyframe[]): Keyframe[] | null {
+  const out = frames.map((k): Keyframe => {
+    const up = Math.max(0, -riseOf(k)) / 100;
+    const wide = /scale\((-?[\d.]+)/.exec(String(k.transform ?? ""));
+    const size = Math.max(0.5, 1 - 1.15 * up) * (wide ? Number(wide[1]) : 1);
+    return { transform: `scale(${size.toFixed(3)})`, opacity: Math.max(0.3, 1 - 1.9 * up) * Number(k.opacity ?? 1),
+      ...(k.offset == null ? {} : { offset: k.offset }), ...(k.easing ? { easing: k.easing } : {}) };
+  });
+  return out.some((k) => k.transform !== out[0].transform || k.opacity !== out[0].opacity) ? out : null;
+}
+
 /** How much larger a figure stands while its person's turn lasts. */
 export const READY_SCALE = 1.17;
 export const READY_HELD = `scale(${READY_SCALE})`;
@@ -153,7 +179,7 @@ const R = READY_SCALE;
  *  stays clear is played; with no room to jump it only grows. */
 export const GROW: Beat = { name: "grow", ms: 200, easing: "ease-out", frames: [f(0, 0, 1, 1), f(0, 0, R, R)] };
 export const PERKS: readonly Beat[] = [
-  ...[26, 18, 10].map((peak): Beat => ({ name: `perk${peak}`, ms: 520, easing: SPRING, frames: [
+  ...[26, 18, 10].map((peak): Beat => paced({ name: `perk${peak}`, ms: 520, frames: [
     f(0, 0, 1, 1), f(0, 0, 1.1, 0.86, 0.16), f(-peak, 0, 0.96, 1.08, 0.5), f(0, 0, 1.22, 1.08, 0.84), f(0, 0, R, R)] })),
   GROW,
 ];
@@ -167,15 +193,15 @@ export const READY_BOB_GAP_MS = 1100;
 export const RELAX: Beat = { name: "relax", ms: 320, easing: "ease-out", frames: [f(0, 0, R, R), f(0, 0, 1.02, 0.97, 0.6), f(0, 0, 1, 1)] };
 
 /** A big play: a two-bounce jump. Where it has no room the table plays the cheer. */
-export const BIG: Beat = { name: "big", ms: 1500, easing: SPRING, frames: [
+export const BIG: Beat = paced({ name: "big", ms: 1500, frames: [
   f(0, 0, 1, 1), f(0, 0, 1.16, 0.82, 0.07), f(-36, 0, 0.92, 1.1, 0.24), f(0, 0, 1.18, 0.8, 0.42),
-  f(-24, 0, 0.94, 1.08, 0.58), f(0, 0, 1.12, 0.88, 0.74), f(-9, 0, 0.98, 1.03, 0.86), f(0, 0, 1, 1)] };
+  f(-24, 0, 0.94, 1.08, 0.58), f(0, 0, 1.12, 0.88, 0.74), f(-9, 0, 0.98, 1.03, 0.86), f(0, 0, 1, 1)] });
 /** The other side took 20 or more: a squash and a tip, held, then a small shake back up. */
 export const DROOPS: readonly Beat[] = [6, 4, 2].map((tip): Beat => ({ name: `droop${tip}`, ms: 1700, easing: "ease-in-out",
   still: `rotate(${tip}deg) scale(1.07, 0.84)`, frames: [
     f(0, 0, 1, 1), f(0, tip, 1.07, 0.84, 0.14), f(0, tip, 1.07, 0.84, 0.74), f(0, -2, 0.99, 1.03, 0.9), f(0, 0, 1, 1)] }));
 /** A tractor led: its team's two quick hops. */
-export const CHUGS: readonly Beat[] = [18, 12].map((peak): Beat => ({ name: `chug${peak}`, ms: 560, easing: SPRING, frames: [
+export const CHUGS: readonly Beat[] = [18, 12].map((peak): Beat => paced({ name: `chug${peak}`, ms: 560, frames: [
   f(0, 0, 1, 1), f(0, 0, 1.06, 0.92, 0.1), f(-peak, 0, 0.98, 1.03, 0.28), f(0, 0, 1.06, 0.92, 0.5),
   f(-peak, 0, 0.98, 1.03, 0.72), f(0, 0, 1.04, 0.95, 0.9), f(0, 0, 1, 1)] }));
 
@@ -185,8 +211,18 @@ export const CHUGS: readonly Beat[] = [18, 12].map((peak): Beat => ({ name: `chu
 export interface Facing { dir: 1 | -1; lean: number; up: boolean }
 export const facingCss = (p: Facing): string =>
   (p.lean === 0 && !p.up ? `scaleX(${p.dir})` : `scaleX(${p.dir}) translateY(0%) rotate(${p.lean}deg) scale(${p.up ? "0.97, 1.07" : "1, 1"})`);
-const full = (p: Facing, y = 0, k = 1): string =>
-  `scaleX(${p.dir}) translateY(${y}%) rotate(${p.lean * k}deg) scale(${p.up ? "0.97, 1.07" : "1, 1"})`;
+const full = (p: Facing, y = 0, k = 1, wide = 1): string =>
+  `scaleX(${p.dir * wide}) translateY(${y}%) rotate(${p.lean * k}deg) scale(${p.up ? "0.97, 1.07" : "1, 1"})`;
+/** How narrow a figure is as it changes sides, as a share of its width. */
+const TURN_NARROW = 0.36;
+/** A turn to the other side: it narrows to about a third, changes side there and opens out again, so it is never
+ *  edge-on, where a flat drawing vanishes. */
+export const turnFrames = (from: Facing, to: Facing, rise: number): Keyframe[] => [
+  { transform: full(from), easing: "ease-in" }, { transform: full(from, rise, TURN_NARROW, TURN_NARROW), offset: 0.4 },
+  { transform: full(to, rise, TURN_NARROW, TURN_NARROW), offset: 0.4, easing: "cubic-bezier(0.2, 0.7, 0.4, 1)" }, { transform: full(to) }];
+/** A walk that sets off the other way turns first, for this long, its eyes shut for `TURN_BLINK_MS` of it. */
+export const TURN_FIRST_MS = 180;
+export const TURN_BLINK_MS = 130;
 /** The turn to watch a card, and the turn back as the trick is collected. */
 export const LOOK_MS = 260;
 export const LOOK_BACK_MS = 200;
@@ -194,7 +230,8 @@ export const LOOK_BACK_MS = 200;
 export const LEANS = [8, 7, 6, 5, 4] as const;
 /** The face box from one facing to another; `hop` adds the small rise of a turn. */
 export const lookFrames = (from: Facing, to: Facing, hop: boolean): Keyframe[] =>
-  (hop ? [{ transform: full(from) }, { transform: full(to, -9, 0.3), offset: 0.5 }, { transform: full(to) }] : [{ transform: full(from) }, { transform: full(to) }]);
+  from.dir !== to.dir ? turnFrames(from, to, hop ? -9 : 0)
+  : (hop ? [{ transform: full(from) }, { transform: full(to, -9, 0.3), offset: 0.5 }, { transform: full(to) }] : [{ transform: full(from) }, { transform: full(to) }]);
 
 /** How far a transform takes a figure `px` wide past its own box on each
  *  side, in px, turning and scaling about its feet. */

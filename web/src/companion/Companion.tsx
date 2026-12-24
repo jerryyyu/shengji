@@ -19,6 +19,9 @@ export type Pose = CharPose;
 
 /** The poses that play once and end. */
 const ONCE: ReadonlySet<Pose> = new Set(["hop", "cheer", "react"]);
+/** The pose drawings a figure keeps: at the table it goes between rest, a hop, a cheer and a trick lost all round, and a
+ *  drawing made again as a jump starts is work in the jump's first frame. */
+const KEPT_POSES = 4;
 /** How long a still pose stands before it ends, under Reduce Motion. */
 const STILL_MS = 1000;
 
@@ -48,28 +51,32 @@ export function Room({ size, children }: { size: number; children: ReactNode }) 
  *  its peak with nothing moving; it is on by itself under Reduce Motion.
  *  `idle` says how idle and sleep move: `loop` (their own endless loops) or
  *  `rest` (still, so a page at rest draws no frames). `blink` shuts the
- *  eyes of a still drawing for a moment. */
-export function Companion({ kind = "tractor", colour, size, state = "idle", level, max, still, idle = "loop", grow = true, blink = false, onPoseEnd }: {
+ *  eyes of a still drawing for a moment. `table` draws it for a figure whose jump and shadow are its table's own
+ *  (`TableCompanions.tsx`): in a hop or a cheer only its parts move, and it has no shadow but in its special.
+ *  `sad` shuts its eyes and drops its head, for a trick lost. */
+export function Companion({ kind = "tractor", colour, size, state = "idle", level, max, still, idle = "loop", grow = true, blink = false, table = false, sad = false, onPoseEnd }: {
   kind?: DrawnKind; colour: DrawnColour; size: number; state?: Pose; level?: number; max?: number;
-  still?: boolean | undefined; idle?: "loop" | "rest"; grow?: boolean; blink?: boolean; onPoseEnd?: () => void;
+  still?: boolean | undefined; idle?: "loop" | "rest"; grow?: boolean; blink?: boolean; table?: boolean; sad?: boolean; onPoseEnd?: () => void;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const drawing = DRAWINGS[kind];
   const px = level === undefined ? size : companionSize(size, level, max ?? Number.POSITIVE_INFINITY);
   const calm = still ?? prefersReducedMotion();
-  // Keep the idle and reaction drawings local to this figure's SVG ids. A new look starts fresh.
+  // Keep the drawings local to this figure's SVG ids. A new look starts fresh.
   const draw = useMemo(() => {
     const recent: { pose: Pose; reduced: boolean; nodes: ReactNode[] }[] = [];
     return (pose: Pose, reduced: boolean) => {
       const hit = recent.find((entry) => entry.pose === pose && entry.reduced === reduced);
       if (hit) return hit.nodes;
-      const nodes = renderArt(parseArt(drawing.markup(colour, id, { pose, detail: true, still: reduced })));
-      if (recent.length === 2) recent.shift();
+      const nodes = renderArt(parseArt(drawing.markup(colour, id, { pose, detail: true, still: reduced, shadow: !table || pose === "react" })));
+      if (recent.length === KEPT_POSES) recent.shift();
       recent.push({ pose, reduced, nodes });
       return nodes;
     };
-  }, [drawing, colour, id]);
-  const art = draw(state, calm);
+  }, [drawing, colour, id, table]);
+  // at the table a hop is the figure at rest with its parts moving, so nothing is drawn again as it starts or ends
+  const hopping = table && state === "hop";
+  const art = draw(sad ? "sleep" : hopping ? "idle" : state, calm || hopping);
 
   // each play of the Lucky Cat's reaction turns up a card of its own
   const suit = useMemo(() => (kind === "cat" && state === "react" ? pickSuit(Math.random()) : undefined), [kind, state]);
@@ -92,10 +99,10 @@ export function Companion({ kind = "tractor", colour, size, state = "idle", leve
   const resting = !ONCE.has(state);
   const poseCls = calm && ONCE.has(state) ? "" : resting && idle === "rest" ? `cmp-${state} cmp-rest` : `cmp-${state}`;
   const cls = ["cmp", drawing.char ? "cmp-char" : "", `cmp-${kind}`, poseCls, calm ? "cmp-still" : "",
-    from !== null ? "cmp-grow" : "", blink ? "cmp-blink" : ""].filter(Boolean).join(" ");
+    from !== null ? "cmp-grow" : "", blink ? "cmp-blink" : "", table ? "cmp-tbl" : ""].filter(Boolean).join(" ");
   const [zx, zy] = drawing.z;
   return (
-    <svg className={cls} data-pose={state} width={px} height={px} viewBox="0 0 400 400" aria-hidden="true" focusable="false" data-suit={suit}
+    <svg className={cls} data-pose={sad ? "sad" : state} width={px} height={px} viewBox="0 0 400 400" aria-hidden="true" focusable="false" data-suit={suit}
          style={from !== null ? { "--cmp-from": from.toFixed(3) } as CSSProperties : undefined}
          onAnimationEnd={(e) => {
            if (e.target === e.currentTarget && e.animationName === "cmp-grow") setFrom(null);

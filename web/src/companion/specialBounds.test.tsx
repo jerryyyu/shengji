@@ -12,11 +12,12 @@ import { describe, expect, it } from "vitest";
 import { Companion } from "./Companion";
 import { DRAWINGS } from "./kinds";
 import { FREE_KINDS } from "./look";
-import { BIG, CHUGS, DROOPS, LEANS, LUNGE_BACK, LUNGE_REACH, PERKS, READY_BOB, READY_HELD, READY_SCALE, RELAX, fits, lookFrames, lungeFor, lungeFrames, pickBeat, reachOfFrames } from "./beats";
+import { BIG, CHUGS, DROOPS, LEANS, LUNGE_BACK, LUNGE_REACH, PERKS, READY_BOB, READY_HELD, READY_SCALE, RELAX, beatBox, fits, lookFrames, lungeFor, lungeFrames, pickBeat, reachOfFrames, turnFrames } from "./beats";
 import { ARRIVES, GAITS, QUIRKS, gaitFrames } from "./flair";
 import { COMPANION_KINDS } from "./look";
 import { LIFT } from "./seatZones";
 import { clear, figureBox } from "./seatZones";
+import { HOP_PEAKS, MOVES, hopFrames, hopPeak } from "./tableMoves";
 import type { Layout } from "./seatZones";
 import { parseArt } from "./Tractor";
 import type { ArtNode } from "./Tractor";
@@ -600,6 +601,107 @@ describe("the moves that answer the game", () => {
 
   it("the ready size is held as the box's own style, and each move sets only a transform", () => {
     expect(READY_HELD).toBe(`scale(${READY_SCALE})`);
-    for (const [, frames] of NAMED) for (const k of frames) expect(Object.keys(k).filter((p) => p !== "offset")).toEqual(["transform"]);
+    for (const [, frames] of NAMED) for (const k of frames) expect(Object.keys(k).filter((p) => p !== "offset" && p !== "easing")).toEqual(["transform"]);
+  });
+});
+
+// At the table the box makes a jump and the drawing's own parts follow it
+// (`table` on Companion). Checked together, the way they are drawn: a figure
+// starts and ends each move as it stood, and the two never paint past the
+// room the table keeps for the move where the figure stands.
+describe("a figure's drawing under a move of its box", () => {
+  const POSE = (kind: string, pose: "hop" | "cheer") => tree(parseArt(DRAWINGS[kind as keyof typeof DRAWINGS].markup("" as never, "t", { pose: pose === "hop" ? "idle" : pose, detail: true, still: pose === "hop", shadow: false })), null);
+  const ROOT = (kind: string, pose: string) => [...rootOf(kind, pose), "cmp-tbl"];
+  const REST = (kind: string) => play(kind, rootOf(kind, ""), tree(parseArt(DRAWINGS[kind as keyof typeof DRAWINGS].markup("" as never, "t", { pose: "idle", still: true, shadow: false })), null), 0).box;
+  /** The table's moves whose drawing moves with them: the pose, when it starts and how long it is drawn, and the box's own keyframes. */
+  const JUMPS: { name: string; pose: "hop" | "cheer"; from: number; ms: number; frames: Keyframe[]; boxMs: number }[] = [
+    ...HOP_PEAKS.map((peak) => ({ name: `hop ${peak}`, pose: "hop" as const, from: 40, ms: 660, frames: hopFrames(peak), boxMs: MOVES.hop.ms })),
+    ...CHUGS.map((b) => ({ name: b.name, pose: "hop" as const, from: 40, ms: 760, frames: b.frames, boxMs: b.ms })),
+    ...PERKS.slice(0, -1).map((b) => ({ name: b.name, pose: "hop" as const, from: 60, ms: 700, frames: b.frames, boxMs: b.ms })),
+    { name: "cheer", pose: "cheer", from: 0, ms: 1200, frames: MOVES.cheer.frames, boxMs: MOVES.cheer.ms },
+    { name: "big", pose: "cheer", from: 0, ms: 1500, frames: BIG.frames, boxMs: BIG.ms },
+  ];
+
+  it.each(KINDS)("the %s starts and ends a hop and a cheer as it stood: nothing of it is somewhere else in the first or the last frame", (kind) => {
+    for (const [pose, ms] of [["hop", 660], ["cheer", 1199]] as const) {
+      const els = POSE(kind, pose), was = REST(kind);
+      for (const t of [0, ms]) {
+        const now = play(kind, ROOT(kind, pose), els, t);
+        expect(now.moved.filter((part) => part.cls.includes("cmp-body"))).toEqual([]);
+        // the Tractor's smoke is no part of it, and its rider's arm comes out of the window only for the cheer
+        const astray = now.moved.filter((part) => part.opacity > 0.05 && part.shift >= 6 && !/cmp-puff|cmp-wave/.test(part.cls));
+        expect(astray, `in the ${pose} at ${t} ms`).toEqual([]);
+        // the paper is not there yet, and gone at the end
+        if (kind !== "tractor") expect(Math.abs(now.box.y - was.y), `${pose} at ${t} ms`).toBeLessThan(6);
+      }
+    }
+  });
+
+  it.each(KINDS)("the %s paints inside the room the table keeps for each jump, at every size a table draws it", (kind) => {
+    const rest = REST(kind);
+    for (const jump of JUMPS) {
+      const els = POSE(kind, jump.pose);
+      const list: Frame[] = jump.frames.map((k, i) => ({ offset: k.offset ?? i / (jump.frames.length - 1), transform: fns(String(k.transform)), easing: k.easing }));
+      const reach = { l: 0, r: 0, up: 0, down: 0 };
+      for (let t = 0; t < Math.max(jump.boxMs, jump.from + jump.ms); t += 10) {
+        const b = t >= jump.from && t < jump.from + jump.ms ? play(kind, ROOT(kind, jump.pose), els, t - jump.from).box : rest;
+        const inner = t < jump.boxMs ? matrix(sample(list, "transform", t / jump.boxMs, "linear")!, VIEW) : ID;
+        const m = mul(mul(shift(200, 400), inner), shift(-200, -400));
+        for (const [x, y] of [at(m, b.x, b.y), at(m, b.x + b.w, b.y), at(m, b.x, b.y + b.h), at(m, b.x + b.w, b.y + b.h)]) {
+          reach.l = Math.max(reach.l, -x); reach.r = Math.max(reach.r, x - 400); reach.up = Math.max(reach.up, -y); reach.down = Math.max(reach.down, y - 400);
+        }
+      }
+      for (const px of [44, 47, 50, 53, 56, 60, 64, 68, 72, 76]) {
+        const s = { x: 400, y: 400 }, u = px / 400;
+        // a hop is played where the standing box, raised, is clear; any other jump where the box of its own reach is
+        const kept = jump.name.startsWith("hop") ? hopRoom(s, px, Number(jump.name.slice(4))) : beatBox(s, px, false, reachOfFrames(jump.frames, px));
+        const label = `${jump.name} at ${px}`;
+        // a cheer's paper may pass the edge by a hair where a figure is wide; the figure is inside
+        expect(reach.l * u, `${label}, left`).toBeLessThanOrEqual(s.x - kept.x + 1);
+        expect(reach.r * u, `${label}, right`).toBeLessThanOrEqual(kept.x + kept.w - s.x - px + 1);
+        expect(reach.up * u, `${label}, up`).toBeLessThanOrEqual(s.y - kept.y);
+        expect(reach.down * u, `${label}, down`).toBeLessThanOrEqual(kept.y + kept.h - s.y - px);
+      }
+    }
+  });
+  /** The room `hopPeak` asks for a hop of `peak`: found by closing in from above until it picks a lower one. */
+  function hopRoom(s: { x: number; y: number }, px: number, peak: number) {
+    const b = figureBox(s, px, false);
+    if (peak === HOP_PEAKS[HOP_PEAKS.length - 1]) return b;
+    const layout = (up: number): Layout => ({ felt: { w: 1000, h: 1000 }, plates: {}, tagline: null, row: null, hand: null, obstacles: [{ x: 0, y: b.y - up - 50, w: 1000, h: 50 }] });
+    let up = 0;
+    while (hopPeak(s, px, false, layout(up)) < peak) up++;
+    return { ...b, y: b.y - up, h: b.h + up };
+  }
+
+  it("a turn to the other side is never edge-on: it is at least a third as wide as the figure all through", () => {
+    const facing = (dir: 1 | -1, lean = 0) => ({ dir, lean, up: false });
+    for (const [name, frames, easing] of [
+      ["to watch a card", lookFrames(facing(1), facing(-1, 8), true), "ease-out"], ["back", lookFrames(facing(-1), facing(1), false), "ease-out"],
+      ["before a walk", turnFrames(facing(-1), facing(1), -3), "linear"]] as const) {
+      const list: Frame[] = frames.map((k, i) => ({ offset: k.offset ?? i / (frames.length - 1), transform: fns(String(k.transform)), easing: k.easing }));
+      let least = 1;
+      const sides = new Set<number>();
+      for (let n = 0; n <= 400; n++) {
+        const wide = sample(list, "transform", n / 400, easing)!.find((fn) => fn.name === "scaleX")!.args[0].v;
+        least = Math.min(least, Math.abs(wide));
+        sides.add(Math.sign(wide));
+      }
+      expect(least, name).toBeGreaterThan(1 / 3);
+      expect([...sides].sort(), name).toEqual([-1, 1]);
+    }
+  });
+
+  it("a hop lands late: it is in the air past the middle of its time, and it comes down where it left", () => {
+    for (const peak of HOP_PEAKS) {
+      const frames = hopFrames(peak);
+      const list: Frame[] = frames.map((k, i) => ({ offset: k.offset ?? i / (frames.length - 1), transform: fns(String(k.transform)), easing: k.easing }));
+      const up = (p: number) => -sample(list, "transform", p, MOVES.hop.easing)!.find((fn) => fn.name === "translateY")!.args[0].v;
+      const aloft = Array.from({ length: 101 }, (_, n) => up(n / 100)).filter((y) => y > 2).length;
+      expect(aloft).toBeGreaterThan(45);
+      expect(up(0.6)).toBeGreaterThan(peak * 50);
+      expect(Math.abs(up(0)) + Math.abs(up(1))).toBeLessThan(0.001);
+    }
+    expect(MOVES.hop.ms).toBe(500);
   });
 });

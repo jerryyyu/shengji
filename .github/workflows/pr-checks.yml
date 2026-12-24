@@ -626,6 +626,7 @@ jobs:
           tests/test_pv_exact_follow.py
           tests/test_debug_xray_pv.py
           tests/test_pv_belief_log.py
+          tests/test_belief_debug_pins.py
           tests/test_pv_belief_capacity_release48.py
           tests/test_pv_lead_confirm_release48.py
           tests/test_pv_release55_variants.py
@@ -1012,6 +1013,7 @@ jobs:
             tests/test_pv_wide_lead_admission.py \
             tests/test_belief_seq_eval_rows.py \
             tests/test_pv_belief_log.py \
+            tests/test_belief_debug_pins.py \
             tests/test_pv_value_declare.py \
             tests/test_xmtj_throw_regressions.py \
             tests/test_pv_tree_search.py \

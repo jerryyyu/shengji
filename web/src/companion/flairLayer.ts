@@ -272,6 +272,7 @@ export class FlairLayer {
   private stills = new Map<string, readonly Piece[]>();
   private running = 0;
   private last = 0;
+  private nextPaint = 0;
   private dpr = 1;
   private size = { w: 0, h: 0 };
   /** While the hand is dealt only `DEAL_TAGS` start. */
@@ -331,7 +332,7 @@ export class FlairLayer {
       this.live.push({ owner, tag, t0: now, piece: faint ? { ...piece, keys: piece.keys.map((k) => ({ ...k, o: k.o * 0.55 })) } : piece });
       started++;
     }
-    if (started && !this.running) { this.last = 0; this.running = this.frame(this.tick); }
+    if (started && !this.running) { this.last = 0; this.nextPaint = 0; this.running = this.frame(this.tick); }
     return started;
   }
   /** Under Reduce Motion: `owner`'s still pieces, painted once (null takes them away). */
@@ -354,7 +355,13 @@ export class FlairLayer {
     if (this.last) this.sampler.note(now - this.last);
     this.last = now;
     this.live = this.live.filter((l) => now - l.t0 < l.piece.delay + l.piece.ms);
-    this.paint(now);
+    // Sample every display frame so the paint cap cannot masquerade as Low Power Mode.
+    // Carry fractional frames forward across refresh rates, but never replay missed paints.
+    const interval = 1000 / 30;
+    if (!this.live.length || now + 0.5 >= this.nextPaint) {
+      this.paint(now);
+      this.nextPaint = (this.nextPaint && now - this.nextPaint < interval ? this.nextPaint : now) + interval;
+    }
     this.running = this.live.length ? this.frame(this.tick) : 0;
   };
   /** Whether each canvas holds anything from its last paint: one left empty and with nothing to draw now is

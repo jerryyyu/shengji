@@ -361,6 +361,36 @@ describe("the layer that paints the pieces", () => {
     layer.destroy();
   });
 
+  it.each([30, 60, 90, 120])("paints at 30 fps on a %i Hz display and samples its real refresh rate", (hz) => {
+    const { layer, back } = make();
+    back.c.clearRect.mockClear();
+    layer.spawn("0", true, "trail", many(1, { ms: 8000 }));
+    const start = now;
+    for (let i = 1; i <= hz * 7; i++) {
+      now = start + i * 1000 / hz;
+      frames.shift()!(now);
+    }
+    expect(back.c.clearRect).toHaveBeenCalledTimes(210);
+    expect(layer.tier).toBe(hz === 30 ? "minimal" : "full");
+    layer.destroy();
+    expect(frames).toHaveLength(0);
+  });
+
+  it("clears on expiry between paint deadlines and paints a fresh burst immediately", () => {
+    const { layer, back } = make();
+    layer.spawn("0", true, "trail", many(1, { ms: 24 }));
+    run(now + 16);
+    back.c.clearRect.mockClear();
+    run(now + 16);
+    expect(back.c.clearRect).toHaveBeenCalledTimes(1);
+    expect(frames).toHaveLength(0);
+    back.c.fill.mockClear();
+    layer.spawn("0", true, "trail", many(1));
+    run(now + 16);
+    expect(back.c.fill).toHaveBeenCalled();
+    layer.destroy();
+  });
+
   it("the loop runs only while a piece is alive: a table at rest asks for no frame", () => {
     const { layer, back } = make();
     expect(frames).toHaveLength(0);

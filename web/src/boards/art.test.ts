@@ -36,7 +36,7 @@ const sources = (a: BoardArt) => [...a.still.flatMap((s) => [s.src, s.hop?.shado
   ...(a.fixtures ?? []).flatMap((f) => [f.hop?.shadow, ...flat(f.parts).map((p) => p.src)]),
   ...a.widgets.flatMap((w) => [w.still, ...flat(w.parts).map((p) => p.src)])].filter((s) => s !== undefined);
 
-const tiles = (a: BoardArt) => [a.cloth, ...a.widgets.flatMap((w) => flat(w.parts).map((p) => p.cloth))].filter((s) => s !== undefined);
+const tiles = (a: BoardArt) => [a.cloth].filter((s) => s !== undefined);
 
 /** What is wrong with one part's rows in an act `ms` long. */
 function rowProblems(rows: readonly Row[], ms: number): string[] {

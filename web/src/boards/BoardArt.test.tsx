@@ -10,8 +10,6 @@ import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
 
 const [LAMP, BELL] = art.widgets;
-/** How far Classic Felt's lamp brings up the nap. */
-const NAP = String(classic.widgets[1].states["lit"].pose["nap"].opacity);
 const SPARK_AT = 400;
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -103,9 +101,9 @@ it("Classic Felt's mark is its centre art: faint on the felt always, and warm ov
   vi.useFakeTimers();
   const centre = () => [...host.querySelectorAll<HTMLElement>(".board > .board-centre .board-part")];
   const shown = () => centre().map((el) => el.style.opacity);
-  // the mark, the shade over the middle, each character warmed, and what sways together: the light and the nap it picks out
-  const [LIT, DARK] = [["", "0", "0.7", "0.7", "", "", NAP], ["", "", "0", "0", "", "0", "0"]];
-  expect(centre().map((el) => el.querySelector(".board-words")?.textContent ?? "")).toEqual(["升级", "", "升级", "升级", "", "", ""]);
+  // the mark, the shade over the middle, each character warmed, and the light, in what sways
+  const [LIT, DARK] = [["", "0", "0.7", "0.7", "", ""], ["", "", "0", "0", "", "0"]];
+  expect(centre().map((el) => el.querySelector(".board-words")?.textContent ?? "")).toEqual(["升级", "", "升级", "升级", "", ""]);
   // dark until it is tapped, as every board's lights are
   expect(shown()).toEqual(DARK);
   for (const next of [LIT, DARK, LIT]) {
@@ -113,7 +111,7 @@ it("Classic Felt's mark is its centre art: faint on the felt always, and warm ov
     vi.advanceTimersByTime(1000);
     expect(shown()).toEqual(next);
   }
-  // the swing, the nap and the mark were still playing out behind it: a page put away stops them, lit
+  // the swing and the mark were still playing out behind it: a page put away stops them, lit
   expect([live.size > 0, vi.getTimerCount()]).toEqual([true, 0]);
   show("hidden");
   expect([shown(), live.size]).toEqual([LIT, 0]);
@@ -159,7 +157,7 @@ it("Classic Felt's mark changes script with the language while the board is draw
     handle.current!.tap("E");
     vi.advanceTimersByTime(1000);
     const lit = lamp();
-    expect([words(), lit]).toEqual([["升级", "升级", "升级"], ["", "0", "0.7", "0.7", "", "", NAP]]);
+    expect([words(), lit]).toEqual([["升级", "升级", "升级"], ["", "0", "0.7", "0.7", "", ""]]);
     const playing = live.size;
     act(() => setLanguageChoice("zh-Hant"));
     // the same parts, still lit, in the other script; and nothing was started by it

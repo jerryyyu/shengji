@@ -993,14 +993,14 @@ keeps the table on screen.
     while the board's art is still loading at the start of a game, so nothing gives way to the painted one at
     another size, and not under Increase Contrast, where no board is drawn and the table has no mark; one whose art
     cannot be read is the plain felt, whole and with no mark. A change of language while a table is open changes the
-    painted mark's script at once and leaves the lamp as it was. The felt is fine wool and the lamp has a brass collar and
-    lip (Jerry 2026-12-23: "Classic real felt"; "Lamp is perfect"): the same green, with a weave pressed in. Lit, the
-    lamp's glass glows, the felt's nap shows under its light and the deck is warm on the lamp's side; the light comes on at
-    once, then the nap, then 升 and 级 in turn, and the lamp swings a little on its cord, the light with it, and comes to
+    painted mark's script at once and leaves the lamp as it was. The felt has a quiet, even weave (Jerry 2026-12-24, of the
+    wool one: "it does feel a bit noisy with the particles", then "Let's do quiet weave") and the lamp a brass collar and
+    lip ("Lamp is perfect"): the same green, with the weave pressed in at one size on every screen. Lit, the lamp's glass
+    glows and the deck is warm on the lamp's side; the light comes on at once, then 升 and 级 in turn, and the lamp swings a little on its cord, the light with it, and comes to
     rest within a second and a half. Off, the mark lets go of the light last. The lamp answers the next tap as soon as
     the light has changed, as it did, and what is still playing goes on from where it is. Under Reduce Motion it changes at
-    once with no swing; Increase Contrast and forced colours draw no weave. A browser that cannot draw the weave or the
-    nap has the smooth felt. The home page's preview and the companions' felt are their own drawings and stay smooth. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    once with no swing; Increase Contrast and forced colours draw no weave. A browser that cannot draw the weave
+    has the smooth felt. The home page's preview and the companions' felt are their own drawings and stay smooth. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
     Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
     apart from the other boards.
   - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi

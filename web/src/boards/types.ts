@@ -156,8 +156,6 @@ export interface Part {
   flip?: Flip;
   /** What it is drawn as in place of that on a table larger than a phone's, for one at the `zone`. */
   large?: { box: Box; src: string };
-  /** A tile laid over the whole box, thinning to nothing at its edge (`.board-cloth`). */
-  cloth?: string;
   /** Words painted in the box in the player's own script, one line about its middle and as tall as the box; `only`, one
    *  character of them, where it stands among the rest whatever the font's widths. */
   words?: { text: Names; ink: string; glow?: string; only?: number };

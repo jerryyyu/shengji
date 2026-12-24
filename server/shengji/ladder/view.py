@@ -343,6 +343,13 @@ def _mask(spots: Sequence[int]) -> int:
 
 # every set of places, as a bitmask over the four hands and ``REST``
 _SUBSETS = range(1 << (REST + 1))
+_SUPERSETS = tuple(tuple(t for t in _SUBSETS if m & ~t == 0) for m in _SUBSETS)
+# Placing a card consumes slack only in sets containing its destination
+# but not all its options. In every superset the reservation cancels it.
+_CONSUMED = tuple(
+    tuple(tuple(t for t in _SUBSETS if t >> p & 1 and m & ~t) for p in range(REST + 1))
+    for m in _SUBSETS
+)
 
 
 def _slack(items: Sequence[tuple[str, tuple[int, ...]]], left: Sequence[int]) -> list[int] | None:
@@ -351,10 +358,8 @@ def _slack(items: Sequence[tuple[str, tuple[int, ...]]], left: Sequence[int]) ->
     slack is negative. None when some already is."""
     room = [sum(left[p] for p in range(REST + 1) if t >> p & 1) for t in _SUBSETS]
     for _, spots in items:
-        m = _mask(spots)
-        for t in _SUBSETS:
-            if m & ~t == 0:
-                room[t] -= 1
+        for t in _SUPERSETS[_mask(spots)]:
+            room[t] -= 1
     return None if min(room) < 0 else room
 
 
@@ -407,19 +412,17 @@ def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[
     out: list[list[str]] = [[] for _ in range(5)]
     for code, spots in items:
         suit = ordering.eff_suit(code) if ordering is not None else None
-        m = _mask(spots)
-        # placing the card in p uses a unit of room of every set holding p
-        # and frees one of every set holding all its spots
+        consumed = _CONSUMED[_mask(spots)]
         open_spots = [p for p in spots if left[p] > 0
                       and not (p < REST and suit in places.no_pair[p] and code in out[p])
-                      and all(slack[t] > 0 for t in _SUBSETS if t >> p & 1 and m & ~t)]
+                      and all(slack[t] > 0 for t in consumed[p])]
         if not open_spots:
             return None
         spot = rng.choices(open_spots, weights=[left[p] for p in open_spots])[0]
         out[spot].append(code)
         left[spot] -= 1
-        for t in _SUBSETS:
-            slack[t] += int(m & ~t == 0) - (t >> spot & 1)
+        for t in consumed[spot]:
+            slack[t] -= 1
     return out
 
 

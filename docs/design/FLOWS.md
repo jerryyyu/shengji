@@ -856,7 +856,7 @@ keeps the table on screen.
     - Both tabs are one page from the top down (Jerry 2026-12-23: "Is there a way we can have a more consistent design"):
       the stage, one height for every companion, table and view; the switch, Close-up · In game (近景 · 牌局中),
       centred under it; the chips; the profile pictures; the one line, a name and how it was got; the button. No height
-      changes with the tab, the item or the view, save below the line where a buyer has a price over the button.
+      changes with the tab, the item or the view, save for a table with no picture and below the line where a buyer has a price over the button.
     - The stage shows the board with your hand on it and nothing played, a still picture (Jerry 2026-12-23: "remove the cards
       played- we can show the board with just the cards in hand"), so nothing covers the art in the middle, and there is no
       LEAD tag, Last trick button or player on turn: In game is the whole table, full width, on felt as tall
@@ -870,8 +870,8 @@ keeps the table on screen.
     - Where a companion has its colours, a table has your own picture in the ring it comes with (Jerry 2026-12-23: "Profile
       preview should just follow what we do for companion"), a colour's size, in both views, with no words and nothing to
       tap. Where a ring does not load the picture is plain. Classic Felt has no ring, so it has no picture (Jerry 2026-12-23:
-      "should we hide the profile picture preview in collection? because theres no ring"): its name stands midway in the
-      space, and the chips, the button and the tiles stay where they are.
+      "should we hide the profile picture preview in collection? because theres no ring"): nor a gap
+      where one would be (2026-12-23, "Fix this spacing gap"): its name follows the chips, and what is under it stands higher.
     - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Coming soon, which cannot be pressed and says so
       where a companion coming has no button at all.
     - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its

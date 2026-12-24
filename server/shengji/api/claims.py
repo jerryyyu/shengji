@@ -26,15 +26,8 @@ class Claim(NamedTuple):
     """``granted``: the presenter holds it now. ``revoked``: Apple refunded
     or revoked it. ``held_by_other``: another account holds it.
     ``unknown_token``: its token was never issued here, and nothing was
-    recorded. ``counts`` are what happened, for ``telemetry.store_count``."""
+    recorded."""
     outcome: str
-    counts: tuple[tuple[str, str], ...] = ()
-
-
-def _kind(conn: sqlite3.Connection, user_id: int) -> str:
-    """``linked`` for an account with an Apple or Google sign-in, else ``device``."""
-    row = conn.execute("SELECT google_sub, apple_sub FROM users WHERE id = ?", (user_id,)).fetchone()
-    return "linked" if row is not None and (row["google_sub"] or row["apple_sub"]) else "device"
 
 
 def _payer(conn: sqlite3.Connection, presenter: int, token: str | None) -> int | None:
@@ -70,7 +63,6 @@ def claim(conn: sqlite3.Connection, shown: Shown) -> Claim:
     row = conn.execute("SELECT user_id, revoked_at FROM entitlements WHERE original_transaction_id = ?",
                        (shown.txn["original_transaction_id"],)).fetchone()
     holder = None if row is None else row["user_id"]
-    held = holder is not None
     if holder is None:
         holder = _bind(conn, shown, known=row is not None)
     if holder is None:
@@ -78,7 +70,5 @@ def claim(conn: sqlite3.Connection, shown: Shown) -> Claim:
     if row is not None and row["revoked_at"] is not None:
         return Claim("revoked")
     if holder == shown.presenter:
-        came = Claim("granted")
-    else:
-        came = Claim("held_by_other", (("held", _kind(conn, shown.presenter)),))
-    return came if held else came._replace(counts=(("purchase", _kind(conn, holder)), *came.counts))
+        return Claim("granted")
+    return Claim("held_by_other")

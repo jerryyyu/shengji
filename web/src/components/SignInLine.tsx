@@ -21,5 +21,5 @@ export function Said({ text }: { text: string }) {
 export function KeepLine({ product }: { product: string | null | undefined }) {
   const t = useT();
   const just = useJustBought(product);
-  return just ? <p className="coll-keep"><SignInLine text={t("home.keepIt")} onOpen={() => guestName.open("keep")} /></p> : null;
+  return just ? <p className="coll-keep"><SignInLine text={t("home.keepIt")} onOpen={() => guestName.open("shop")} /></p> : null;
 }

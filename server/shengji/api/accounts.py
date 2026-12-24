@@ -1467,8 +1467,6 @@ class Store:
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
-        for what, kind in claim.counts:
-            telemetry.store_count(what, kind)
         return claim.outcome
 
     def revoke_entitlement(self, txn: Mapping[str, Any], revoked_at: float, signed_at: float,

@@ -633,8 +633,8 @@ account has. Entry points: the Collection's Use, Buy and Restore purchases.
   that one owns the item. An Ask to Buy approved after that reaches the account signed in to.
 - **Turned off again**, an account keeps and uses what it bought; only a new Buy and a Restore ask for a sign-in. An
   account holding a purchase that was not refunded is never purged for being idle.
-- **Counted** (`store_buy` and `signin_open` from `keep` taps; `store_count` on the server: `purchase` and `held`, by
-  whether the account has an Apple or Google sign-in): no product, price, account or time.
+- **Counted:** nothing new. A tap on Buy, a cancelled and a failed purchase are in the Collection's daily totals; the line's tap
+  is a "sign-in opened" from the shop like any other, since a word of its own would say that this connection bought.
 
 ## Bot ladder
 

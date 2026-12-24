@@ -13,7 +13,6 @@ from tests.test_accounts import accounts_on, keypair  # noqa: F401
 from tests.test_device_accounts_link import APP, _cookie, _device, _google, linking  # noqa: F401
 from tests.test_purchases import LAMB, PANDA, _notify_at, _signed_at, _txn, chain  # noqa: F401
 from tests.test_server_ws import client  # noqa: F401
-from tests.test_telemetry import _records, sink  # noqa: F401
 
 DAY = 86400
 
@@ -230,22 +229,3 @@ def test_an_idle_account_is_not_purged_while_it_holds_a_purchase(till):
     later = int(time.time()) + 800 * DAY
     assert sorted(till.store.purge_device_accounts(now=later)) == [refunded.id, idle.id]
     assert ("1", kept.id) in till.rows()
-
-
-def test_what_is_settled_is_counted_with_nothing_that_names_anyone(till, sink):  # noqa: F811
-    a = till.device()
-    ann = till.google("ann")
-    first, second = till.sale(a.cookie), till.sale(ann.cookie, "2")
-    for cookie, sale in ((a.cookie, first), (a.cookie, first), (ann.cookie, second), (a.cookie, second)):
-        till.present(cookie, sale)
-    counts = [r for r in _records(sink) if r["e"] == "store_count"]
-    assert [(r["what"], r["kind"]) for r in counts] == [("purchase", "device"), ("purchase", "linked"), ("held", "device")]
-    assert all(set(r) == {"e", "what", "kind", "build"} for r in counts)
-
-
-def test_the_count_takes_only_its_words(sink):  # noqa: F811
-    from shengji.api import telemetry
-
-    assert telemetry.store_count("purchase", "linked")
-    assert not telemetry.store_count("ann@example.com", "linked") and not telemetry.store_count("held", "ann")
-    assert len(_records(sink)) == 1

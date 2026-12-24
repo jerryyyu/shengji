@@ -3,6 +3,7 @@
 // At a table it plays once as its player sits down and once for each round
 // their team wins (rings.css), and it rests as drawn; loaded once somebody has one.
 import type { CSSProperties, ReactNode } from "react";
+import { MOON_RING } from "./moon/ring";
 import "./rings.css";
 
 /** A part's own custom properties and turning point, beside the standard styles. */
@@ -144,7 +145,7 @@ const KOI = (
 );
 
 /** By board; a board with no ring, or one this build does not know, has none. */
-const RINGS: ReadonlyMap<string, ReactNode> = new Map([["parlour", WINTER], ["newyear", NEWYEAR], ["market", MARKET], ["koi", KOI]]);
+const RINGS: ReadonlyMap<string, ReactNode> = new Map([["parlour", WINTER], ["newyear", NEWYEAR], ["market", MARKET], ["koi", KOI], ["moon", MOON_RING]]);
 
 /** The ring of `board` round a picture `size` px across, playing `act` as it is drawn. */
 export function RingArt({ board, size, act }: { board: string; size: number; act: "sit" | "win" | "rest" }) {

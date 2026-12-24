@@ -2,7 +2,7 @@
 // nothing else, that every card and control still wins its own tap, that a
 // table at rest animates nothing of the board's, and the Collection's
 // Boards. SHOTS=1 keeps a picture of each.
-//   node e2e/boards.mjs [device-regex]
+//   [BOARD=moon] node e2e/boards.mjs [device-regex]   (BOARD: that board alone)
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,8 @@ import { HAND25, LONG_NAMES, base, fakeSocketScript, hand, plays, push } from ".
 import { SEATS, faults } from "./readings.mjs";
 
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
-const rep = new Report("boards", { partial: !!only });
+const one = process.env.BOARD || undefined;
+const rep = new Report("boards", { partial: !!only || !!one });
 const wanted = (d) => !only || only.test(d);
 const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
 const PAGES = ["phone-port", "phone-port-se", "ipad11-port", "ipad11-land", "desktop"].filter(wanted);
@@ -22,13 +23,17 @@ const BOARDS = {
   newyear: { ground: "rgb(71, 10, 17)", ms: 2760, changes: true },
   market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
   koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
+  moon: { ground: "rgb(27, 16, 52)", ms: 3060, changes: true },
 };
+/** Those still being made, which only an account the server names is shown. */
+const PREVIEWS = ["moon"];
 /** And the table every player has, which nothing stands in the middle of. */
-const ALL = ["classic", ...Object.keys(BOARDS)];
+const ALL = ["classic", ...Object.keys(BOARDS)].filter((b) => !one || b === one);
+const DRAWN = Object.keys(BOARDS).filter((b) => ALL.includes(b));
 
 const account = (board, boards = true) => ({
   name: "Ann", email: "ann@x", picture: null, display_name: null, name_shown: "Ann", linked: true, look: "bun/plain",
-  companions: "individual", products: [PRODUCT], features: { collection: true, ...(boards ? { boards } : {}) }, ...(boards ? { board } : {}) });
+  companions: "individual", products: [PRODUCT], features: { collection: true, ...(boards ? { boards } : {}) }, ...(boards ? { board, boards_preview: PREVIEWS } : {}) });
 const signedIn = (user) => async (page) => {
   let me = user;
   await page.route("**/api/**", (r) => r.fulfill({ status: 404, json: { detail: "none" } }));
@@ -446,7 +451,7 @@ async function willow(browser, device) {
 }
 
 /** Each window prop's nearest play, tag, seat or header group on the page now: how far its middle is, in the board's px. */
-const nearest = (page) => page.evaluate(() => {
+const nearest = (page, fixed) => page.evaluate((f) => {
   const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
   const near = ([x0, y0, x1, y1], [a0, b0, a1, b1]) => {
     const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 48];
@@ -455,17 +460,17 @@ const nearest = (page) => page.evaluate(() => {
   const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")]
     .map((e) => ({ name: e.classList[0], at: box(e) })).filter(({ at }) => at[2] > at[0]);
   // the props are the 48 x 48 pictures round the cross
-  const props = [...document.querySelectorAll(".board-centre img")].filter((i) => i.style.width === "48px").map(box);
+  const props = [...document.querySelectorAll(f ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map(box);
   return props.map((p) => things.map(({ name, at }) => ({ name, d: near(p, at) })).sort((a, b) => a.d - b.d)[0]);
-});
+}, fixed);
 
 /** The four window props against every play of 1, 2, 4 and 8 cards, led and won from each side. A prop is
  *  a circle of 22 inside its square. */
-async function windows(browser, device) {
-  const page = await open(browser, device, { ...OPTIONS, still: true, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
+async function windows(browser, device, board = "newyear") {
+  const page = await open(browser, device, { ...OPTIONS, still: true, setup: signedIn(account(board)), fakeSocket: fakeSocketScript([THEIRS]) });
   const run = ["H3", "H3", "H4", "H4", "H5", "H5", "H6", "H6"];
   const cases = [1, 2, 4, 8].flatMap((n) => [{ n, leader: 1 }, { n, leader: 3 }]);
-  await scenario(rep, `${device} windows`, page, async () => {
+  await scenario(rep, `${device} ${board} windows`, page, async () => {
     await until(page, () => document.querySelectorAll(".board-centre img").length >= 5);
     const found = [];
     for (const { n, leader } of cases) {
@@ -474,11 +479,11 @@ async function windows(browser, device) {
       await sleep(250);
       await push(page, frame({ turn: null, tricks_done: 6, trick: { leader, plays: [] }, last_trick: { ...trick, winner: leader, points: 0 } }));
       await sleep(400);
-      found.push(...(await nearest(page)).map((p, prop) => ({ prop, n, ...p })));
+      found.push(...(await nearest(page, board === "moon")).map((p, prop) => ({ prop, n, ...p })));
     }
     const least = [0, 1, 2, 3].map((prop) => found.filter((f) => f.prop === prop).sort((a, b) => a.d - b.d)[0]);
-    console.log(`     ${device} least clearance ${least.map(({ d, name, n }) => `${d.toFixed(1)} (${name} n=${n})`).join(", ")}`);
-    await rep.check(`${device} no play, tag or seat reaches a window prop`, least.every(({ d }) => d >= 22) ? null : JSON.stringify(least), page);
+    console.log(`     ${device} ${board} least clearance ${least.map(({ d, name, n }) => `${d.toFixed(1)} (${name} n=${n})`).join(", ")}`);
+    await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, least.every(({ d }) => d >= 22) ? null : JSON.stringify(least), page);
   });
   await page.context().close();
 }
@@ -542,6 +547,7 @@ const STAGE = {
   "New Year Courtyard": { lanterns: [741, 72], firecrackers: [602, 45], ...PLACES },
   "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
   "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
+  "Moon Rooftop": { rabbit: [741, 72], branch: [599, 45], ...PLACES },
 };
 /** Where the frame's point (x, y) is on the stage `r` in each view, and what every screen's view shows of it: from x, down to y. */
 const VIEW = {
@@ -590,7 +596,7 @@ async function dragged(page) {
 
 /** Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
 async function stage(page, device, press) {
-  const shown = Object.entries(STAGE).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
+  const shown = Object.entries(STAGE).filter(([name]) => !one || (one === "moon" && name === "Moon Rooftop")).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
     name, view, at, spots: Object.entries(spots).filter(([, [x, y]]) => x >= left + 10 && y < foot) })));
   for (const { name, view, at, spots } of shown) {
     await page.locator(".coll-tile", { hasText: name })[press]();
@@ -624,7 +630,7 @@ async function collection(browser, device) {
   const press = page.qa.d.touch ? "tap" : "click";
   await scenario(rep, `${device} Collection boards`, page, async () => {
     await page.locator(".coll-tabs .segmented-btn", { hasText: "Tables" })[press]();
-    await until(page, () => document.querySelectorAll(".coll-yours .coll-tile").length === 2);
+    await until(page, (n) => document.querySelectorAll(".coll-yours .coll-tile").length === 2 + n, { arg: PREVIEWS.length });
     await stage(page, device, press);
     await page.locator(".coll-yours .coll-tile", { hasText: "New Year Courtyard" })[press]();
     await page.locator(".coll-use")[press]();
@@ -762,23 +768,30 @@ async function mark(browser) {
 
 const browser = await launch();
 try {
-  if (!only || only.test("mark")) await mark(browser);
+  if (!one && (!only || only.test("mark"))) await mark(browser);
   for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of ALL) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
   for (const d of SEATED) for (const board of ALL) await seated(browser, d, board);
-  for (const d of TABLES) for (const board of Object.keys(BOARDS)) await table(browser, d, board);
-  for (const d of TABLES.slice(0, 1)) {
+  for (const d of TABLES) for (const board of DRAWN) await table(browser, d, board);
+  for (const d of one ? [] : TABLES.slice(0, 1)) {
     await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });
     await early(browser, d, { board: "parlour", slot: "E", lit: 1700 });
     await early(browser, d, { board: "market", slot: "E", lit: 2400 });
     await willow(browser, d);
-    for (const board of Object.keys(BOARDS)) await hops(browser, d, board);
-    await hops(browser, d, "newyear", { still: true });
   }
-  // upright, an iPad's left seat has its card where the snowman's foot would be
-  for (const d of ["ipad-mini-port", "ipad11-port", "ipad13-port"].filter(wanted)) await hops(browser, d, "parlour", { all: true });
-  for (const d of ["phone-land-app", "phone-land", "phone-land-max", "ipad11-land", "desktop"].filter(wanted)) await readable(browser, d);
-  for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) await windows(browser, d);
   for (const d of TABLES.slice(0, 1)) {
+    for (const board of DRAWN) await hops(browser, d, board);
+    await hops(browser, d, one ?? "newyear", { still: true });
+  }
+  if (!one || one === "parlour") {
+    // upright, an iPad's left seat has its card where the snowman's foot would be
+    for (const d of ["ipad-mini-port", "ipad11-port", "ipad13-port"].filter(wanted)) await hops(browser, d, "parlour", { all: true });
+    for (const d of ["phone-land-app", "phone-land", "phone-land-max", "ipad11-land", "desktop"].filter(wanted)) await readable(browser, d);
+  }
+  for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) {
+    if (!one || one === "newyear") await windows(browser, d);
+    if (!one || one === "moon") await windows(browser, d, "moon");
+  }
+  for (const d of one ? [] : TABLES.slice(0, 1)) {
     await plain(browser, d, account("classic", false), "Classic");
     await classic(browser, d);
     await plain(browser, d, account("newyear", false), "the switch off");

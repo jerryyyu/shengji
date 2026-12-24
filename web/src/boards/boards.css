@@ -85,6 +85,8 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-part > img { width: 100%; height: 100%; }
 /* words a board paints on its table (`Part.words`): one line about the middle of their box */
 .board-words { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; letter-spacing: 0.2em; text-indent: 0.2em; line-height: 1; white-space: nowrap; }
+.board-part[data-clip] { overflow: hidden; }
+.board-part[data-clip="round"] { border-radius: 50%; }
 /* a widget lifts under the finger; the one that hangs swells from its hook */
 .board-press { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 100%; transition: scale var(--dur-fast) ease-out, translate var(--dur-fast) ease-out; }
 .board-press[data-hangs] { transform-origin: 50% 0; }

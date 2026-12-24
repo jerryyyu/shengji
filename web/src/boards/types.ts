@@ -48,12 +48,13 @@ export type WindowId = "window-tl" | "window-tr" | "window-bl" | "window-br";
 /** A still drawing under the cards. Its box is measured from its anchor:
  *  `centre` is the middle of the trick cross; `tl` to `br` are the corners of
  *  the centre art zone (518 x 218 on the phone table); `top` is the middle of
- *  the table's top edge; `zone` ignores
+ *  the table's top edge; `ground` is the middle of the trick cross too, for what
+ *  runs on past every edge of the table, under all else; `zone` ignores
  *  the box and covers that zone. The four `window-` anchors stand between the
  *  seats, where no play, tag or seat reaches a prop within `WINDOW_R` of one
  *  (`slots.ts`): a prop is drawn about its own middle, (0, 0). */
 export interface Still {
-  at: "centre" | "top" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
+  at: "ground" | "centre" | "top" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
   box: Box;
   src: string;
   opacity?: number;
@@ -73,6 +74,8 @@ export interface Hop {
   up: number;
   /** Its shadow, a picture of the same box, which stays on the table. */
   shadow?: string;
+  /** It is in the air, and has none. */
+  floats?: true;
   /** What else goes up with it, as `slot/part`; one in a window takes all that widgets draw there. */
   over?: string;
 }
@@ -124,6 +127,8 @@ export interface Part {
   at?: "centre" | WindowId;
   /** The small thing it lies on, where a table that stands that elsewhere must take this along (boards.css). */
   on?: PropId;
+  /** The parts inside it show only within its box, or within the circle in it. */
+  clip?: "box" | "round";
   src?: string;
   /** Words painted in the box in the player's own script, one line about its middle and as tall as the box. */
   words?: { text: Names; ink: string; glow?: string };
@@ -192,6 +197,8 @@ export interface Widget {
   names: Names;
   /** Its state in the picture on its board's tile, where that is not its first. */
   hero?: string;
+  /** And the centre art in that picture is as that state has it, with whatever else has a state of its name. */
+  heroCentre?: true;
   /** What else it sets going: a tap on the centre art plays it. */
   plays?: readonly ["centre"];
   still?: string;

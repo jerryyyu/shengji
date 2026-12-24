@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import classic from "./art/classic";
 import koi from "./art/koi";
 import market from "./art/market";
+import moon from "./art/moon";
 import newyear from "./art/newyear";
 import standIn from "./art/standIn";
 import winter from "./art/winter";
@@ -67,7 +68,8 @@ function movesProblems(w: Moves, parts: readonly Part[], asked: "tap" | "sparked
 const takes = (states: Widget["states"] = {}, how: SetOff = "sparked") => Object.values(states).some((s) => s.on[how]);
 
 it.each([[winter, ["prop-snowman", "window-tl", "window-tr", "window-br", "window-bl"]], [newyear, ["window-tl", "window-tr", "window-bl", "window-br"]],
-  [market, ["window-tl", "window-tr", "window-bl", "window-br"]], [koi, ["prop-lowerRight", "prop-lowerLeft", "prop-upperLeft", "prop-upperRight"]], [classic, []]] as const)(
+  [market, ["window-tl", "window-tr", "window-bl", "window-br"]], [koi, ["prop-lowerRight", "prop-lowerLeft", "prop-upperLeft", "prop-upperRight"]], 
+  [moon, ["prop-lantern", "prop-far", "prop-tea", "prop-cakes"]], [classic, []]] as const)(
   "every small still thing on a board hops: %#", (art, ids) => expect(hopsOf(art).map((h) => h.id)).toEqual(ids));
 
 /** Every drawn board, and the one the tests draw, which has a part of every kind. */
@@ -120,15 +122,19 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
     const art = await load();
     const hops = hopsOf(art);
     expect(new Set(hops.map((h) => h.id)).size).toBe(hops.length);
-    for (const { id, up, shadow, over } of hops) {
+    for (const { id, up, over } of hops) {
       const { act } = hopping(up);
       expect([id, up >= 5 && up <= 8 && act.ms <= MAX_HOP_MS]).toEqual([id, true]);
       expect(Object.values(act.rows).flatMap((rows) => rowProblems(typeof rows === "function" ? rows(PLACE) : rows, act.ms))).toEqual([]);
-      expect([id, shadow !== undefined]).toEqual([id, true]);
       const [slot, part] = over?.split("/") ?? [];
       // and knows what it lies on, so a table that stands the thing elsewhere takes it along
       if (over) expect(flat(art.widgets.find((w) => w.slot === slot)?.parts ?? []).find((p) => p.id === part)?.on).toBe(id);
     }
+  });
+
+  it("each small thing has a shadow, unless it is in the air", async () => {
+    const bare = hopsOf(await load()).filter(({ shadow, floats }) => (shadow === undefined) !== (floats === true));
+    expect(bare.map(({ id }) => id)).toEqual([]);
   });
 
   it("a widget sets off only another, or a fixture, that answers it, within its act", async () => {

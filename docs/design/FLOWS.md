@@ -627,6 +627,22 @@ account has. Entry points: the Collection's Use, Buy and Restore purchases.
   "Sign in to keep it" (登录，换手机也在 / 登入後，換手機也還在). It opens the sign-in sheet that exists. No popup, nothing to
   dismiss. After that visit Me's "On this iPhone only" and Sign in are the reminder.
 - **Restore purchases** asks the App Store first. Nothing found makes no account; something found makes one to hold it.
+- **Restore on a new phone** moves a purchase off an account that only an old phone knows (no Apple or Google sign-in) to
+  whoever restores it: Apple's signed transaction is the proof of the same Apple ID. A tap on Buy does the same when Apple
+  answers that it is bought already. Nothing moves by itself (an App Store hand-over in the background never asks), one
+  purchase moves at most once in 24 hours ("Couldn't restore purchases." until then), and the old phone's account, opened again, no
+  longer shows it or wears it. Each purchase moves by itself: two Apple IDs on one phone restore apart.
+- **Only for the player who asked.** A Buy or a Restore belongs to the account that tapped it. If somebody else signs in, or
+  a sign-in is under way, the rest of a Restore is dropped, and a purchase just paid for goes to its payer. Each request
+  names the account it was sent for by its payer token, and the server settles nothing under another session; until the page
+  has that token it hands nothing over. A tap given up after 6 s sends nothing later.
+- **A suspended account's purchase** can be restored on another account (Jerry 2026-12-23: yes), when it is one only a phone
+  knows, by the same rule: Apple's record proves who paid. The suspended account itself restores nothing, and a suspended
+  account with an Apple or Google sign-in keeps what it has, as any signed-in account does.
+- **The gifted Winter Pines** goes with a purchase that moves (Jerry 2026-12-23: "Yes for restore"), by the rule linking
+  uses: one gift, seen if either had seen it. It moves back the same way and never becomes two. **Someone whose only item
+  is the gift cannot restore it on a new phone:** Apple has no record of a gift, so there is nothing to prove the same Apple ID. The old phone keeps it, and
+  signing in there is what carries it.
 - **A purchase a signed-in account has** never moves: "Sign in to the account that has your purchases."
   (请登录已有这些购买的账号。/ 請登入已有這些購買項目的帳號。) opens the sign-in sheet. Read by an account that is itself signed in with
   Apple or Google it is a sentence only: there is no sheet to open until it signs out.

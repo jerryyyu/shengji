@@ -627,7 +627,10 @@ longer works. Setting either restarts the machine, so it is a deploy decision (J
 the app's own account, as the first online Play does. It needs `SHENGJI_DEVICE_ACCOUNTS=1` and an app with the Keychain
 (1.0.2 and up); older apps and the website ignore it.
 `buy` is that, and lets the app's own account buy and restore with no Apple or Google sign-in, in an app with the store
-plugin (1.0.4 and up). Do not set `buy` before Restore can move a purchase off an old phone's account. An open app follows at its next launch. Unset again, accounts
+plugin (1.0.4 and up). Restore, and a Buy of something bought already, then move a purchase off an old phone's own account
+(`server/shengji/api/claims.py`), with its Winter Pines gift: at most once a day each, never off an account with a sign-in. The accounts file goes to
+schema v18 (one empty column) at boot whatever the switch says. After the first move, an older image keeps every purchase where it is, but
+refuses the new holder's own transaction as another account's when the App Store hands it over again. An open app follows at its next launch. Unset again, accounts
 already made stay, and keep what they bought. Setting it restarts the machine, so it is a deploy decision (Jerry's).
 
 ### Table boards: one switch

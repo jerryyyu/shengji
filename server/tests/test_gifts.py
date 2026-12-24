@@ -481,6 +481,7 @@ def _dump(path, *tables: str) -> dict:
 
 
 def test_a_v16_database_gains_the_gift_and_loses_nothing(accounts_on, v16, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(accounts_on, "SCHEMA", accounts_on.SCHEMA[:V16 + 1])      # up to the gift, and no further
     kept = ("sessions", "entitlements", "look_uses", "play_days", "round_credits", "store_tokens")
     before = _dump(v16, "users", *kept)
     store = accounts_on.Store(v16)
@@ -501,6 +502,7 @@ def test_a_v16_database_gains_the_gift_and_loses_nothing(accounts_on, v16, monke
 
 def test_the_previous_schema_uses_a_newer_file_and_the_gift_survives(accounts_on, v16, monkeypatch):  # noqa: F811
     """A rollback by image: code that knows sixteen versions, on a file at seventeen."""
+    monkeypatch.setattr(accounts_on, "SCHEMA", accounts_on.SCHEMA[:V16 + 1])
     monkeypatch.setenv("WINTER_GIFT_AT", AT)
     assert _shown(accounts_on.Store(v16), 1)
     monkeypatch.delenv("WINTER_GIFT_AT")

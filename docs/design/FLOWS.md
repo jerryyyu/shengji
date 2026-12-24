@@ -927,7 +927,9 @@ keeps the table on screen.
       "gifts can be given out to players who have accounts made before the day we have the gift go out", "otherwise it can be
       3.99 in store"; the `WINTER_GIFT_AT` setting, unset, so nobody has it). Until then it is coming, dimmed with Coming soon, to
       everyone but the accounts `BOARDS_ACCESS` lists by id (`/api/me` `boards_soon`, a guest's in `/api/auth/config`), so nobody pays for what they are about
-      to be given. Given once, it is theirs for good, with no Buy. `/api/me` `gift_waiting` names it until the player has
+      to be given. It opens on Christmas, December 25 (Jerry 2026-12-24: "yes lets do it on christmas"; `WINTER_GIFT_FROM`), to everyone with an
+      account made before December 31, and goes on sale on the 31st as planned. From then on everyone is shown Tables, on the website and in every app
+      version (`soon:all` in `BOARDS_ACCESS`): one they own to use, each other sold one dimmed with Coming soon until Apple has approved it. Given once, it is theirs for good, with no Buy. `/api/me` `gift_waiting` names it until the player has
       been shown it on any device ("Winter Pines' gift", below).
     - More tables lists what is on sale, then what is coming, dimmed with Coming soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A guest has Classic Felt.

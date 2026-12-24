@@ -461,3 +461,16 @@ def test_the_column_is_added_to_an_older_file_and_an_older_server_still_reads_it
     again = accounts.Store(till.store.path)                 # the migration run a second time
     assert again.schema_version() == v17 + 1
     assert again.claim_entitlement(moved[0].id, _txn_of(sale), asked=claims.Asked(again.store_token(moved[0].id), restore=True)) == "moved_recently"
+
+
+def test_a_gift_given_early_and_moved_is_not_given_again(till, gift, clock, monkeypatch):  # noqa: F811
+    """While the gift is open and its moment still to come, every account is older than that moment."""
+    monkeypatch.setenv("WINTER_GIFT_AT", "2099-01-01T00:00:00Z")
+    a, b = gift(older=True), gift(older=True)
+    sale = till.sale(a.cookie)
+    assert till.present(a.cookie, sale) == GRANTED and _gifts(till) == []
+    monkeypatch.setenv("WINTER_GIFT_FROM", AT)
+    for to, other in ((b, a), (a, b), (b, a)):
+        clock(claims.MOVE_EVERY + 1)
+        assert till.present(to.cookie, sale, restore=True) == GRANTED
+        assert till.owns(to.cookie) == sorted([LAMB, WINTER]) and till.owns(other.cookie) == []

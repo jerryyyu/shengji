@@ -262,6 +262,10 @@ a.coll-use { text-align: center; text-decoration: none; }
 }
 .coll-restore-row { margin: 24px 0 0; }
 .coll-grid-status { margin: 8px 0 0; padding-bottom: 104px; }
+/* a line that opens the sign-in sheet: as quiet as the status line it is or stands by, with a finger's height */
+.coll-signin-line { appearance: none; border: 0; background: none; font: inherit; color: inherit; padding: 14px 0; margin: -14px 0; cursor: pointer; }
+.coll-signin-line::after { content: "\203A"; margin-left: 6px; color: var(--text-dim); }
+.coll-keep { margin: 12px 0 0; text-align: center; color: var(--text-dim); font-size: var(--fs-13); }
 .store-price { margin: 8px 0 0; text-align: center; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* on a grid tile, "New" sits inside the felt's top-left corner, across from the tick */
 .coll-tile-stage .coll-new { top: 8px; left: 8px; transform: none; }

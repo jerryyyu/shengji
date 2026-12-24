@@ -238,11 +238,11 @@ export async function putLook(as: Moment, change: { look?: string; companions?: 
 }
 
 /** `POST /api/store/verify`: hand the server Apple's signed transaction
- *  for a purchase and the App Store storefront; resolves with the account
- *  once the server has verified it and granted the product. Rejects when the
- *  server refused it, with its `status` and the server's reason code as
- *  `reason` (`detail`, e.g. "claimed"). */
-export async function verifyPurchase(jws: string, storefront: string | null): Promise<AuthUser> {
+ *  for a purchase and the App Store storefront, for the account of `as` (`forAccount.ts`); resolves with it
+ *  once the server has verified and granted the product. Rejects when the server refused it, with its
+ *  `status` and the server's reason code as `reason` (`detail`, e.g. "claimed"). */
+export async function verifyPurchase(as: Moment, jws: string, storefront: string | null): Promise<AuthUser> {
+  void as.user;
   const { status, body } = await api<AuthUser & { detail?: unknown }>("/api/store/verify", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

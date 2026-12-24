@@ -18,6 +18,7 @@ import type { Colour, CompanionKind, LookEntry, UnlockCount } from "../companion
 import { guestName } from "../guestName";
 import { haptic } from "../native";
 import { Segmented } from "../home/HomeShell";
+import { KeepLine, Said } from "./SignInLine";
 import { locale, tx, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { STORE_NAMES } from "../companion/characters";
@@ -132,7 +133,7 @@ export function StatusLine({ text = "", name, how }: { text?: string | undefined
   const shown = <span className="coll-status-name">{name}</span>;
   return (
     <p className={text ? "coll-status" : "coll-status coll-status-look"} role="status">
-      {text || (how ? tx("home.statusLine", { name: shown, how: <span className="coll-status-how">{how}</span> }) : shown)}
+      {text ? <Said text={text} /> : (how ? tx("home.statusLine", { name: shown, how: <span className="coll-status-how">{how}</span> }) : shown)}
     </p>
   );
 }
@@ -487,6 +488,7 @@ export default function CharacterPage({ kind, shown, entries, inUse, user, phone
       <Swatches entries={entries} shown={entry.id} inUse={inUse} user={user} size={56} className="char-swatches" fresh={fresh} onPick={onShow} />
       <StatusLine text={status} {...statusParts(t, entry, inUse, user)} />
       <UseButton ownership={ownershipOf(entry, inUse, user, own)} onUse={() => onUse(entry)} price={price} />
+      <KeepLine product={entry.product} />
     </div>
   );
 }

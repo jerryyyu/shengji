@@ -20,6 +20,10 @@ import {
   storeStorefront,
 } from "./storeKit";
 import type { SignedTransaction } from "./storeKit";
+import { holdAccount } from "../forAccount";
+import type { AccountHold, Moment, Sent } from "../forAccount";
+import { forgetBought, noteBought } from "./keep";
+import { buysFirst, forBuyer, isPayerToken, useMayBuy, useTokenRead } from "./ownBuyer";
 
 /** The storefront that sells nothing. */
 export const NO_SALES_STOREFRONT = "CHN";
@@ -60,7 +64,7 @@ export function refusalMessage(err: unknown, during: "buy" | "restore"): Message
   const e = err as { reason?: unknown; status?: unknown };
   if (e?.reason === "sign_in_required" || e?.status === 401) return null;
   if ((err as { received?: unknown })?.received === true) return "home.shopReceived";
-  if (e?.reason === "held_by_other") return "home.shopHeldByOther";
+  if (e?.reason === "held_by_other") return auth.state.device_buy ? "home.shopHeld" : "home.shopHeldByOther";
   if (e?.reason === "revoked") return "home.shopRefunded";
   return during === "buy" ? "home.shopFailed" : "home.restoreFailed";
 }
@@ -77,18 +81,37 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
+type Asked = { by: "buy" | "restore"; hold: AccountHold };
+
+/** Sends `t` for the account that `asked`, else for the one signed in now.
+ *  Null when nothing is to be sent, for the rest of a Restore whose player has
+ *  gone; throws when it is not known yet whose it would be. */
+function send(t: SignedTransaction, asked: Asked | undefined): Promise<AuthUser> | null {
+  const verify = (as: Moment) => verifyPurchase(as, t.jws, storefront);
+  const mine = asked?.hold.now(verify);
+  if (asked?.by === "restore" && !mine?.sent) return null;
+  const sent = mine?.sent ? mine : holdAccount().now(verify);
+  if (!sent.sent) throw new Error("somebody is signing in");
+  return sent.value;
+}
+
 /** Deliver a transaction to the server and acknowledge it to the App Store
  *  once the server has settled it (a grant, or a permanent refusal).
  *  Resolves with the products the server confirmed for the presenting
  *  session, or null when there is no session to present it; rejects with
  *  the refusal (`reason`, `status`). The granted account is shown at once,
- *  and read again afterwards. */
-function deliver(t: SignedTransaction): Promise<string[] | null> {
+ *  and read again afterwards. `asked`: the player's own Buy or Restore. Once
+ *  somebody else is signed in the rest of a Restore is not sent (null), and a
+ *  purchase just paid for is handed over as any other, for the server to give
+ *  to its payer. While somebody is signing in nothing is: it is tried again. */
+function deliver(t: SignedTransaction, asked?: Asked): Promise<string[] | null> {
   return serial(async () => {
     if (!signedIn()) return null;
     const scope = viewerScope(auth.state);
     try {
-      const user = await verifyPurchase(t.jws, storefront);
+      const answer = send(t, asked);
+      if (!answer) return null;
+      const user = await answer;
       takeGrant(user, scope);
       if (t.transactionId) await storeFinish(t.transactionId).catch(() => {});
       // the received purchase this transaction is has its outcome: granted, so the owned state says it
@@ -167,6 +190,7 @@ export function clearDelivery(product: string): void {
 /** Forget every received purchase's outcome: another account signed in (or
  *  a test's new session). */
 export function forgetDeliveries(): void {
+  forgetBought();
   if (deliveries.size === 0) return;
   deliveries.clear();
   notifyDeliveries();
@@ -219,7 +243,7 @@ function paidBy(t: SignedTransaction, payer: string): boolean {
  *  the session it was handed over in. */
 async function handOver(t: SignedTransaction): Promise<void> {
   const scope = viewerScope(auth.state);
-  await deliver(t).catch((err: unknown) => {
+  await deliver(t).then((granted) => { if (granted?.includes(t.productId) && viewerScope(auth.state) === scope) noteBought(t.productId); }, (err: unknown) => {
     const user = signedIn();
     const payer = payerOf(user);
     if (viewerScope(auth.state) !== scope || !isTransient(err) || !payer || !paidBy(t, payer) || user?.products?.includes(t.productId)) return;
@@ -229,23 +253,36 @@ async function handOver(t: SignedTransaction): Promise<void> {
 
 export type BuyOutcome = "owned" | "cancelled" | "pending" | "none";
 
-/** A payer token as the server issues it (a UUID). */
-export const isPayerToken = (token: unknown): token is string =>
-  typeof token === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token);
+/** `buy` for someone with no account yet: the app's own is made first, before
+ *  Apple's sheet opens, and `made` told, also when it came too late to buy
+ *  with. The Keychain's account may own `product` already: then nothing is
+ *  bought. */
+export async function buyFirst(product: string, made: () => void): Promise<BuyOutcome> {
+  const bought = await forBuyer((as, hold) => (as.user.products?.includes(product) ? "none" : buy(product, hold)));
+  if (signedIn()?.linked !== true) made();
+  if (!bought.sent) throw new Error("no account to buy with");
+  return bought.value;
+}
 
-/** Buy `product` for the signed-in account. The account's `store_token` is
+/** Buy `product` for the account of `hold`, the one signed in. The account's `store_token` is
  *  bound to the purchase before Apple's sheet opens, so Apple signs which
  *  account paid and the server grants it to that account whoever presents
  *  it; without a valid token the sheet is never opened ("none"). Resolves
  *  "owned" only when the server confirmed the grant to the same session that
  *  opened the sheet; "none" when the session changed meanwhile (the payer
  *  still gets it); rejects with the refusal. */
-export async function buy(product: string): Promise<BuyOutcome> {
-  const payer = signedIn();
-  if (!payer || !isPayerToken(payer.store_token)) return "none";
+export async function buy(product: string, hold: AccountHold = holdAccount()): Promise<BuyOutcome> {
   const scope = viewerScope(auth.state);
-  clearDelivery(product);
-  const result = await storePurchase(product, payer.store_token);
+  const sheet = hold.now((as) => {
+    const payer = payerOf(as.user);
+    if (!payer) return null;
+    clearDelivery(product);
+    return { payer, opened: storePurchase(as, product) };
+  });
+  if (!sheet.sent) throw new Error("somebody is signing in");
+  if (!sheet.value) return "none";
+  const { payer } = sheet.value;
+  const result = await sheet.value.opened;
   if (result.status === "cancelled" || result.status === "pending") return result.status;
   // an unverified purchase with its JWS goes to the server like any other, which
   // decides; an older shell's bare "unverified" has nothing to send
@@ -254,19 +291,31 @@ export async function buy(product: string): Promise<BuyOutcome> {
   const same = () => viewerScope(auth.state) === scope && !!signedIn();
   let granted: string[] | null;
   try {
-    granted = await deliver({ jws, productId, ...(transactionId ? { transactionId } : {}), ...(unverified ? { unverified } : {}) });
+    granted = await deliver({ jws, productId, ...(transactionId ? { transactionId } : {}), ...(unverified ? { unverified } : {}) }, { by: "buy", hold });
   } catch (err) {
     if (!same()) return "none";
     if (isTransient(err) && !unverified) {
       // Apple charged; the transaction stays unfinished and is handed over again
-      awaitDelivery(payer.store_token, product, { jws, productId, ...(transactionId ? { transactionId } : {}) });
+      awaitDelivery(payer, product, { jws, productId, ...(transactionId ? { transactionId } : {}) });
       throw Object.assign(err instanceof Error ? err : new Error("verify"), { received: true });
     }
     throw err;
   }
   if (!same() || !granted?.includes(product)) return "none";
+  noteBought(product);
   haptic("won");
   return "owned";
+}
+
+/** What the App Store has to restore, and the account to hold it: the one that
+ *  asked, or the one `ready` makes. */
+async function restorable(ready?: () => Promise<Sent<AccountHold>>): Promise<{ list: SignedTransaction[]; whole: boolean; hold: AccountHold }> {
+  const asker = holdAccount();
+  const found = await storeRestore();
+  if (found.list.length === 0 || !ready) return { ...found, hold: asker };
+  const made = await ready();
+  if (!made.sent) throw new Error("no account to restore to");
+  return { ...found, hold: made.value };
 }
 
 /** Restore purchases: everything the Apple account owns, verified again.
@@ -276,15 +325,19 @@ export async function buy(product: string): Promise<BuyOutcome> {
  *  Store's list could not all be read; else with another
  *  account's hold of any of them, though others were restored; else resolves
  *  with what to say: restored when any was, or that nothing was found; else
- *  rejects with the refusal, a refund before any other. */
-export async function restorePurchases(): Promise<MessageKey> {
-  const { list, whole } = await storeRestore();
+ *  rejects with the refusal, a refund before any other. `ready` makes the
+ *  account that is to hold what was found, for someone who has none. */
+export async function restorePurchases(ready?: () => Promise<Sent<AccountHold>>): Promise<MessageKey> {
+  const { list, whole, hold } = await restorable(ready);
   let retry: unknown = null;
   let restored = false;
   const refused: unknown[] = [];
   for (const t of list) {
-    await deliver(t).then(
-      () => { restored = true; },
+    await deliver(t, { by: "restore", hold }).then(
+      (granted) => {
+        if (granted) restored = true;
+        else retry ??= new Error("somebody else signed in");
+      },
       (err: unknown) => {
         if (!isPermanent(err)) retry ??= err;
         else refused.push(err);
@@ -301,11 +354,13 @@ export async function restorePurchases(): Promise<MessageKey> {
 }
 
 /** Whether the viewer must sign in with Apple or Google before buying or
- *  restoring: nobody signed in, or the app's own device account. Restoring
- *  onto that would bind the purchases to an account only this device knows. */
+ *  restoring: nobody signed in, or the app's own device account, unless the
+ *  server lets that one buy (`ownBuyer.ts`). */
 export function useSignInFirst(): boolean {
   const account = useAuth();
-  return account.status === "out" || (account.status === "in" && account.user?.linked === false);
+  const mayBuy = useMayBuy(account);
+  if (account.status === "in") return !mayBuy;
+  return account.status === "out" && !buysFirst(account);
 }
 
 const priceListeners = new Set<() => void>();
@@ -427,7 +482,8 @@ export function useShop(): ShopState {
     if (deliveriesFor !== undefined && deliveriesFor !== who) forgetDeliveries();
     deliveriesFor = who;
   }, [who]);
-  const eligible = selling && !!user && user.linked !== false;
+  const eligible = useMayBuy(account) && selling;
+  useTokenRead(account, selling);
   const payer = eligible ? who : null;
   // One the server could not be asked about is handed over again on a doubling
   // wait while the store is shown, and at once when the network comes back.

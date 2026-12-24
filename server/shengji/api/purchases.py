@@ -38,7 +38,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from . import accounts, boards
+from . import accounts, boards, device_store
 
 log = logging.getLogger("shengji.purchases")
 
@@ -265,11 +265,11 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     account; the account payload (``accounts.account_payload``) with the
     product in ``products``. Presenting the same purchase again is a no-op.
     Refused: a guest (401), an account without the store (404), a device
-    account with no Apple or Google sign-in (409 ``sign_in_required``, retryable
-    once it links), a JWS that fails verification or names another app or product
+    account with no Apple or Google sign-in unless ``device_store.may_buy``
+    (409 ``sign_in_required``, retryable once it links), a JWS that fails verification or names another app or product
     (400), the China mainland storefront by the client's word or the signed one
     (403), and a purchase that was refunded or that another account holds (409). A
-    transaction whose ``appAccountToken`` names another live account (its own
+    purchase nobody holds yet (``claims``) whose ``appAccountToken`` names another live account (its own
     token, or one merged into it) is granted to that account, and refused
     here as ``held_by_other``; one whose payer was deleted is restored onto
     the presenter unless refunded; one with a token never issued here is
@@ -286,9 +286,8 @@ async def verify(body: VerifyBody, request: Request) -> dict:
         raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
     if not accounts.store_for(user_id):
         raise HTTPException(status_code=404, detail="Not found.")
-    if accounts.is_device_account(user):
-        # buying needs an Apple or Google sign-in; the app keeps the
-        # transaction and presents it again once the player has signed in
+    if accounts.is_device_account(user) and not device_store.may_buy():
+        # the app keeps the transaction and presents it again once the player has signed in
         raise HTTPException(status_code=409, detail="sign_in_required")
     if (body.storefront or "").upper() in BLOCKED_STOREFRONTS:
         raise HTTPException(status_code=403, detail="storefront")
@@ -305,23 +304,7 @@ async def verify(body: VerifyBody, request: Request) -> dict:
         txn["storefront"] = body.storefront.upper()[:3]
     if txn["revoked_at"] is not None:
         raise HTTPException(status_code=409, detail="revoked")
-    payer = user_id
-    if txn["account_token"] is not None:
-        # Apple signed which account paid: the purchase goes to that account
-        # (or the one its device account linked into), whoever presents it.
-        # A deleted payer's purchase restores onto the presenter like any
-        # unheld one; a token never issued here settles nothing.
-        owner = await store.run(store.store_token_owner, txn["account_token"])
-        if owner is None:
-            log.info("store verify refused: unknown_token")
-            raise HTTPException(status_code=409, detail="unknown_token")
-        if owner[0] != "deleted":
-            payer = owner[1]
-    outcome = await store.run(store.claim_entitlement, payer, txn)
-    if payer != user_id:
-        # settled: the payer holds it now (or a refund or another holder does)
-        log.info("store verify for another account: %s", outcome)
-        raise HTTPException(status_code=409, detail="revoked" if outcome == "revoked" else "held_by_other")
+    outcome = await store.run(store.claim_entitlement, user_id, txn)
     if outcome != "granted":
         log.info("store verify refused: %s", outcome)
         raise HTTPException(status_code=409, detail=outcome)

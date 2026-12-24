@@ -33,7 +33,7 @@ import { NUDGE_MS, coachFor, coachShows, isNewcomer, playsMade, recordPlay, subs
 import { showToast } from "../toast";
 import { TurnClock, leadKind, nextTurnNumber, telemetry, useScreen } from "../telemetry";
 import { rounds } from "../roundTelemetry";
-import { bankerText, isYourTurnCue, buryHelp, buryPointsText, declareHelp, seatStatus, seatStatusParts } from "../tableCopy";
+import { bankerText, isYourTurnCue, buryHelp, buryPointsText, declareHelp, myTeam, seatStatus, seatStatusParts } from "../tableCopy";
 import { displayName, t, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import LastTrickPanel from "./LastTrickPanel";
@@ -45,6 +45,7 @@ import { SeatPortrait } from "../boards/SeatPortrait";
 import { useCompanions } from "../companion/feature";
 import TableCompanions from "../companion/TableCompanions";
 import { boardProps } from "../boards/tokens";
+import { useWinSound } from "../boards/sounds/useWinSound";
 import { useBoard, useDressed } from "../boards/use";
 import { TableBoard, XrayPanel } from "./tableParts";
 import type { SharedMoves } from "../companion/TableCompanions";
@@ -258,7 +259,6 @@ export function OpponentPanel({ player, state, readOnly = false }: { player: Sta
 function useTableHaptics(state: GameState) {
   const turn = isYourTurnCue(state);
   const canDeclare = (state.phase === "deal" || state.phase === "declare") && state.declare_options.length > 0;
-  const myTeam = state.players.find((p) => p.seat === state.you)?.team ?? null;
   const prev = useRef({ turn, canDeclare });
   useEffect(() => {
     if (turn && !prev.current.turn) haptic("turn");
@@ -267,14 +267,13 @@ function useTableHaptics(state: GameState) {
   }, [turn, canDeclare]);
   // every server state is a fresh object, so the round's arrival is the
   // transition from no result to one, not a change of identity
-  const wonRound = state.round_result !== null && myTeam !== null && state.round_result.winner_team === myTeam;
+  const won = state.round_result?.winner_team === myTeam(state) && (state.round_result.point_scored ? "game" : "won");
   const hadResult = state.round_result !== null;
-  const wonGame = wonRound && state.round_result?.point_scored === true;
   const prevResult = useRef(hadResult);
   useEffect(() => {
-    if (hadResult && !prevResult.current && wonRound) haptic(wonGame ? "game" : "won");
+    if (hadResult && !prevResult.current && won) haptic(won);
     prevResult.current = hadResult;
-  }, [hadResult, wonRound, wonGame]);
+  }, [hadResult, won]);
 }
 
 /** The joins still outstanding at each room, once told, so a remount of the
@@ -531,6 +530,7 @@ function TableContent({ state }: { state: GameState }) {
   const lead = state.phase === "play" ? leadToFollow(state.trick, state.you) : null;
 
   useTableHaptics(state);
+  useWinSound(state, liveHere);
   useReviewPrompt(state, liveHere);
   const away = me?.away ?? false;
   // a bot holds your seat: one pill, and any tap or key counts as back; while

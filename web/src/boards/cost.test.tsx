@@ -134,7 +134,7 @@ it("twenty changes of board leave no listener, timer or picture behind", async (
   const count = () => ({ listeners: Object.fromEntries([...held].map(([key, all]) => [key, all.size])), pictures: host.querySelectorAll("*").length });
   await table(PLAYED[0]);
   const first = count();
-  for (let n = 1; n <= 20; n++) await table(PLAYED[n % PLAYED.length]);
+  for (let n = 1; n <= 4 * PLAYED.length; n++) await table(PLAYED[n % PLAYED.length]);
   expect(count()).toEqual(first);
   await table(null);
   expect([...held.values()].every((all) => all.size === 0) && host.querySelectorAll(".felt > *").length === 0).toBe(true);
@@ -154,10 +154,10 @@ describe("what a board loads", () => {
     }
     return seen;
   }
-  const MODULES = { classic: "classic", parlour: "winter", newyear: "newyear", market: "market", koi: "koi" } as const;
+  const MODULES = { classic: "classic", parlour: "winter", newyear: "newyear", market: "market", koi: "koi", moon: "moon" } as const;
   /** The most each board's own files may take, compressed, in kB: its code as written and its pictures.
    *  New Year Courtyard's is mostly its painted tray, 88, and the light across the table, 13 for a phone's and 9 for a larger table's, of which a player loads one. */
-  const MOST: Record<keyof typeof MODULES, number> = { classic: 6, parlour: 225, newyear: 151, market: 14, koi: 24 };
+  const MOST: Record<keyof typeof MODULES, number> = { classic: 6, parlour: 225, newyear: 151, market: 14, koi: 24, moon: 100 };
   /** What every table with a board loads, whichever it is. */
   const shared = loads(join(HERE, "TableBoard.tsx"));
   const own = (name: string) => [...loads(join(HERE, "art", `${name}.ts`))].filter((f) => !shared.has(f));

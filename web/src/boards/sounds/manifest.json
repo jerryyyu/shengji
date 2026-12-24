@@ -165,6 +165,45 @@
    }
   }
  },
+ "moon": {
+  "v": "f73dc4209f",
+  "first": 116.4,
+  "sounds": {
+   "moon_on": {
+    "when": ["R/clear"],
+    "at": 0,
+    "gain": 1,
+    "from": "moon_on",
+    "peak": -9.4,
+    "takes": [
+     [50, 900],
+     [1010, 900]
+    ]
+   },
+   "moon_off": {
+    "when": ["R/cover"],
+    "at": 0,
+    "gain": 1,
+    "from": "moon_off",
+    "peak": -12.8,
+    "takes": [
+     [1970, 720],
+     [2750, 720]
+    ]
+   },
+   "gust": {
+    "when": ["E/gust", "E/gustLit"],
+    "at": 0,
+    "gain": 1,
+    "from": "gust",
+    "peak": -9.2,
+    "takes": [
+     [3530, 820],
+     [4410, 820]
+    ]
+   }
+  }
+ },
  "gift": {
   "v": "f4963d3b25",
   "first": 135.8,
@@ -189,6 +228,33 @@
     "peak": -17.3,
     "takes": [
      [810, 1150]
+    ]
+   }
+  }
+ },
+ "round": {
+  "v": "f9e5b894f0",
+  "first": 52,
+  "sounds": {
+   "won": {
+    "when": ["won"],
+    "at": 0,
+    "gain": 1,
+    "from": "zither_round",
+    "peak": -7.1,
+    "takes": [
+     [50, 1250],
+     [1360, 1250]
+    ]
+   },
+   "game": {
+    "when": ["game"],
+    "at": 0,
+    "gain": 1,
+    "from": "zither_game",
+    "peak": -6.7,
+    "takes": [
+     [2670, 2400]
     ]
    }
   }

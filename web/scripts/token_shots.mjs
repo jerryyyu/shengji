@@ -125,7 +125,7 @@ async function capture(dist, out) {
         page.setDefaultTimeout(10000);
         await page.clock.install({ time: T0 });
         await page.addInitScript(`for (const [k, v] of Object.entries(${JSON.stringify({ "shengji.coach": "off", "shengji.muted": "1",
-          "shengji.name": YOU, "shengji.nameChosen": "1", "shengji.automated": "1" })})) { try { localStorage.setItem(k, v); } catch {} }`);
+          "shengji.name": YOU, "shengji.automated": "1" })})) { try { localStorage.setItem(k, v); } catch {} }`);
         await signedIn(page);
         await page.addInitScript(fakeSocketScript(s.first));
         try {

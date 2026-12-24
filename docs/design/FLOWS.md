@@ -572,9 +572,10 @@ switch between accounts included, and goes once as whoever that leaves signed in
 `/api/auth/config` says whether device accounts are on (`device_accounts`) and `/api/me` whether an account is
 `linked`; with them off the app is today's guest, exactly.
 - **Before the first Play:** the guest chip with the name alone (no "Guest", no rating) and no Sign in.
-  The account that Play makes keeps the name the guest chose when it passes the display-name checks and no
-  account shows it; a random fill, or a name refused or taken, gets a server-drawn name instead, with no message
-  (from the same Chinese lists when the app's interface is Chinese: the creation sends its `lang`).
+  The account that Play makes keeps the name and the companion on the chip, typed or drawn (Jerry 2026-12-23). No two
+  accounts show one name, so a name already taken gets a number ("Bold Spades 2"), as a first Apple or Google sign-in's does;
+  only a name the display-name checks refuse is replaced by a server-drawn one (Chinese when the interface is: the creation
+  sends its `lang`). No message either way.
 - **Chip:** the name and the rating, with the guest chip's pencil; a tap opens the identity sheet.
 - **Play tab:** the same in all three states but for the chip; its foot is How to play · Play offline.
 - **Round end:** the rating on the result line, as an account sees it; no "Sign in to be ranked".
@@ -883,6 +884,15 @@ keeps the table on screen.
     - Teahouse, Moon Rooftop and Ink-wash Mountains are being made (Jerry 2026-12-23: "we can also use subagents to start
       coding the new designs as well"). No list, link, price or App Store request names one, to anybody, until the switch
       gives it to one account to look at: there it stands in Yours, with Use. Its ring is not sent to a table before it is on sale.
+      - Moon Rooftop (Jerry 2026-12-23: "moon rooftop is also solid") is a roof ridge at night under the Mid-Autumn moon,
+        with cloud over it. A tap on the rabbit on the eave, or on the moon, has it rise and look up: the cloud leaves the moon, then
+        the tea, the lanterns, the mooncakes, the blossom, the ridge and the rabbit light in turn. It stays so until the next
+        such tap, which brings the cloud back and puts them out; nothing in the game changes it. A tap on the osmanthus branch
+        sends a gust that carries its florets across the table, under the cards, and the lanterns lean as it passes; a round
+        won does the same, and the rabbit rises. The two lanterns, the tea and the mooncakes are its small props. Its rabbit is a lean
+        hare in profile, nothing like the Jade Rabbit companion.
+        A winning play has the same ring as on every table, with no line round it (Jerry 2026-12-23: "the dark outline is too
+        strong for the cards played"); on the lit moon that ring is a deeper gold.
   - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
     snowman, the oranges, envelope, blossoms and coins, the dishes, and the lily pads each hop once when tapped, 5 to 8 px
     for 0.35 s over a shadow that stays, and do nothing else. No mark says so. A widget near one is played first.
@@ -930,7 +940,9 @@ keeps the table on screen.
     heard, at your table and in the Collection, on a board not owned too. What a widget sets off, a deal, a trick, another
     player and a watched game are silent, as is a hop. The Sound switch covers it. A voice call always wins: a toy's
     sound is quieter under one, is left out if it would take the last voice, and one that would be late is not played.
-    A sound for a round won is not approved: no board's file has one. With no connection the app goes by the last answer
+    **A round won** has one sound, the same at every table, a board on it or none (Jerry 2026-12-23: "I like zither for round won";
+    surfaces added 0, strings 0): a thumb across four strings as the result opens, or a longer one for the game, once the
+    voice call being made is over. A loss, a table watched, and a result found on opening the table or reconnecting are silent. With no connection the app goes by the last answer
     it was given, and one whose own store says it was never given an answer is heard (Jerry 2026-12-23: "Turn table sounds for everyone").
   - **Moving about is silent** (Jerry 2026-12-23, after hearing sounds there: "i dont like the sounds on tabs or play nav
     sorry"): no sound for a tab, a page, Play or Start. In the app, with the Haptics switch on, a page a tap opens gives a
@@ -1034,7 +1046,8 @@ keeps the table on screen.
   socket, stored, so every device and its invite card show the same one: a free companion (Tractor, Bun, Chick or
   Sparrow) picked uniformly and seeded by the account id, always in its default colour, its first. A stored
   look is never replaced; a refunded companion's account is given a free one again. A guest's look is drawn the same
-  way from its device key, so it stays the same on that device and the table shows it too; a guest still cannot
+  way from its device key, so it stays the same on that device and the table shows it too, and the app's own account
+  made at the first Play starts in it; a guest still cannot
   change it (Sign in to use).
 - **The companions** (Jerry 2026-11-26: "we can start with tractor, bun, chick, sparrow"), all free from the start:
   the Tractor, now with its rider (a farm kid in a straw hat at the cab window), the Bun 包子, the Chick 小鸡 and the

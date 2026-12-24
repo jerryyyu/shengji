@@ -82,14 +82,13 @@ describe("at the table", () => {
     expect(played()).toHaveLength(1);
   });
 
-  it("a deal, a big trick and the cards make none; a round won asks for its own, which no board has yet", async () => {
+  it("a deal, a big trick, the cards and a round won make none", async () => {
     await table();
     await table(game({ tricks_done: 4, last_trick: { winner: 2, points: 25, leader: 0, plays: [] } }));
     await table(game({ phase: "deal", turn: null }));
-    expect(played()).toEqual([]);
     await table(game({ phase: "round_end", round_result: { winner_team: 0 } }));
     await table(game({ phase: "deal", turn: null }));
-    expect(played()).toEqual([["koi", "won"]]);
+    expect(played()).toEqual([]);
   });
 
   it("watching makes none and asks for no file", async () => {

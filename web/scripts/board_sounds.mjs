@@ -1,5 +1,5 @@
-// Cuts the boards' sound files, and the gift's, from rendered takes and measures them into the manifest.
-//   node scripts/board_sounds.mjs <folder of WAVs> [board or gift ...]
+// Cuts the boards' sound files, the gift's and a round won's, from rendered takes and measures them into the manifest.
+//   node scripts/board_sounds.mjs <folder of WAVs> [board, gift or round ...]
 // For each sound of src/boards/sounds/manifest.json it reads <from>_0.wav, <from>_1.wav, ... (mono, 44.1 kHz,
 // 32-bit float; `cut`'s part of each), joins a board's takes into public/sounds/boards/<board>.m4a, and writes back where each take lies,
 // how loud the file decodes and its hash. `when`, `at`, `gain`, `from`, `cut` and a file's `kbps` are yours to edit; the rest is written here.

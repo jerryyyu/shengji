@@ -53,3 +53,15 @@ export const WINTER: BoardTokens = {
   cardBack: ["#f1f4f8", "#dfe5ee", "#2c4484"],
   cardBackLine: "rgba(44, 90, 168, 0.36)",
 };
+
+export const MOON: BoardTokens = {
+  mat: ["#5a3a9e", "#3a2466", "#1b1034"],
+  ink: "13, 8, 26",
+  pillAlpha: 0.8,
+  textDim: "#dcd2ee",
+  vignette: "rgba(7, 3, 20, 0.55)",
+  tag: "rgba(13, 8, 26, 0.84)",
+  emblem: "transparent",
+  // the back's own lines are its picture's (art/moon/moon.css)
+  cardBack: ["#5f479f", "#2f1e5a", "#d9b06c"],
+};

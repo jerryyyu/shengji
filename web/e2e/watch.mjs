@@ -172,6 +172,14 @@ for (const device of ["phone-land-max", "phone-land", "phone-land-se", "ipad11-l
         return [t.scrollWidth > t.clientWidth + 1 ? `tabs overflow by ${t.scrollWidth - t.clientWidth}px` : null,
           b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.right > innerWidth ? `tabs ${b.left.toFixed(0)}-${b.right.toFixed(0)} outside the row ${r.left.toFixed(0)}-${r.right.toFixed(0)}` : null];
       }), page);
+      await rep.check(`${name}: a lifted card and its gold ring stay clear of the row above`, await page.evaluate(async () => {
+        const card = document.querySelector(".watch-hand .card"), had = card.classList.contains("selected");
+        card.classList.add("selected");
+        await new Promise((r) => { setTimeout(r, 500); });
+        const top = card.getBoundingClientRect().top - 2, foot = document.querySelector(".watch-tabs").getBoundingClientRect().bottom;
+        card.classList.toggle("selected", had);
+        return top < foot ? `the card's ring at ${top.toFixed(1)}, the row to ${foot.toFixed(1)}` : null;
+      }), page);
       const tabs = await page.$$("[role=tab]");
       for (let i = 0; i < tabs.length; i++) {
         await tabs[i].click();
@@ -182,6 +190,47 @@ for (const device of ["phone-land-max", "phone-land", "phone-land-se", "ipad11-l
     });
     await page.context().close();
   }
+}
+// The top strip at its longest (99 watching, no trump at 10, a score of 200)
+// ends before the top seat's name on every phone, notched, small or turned,
+// and says all of it where the table is wide enough.
+for (const device of ["phone-land-812", "phone-land-852", "phone-land-874", "phone-land-932", "phone-land-app", "phone-land", "phone-land-se", "phone-port", "phone-port-se"]) {
+  const name = `watch-strip-${device}`;
+  if (only && !only.test(name)) continue;
+  const long = { ...doc(0), watchers: 99 };
+  long.events = long.events.map((e) => (e.e === "trump" ? { ...e, suit: "NT", rank: "10" } : e));
+  const page = await open(browser, device, {
+    storage: { "shengji.coach": "off", "shengji.muted": "1", "shengji.name": "Jerry" },
+    fakeSocket: fakeSocketScript([presence]),
+    setup: async (p) => {
+      await p.route("**/api/**", (r) => r.fulfill({ status: 404, json: {} }));
+      await p.route("**/api/watch/**", (r) => r.fulfill({ json: { ...long, waiting: true, events: undefined } }));
+      await p.route("**/api/watch?**", (r) => r.fulfill({ json: long }));
+    },
+  });
+  await scenario(rep, name, page, async () => {
+    await page.waitForSelector(".play-presence-watch");
+    await page.click(".play-presence-watch");
+    await page.waitForSelector(".watch-tabs");
+    await page.click('button[aria-label="Pause"]');
+    await sleep(400);
+    const seen = await page.evaluate(() => {
+      const strip = document.querySelector(".watch-hud .hud-bar > .hud-group:nth-child(2)");
+      strip.querySelector(".points-big").firstChild.data = "200";
+      const box = (e) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom }; };
+      const said = (sel) => parseFloat(getComputedStyle(strip.querySelector(sel)).fontSize) > 0;
+      return { strip: box(strip), plate: box(document.querySelector(".opponent.pos-top")), text: strip.textContent,
+        count: said(".watch-count"), target: said(".points-target") };
+    });
+    const over = [Math.min(seen.strip.r, seen.plate.r) - Math.max(seen.strip.x, seen.plate.x), Math.min(seen.strip.b, seen.plate.b) - Math.max(seen.strip.y, seen.plate.y)];
+    await rep.check(`${name}: the strip at its longest is the one drawn`, /99.*NT.*10.*200/.test(seen.text) ? null : seen.text, page);
+    await rep.check(`${name}: the strip ends before the top seat's name`, over.every((n) => n > 0.5) ? `they overlap by ${over.map((n) => n.toFixed(1)).join(" x ")}` : null, page);
+    const d = page.qa.d, table = Math.max(d.w, d.h) - (d.safe ? d.safe.l + d.safe.r : 0), want = [table >= 740, table >= 800];
+    await rep.check(`${name}: a table with the room says how many watch and the 80`, seen.count === want[0] && seen.target === want[1] ? null
+      : `${table}px between its safe areas: count ${seen.count}, 80 ${seen.target}`, page);
+    if (SHOTS?.test(name)) await shot(page, name);
+  });
+  await page.context().close();
 }
 // A live table's ⋯, tapped while the plays arrive: one tap opens it and it
 // stays open across the plays, one more closes it and it stays closed.

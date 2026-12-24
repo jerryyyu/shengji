@@ -555,7 +555,9 @@ export default function WatchScreen({ mode, ladder }: {
   const buried = loaded.buried ?? setup.kitty ?? [];
   const kittyShown = beat.kind !== "bury" && beat.kind !== "buryLift" && buried.length > 0;
   const end = frame.result;
-  const roundLabel = doc.rerun ? t("watch.replay") : t("watch.previousRound", { n: doc.round ?? 0 });
+  // a phone's strip ends short of the top seat's name, so watch.css leaves the round's number off there
+  const roundLabel = doc.rerun ? t("watch.replay")
+    : <span><span className="watch-round-n">{t("me.games.round", { n: doc.round ?? 0 })} · </span><span className="watch-round-was">{t("watch.previousRound")}</span></span>;
   const caughtUp = live.round !== null && doc.round !== undefined && live.round > doc.round
     ? t("watch.inPlay", { n: live.round }) : null;
   const goTo = (i: number) => { setKitty(null); setJumped(true); setAt(i); };

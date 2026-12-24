@@ -19,6 +19,7 @@ export const DEVICES = {
   // The iOS app, sideways: the notch and the home indicator take the safe areas.
   "phone-land-app": { w: 844, h: 390, touch: true, kb: 210, safe: { t: 0, r: 59, b: 21, l: 59 } },
   // ...on the iPhones since: 15 and 16, 16 Pro, 16 Plus and Pro Max
+  "phone-land-812": { w: 812, h: 375, touch: true, kb: 200, safe: { t: 0, r: 50, b: 21, l: 50 } },
   "phone-land-852": { w: 852, h: 393, touch: true, kb: 210, safe: { t: 0, r: 59, b: 21, l: 59 } },
   "phone-land-874": { w: 874, h: 402, touch: true, kb: 210, safe: { t: 0, r: 62, b: 21, l: 62 } },
   "phone-land-932": { w: 932, h: 430, touch: true, kb: 220, safe: { t: 0, r: 59, b: 21, l: 59 } },

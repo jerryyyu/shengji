@@ -878,6 +878,9 @@ keeps the table on screen.
     - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its
       snow lies deeper with each shake and is thrown out on the fifth. Its lights bring frost over the glass and light the
       crystal on it.
+    - New Year Courtyard is a carved lacquer tray on red silk (Jerry 2026-12-23: "New year yes"). A window's lattice of light
+      lies across the table, faint, and full while the lanterns are lit; the firecrackers' paper lands and stays until the next
+      string or the next deal.
     - Winter Pines is a gift to every account made before one moment, and sold like the others after it (Jerry 2026-12-23:
       "gifts can be given out to players who have accounts made before the day we have the gift go out", "otherwise it can be
       3.99 in store"; the `WINTER_GIFT_AT` setting, unset, so nobody has it). Until then it is coming, dimmed with Coming soon, to

@@ -31,6 +31,9 @@
   /* the upper lilies clear the side seats' cards over them */
   .tablet-table [data-board="koi"] .board-corner.tl { translate: 0 -22px; }
   .tablet-table [data-board="koi"] [data-fixture="fixture-upper-right"] { translate: 0 -10px; }
+  /* the side seats' names stand in the centre art zone: the lattice of light begins under them. The middle of the cross is
+     106 of the zone's 218 down it (slots.ts), and half a side seat above that is the top of its name */
+  .tablet-table .table-screen [data-zone="shine"] { translate: 0 calc(100% * 106 / 218 - var(--l1-side-h) / 2 + var(--l1-tag-h)); }
   /* the snowman and the snow on it clear the left seat's card under them */
   .tablet-table [data-board="parlour"] :is([data-hop="prop-snowman"], [data-on="prop-snowman"]) { translate: 0 -14px; }
 }

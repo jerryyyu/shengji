@@ -42,6 +42,10 @@ export interface BoardTokens {
 /** x, y, width, height. */
 export type Box = readonly [number, number, number, number];
 
+/** A picture mirrored across and down where it is -1: one drawing for four corners. */
+export type Flip = readonly [1 | -1, 1 | -1];
+type CornerId = "tl" | "tr" | "bl" | "br";
+
 /** A free window beside the trick cross, by its corner of the table. */
 export type WindowId = "window-tl" | "window-tr" | "window-bl" | "window-br";
 
@@ -57,6 +61,7 @@ export interface Still {
   at: "ground" | "centre" | "top" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
   box: Box;
   src: string;
+  flip?: Flip;
   opacity?: number;
   hop?: Hop;
 }
@@ -117,19 +122,26 @@ export interface Place {
 }
 
 /** One moving part. `box` is in its slot's px, or px from the middle of the
- *  trick cross or of the window it is `at`. A part inside another moves with it, its
+ *  trick cross, of the window or from the corner of the centre art zone it is `at`; one at the `zone`
+ *  itself, in px of the phone's 518 x 218, goes with that zone's own size. A part inside another moves with it, its
  *  box still measured from the same corner. */
 export interface Part {
   id: string;
   box: Box;
   /** The point it turns and scales about, in the box's own frame; its middle by default. */
   origin?: readonly [number, number];
-  at?: "centre" | WindowId;
+  at?: "centre" | "zone" | CornerId | WindowId;
   /** The small thing it lies on, where a table that stands that elsewhere must take this along (boards.css). */
   on?: PropId;
+  /** The play that lies beside it on a table larger than a phone's, yours or the top seat's, or only a `wide` one of three
+   *  cards or more: its picture burns low while that is down (newyear.css). */
+  beside?: `${"yours" | "top"}${"" | " wide"}`;
   /** The parts inside it show only within its box, or within the circle in it. */
   clip?: "box" | "round";
   src?: string;
+  flip?: Flip;
+  /** What it is drawn as in place of that on a table larger than a phone's, for one at the `zone`. */
+  large?: { box: Box; src: string };
   /** A tile laid over the whole box, thinning to nothing at its edge (`.board-cloth`). */
   cloth?: string;
   /** Words painted in the box in the player's own script, one line about its middle and as tall as the box; `only`, one
@@ -185,7 +197,11 @@ export interface Spark {
    *  stands, in board units from this widget's slot box. */
   at: number | ((middle: readonly [number, number], place: Place) => number);
 }
-export interface Step extends Answer { sparks?: readonly Spark[] }
+export interface Step extends Answer {
+  sparks?: readonly Spark[];
+  /** A flourish of the moment though it leaves something changed: come while another act plays, it is let go. */
+  passing?: true;
+}
 
 /** A still state and what it answers each cue with. */
 export interface WidgetState {

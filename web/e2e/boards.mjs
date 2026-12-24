@@ -357,6 +357,55 @@ async function hops(browser, device, board, { still = false, all = false } = {})
   await page.context().close();
 }
 
+/** New Year Courtyard's lattice of light, lit, against every name, control and card of the hand on the page: the brightest it lies
+ *  under each, in hundredths of its colour laid solid, where that is more than the smooth
+ *  glow about the lanterns; its panes are 25 to 50. */
+async function light(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
+  await scenario(rep, `${device} light`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    const under = [];
+    for (const who of ["people", "long"]) {
+      for (const [phase, f] of Object.entries(phases(TABLES_OF[who])).filter(([phase]) => phase !== "end")) {
+        await push(page, f);
+        await sleep(500);
+        const found = await page.evaluate(() => {
+          const img = document.querySelector('[data-zone="shine"] img');
+          const pen = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d", { willReadFrequently: true });
+          pen.drawImage(img, 0, 0);
+          const lies = img.getBoundingClientRect();
+          // a portrait phone draws the table a quarter turn round: its art is drawn across the page's height
+          if ((lies.width > lies.height) !== (img.naturalWidth > img.naturalHeight)) return ["turned"];
+          const [kx, ky] = [img.naturalWidth / lies.width, img.naturalHeight / lies.height];
+          const most = (e) => {
+            const b = e.getBoundingClientRect();
+            const [x0, y0, x1, y1] = [Math.max(0, (b.left - lies.left) * kx), Math.max(0, (b.top - lies.top) * ky), Math.min(img.naturalWidth, (b.right - lies.left) * kx), Math.min(img.naturalHeight, (b.bottom - lies.top) * ky)].map(Math.round);
+            if (b.width === 0 || x1 <= x0 || y1 <= y0) return 0;
+            const { data } = pen.getImageData(x0, y0, x1 - x0, y1 - y0);
+            let top = 0;
+            for (let i = 3; i < data.length; i += 4) top = Math.max(top, data[i]);
+            return top / 255;
+          };
+          return [...document.querySelectorAll(".opponent, .hud-group, .last-trick-btn, .you-tagline, .hand .card")].map((e) => [e.className.split(" ")[0], Math.round(100 * most(e))]).filter(([, v]) => v > 15);
+        });
+        if (found.length) under.push([who, phase, ...found]);
+      }
+    }
+    await rep.check(`${device} newyear: the lattice of light lies under no name and no card of the hand`, under.length ? JSON.stringify(under) : null, page);
+    // the lanterns round the tray, by the play each lies beside, with these many cards at every seat, then none
+    const burns = async (n) => {
+      await push(page, frame({ turn: 1, trick: { leader: 1, plays: n ? plays(1, 4, n) : [] } }));
+      await sleep(600);
+      return page.evaluate(() => ["yours", "yours wide", "top", "top wide"].map((by) => Math.min(...[...document.querySelectorAll(`[data-beside="${by}"] > img`)].map((e) => Number(getComputedStyle(e).opacity)))).join());
+    };
+    const got = [await burns(1), await burns(4), await burns(0)];
+    const all = "1,1,1,1";
+    const want = /^ipad.*land$|^desktop/.test(device) ? ["0.3,1,0.3,1", "0.3,0.3,0.3,0.3", all] : [all, all, all];
+    await rep.check(`${device} newyear: a lantern beside a play burns low while that is down, and only on a larger table`, got.join(" ") === want.join(" ") ? null : JSON.stringify(got), page);
+  });
+  await page.context().close();
+}
+
 /** Each of the two plays in the middle, as readings.mjs judges it: how the card's face and the winning ring's gold stand against what
  *  lies just outside the play (WCAG's ratio) all the way round, by whether that is the glass or not, and none beside a `lit` lamp. */
 async function outside(page, lit) {
@@ -806,6 +855,9 @@ try {
     await early(browser, d, { board: "parlour", slot: "E", lit: 1700 });
     await early(browser, d, { board: "market", slot: "E", lit: 2400 });
     await willow(browser, d);
+  }
+  if (!one || one === "newyear") {
+    for (const d of ["phone-land-app", "phone-land", "phone-land-se", "phone-land-932", "ipad11-land", "ipad13-land", "ipad-mini-port", "ipad11-port", "ipad13-port", "ipad-mini-land", "desktop", "desktop-1920"].filter(wanted)) await light(browser, d);
   }
   for (const d of ["phone-land-app"].filter(wanted)) {
     for (const board of DRAWN) await hops(browser, d, board);

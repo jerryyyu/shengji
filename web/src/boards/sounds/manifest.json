@@ -84,7 +84,7 @@
     ]
    },
    "crackers": {
-    "when": ["E/go"],
+    "when": ["E/go", "E/again", "E/once"],
     "at": 98,
     "gain": 1,
     "from": "crackers",

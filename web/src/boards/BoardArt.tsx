@@ -12,7 +12,7 @@ import { WidgetRunner, movesOf, settleAll } from "./runner";
 import type { RunnerDeps } from "./runner";
 import { TapMark } from "./art/TapMark";
 import type { VarStyle } from "./tokens";
-import type { BoardArt as Art, Box, Cue, Fixture, FixtureId, Hop, Part, Place, SlotId, Spark, Spot, Still, TapId, Widget, WindowId } from "./types";
+import type { BoardArt as Art, Box, Cue, Fixture, FixtureId, Flip, Hop, Part, Place, SlotId, Spark, Spot, Still, TapId, Widget, WindowId } from "./types";
 import "./boards.css";
 
 type Point = readonly [number, number];
@@ -21,19 +21,20 @@ const NOWHERE: Place = { felt: [0, 0, 0, 0], centre: [0, 0] };
 const alone = (part: RunnerDeps["part"]): RunnerDeps => ({ part, place: () => NOWHERE, middleOf: () => ORIGIN, spark: () => {} });
 const ORIGIN: Point = [0, 0];
 const NONE: Fits = {};
+const ZONE_H = ZONE.up + ZONE.down;
 const CORNERS = ["tl", "tr", "bl", "br"] as const;
 
 const at = ([x, y, w, h]: Box, [ox, oy] = ORIGIN): CSSProperties => ({ left: x - ox, top: y - oy, width: w, height: h });
 
 /** `prop`: a thing standing on the table, which no companion stops on. */
-function Picture({ src, style, className, prop = false }: { src: string; style?: CSSProperties; className?: string; prop?: boolean }) {
-  return <img className={prop ? "board-prop" : className} src={src} style={style} alt="" draggable={false} />;
+function Picture({ src, style, className, flip, prop = false }: { src: string; style?: CSSProperties; className?: string; flip?: Flip | undefined; prop?: boolean }) {
+  return <img className={prop ? "board-prop" : className} src={src} style={flip ? { ...style, transform: `scale(${flip.join(", ")})` } : style} alt="" draggable={false} />;
 }
 
 /** The still art anchored at `place`. */
 function Stills({ art, place }: { art: Art; place: Still["at"] }) {
   return art.still.filter((s) => s.at === place && !s.hop).map((s) => (
-    <Picture key={s.src} src={s.src} prop={s.at.startsWith("window-")} style={{ ...at(s.box), ...(s.opacity === undefined ? {} : { opacity: s.opacity }) }} />));
+    <Picture key={s.src} src={s.src} flip={s.flip} prop={s.at.startsWith("window-")} style={{ ...at(s.box), ...(s.opacity === undefined ? {} : { opacity: s.opacity }) }} />));
 }
 
 /** Words a part paints, in the player's script as it is now: a change of language redraws them alone, so what the
@@ -51,13 +52,13 @@ type KeepOf = (of: TapId | FixtureId) => Keep;
 
 /** `prop`: the first of them is a thing standing on the table (`Picture`). */
 function Parts({ parts, from = ORIGIN, keep, prop = false }: { parts: readonly Part[]; from?: Point; keep: Keep; prop?: boolean }) {
-  return parts.map(({ id, box, origin, clip, src, cloth, words, on, parts: inner }, n) => {
+  return parts.map(({ id, box, origin, clip, src, flip, cloth, words, on, beside, parts: inner }, n) => {
     const [x, y, w, h] = box;
     const [ox, oy] = origin ?? [x + w / 2, y + h / 2];
     return (
-      <span key={id} className={prop && n === 0 ? "board-part board-prop" : "board-part"} ref={(el) => keep(id, el)} data-on={on} data-clip={clip}
+      <span key={id} className={prop && n === 0 ? "board-part board-prop" : "board-part"} ref={(el) => keep(id, el)} data-on={on} data-beside={beside} data-clip={clip}
             style={{ ...at(box, from), transformOrigin: `${ox - x}px ${oy - y}px` }}>
-        {src ? <Picture src={src} /> : null}
+        {src ? <Picture src={src} flip={flip} /> : null}
         {cloth ? <span className="board-cloth" style={{ backgroundImage: `url(${cloth})` }} /> : null}
         {words ? <Words words={words} tall={h} /> : null}
         {inner ? <Parts parts={inner} from={[x, y]} keep={keep} /> : null}
@@ -130,6 +131,28 @@ function Slot({ widget, u, fit, spark, keep }: { widget: Widget; u: number; fit:
   );
 }
 
+/** The centre art zone at `u` px to a unit (boards.css gives its width). */
+const zoneStyle = (u: number): VarStyle => ({ marginTop: -ZONE.up * u, height: (ZONE.up + ZONE.down) * u, "--board-zone": `${ZONE.w * u}px` });
+
+/** The widgets' parts that stand by the centre art zone: over its whole, as its size goes, and at its corners. */
+function OverZone({ art, u, keep }: { art: Art; u: number; keep: KeepOf }) {
+  const parts = art.widgets.flatMap((w) => w.parts.map((part) => ({ part, keep: keep(w.slot) }))).filter(({ part }) => part.at === "zone" || CORNERS.some((c) => c === part.at));
+  if (parts.length === 0) return null;
+  const share = ([x, y, w, h]: Box): CSSProperties => ({ left: `${(100 * x) / ZONE.w}%`, top: `${(100 * y) / ZONE_H}%`, width: `${(100 * w) / ZONE.w}%`, height: `${(100 * h) / ZONE_H}%` });
+  return (
+    <div className="board-zone" style={zoneStyle(u)}>
+      {parts.filter(({ part }) => part.at === "zone").map(({ part, keep: k }) => {
+        const { box, src } = u === 1 ? part : part.large ?? part;
+        return <span key={part.id} className="board-part" data-zone={part.id} ref={(el) => k(part.id, el)} style={share(box)}>{src ? <Picture src={src} /> : null}</span>;
+      })}
+      {CORNERS.map((c) => (
+        <div key={c} className={`board-corner ${c}`} style={{ transform: scaled(u) }}>
+          {parts.filter(({ part }) => part.at === c).map(({ part, keep: k }) => <Parts key={part.id} parts={[part]} keep={k} />)}
+        </div>))}
+    </div>
+  );
+}
+
 /** What is under every widget: the still art, the things standing on it and the props to poke. */
 function Ground({ art, u, keep }: { art: Art; u: number; keep: KeepOf }) {
   const transform = scaled(u);
@@ -138,10 +161,9 @@ function Ground({ art, u, keep }: { art: Art; u: number; keep: KeepOf }) {
       {f.hop ? <Hopper hop={f.hop} box={f.parts[0].box} keep={keep}><Parts parts={f.parts} from={[f.parts[0].box[0], f.parts[0].box[1]]} keep={keep(f.id)} prop /></Hopper>
         : <Parts parts={f.parts} keep={keep(f.id)} prop />}
     </div>));
-  const zone: VarStyle = { marginTop: -ZONE.up * u, height: (ZONE.up + ZONE.down) * u, "--board-zone": `${ZONE.w * u}px` };
   return (
     <>
-      <div className="board-zone" style={zone}>
+      <div className="board-zone" style={zoneStyle(u)}>
         {art.still.filter((s) => s.at === "zone").map((s) => <Picture key={s.src} className="board-field" src={s.src} />)}
         {CORNERS.map((c) => <div key={c} className={`board-corner ${c}`} style={{ transform }}><Stills art={art} place={c} />{fixtures(c)}</div>)}
       </div>
@@ -256,6 +278,7 @@ function DrawnBoard({ art, u, boxOf, fits = NONE, sparks = "", handle, onTapped 
   return (
     <div className="board" ref={root} aria-hidden="true" data-cloth={art.cloth === undefined ? undefined : ""} style={mat}>
       <Ground art={art} u={u} keep={keep} />
+      <OverZone art={art} u={u} keep={keep} />
       <div className="board-centre" style={{ transform }} ref={centre}>
         {art.widgets.map((w) => <Parts key={w.slot} parts={w.parts.filter((p) => p.at === "centre")} keep={keep(w.slot)} />)}
         {WINDOW_IDS.map((id) => (

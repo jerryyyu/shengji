@@ -672,6 +672,14 @@ refund notice for one and drops it, Apple does not send it again, and the refund
 away in a hurry, unset `BOARDS_ACCESS` instead. If such a rollback was unavoidable, check App Store Connect for board
 refunds from that time before going forward again.
 
+### Usage events: our own accounts
+
+`SHENGJI_TEAM_ACCOUNTS` is `<id>,<id>`, our own accounts. A connection signed in to one writes `team: true` on its usage
+events (`server/shengji/api/telemetry.py`), so counts can leave us out; the event never says which account, and the
+Collection's daily totals (`ui-store-*.jsonl`) leave it out. Unset, with one account, or with anything but plain ids
+(`071` is not one), nothing is marked. Set it as a secret, never in `fly.toml`: this repo is public. List only our own accounts: the
+privacy page says so. Setting it restarts the machine, so it is a deploy decision (Jerry's), and only later events are marked.
+
 ### Option B: any VPS with Docker
 
 ```bash

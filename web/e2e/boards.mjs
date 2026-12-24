@@ -7,26 +7,30 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BASE, DEVICES, Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
+import { clearances } from "./clearance.mjs";
 import { HAND25, LONG_NAMES, base, fakeSocketScript, hand, plays, push } from "./fake.mjs";
 import { SEATS, faults } from "./readings.mjs";
 
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
 const one = process.env.BOARD || undefined;
 const rep = new Report("boards", { partial: !!only || !!one });
-const wanted = (d) => !only || only.test(d);
+const wanted = (d) => rep.takes(only, d);
 const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
 const PAGES = ["phone-port", "phone-port-se", "ipad11-port", "ipad11-land", "desktop"].filter(wanted);
 const PRODUCT = "com.jerryyu.shengji.board.newyear";
-/** Each drawn board: the page's ground, how long its corner widget plays, and whether that leaves it changed. */
+/** Each drawn board: the page's ground, how long its corner widget plays (Night Market's ripples outlast its cup), and whether that leaves it changed. */
 const BOARDS = {
   parlour: { ground: "rgb(12, 22, 54)", ms: 3500, changes: true },
   newyear: { ground: "rgb(71, 10, 17)", ms: 2760, changes: true },
-  market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
+  market: { ground: "rgb(11, 32, 41)", ms: 2600, changes: true },
   koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
+  teahouse: { ground: "rgb(31, 10, 27)", ms: 5550, changes: true },
   moon: { ground: "rgb(27, 16, 52)", ms: 3060, changes: true },
+  // the painting comes back as it was
+  inkwash: { ground: "rgb(150, 142, 122)", ms: 5400, changes: false },
 };
 /** Those still being made, which only an account the server names is shown. */
-const PREVIEWS = ["moon"];
+const PREVIEWS = ["teahouse", "moon", "inkwash"];
 /** And the table every player has, which nothing stands in the middle of. */
 const ALL = ["classic", ...Object.keys(BOARDS)].filter((b) => !one || b === one);
 const DRAWN = Object.keys(BOARDS).filter((b) => ALL.includes(b));
@@ -184,7 +188,8 @@ const settle = (page) => page.evaluate(() => {
 async function answered(page, [x, y]) {
   const tap = () => (page.qa.d.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   const look = () => page.evaluate(() => ({ board: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length,
-    you: document.querySelector(".tc-walk.tc-mine").style.transform + document.getAnimations().filter((a) => a.effect.target.closest(".tc-walk.tc-mine")).length }));
+    // an open Last trick may leave it nowhere clear to stand: it is not drawn until that closes
+    you: (document.querySelector(".tc-walk.tc-mine")?.style.transform ?? "not drawn") + document.getAnimations().filter((a) => a.effect.target.closest(".tc-walk.tc-mine")).length }));
   const before = await look();
   await tap();
   await sleep(110);
@@ -308,6 +313,17 @@ async function hops(browser, device, board, { still = false, all = false } = {})
     const got = await page.evaluate(async () => {
       const pose = () => [...document.querySelectorAll(".board *")].map((e) => `${e.style.transform}|${e.style.opacity}`).join();
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      /** How high its own moves lift its foot from `from`, in px, read all through each one: how far a slow page has got does not matter,
+       *  nor does a stretch, which lifts only its head. */
+      const climb = (e, from) => {
+        let foot = from;
+        for (const a of e.getAnimations()) {
+          const at = a.currentTime;
+          for (let ms = 0; ms <= a.effect.getComputedTiming().endTime; ms += 10) { a.currentTime = ms; foot = Math.min(foot, e.getBoundingClientRect().bottom); }
+          a.currentTime = at;
+        }
+        return Math.round((from - foot) * 10) / 10;
+      };
       const wrong = [];
       const things = [...document.querySelectorAll(".board-hop")];
       let covered = 0;
@@ -330,7 +346,7 @@ async function hops(browser, device, board, { still = false, all = false } = {})
         took.push(tap());
         const moving = document.getAnimations().filter((a) => a.effect.target.closest(".board"));
         const only = moving.every((a) => a.effect.target.matches(".board-hop, .board-over") || a.effect.target.closest(".board-slot, .board-centre > .board-part"));
-        const rise = Math.round((b.top - e.getBoundingClientRect().top) * 10) / 10;
+        const rise = climb(e, b.bottom);
         await wait(400);
         const after = document.getAnimations().filter((a) => a.effect.target.closest(".board")).length;
         wrong.push([e.parentElement.dataset.hop, moving.length, only, rise, after, pose() === was && you() === stood && took.every(Boolean)]);
@@ -340,6 +356,55 @@ async function hops(browser, device, board, { still = false, all = false } = {})
     const ok = got.things.length + got.covered === (board === "parlour" ? 5 : 4) && got.things.length > 0 && !(all && got.covered)
       && got.things.every(([, moving, only, rise, after, same]) => (still ? moving === 0 : moving > 0 && moving <= 2 && only && rise > 2) && after === 0 && same);
     await rep.check(`${device} ${board}${still ? ", Reduce Motion" : ""}: each small thing ${still ? "stays still" : "hops once"} and leaves the board as it was`, ok ? null : JSON.stringify(got), page);
+  });
+  await page.context().close();
+}
+
+/** New Year Courtyard's lattice of light, lit, against every name, control and card of the hand on the page: the brightest it lies
+ *  under each, in hundredths of its colour laid solid, where that is more than the smooth
+ *  glow about the lanterns; its panes are 25 to 50. */
+async function light(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("newyear")), fakeSocket: fakeSocketScript([THEIRS]) });
+  await scenario(rep, `${device} light`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    const under = [];
+    for (const who of ["people", "long"]) {
+      for (const [phase, f] of Object.entries(phases(TABLES_OF[who])).filter(([phase]) => phase !== "end")) {
+        await push(page, f);
+        await sleep(500);
+        const found = await page.evaluate(() => {
+          const img = document.querySelector('[data-zone="shine"] img');
+          const pen = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d", { willReadFrequently: true });
+          pen.drawImage(img, 0, 0);
+          const lies = img.getBoundingClientRect();
+          // a portrait phone draws the table a quarter turn round: its art is drawn across the page's height
+          if ((lies.width > lies.height) !== (img.naturalWidth > img.naturalHeight)) return ["turned"];
+          const [kx, ky] = [img.naturalWidth / lies.width, img.naturalHeight / lies.height];
+          const most = (e) => {
+            const b = e.getBoundingClientRect();
+            const [x0, y0, x1, y1] = [Math.max(0, (b.left - lies.left) * kx), Math.max(0, (b.top - lies.top) * ky), Math.min(img.naturalWidth, (b.right - lies.left) * kx), Math.min(img.naturalHeight, (b.bottom - lies.top) * ky)].map(Math.round);
+            if (b.width === 0 || x1 <= x0 || y1 <= y0) return 0;
+            const { data } = pen.getImageData(x0, y0, x1 - x0, y1 - y0);
+            let top = 0;
+            for (let i = 3; i < data.length; i += 4) top = Math.max(top, data[i]);
+            return top / 255;
+          };
+          return [...document.querySelectorAll(".opponent, .hud-group, .last-trick-btn, .you-tagline, .hand .card")].map((e) => [e.className.split(" ")[0], Math.round(100 * most(e))]).filter(([, v]) => v > 15);
+        });
+        if (found.length) under.push([who, phase, ...found]);
+      }
+    }
+    await rep.check(`${device} newyear: the lattice of light lies under no name and no card of the hand`, under.length ? JSON.stringify(under) : null, page);
+    // the lanterns round the tray, by the play each lies beside, with these many cards at every seat, then none
+    const burns = async (n) => {
+      await push(page, frame({ turn: 1, trick: { leader: 1, plays: n ? plays(1, 4, n) : [] } }));
+      await sleep(600);
+      return page.evaluate(() => ["yours", "yours wide", "top", "top wide"].map((by) => Math.min(...[...document.querySelectorAll(`[data-beside="${by}"] > img`)].map((e) => Number(getComputedStyle(e).opacity)))).join());
+    };
+    const got = [await burns(1), await burns(4), await burns(0)];
+    const all = "1,1,1,1";
+    const want = /^ipad.*land$|^desktop/.test(device) ? ["0.3,1,0.3,1", "0.3,0.3,0.3,0.3", all] : [all, all, all];
+    await rep.check(`${device} newyear: a lantern beside a play burns low while that is down, and only on a larger table`, got.join(" ") === want.join(" ") ? null : JSON.stringify(got), page);
   });
   await page.context().close();
 }
@@ -432,7 +497,7 @@ async function willow(browser, device) {
       await sleep(ms);
       return page.evaluate(() => {
         const inside = (from) => [...document.querySelectorAll(`${from} > .board-part > .board-part`)];
-        const lights = [...inside("[data-fixture] .board-hop > .board-part"), ...inside(".board-centre > .board-part")].map((e) => getComputedStyle(e).opacity).join("");
+        const lights = [...inside("[data-fixture] .board-hop > .board-part"), ...inside(".board-centre > .board-part > .board-part")].map((e) => getComputedStyle(e).opacity).join("");
         const open = [...document.querySelectorAll("[data-fixture] .board-hop > .board-part > .board-part")].filter((e) => e.style.transform.startsWith("scale(1)")).length;
         return [open, lights, document.getAnimations().filter((a) => a.effect.target.closest(".board")).length];
       });
@@ -450,19 +515,115 @@ async function willow(browser, device) {
   await page.context().close();
 }
 
-/** Each window prop's nearest play, tag, seat or header group on the page now: how far its middle is, in the board's px. */
-const nearest = (page, fixed) => page.evaluate((f) => {
+/** How bright the net of light on the water is at its brightest, 0 to 1 of the picture's own, in each box given and on the whole table, last:
+ *  the board alone, with the net against without. `full`: at full strength, to tell where it lies; else as the page shows it, by its own styles. */
+async function netIn(page, boxes, { full = false } = {}) {
+  const look = async (net) => {
+    await page.evaluate((net) => {
+      const s = document.getElementById("only-water") ?? document.head.appendChild(Object.assign(document.createElement("style"), { id: "only-water" }));
+      s.textContent = `.table-screen *:not(.felt, .board-host, .board, .board-floor, .board-floor > div) { visibility: hidden !important } .board-floor { ${net} }`;
+    }, net);
+    await sleep(150);
+    return (await page.screenshot()).toString("base64");
+  };
+  const pictures = [await look(full ? "opacity: 1 !important" : ""), await look("opacity: 0 !important")];
+  await page.evaluate(() => document.getElementById("only-water").remove());
+  return page.evaluate(async ([pictures, boxes]) => {
+    const [on, off] = await Promise.all(pictures.map(async (png) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+      pen.drawImage(bitmap, 0, 0);
+      return pen;
+    }));
+    const k = on.canvas.width / innerWidth;
+    return [...boxes, [0, 0, innerWidth, innerHeight]].map(([x, y, w, h]) => {
+      const box = [Math.max(0, x) * k, Math.max(0, y) * k, Math.min(w, innerWidth - x) * k, Math.min(h, innerHeight - y) * k].map(Math.round);
+      if (box[2] < 1 || box[3] < 1) return 0;
+      const [a, b] = [on, off].map((pen) => pen.getImageData(...box).data);
+      let most = 0;
+      // red: the water has next to none of it, the light a good deal
+      for (let i = 0; i < a.length; i += 4) most = Math.max(most, a[i] - b[i]);
+      return Math.round((most / 120) * 100) / 100;
+    });
+  }, [pictures, boxes]);
+}
+/** How far the net's own point is drawn from the middle of the trick cross, across and down in px: a picture of the net's size with a red
+ *  square about that point stands in for it, and is looked for on the screen. */
+async function netOffCentre(page, [w, h], [x, y]) {
+  const marks = [-w, 0, w].map((dx) => `<rect x="${x + dx - 10}" y="${y - 10}" width="20" height="20" fill="red"/>`).join("");
+  await page.evaluate((src) => {
+    document.querySelector(".board-floor > div").style.backgroundImage = `url("${src}")`;
+    document.head.appendChild(Object.assign(document.createElement("style"), { id: "only-marks", textContent: ".table-screen *:not(.felt, .board-host, .board, .board-floor, .board-floor > div) { visibility: hidden !important } .board-floor { opacity: 1 !important; -webkit-mask-image: none !important; mask-image: none !important }" }));
+  }, `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${marks}</svg>`)}`);
+  await sleep(200);
+  const png = (await page.screenshot()).toString("base64");
+  return page.evaluate(async (png) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+    pen.drawImage(bitmap, 0, 0);
+    const k = bitmap.width / innerWidth;
+    const middle = document.querySelector(".board-centre").getBoundingClientRect();
+    const { data } = pen.getImageData(0, 0, bitmap.width, bitmap.height);
+    const near = 40 * k;
+    const sum = [0, 0, 0];
+    for (let py = Math.max(0, Math.round(middle.top * k - near)); py < Math.min(bitmap.height, middle.top * k + near); py++) {
+      for (let px = Math.max(0, Math.round(middle.left * k - near)); px < Math.min(bitmap.width, middle.left * k + near); px++) {
+        const i = 4 * (py * bitmap.width + px);
+        if (data[i] > 200 && data[i + 1] < 90 && data[i + 2] < 90) { sum[0]++; sum[1] += px + 0.5; sum[2] += py + 0.5; }
+      }
+    }
+    const { a, b } = new DOMMatrix(getComputedStyle(document.querySelector(".board-centre")).transform);
+    const [n, mx, my] = sum;
+    // the whole square, not a corner of one that stands elsewhere
+    return n < 0.8 * (20 * Math.hypot(a, b) * k) ** 2 ? null : [mx / n / k - middle.left, my / n / k - middle.top].map((v) => Math.round(v * 10) / 10);
+  }, png);
+}
+/** Koi Garden's net of light lies in the open water: none under a hand, a name, the header or a card played, while the cards are dealt and in play. */
+async function water(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("koi")), fakeSocket: fakeSocketScript([THEIRS]) });
+  const { deal, yours } = phases(TABLES_OF.people);
+  await scenario(rep, `${device} water`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    for (const [phase, f] of Object.entries({ deal, yours, "four cards each": frame({ turn: 1, trick: { leader: 1, plays: plays(1, 4, 4) } }) })) {
+      await push(page, f);
+      await sleep(900);
+      const things = await page.evaluate(() => [...document.querySelectorAll(".hand .card, .opponent, .you-tagline, .hud-group, .trick-play .card")]
+        .map((e) => { const b = e.getBoundingClientRect(); return { name: `${e.className}`.slice(0, 40), box: [b.left, b.top, b.width, b.height] }; }).filter(({ box }) => box[2] > 0));
+      const got = await netIn(page, things.map((t) => t.box), { full: true });
+      const lit = things.map(({ name }, n) => [name, got[n]]).filter(([, v]) => v > 0.12);
+      await rep.check(`${device} koi, ${phase}: the net of light is on the open water, and under no hand, name or play`, lit.length || got.at(-1) < 0.5 ? JSON.stringify([lit, got.at(-1)]) : null, page);
+      const [shown] = await netIn(page, []);
+      await rep.check(`${device} koi, ${phase}: the net is seen, and is faint`, shown >= 0.12 && shown <= 0.3 ? null : JSON.stringify(shown), page);
+    }
+    // the reader itself: a net the page does not show reads as none, however it is hidden
+    for (const hide of ["opacity: 0", "visibility: hidden", "display: none"]) {
+      await page.evaluate((css) => { const f = document.querySelector(".board-floor"); f.dataset.was = f.style.cssText; f.style.cssText += `;${css}`; }, hide);
+      const [shown] = await netIn(page, []);
+      await page.evaluate(() => { const f = document.querySelector(".board-floor"); f.style.cssText = f.dataset.was; });
+      await rep.check(`${device} koi: a net with ${hide} is told from one that shows`, shown < 0.05 ? null : JSON.stringify(shown), page);
+    }
+    // the net's own place, as art/koi.ts has it
+    const off = await netOffCentre(page, [880, 440], [0, 150]);
+    await rep.check(`${device} koi: the net hangs on the middle of the trick cross`, off && off.every((v) => Math.abs(v) <= 1) ? null : JSON.stringify(off), page);
+  });
+  await page.context().close();
+}
+
+/** How far each window prop's middle is from every play, tag, seat and header group on the page now, in the board's px. */
+const distances = (page, board) => page.evaluate((board) => {
   const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
-  const near = ([x0, y0, x1, y1], [a0, b0, a1, b1]) => {
-    const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 48];
+  const near = ([x0, y0, x1, y1, wide = 48], [a0, b0, a1, b1]) => {
+    const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / wide];
     return Math.hypot(Math.max(a0 - x, 0, x - a1), Math.max(b0 - y, 0, y - b1)) / k;
   };
   const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")]
     .map((e) => ({ name: e.classList[0], at: box(e) })).filter(({ at }) => at[2] > at[0]);
-  // the props are the 48 x 48 pictures round the cross
-  const props = [...document.querySelectorAll(f ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map(box);
-  return props.map((p) => things.map(({ name, at }) => ({ name, d: near(p, at) })).sort((a, b) => a.d - b.d)[0]);
-}, fixed);
+  // the props are the 48 x 48 pictures round the cross, each drawn twice in one place (unlit and lit): top left, top right, bottom left, bottom right
+  const fixed = [...document.querySelectorAll("[data-fixture] .board-hop > .board-prop")];
+  // Koi Garden's are its lily pads, each of a size of its own and two of them in the corners of the centre art
+  const props = board === "koi" ? fixed.map((i) => [...box(i), Number.parseFloat(i.style.width)]) : [...new Set([...document.querySelectorAll(board === "moon" ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map((i) => box(i).join()))].map((b) => b.split(",").map(Number));
+  return props.flatMap((p, prop) => things.map(({ name, at }) => ({ prop, name, d: near(p, at) })));
+}, board);
 
 /** The four window props against every play of 1, 2, 4 and 8 cards, led and won from each side. A prop is
  *  a circle of 22 inside its square. */
@@ -472,18 +633,16 @@ async function windows(browser, device, board = "newyear") {
   const cases = [1, 2, 4, 8].flatMap((n) => [{ n, leader: 1 }, { n, leader: 3 }]);
   await scenario(rep, `${device} ${board} windows`, page, async () => {
     await until(page, () => document.querySelectorAll(".board-centre img").length >= 5);
-    const found = [];
-    for (const { n, leader } of cases) {
+    const { least, close } = await clearances(cases, async ({ n, leader }) => {
       const trick = { leader, plays: [0, 1, 2, 3].map((k) => ({ seat: (leader + k) % 4, cards: run.slice(0, n) })) };
       await push(page, frame({ turn: null, tricks_done: 5, trick }));
       await sleep(250);
       await push(page, frame({ turn: null, tricks_done: 6, trick: { leader, plays: [] }, last_trick: { ...trick, winner: leader, points: 0 } }));
       await sleep(400);
-      found.push(...(await nearest(page, board === "moon")).map((p, prop) => ({ prop, n, ...p })));
-    }
-    const least = [0, 1, 2, 3].map((prop) => found.filter((f) => f.prop === prop).sort((a, b) => a.d - b.d)[0]);
+      return distances(page, board);
+    });
     console.log(`     ${device} ${board} least clearance ${least.map(({ d, name, n }) => `${d.toFixed(1)} (${name} n=${n})`).join(", ")}`);
-    await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, least.every(({ d }) => d >= 22) ? null : JSON.stringify(least), page);
+    await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, close, page);
   });
   await page.context().close();
 }
@@ -546,8 +705,10 @@ const STAGE = {
   "Winter Pines": { "snow globe": [741, 72], lights: [650, 22], ...PLACES },
   "New Year Courtyard": { lanterns: [741, 72], firecrackers: [602, 45], ...PLACES },
   "Night Market": { cup: [741, 72], lights: [650, 22], ...PLACES },
+  Teahouse: { teapot: [743, 82], "bird cage": [650, 26], ...PLACES },
   "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
   "Moon Rooftop": { rabbit: [741, 72], branch: [599, 45], ...PLACES },
+  "Ink-wash Mountains": { brush: [741, 72], seal: [650, 22], ...PLACES },
 };
 /** Where the frame's point (x, y) is on the stage `r` in each view, and what every screen's view shows of it: from x, down to y. */
 const VIEW = {
@@ -578,6 +739,14 @@ async function played(page, press, at) {
   await sleep(200);
   return (await moving(page)) > 0;
 }
+/** A finger put down at (x, y), drawn by `dy` and lifted, one move at a time: Chrome's own scroll gesture never moves on Linux. */
+async function draw(finger, x, y, dy) {
+  const touch = (type, at) => finger.send("Input.dispatchTouchEvent", { type, touchPoints: at === null ? [] : [{ x, y: at }] });
+  await touch("touchStart", y);
+  for (let n = 1; n <= 12; n++) { await touch("touchMove", y + (dy * n) / 12); await sleep(16); }
+  await sleep(120);
+  await touch("touchEnd", null);
+}
 /** A finger drawn up the stage's felt by 120 px: whether the page went with it, or had nowhere to go. */
 async function dragged(page) {
   const ofPage = (what) => page.evaluate((w) => { const e = document.querySelector(".coll-page"); return w === "room" ? e.scrollHeight - e.clientHeight : e.scrollTop; }, what);
@@ -586,17 +755,17 @@ async function dragged(page) {
   const finger = await page.context().newCDPSession(page);
   const before = await ofPage("top");
   const x = r.x + r.width / 2;
-  await finger.send("Input.synthesizeScrollGesture", { x, y: r.y + r.height * 0.6, yDistance: -120, gestureSourceType: "touch" });
+  await draw(finger, x, r.y + r.height * 0.6, -120);
   await sleep(400);
   const after = await ofPage("top");
-  await finger.send("Input.synthesizeScrollGesture", { x, y: 300, yDistance: 200, gestureSourceType: "touch" });
+  await draw(finger, x, 300, 200);
   await sleep(400);
   return after > before + 40;
 }
 
 /** Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
 async function stage(page, device, press) {
-  const shown = Object.entries(STAGE).filter(([name]) => !one || (one === "moon" && name === "Moon Rooftop")).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
+  const shown = Object.entries(STAGE).filter(([name]) => !one || name === { teahouse: "Teahouse", moon: "Moon Rooftop", inkwash: "Ink-wash Mountains" }[one]).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
     name, view, at, spots: Object.entries(spots).filter(([, [x, y]]) => x >= left + 10 && y < foot) })));
   for (const { name, view, at, spots } of shown) {
     await page.locator(".coll-tile", { hasText: name })[press]();
@@ -702,7 +871,7 @@ async function seated(browser, device, board) {
       if (found.length) wrong.push([who, phase, ...found]);
       if (process.env.SHOTS && who !== "long") await shot(page, `seated-${board}-${device}-${who}-${phase}`);
     }
-    await rep.check(`${device} ${board}: with four seated every main object is drawn and nothing stands on another`, wrong.length ? JSON.stringify(wrong) : null, page);
+    await rep.check(`${device} ${board}: with four seated every main object is drawn and nothing stands on another`, wrong.map((w) => JSON.stringify(w)), page);
   });
   await page.context().close();
 }
@@ -778,17 +947,20 @@ async function mark(browser) {
 
 const browser = await launch();
 try {
-  if (!one && (!only || only.test("mark"))) await mark(browser);
+  if (!one && wanted("mark")) await mark(browser);
   for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of ALL) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
   for (const d of SEATED) for (const board of ALL) await seated(browser, d, board);
   for (const d of TABLES) for (const board of DRAWN) await table(browser, d, board);
-  for (const d of one ? [] : TABLES.slice(0, 1)) {
+  for (const d of one ? [] : ["phone-land-app"].filter(wanted)) {
     await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });
     await early(browser, d, { board: "parlour", slot: "E", lit: 1700 });
     await early(browser, d, { board: "market", slot: "E", lit: 2400 });
     await willow(browser, d);
   }
-  for (const d of TABLES.slice(0, 1)) {
+  if (!one || one === "newyear") {
+    for (const d of ["phone-land-app", "phone-land", "phone-land-se", "phone-land-932", "ipad11-land", "ipad13-land", "ipad-mini-port", "ipad11-port", "ipad13-port", "ipad-mini-land", "desktop", "desktop-1920"].filter(wanted)) await light(browser, d);
+  }
+  for (const d of ["phone-land-app"].filter(wanted)) {
     for (const board of DRAWN) await hops(browser, d, board);
     await hops(browser, d, one ?? "newyear", { still: true });
   }
@@ -799,9 +971,10 @@ try {
   }
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) {
     if (!one || one === "newyear") await windows(browser, d);
-    if (!one || one === "moon") await windows(browser, d, "moon");
+    for (const board of ["koi", ...PREVIEWS].filter((b) => !one || b === one)) await windows(browser, d, board);
+    if (!one || one === "koi") await water(browser, d);
   }
-  for (const d of one ? [] : TABLES.slice(0, 1)) {
+  for (const d of one ? [] : ["phone-land-app"].filter(wanted)) {
     await plain(browser, d, account("classic", false), "Classic");
     await classic(browser, d);
     await plain(browser, d, account("newyear", false), "the switch off");

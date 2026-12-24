@@ -131,6 +131,9 @@ describe("no identifier in any payload", () => {
     t.roundFinish("friend", "closed", 4);
     expect(t.sendOfflineDigest({ rounds_started: 2, rounds_finished: 1, nearby_rounds: 0 })).toBe(true);
     t.howtoStep(4, false);
+    t.offer("sign_in", "companion");
+    t.store("price_shown", "table");
+    t.screenEnd();
     t.flush();
     const text = JSON.stringify(sent);
     // nothing shaped like a JWT, an email, a hex secret, or free text

@@ -7,13 +7,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BASE, DEVICES, Report, launch, open, scenario, shot, sleep, until } from "./lib.mjs";
+import { clearances } from "./clearance.mjs";
 import { HAND25, LONG_NAMES, base, fakeSocketScript, hand, plays, push } from "./fake.mjs";
 import { SEATS, faults } from "./readings.mjs";
 
 const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
 const one = process.env.BOARD || undefined;
 const rep = new Report("boards", { partial: !!only || !!one });
-const wanted = (d) => !only || only.test(d);
+const wanted = (d) => rep.takes(only, d);
 const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
 const PAGES = ["phone-port", "phone-port-se", "ipad11-port", "ipad11-land", "desktop"].filter(wanted);
 const PRODUCT = "com.jerryyu.shengji.board.newyear";
@@ -184,7 +185,8 @@ const settle = (page) => page.evaluate(() => {
 async function answered(page, [x, y]) {
   const tap = () => (page.qa.d.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   const look = () => page.evaluate(() => ({ board: document.getAnimations().filter((a) => a.effect.target.closest(".board")).length,
-    you: document.querySelector(".tc-walk.tc-mine").style.transform + document.getAnimations().filter((a) => a.effect.target.closest(".tc-walk.tc-mine")).length }));
+    // an open Last trick may leave it nowhere clear to stand: it is not drawn until that closes
+    you: (document.querySelector(".tc-walk.tc-mine")?.style.transform ?? "not drawn") + document.getAnimations().filter((a) => a.effect.target.closest(".tc-walk.tc-mine")).length }));
   const before = await look();
   await tap();
   await sleep(110);
@@ -308,6 +310,17 @@ async function hops(browser, device, board, { still = false, all = false } = {})
     const got = await page.evaluate(async () => {
       const pose = () => [...document.querySelectorAll(".board *")].map((e) => `${e.style.transform}|${e.style.opacity}`).join();
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      /** How high its own moves lift its foot from `from`, in px, read all through each one: how far a slow page has got does not matter,
+       *  nor does a stretch, which lifts only its head. */
+      const climb = (e, from) => {
+        let foot = from;
+        for (const a of e.getAnimations()) {
+          const at = a.currentTime;
+          for (let ms = 0; ms <= a.effect.getComputedTiming().endTime; ms += 10) { a.currentTime = ms; foot = Math.min(foot, e.getBoundingClientRect().bottom); }
+          a.currentTime = at;
+        }
+        return Math.round((from - foot) * 10) / 10;
+      };
       const wrong = [];
       const things = [...document.querySelectorAll(".board-hop")];
       let covered = 0;
@@ -330,7 +343,7 @@ async function hops(browser, device, board, { still = false, all = false } = {})
         took.push(tap());
         const moving = document.getAnimations().filter((a) => a.effect.target.closest(".board"));
         const only = moving.every((a) => a.effect.target.matches(".board-hop, .board-over") || a.effect.target.closest(".board-slot, .board-centre > .board-part"));
-        const rise = Math.round((b.top - e.getBoundingClientRect().top) * 10) / 10;
+        const rise = climb(e, b.bottom);
         await wait(400);
         const after = document.getAnimations().filter((a) => a.effect.target.closest(".board")).length;
         wrong.push([e.parentElement.dataset.hop, moving.length, only, rise, after, pose() === was && you() === stood && took.every(Boolean)]);
@@ -499,8 +512,8 @@ async function willow(browser, device) {
   await page.context().close();
 }
 
-/** Each window prop's nearest play, tag, seat or header group on the page now: how far its middle is, in the board's px. */
-const nearest = (page, fixed) => page.evaluate((f) => {
+/** How far each window prop's middle is from every play, tag, seat and header group on the page now, in the board's px. */
+const distances = (page, fixed) => page.evaluate((f) => {
   const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
   const near = ([x0, y0, x1, y1], [a0, b0, a1, b1]) => {
     const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 48];
@@ -508,9 +521,9 @@ const nearest = (page, fixed) => page.evaluate((f) => {
   };
   const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")]
     .map((e) => ({ name: e.classList[0], at: box(e) })).filter(({ at }) => at[2] > at[0]);
-  // the props are the 48 x 48 pictures round the cross
-  const props = [...document.querySelectorAll(f ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map(box);
-  return props.map((p) => things.map(({ name, at }) => ({ name, d: near(p, at) })).sort((a, b) => a.d - b.d)[0]);
+  // the props are the 48 x 48 pictures round the cross, each drawn twice in one place (unlit and lit): top left, top right, bottom left, bottom right
+  const props = [...new Set([...document.querySelectorAll(f ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map((i) => box(i).join()))].map((b) => b.split(",").map(Number));
+  return props.flatMap((p, prop) => things.map(({ name, at }) => ({ prop, name, d: near(p, at) })));
 }, fixed);
 
 /** The four window props against every play of 1, 2, 4 and 8 cards, led and won from each side. A prop is
@@ -521,18 +534,16 @@ async function windows(browser, device, board = "newyear") {
   const cases = [1, 2, 4, 8].flatMap((n) => [{ n, leader: 1 }, { n, leader: 3 }]);
   await scenario(rep, `${device} ${board} windows`, page, async () => {
     await until(page, () => document.querySelectorAll(".board-centre img").length >= 5);
-    const found = [];
-    for (const { n, leader } of cases) {
+    const { least, close } = await clearances(cases, async ({ n, leader }) => {
       const trick = { leader, plays: [0, 1, 2, 3].map((k) => ({ seat: (leader + k) % 4, cards: run.slice(0, n) })) };
       await push(page, frame({ turn: null, tricks_done: 5, trick }));
       await sleep(250);
       await push(page, frame({ turn: null, tricks_done: 6, trick: { leader, plays: [] }, last_trick: { ...trick, winner: leader, points: 0 } }));
       await sleep(400);
-      found.push(...(await nearest(page, board === "moon")).map((p, prop) => ({ prop, n, ...p })));
-    }
-    const least = [0, 1, 2, 3].map((prop) => found.filter((f) => f.prop === prop).sort((a, b) => a.d - b.d)[0]);
+      return distances(page, board === "moon");
+    });
     console.log(`     ${device} ${board} least clearance ${least.map(({ d, name, n }) => `${d.toFixed(1)} (${name} n=${n})`).join(", ")}`);
-    await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, least.every(({ d }) => d >= 22) ? null : JSON.stringify(least), page);
+    await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, close, page);
   });
   await page.context().close();
 }
@@ -627,6 +638,14 @@ async function played(page, press, at) {
   await sleep(200);
   return (await moving(page)) > 0;
 }
+/** A finger put down at (x, y), drawn by `dy` and lifted, one move at a time: Chrome's own scroll gesture never moves on Linux. */
+async function draw(finger, x, y, dy) {
+  const touch = (type, at) => finger.send("Input.dispatchTouchEvent", { type, touchPoints: at === null ? [] : [{ x, y: at }] });
+  await touch("touchStart", y);
+  for (let n = 1; n <= 12; n++) { await touch("touchMove", y + (dy * n) / 12); await sleep(16); }
+  await sleep(120);
+  await touch("touchEnd", null);
+}
 /** A finger drawn up the stage's felt by 120 px: whether the page went with it, or had nowhere to go. */
 async function dragged(page) {
   const ofPage = (what) => page.evaluate((w) => { const e = document.querySelector(".coll-page"); return w === "room" ? e.scrollHeight - e.clientHeight : e.scrollTop; }, what);
@@ -635,10 +654,10 @@ async function dragged(page) {
   const finger = await page.context().newCDPSession(page);
   const before = await ofPage("top");
   const x = r.x + r.width / 2;
-  await finger.send("Input.synthesizeScrollGesture", { x, y: r.y + r.height * 0.6, yDistance: -120, gestureSourceType: "touch" });
+  await draw(finger, x, r.y + r.height * 0.6, -120);
   await sleep(400);
   const after = await ofPage("top");
-  await finger.send("Input.synthesizeScrollGesture", { x, y: 300, yDistance: 200, gestureSourceType: "touch" });
+  await draw(finger, x, 300, 200);
   await sleep(400);
   return after > before + 40;
 }
@@ -751,7 +770,7 @@ async function seated(browser, device, board) {
       if (found.length) wrong.push([who, phase, ...found]);
       if (process.env.SHOTS && who !== "long") await shot(page, `seated-${board}-${device}-${who}-${phase}`);
     }
-    await rep.check(`${device} ${board}: with four seated every main object is drawn and nothing stands on another`, wrong.length ? JSON.stringify(wrong) : null, page);
+    await rep.check(`${device} ${board}: with four seated every main object is drawn and nothing stands on another`, wrong.map((w) => JSON.stringify(w)), page);
   });
   await page.context().close();
 }
@@ -827,11 +846,11 @@ async function mark(browser) {
 
 const browser = await launch();
 try {
-  if (!one && (!only || only.test("mark"))) await mark(browser);
+  if (!one && wanted("mark")) await mark(browser);
   for (const d of ["phone-land-852", "phone-port"].filter(wanted)) for (const board of ALL) { await anytime(browser, d, board); await cardsWin(browser, d, board); }
   for (const d of SEATED) for (const board of ALL) await seated(browser, d, board);
   for (const d of TABLES) for (const board of DRAWN) await table(browser, d, board);
-  for (const d of one ? [] : TABLES.slice(0, 1)) {
+  for (const d of one ? [] : ["phone-land-app"].filter(wanted)) {
     await early(browser, d, { board: "newyear", slot: "R", lit: 1700 });
     await early(browser, d, { board: "parlour", slot: "E", lit: 1700 });
     await early(browser, d, { board: "market", slot: "E", lit: 2400 });
@@ -840,7 +859,7 @@ try {
   if (!one || one === "newyear") {
     for (const d of ["phone-land-app", "phone-land", "phone-land-se", "phone-land-932", "ipad11-land", "ipad13-land", "ipad-mini-port", "ipad11-port", "ipad13-port", "ipad-mini-land", "desktop", "desktop-1920"].filter(wanted)) await light(browser, d);
   }
-  for (const d of TABLES.slice(0, 1)) {
+  for (const d of ["phone-land-app"].filter(wanted)) {
     for (const board of DRAWN) await hops(browser, d, board);
     await hops(browser, d, one ?? "newyear", { still: true });
   }
@@ -853,7 +872,7 @@ try {
     if (!one || one === "newyear") await windows(browser, d);
     if (!one || one === "moon") await windows(browser, d, "moon");
   }
-  for (const d of one ? [] : TABLES.slice(0, 1)) {
+  for (const d of one ? [] : ["phone-land-app"].filter(wanted)) {
     await plain(browser, d, account("classic", false), "Classic");
     await classic(browser, d);
     await plain(browser, d, account("newyear", false), "the switch off");

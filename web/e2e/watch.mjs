@@ -79,7 +79,7 @@ function leases() {
 const epochOf = (u) => Number(u.searchParams.get("e")) || 0;
 const seqOf = (u) => Number(u.searchParams.get("q")) || 0;
 
-const presence = { type: "presence", tables: 1, playing: 1, waiting: 0, ranked: 1, casual: 0, watch: 1, rerun: true };
+const presence = { type: "presence", tables: 1, playing: 1, waiting: 0, ranked: 1, casual: 0, watch: 1, rerun: true, playing_ranked: 1, playing_casual: 0 };
 
 /** Every overlap of a trick card or a trick label with what must stay clear of it. */
 const measure = (page) => page.evaluate(() => {

@@ -10,6 +10,7 @@ import { equip, intend, refreshAccount } from "../companion/writes";
 import { boardsShown } from "../boards/own";
 import { isBoard } from "../boards/registry";
 import { optional } from "../optional";
+import { useOffer } from "../store/usage";
 import { Segmented } from "../home/HomeShell";
 import LargeTitlePage from "../home/LargeTitlePage";
 import { WIDE, settleCollectionItem, useCollectionItem } from "../home/route";
@@ -335,6 +336,7 @@ export default function CollectionPage() {
   const getApp = !isNative() && user === null;
   const withBoards = boardsShown(account);
   const boards = withBoards && section === "boards";
+  useOffer("companion", shop, boards ? null : { forSale: offered && forSale.length > 0, soon: soon.length > 0 });
 
   return (
     <LargeTitlePage className="coll-page" scroller={scroller} title={t("home.tabCollection")} phone={phone}

@@ -2,6 +2,7 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 from random import Random
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -34,6 +35,49 @@ def schedule(rows):
 def cohort():
     rows = [produce(11), produce(12), produce(13, cap=1)]
     return schedule(rows), rows
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_read_allows_access_time_but_refuses_a_replaced_tape(cohort, tmp_path, monkeypatch, capsys, replace):
+    spec, rows = cohort
+    schedule_file, tape = tmp_path / "schedule.json", tmp_path / "rows.jsonl"
+    schedule_file.write_text(json.dumps(spec))
+    data = "".join(json.dumps(row) + "\n" for row in rows).encode()
+    tape.write_bytes(data)
+    args = ["--schedule", str(schedule_file), "--schedule-sha256", sha256(schedule_file.read_bytes()).hexdigest(),
+            "--tape", str(tape), "--tape-sha256", sha256(data).hexdigest()]
+    summarize = reader.summarize
+
+    def during_read(*inputs):
+        result = summarize(*inputs)
+        if replace:
+            other = tmp_path / "replacement"
+            other.write_bytes(data)
+            other.replace(tape)
+        else:
+            # A read can advance atime without a write. utime would also change ctime.
+            stat = reader.Path.stat
+
+            def accessed(path, **kwargs):
+                info = stat(path, **kwargs)
+                if path != tape:
+                    return info
+                fields = {k: getattr(info, k) for k in dir(info) if k.startswith("st_")}
+                fields["st_atime"] += 1
+                fields["st_atime_ns"] += 10**9
+                return SimpleNamespace(**fields)
+
+            monkeypatch.setattr(reader.Path, "stat", accessed)
+        return result
+
+    monkeypatch.setattr(reader, "summarize", during_read)
+    if replace:
+        with pytest.raises(ValueError, match="tape changed"):
+            reader.main(args)
+        assert capsys.readouterr().out == ""
+    else:
+        assert reader.main(args) == 0
+        assert json.loads(capsys.readouterr().out)["scheduled_roots"] == 3
 
 
 def test_real_producers_reach_pinned_cohort_reader(cohort, tmp_path, capsys):

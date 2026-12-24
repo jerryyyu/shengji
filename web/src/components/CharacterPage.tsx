@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AuthUser } from "../auth";
 import { Companion, Portrait, Room } from "../companion/Companion";
+import { Shade } from "../companion/Shade";
 import TableCompanions, { SEAT_SIZE, levelIndex } from "../companion/TableCompanions";
 import type { TablePreview } from "../companion/TableCompanions";
 import { companionSize } from "../companion/rig";
@@ -318,12 +319,14 @@ function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrive
   const beat = useRef<{ stop: () => void } | null>(null);
   const walkBox = useRef<HTMLSpanElement>(null);
   const faceBox = useRef<HTMLSpanElement>(null);
+  const shade = useRef<HTMLSpanElement>(null);
+  const shadeSide = useRef<HTMLSpanElement>(null);
   const flairBack = useRef<HTMLCanvasElement>(null);
   const flairFront = useRef<HTMLCanvasElement>(null);
   const live = useLivePose(kind, PAGE_CYCLE, felt);
   const { play } = live;
   const flair = useStageFlair(kind, colour, size, live.pose, live.key, live.paused,
-    { felt, walk: walkBox, face: faceBox, move: moveBox, back: flairBack, front: flairFront }, arrives, live.tap);
+    { felt, walk: walkBox, face: faceBox, move: moveBox, shade, shadeSide, back: flairBack, front: flairFront }, arrives, live.tap);
   useEffect(() => () => beat.current?.stop(), []);
   // the table's big play: the box jumps while the figure holds the cheer
   const playBeat = (b: StageBeat) => {
@@ -334,7 +337,7 @@ function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrive
     play(STAGE_BEATS[b].pose, stageBeatMs(b));
     const top = felt.current?.getBoundingClientRect().top ?? 0;
     const at = moveBox.current?.getBoundingClientRect().top ?? top;
-    beat.current = playStageBeat(moveBox.current, b, { px: size, up: Math.max(0, at - top) });
+    beat.current = playStageBeat({ box: moveBox, shade }, b, { px: size, up: Math.max(0, at - top) });
     flair.big();
   };
   const playPose = (p: "hop" | "cheer" | "react") => {
@@ -353,11 +356,12 @@ function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrive
       {flair.material ? <canvas className="char-flair" data-depth="back" ref={flairBack} aria-hidden="true" /> : null}
       <div className="char-figures" style={{ height: size }}>
         <span className="char-walk" ref={walkBox}>
+          <Shade kind={kind} size={size} dir={flair.dir} hidden={live.pose === "react"} side={shadeSide} box={shade} pose={live.pose} run={live.key} />
           <span className="char-face" ref={faceBox}>
             <button type="button" className="coll-figure" aria-label={label} onClick={() => playPose("react")}>
               <span className="char-box" ref={moveBox}>
                 <Room size={size}>
-                  <Companion key={live.key} kind={kind} colour={colour} size={size} state={live.pose}
+                  <Companion key={live.key} kind={kind} colour={colour} size={size} state={live.pose} grounded blink={flair.blink}
                              onPoseEnd={live.onPoseEnd} />
                 </Room>
               </span>
@@ -445,14 +449,19 @@ function TableView({ kind, colour, size, label, cheer = 0, arrives = 0 }: StageP
   );
 }
 
-/** A screen this short or shorter draws a smaller stage, so the stage, its
- *  colours and its one button fit above a phone's tab bar on the first view
- *  (375x667, an iPhone SE, is the smallest supported). */
-export const SHORT_SCREEN = "(max-height: 700px)";
+/** A screen this short or shorter draws a smaller figure. */
+const SHORT_SCREEN = "(max-height: 700px)";
+/** One this short held upright (375x667, an iPhone SE, is the smallest supported) draws a shorter stage too
+ *  (collection.css), so the stage, two rows of colours and the one button fit above the tab bar on the first view. */
+const SHORT_UPRIGHT = "(max-height: 700px) and (orientation: portrait)";
 
-/** The stage's figure size: a phone's, a short phone's, or a wide layout's. */
-export function stageSize(phone: boolean, short: boolean): number {
-  return phone ? (short ? 132 : 160) : 208;
+/** The stage's figure size: a wide layout's, a phone's, a short phone's, and an upright short phone's, whose stage
+ *  leaves 102 px over the figure's feet: the highest any companion reaches, cheering as it walks, is 1.31 of its size. */
+export function useStageSize(phone: boolean): number {
+  const short = useMediaQuery(SHORT_SCREEN), upright = useMediaQuery(SHORT_UPRIGHT);
+  if (!phone) return 208;
+  if (upright) return 76;
+  return short ? 132 : 160;
 }
 
 /** The selected character at the top of the Collection's one page (a tile
@@ -461,15 +470,15 @@ export function stageSize(phone: boolean, short: boolean): number {
  *  locked one, else the look shown) and the one button, or for a
  *  store character not owned `price` (Buy, Sign in to buy). A tap on a colour
  *  only shows it; the button puts it in use. "New" marks the colours in `fresh`. */
-export default function CharacterPage({ kind, shown, entries, inUse, user, phone, short = false, strip, fresh, onShow, onUse, price,
+export default function CharacterPage({ kind, shown, entries, inUse, user, size, strip, fresh, onShow, onUse, price,
   status = "", cheer = 0, arrives = 0, view = "closeUp", own = false }: {
   /** The taps that selected it (`Stage`). */
   arrives?: number;
   /** What the stage shows (`useStageView`). */
   view?: StageView;
-  kind: CompanionKind; shown: string; entries: readonly LookEntry[]; inUse: string; user: AuthUser | null; phone: boolean;
-  /** A short screen (`SHORT_SCREEN`): a smaller stage, so its colours and button fit above the tab bar. */
-  short?: boolean;
+  kind: CompanionKind; shown: string; entries: readonly LookEntry[]; inUse: string; user: AuthUser | null;
+  /** The stage's figure size (`useStageSize`). */
+  size: number;
   strip?: ReactNode; fresh?: readonly string[]; onShow: (entry: LookEntry) => void; onUse: (entry: LookEntry) => void; price?: ReactNode;
   /** Replaces the status line while set (a purchase waiting or refused). */
   status?: string;
@@ -483,7 +492,7 @@ export default function CharacterPage({ kind, shown, entries, inUse, user, phone
   const { colour } = parseLook(entry.id);
   return (
     <div className="char-page">
-      <Stage kind={kind} colour={colour} size={stageSize(phone, short)} label={lookName(t, entry.id)} cheer={cheer} moves arrives={arrives} view={view} />
+      <Stage kind={kind} colour={colour} size={size} label={lookName(t, entry.id)} cheer={cheer} moves arrives={arrives} view={view} />
       {strip}
       <Swatches entries={entries} shown={entry.id} inUse={inUse} user={user} size={56} className="char-swatches" fresh={fresh} onPick={onShow} />
       <StatusLine text={status} {...statusParts(t, entry, inUse, user)} />

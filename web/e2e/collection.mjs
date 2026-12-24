@@ -649,6 +649,60 @@ try {
       });
       await ctx.close();
     }
+    // on an iPhone SE held upright, with the Companions and Tables tabs over the stage: for each of the eleven the
+    // one button stands above the tab bar on the first view, and nothing of the figure is cut at the stage's top
+    // through a cheer, its special or a walk
+    for (const [engine, b] of [["chromium", browser], ["webkit", wk]]) {
+      if (only && !only.test(`${engine} phone-port-se eleven`)) continue;
+      const FREE = ["tractor", "bun", "chick", "sparrow"], SOLD = ["lamb", "panda", "rabbit", "cat", "fox", "lion", "dragon"];
+      const COLOURS = { tractor: ["red", "green", "blue", "yellow", "orange", "jade", "porcelain", "ink"], bun: ["plain"], chick: ["yellow"], sparrow: ["tree"],
+        lamb: ["newyear", "jade", "ink", "lacquer"], panda: ["classic", "russet", "ink", "gilded"], cat: ["white", "black", "gold", "calico"],
+        lion: ["red", "yellow", "black", "green"], rabbit: ["moon", "osmanthus", "jade", "lotus"], fox: ["orange", "snow", "silver", "black"], dragon: ["red", "jade", "indigo", "lacquer"] };
+      const product = (k) => (FREE.includes(k) ? null : `com.jerryyu.shengji.companion.${k}`);
+      const me = { name: "J", email: "j@x", picture: null, display_name: null, name_shown: "J", rounds_played: 1200, ranked_wins: 2000, ranked_games: 300,
+        look: "bun/plain", companions: "individual", products: SOLD.map(product), features: { collection: true, boards: true }, purchased_on: {}, gifts: [],
+        looks: [...FREE, ...SOLD].flatMap((k) => COLOURS[k].map((c) => ({ id: `${k}/${c}`, unlocked: true, needs: null, product: product(k) }))) };
+      const ctx = await b.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true, deviceScaleFactor: 2 });
+      const page = await ctx.newPage();
+      await page.addInitScript(() => { try { localStorage.setItem("shengji.coach", "off"); localStorage.setItem("shengji.muted", "1"); localStorage.setItem("shengji.automated", "1"); } catch {} });
+      await page.route("**/api/**", (r) => r.fulfill({ status: 404, json: { detail: "none" } }));
+      await page.route("**/api/auth/config", (r) => r.fulfill({ json: { google_client_id: "test.apps", device_accounts: false, collection: true } }));
+      await page.route("**/api/me", (r) => r.fulfill({ json: me }));
+      await page.addInitScript(fakeSocketScript([]));
+      await page.goto(new URL("#/collection", BASE).href);
+      await scenario(rep, `${engine} phone-port-se eleven`, page, async () => {
+        await page.waitForSelector(".coll-yours .coll-tile");
+        const under = [], cut = [];
+        const tiles = await page.locator(".coll-yours .coll-tile").count(), tabs = await page.locator(".coll-tabs .segmented-btn").count();
+        for (let i = 0; i < tiles; i++) {
+          const tile = page.locator(".coll-yours .coll-tile").nth(i), name = (await tile.innerText()).trim();
+          await tile.tap();
+          await sleep(700);
+          const fit = await page.evaluate(() => ({ foot: Math.round(document.querySelector(".char-page .coll-use").getBoundingClientRect().bottom),
+            limit: Math.round(document.querySelector(".tabbar").getBoundingClientRect().top), top: document.querySelector(".coll-page").scrollTop }));
+          if (fit.foot > fit.limit || fit.top !== 0) under.push(`${name} ${JSON.stringify(fit)}`);
+          for (const n of [1, 3]) {
+            await page.locator(".char-poses .char-move").nth(n).tap();
+            if (n === 1) await page.evaluate(() => { const r = document.querySelector(".char-stage").getBoundingClientRect(); document.querySelector(".char-stage").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.x + 50, clientY: r.y + 60 })); });
+            const over = await page.evaluate(async (ms) => {
+              const top = document.querySelector(".char-stage").getBoundingClientRect().top;
+              let least = Infinity;
+              for (const t0 = performance.now(); performance.now() - t0 < ms;) {
+                await new Promise((r) => requestAnimationFrame(r));
+                const body = document.querySelector(".char-stage svg.cmp .cmp-body");
+                if (body) least = Math.min(least, body.getBoundingClientRect().top - top);
+              }
+              return Math.round(least * 10) / 10;
+            }, n === 1 ? 1300 : 2500);
+            if (over < 0) cut.push(`${name} ${n === 1 ? "cheer" : "special"} ${over}px`);
+          }
+        }
+        await rep.check(`${engine} phone-port-se eleven: with the tabs on, the one button sits above the tab bar for each companion`,
+          tiles === 11 && tabs === 2 && under.length === 0 ? null : `${tiles} tiles, ${tabs} tabs; ${under.join("; ")}`, page);
+        await rep.check(`${engine} phone-port-se eleven: no companion is cut at the stage's top as it cheers, walks and plays its special`, cut.length ? cut.join("; ") : null, page);
+      });
+      await ctx.close();
+    }
     // a tablet in either orientation and a desktop window, in Chrome and in WebKit: the stage is above the
     // grid there too, so a tap on a lower tile (a Coming soon one, the one already selected) brings it back
     // fully into view

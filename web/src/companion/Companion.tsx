@@ -53,10 +53,11 @@ export function Room({ size, children }: { size: number; children: ReactNode }) 
  *  `rest` (still, so a page at rest draws no frames). `blink` shuts the
  *  eyes of a still drawing for a moment. `table` draws it for a figure whose jump and shadow are its table's own
  *  (`TableCompanions.tsx`): in a hop or a cheer only its parts move, and it has no shadow but in its special.
+ *  `grounded` leaves the shadow to its felt (`Shade`) the same way, the drawing making its own jumps.
  *  `sad` shuts its eyes and drops its head, for a trick lost. */
-export function Companion({ kind = "tractor", colour, size, state = "idle", level, max, still, idle = "loop", grow = true, blink = false, table = false, sad = false, onPoseEnd }: {
+export function Companion({ kind = "tractor", colour, size, state = "idle", level, max, still, idle = "loop", grow = true, blink = false, table = false, grounded = table, sad = false, onPoseEnd }: {
   kind?: DrawnKind; colour: DrawnColour; size: number; state?: Pose; level?: number; max?: number;
-  still?: boolean | undefined; idle?: "loop" | "rest"; grow?: boolean; blink?: boolean; table?: boolean; sad?: boolean; onPoseEnd?: () => void;
+  still?: boolean | undefined; idle?: "loop" | "rest"; grow?: boolean; blink?: boolean; table?: boolean; grounded?: boolean; sad?: boolean; onPoseEnd?: () => void;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const drawing = DRAWINGS[kind];
@@ -68,12 +69,12 @@ export function Companion({ kind = "tractor", colour, size, state = "idle", leve
     return (pose: Pose, reduced: boolean) => {
       const hit = recent.find((entry) => entry.pose === pose && entry.reduced === reduced);
       if (hit) return hit.nodes;
-      const nodes = renderArt(parseArt(drawing.markup(colour, id, { pose, detail: true, still: reduced, shadow: !table || pose === "react" })));
+      const nodes = renderArt(parseArt(drawing.markup(colour, id, { pose, detail: true, still: reduced, shadow: !grounded || pose === "react" })));
       if (recent.length === KEPT_POSES) recent.shift();
       recent.push({ pose, reduced, nodes });
       return nodes;
     };
-  }, [drawing, colour, id, table]);
+  }, [drawing, colour, id, grounded]);
   // at the table a hop is the figure at rest with its parts moving, so nothing is drawn again as it starts or ends
   const hopping = table && state === "hop";
   const art = draw(sad ? "sleep" : hopping ? "idle" : state, calm || hopping);

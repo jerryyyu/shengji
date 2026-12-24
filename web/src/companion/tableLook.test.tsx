@@ -178,9 +178,53 @@ describe("how a move looks", () => {
     const at = walk.frames.map((k) => /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(String(k.transform))!.slice(1).map(Number));
     const far = at.slice(1).reduce((n, p, i) => n + Math.hypot(p[0] - at[i][0], p[1] - at[i][1]), 0);
     const units = (far / Number(fig(0).getAttribute("width"))) * 400;
-    const turns = wheels.map((w) => Number(/rotate\(([\d.]+)rad/.exec(String(w.frames[1].transform))![1]));
+    const turns = wheels.map((w) => -Number(/rotate\((-?[\d.]+)rad/.exec(String(w.frames[0].transform))![1]));
     expect(turns[0]).toBeCloseTo(units / 72, 3);
     expect(turns[3]).toBeCloseTo(units / 46, 3);
+  });
+
+  /** The angle a wheel is drawn at: where the box keeps it, and what is left of the walk in flight. */
+  const kept = (which: "b" | "f") => parseFloat(el(0, "move").style.getPropertyValue(`--wheel-${which}`));
+  const round = (a: number) => Math.cos(a);
+  const tap = (x: number) => act(() => { host.querySelector(".felt")!.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: x, clientY: 200 })); });
+  const wheelsFrom = (from: number) => anims.slice(from).filter((a) => a.box === "cmp-wheel");
+  const first = (a: Rec) => Number(/rotate\((-?[\d.]+)rad/.exec(String(a.frames[0].transform))![1]);
+
+  it("the wheels stay at the angle they stopped at, and the next walk goes on from it", async () => {
+    await render(state({ players: [player(0, "tractor/red"), player(1), player(2), player(3)] }));
+    await advance(1000);
+    tap(420);
+    const out = wheelsFrom(0);
+    // each walk ends turned by nothing past the angle kept, so nothing is left to snap back
+    for (const w of out) expect(w.frames.at(-1)!.transform).toBe("rotate(0rad)");
+    const stood = [kept("b"), kept("f")];
+    expect(round(stood[0])).toBeCloseTo(round(-first(out[0])), 3);
+    expect(Math.abs(Math.sin(stood[0]))).toBeGreaterThan(0.01);
+    await advance(3500);
+    // a cheer draws the figure anew; the angle is its box's
+    await render(state({ players: [player(0, "tractor/red"), player(1), player(2), player(3)], last_trick: { winner: 0, points: 10, plays: [] } } as unknown as Partial<GameState>));
+    await advance(1300);
+    expect([kept("b"), kept("f")]).toEqual(stood);
+    const from = anims.length;
+    tap(150);
+    const back = wheelsFrom(from);
+    expect(back).toHaveLength(4);
+    // it starts where it stood: the angle kept now, less the whole of this walk
+    expect(round(kept("b") + first(back[0]))).toBeCloseTo(round(stood[0]), 3);
+    expect(round(kept("f") + first(back[3]))).toBeCloseTo(round(stood[1]), 3);
+  });
+
+  it("a walk cut short leaves the wheels as far round as it got", async () => {
+    await render(state({ players: [player(0, "tractor/red"), player(1), player(2), player(3)] }));
+    await advance(1000);
+    tap(420);
+    const whole = -first(wheelsFrom(0)[0]), walk = on(0, "walk").at(-1)!;
+    await advance(walk.ms / 2);
+    const from = anims.length;
+    tap(600);
+    const next = wheelsFrom(from)[0];
+    // half its time is half its way on an even ease
+    expect(Math.abs(round(kept("b") + first(next)) - round(whole / 2))).toBeLessThan(0.05);
   });
 
   it("the table's shadow is the one each drawing stands in", () => {

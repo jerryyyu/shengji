@@ -125,13 +125,6 @@ export function play(on: Boxes, name: Name, from = 1, frames: Keyframe[] | null 
   return { done: all[0].finished.then(() => undefined, () => undefined), stop: () => { for (const a of all) a.cancel(); } };
 }
 
-/** The Tractor's wheels and their radii, in its drawing's units. */
-const WHEELS = [[".cmp-wheel-b", 72], [".cmp-wheel-f", 46]] as const;
-/** Turn the Tractor's wheels in the drawing under `el` as far as it goes: `far` in figures, over the walk's own time. */
-export const rollWheels = (el: HTMLElement | null, far: number, opts: KeyframeAnimationOptions): Animation[] =>
-  WHEELS.flatMap(([cls, r]) => [...el?.querySelectorAll(cls) ?? []].map((g) =>
-    g.animate([{ transform: "rotate(0rad)" }, { transform: `rotate(${(far * 400) / r}rad)` }], opts)));
-
 /** What a figure's drawing does under a move of its box: its parts follow a hop, or it is sad. */
 export type Parts = "hop" | "sad" | null;
 /** What a figure's drawing does now: asleep while its person is away, else what is asked of it, the largest first. */

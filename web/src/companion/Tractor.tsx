@@ -28,7 +28,7 @@ const GUARD = "M60 252A82 82 0 0 1 218 246";
 const colourOf = (id: TractorColourId): TractorColour => TRACTOR_COLOURS[id] ?? TRACTOR_COLOURS.red;
 
 /** A tyre with lugs, a dark sidewall, a dished gold hub and its bolts; `lugs` go round it. The lugs and the bolts
- *  turn (`cmp-wheel`) under a light that stays where it is. */
+ *  turn (`cmp-wheel`) from the angle it last stopped at (`cmp-hub`), under a light that stays where it is. */
 function wheel(cx: number, cy: number, r: number, id: string, lugs: number): string {
   const f1 = (v: number) => v.toFixed(1);
   const lug = (2 * Math.PI * (r - 5)) / lugs;
@@ -36,13 +36,14 @@ function wheel(cx: number, cy: number, r: number, id: string, lugs: number): str
     const a = (i * 2 * Math.PI) / 5 - 0.6;
     return `<circle cx="${f1(cx + r * 0.33 * Math.cos(a))}" cy="${f1(cy + r * 0.33 * Math.sin(a))}" r="${f1(r * 0.055)}"/>`;
   }).join("");
-  const turns = `cmp-wheel ${r > 60 ? "cmp-wheel-b" : "cmp-wheel-f"}`;
+  const at = r > 60 ? "b" : "f";
+  const turning = (inner: string) => `<g class="cmp-hub cmp-hub-${at}"><g class="cmp-wheel cmp-wheel-${at}">${inner}</g></g>`;
   const disc = (k: number, fill: string) => `<circle cx="${cx}" cy="${cy}" r="${f1(r * k)}" fill="${fill}"/>`;
   return `<circle cx="${cx}" cy="${cy}" r="${r - 5}" fill="url(#tyre-${id})"/>`
-    + `<g class="${turns}"><circle cx="${cx}" cy="${cy}" r="${r - 5}" fill="none" stroke="#2a2128" stroke-width="10" stroke-dasharray="${(lug * 0.62).toFixed(2)} ${(lug * 0.38).toFixed(2)}"/></g>`
+    + turning(`<circle cx="${cx}" cy="${cy}" r="${r - 5}" fill="none" stroke="#2a2128" stroke-width="10" stroke-dasharray="${(lug * 0.62).toFixed(2)} ${(lug * 0.38).toFixed(2)}"/>`)
     + `<path d="M${f1(cx - r * 0.74)} ${f1(cy - r * 0.22)}A${f1(r * 0.77)} ${f1(r * 0.77)} 0 0 1 ${f1(cx + r * 0.1)} ${f1(cy - r * 0.76)}" fill="none" stroke="#fff" stroke-width="${f1(r * 0.075)}" stroke-linecap="round" opacity=".28"/>`
     + disc(0.56, "#120b10") + disc(0.5, `url(#gold-${id})`) + disc(0.41, `url(#dish-${id})`)
-    + `<g class="${turns}" fill="#8a5516">${bolts}</g><circle cx="${cx}" cy="${cy}" r="${f1(r * 0.17)}" fill="url(#gold-${id})" stroke="#8a5516" stroke-width="2.4"/>`;
+    + turning(`<g fill="#8a5516">${bolts}</g>`) + `<circle cx="${cx}" cy="${cy}" r="${f1(r * 0.17)}" fill="url(#gold-${id})" stroke="#8a5516" stroke-width="2.4"/>`;
 }
 
 /** The Tractor's shapes in its 400 box, as SVG markup. `id` keeps its

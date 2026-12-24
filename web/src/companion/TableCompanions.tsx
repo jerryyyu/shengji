@@ -36,8 +36,8 @@ import { usePageShown, useRoundEnds, type WatchReactions } from "./roundEnds";
 import { useMediaQuery, TABLET_SCREEN } from "../phoneLayout";
 import { Companion, Room } from "./Companion";
 import { Shade } from "./Shade";
-import { PARTS_HOP, STILL_BEAT_MS, SAD, animate, drawnPose, hopFrames, hopPeak, play, rollWheels } from "./tableMoves";
-import type { Boxes, Parts } from "./tableMoves";
+import { PARTS_HOP, STILL_BEAT_MS, SAD, animate, drawnPose, hopFrames, hopPeak, play, type Boxes, type Parts } from "./tableMoves";
+import { Wheels } from "./wheels";
 import { shadeAside } from "./shadeAside";
 import { DRAWINGS } from "./kinds";
 import { useCompanions } from "./feature";
@@ -471,7 +471,9 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
   const hopped = useRef(0);
   const dropped = useRef(0);
 
+  const wheels = useRef(new Wheels());
   const stop = () => {
+    wheels.current.stop();
     for (const a of walking.current) a.cancel();
     walking.current = [];
     path.current = null;
@@ -535,7 +537,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
     const each = { duration: ms / hops, iterations: hops, delay: turn };
     const ground = shadeFrames(gait);
     steps.push(face.current?.animate(gait, each), ground ? shade.current?.animate(ground, each) : undefined);
-    if (kind === "tractor") steps.push(...rollWheels(box.current, dist / px, { duration: ms, easing: "ease-in-out", delay: turn }));
+    if (kind === "tractor" && box.current) steps.push(...wheels.current.go(box.current, dist / px, { ms, delay: turn }));
     const going = steps.filter((s) => s !== undefined);
     walking.current = [a, ...going];
     const flight = { from, to, via, share: via && dist > 0 ? leg / dist : 0, t0: performance.now() + turn, ms };

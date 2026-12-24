@@ -102,10 +102,12 @@
 /* a figure that turns over in its special keeps a neutral shade, or the table's light would shine from above */
 .cmp-bun.cmp-react, .cmp-sparrow.cmp-react { --cmp-bounce: #b9a7c4; }
 
-/* The Tractor's wheels turn about their hubs */
-.cmp .cmp-wheel { transform-box: view-box; }
-.cmp .cmp-wheel-b { transform-origin: 140px 282px; }
-.cmp .cmp-wheel-f { transform-origin: 306px 308px; }
+/* The Tractor's wheels turn about their hubs, from the angle its last walk left them at (`wheels.ts`) */
+.cmp .cmp-hub, .cmp .cmp-wheel { transform-box: view-box; }
+.cmp .cmp-hub-b, .cmp .cmp-wheel-b { transform-origin: 140px 282px; }
+.cmp .cmp-hub-f, .cmp .cmp-wheel-f { transform-origin: 306px 308px; }
+.cmp .cmp-hub-b { transform: rotate(var(--wheel-b, 0rad)); }
+.cmp .cmp-hub-f { transform: rotate(var(--wheel-f, 0rad)); }
 
 /* The Tractor's rider */
 .cmp .cmp-rider, .cmp .cmp-hat, .cmp .cmp-wave { transform-box: view-box; }

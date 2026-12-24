@@ -4,7 +4,7 @@
 // The centre is drawn about the middle of the trick cross, (0, 0).
 import { drawn, radial, round } from "../drawing";
 import { fade } from "../moves";
-import { SLOTS, WINDOW_BOX } from "../slots";
+import { SLOTS, WINDOWS, WINDOW_BOX } from "../slots";
 import { brushAt, dish, seal, stone } from "./inkwash/pieces";
 import type { Act, BoardArt, Box, Part, Pose, Row, Rows, Still, Widget, WidgetState, WindowId } from "../types";
 import bank from "./inkwash/bank.webp";
@@ -77,9 +77,11 @@ const held = (x: number, y: number, lean: number, size: number): string =>
   `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${lean.toFixed(1)}deg) scale(${size.toFixed(3)})`;
 const AT_REST = held(0, 0, REST.lean, REST.size);
 /** Up off the stone and over in an arc; a dip as it lets each drop go; then back, tip down in the ink. */
-const brushed: Rows = ({ centre: [cx, cy] }) => {
-  const [x, y] = [cx + OVER.x - REST.x, cy + OVER.y - REST.y];
-  const over = (up = 0, tip = 0): string => held(x, y - up, OVER.lean + tip, OVER.size);
+const brushed: Rows = ({ centre: [cx, cy], window }) => {
+  // the slot's px to one of the painting's: more than one where a crowded header has the slot drawn smaller
+  const k = (window("window-br")[0] - window("window-bl")[0]) / (WINDOWS["window-br"][0] - WINDOWS["window-bl"][0]);
+  const [x, y] = [cx + OVER.x * k - REST.x, cy + OVER.y * k - REST.y];
+  const over = (up = 0, tip = 0): string => held(x, y - up * k, OVER.lean + tip, OVER.size);
   return [
     [0, AT_REST, null, "ease-out"], [140, held(3, -12, REST.lean - 10, REST.size), null, "cubic-bezier(0.55, 0, 0.3, 1)"], [680, over()],
     ...DROPS.flatMap(({ at }): Row[] => [[at - 270, over()], [at - 150, over(-2.6, 3.5)], [at - 40, over(1.5)], [at + 60, over()]]),

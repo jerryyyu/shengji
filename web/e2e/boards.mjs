@@ -784,11 +784,11 @@ async function mark(browser) {
         const all = Object.values(seen);
         const still = all.every((s) => JSON.stringify(s.at) === JSON.stringify(all[0].at));
         const ok = lamp
-          ? all.every((s) => s.hosts === 1 && s.words === "升级" && s.warm.join() === "0.7,0.7" && s.apart < 0.5 && !s.plain && s.off[0] === 0 && s.off[1] === 0) && still
+          ? all.every((s) => s.hosts === 1 && s.words === "升级" && s.warm.join() === "0,0" && s.apart < 0.5 && !s.plain && s.off[0] === 0 && s.off[1] === 0) && still
             && seen.play.lead === SOLID && seen.declaring.declared === SOLID
           : css.includes(".board-host") && all.every((s) => s.hosts === 0 && s.at === null) && seen.play.plain
             && (seen.play.lead === CLEAR) === !/^phone/.test(device);
-        await rep.check(`${device} Classic's mark, ${lamp ? "with the lamp: painted at the board's centre, in one place and at one size from the deal to the play, lit as far as the lamp's one strength, its tags solid" : "with no lamp: none is painted, the plain mark and the tags are the table's own, the boards' styles loaded or not"}`, ok ? null : JSON.stringify(seen), page);
+        await rep.check(`${device} Classic's mark, ${lamp ? "with the lamp: painted at the board's centre, in one place and at one size from the deal to the play, faint, for the lamp is off until it is tapped, its tags solid" : "with no lamp: none is painted, the plain mark and the tags are the table's own, the boards' styles loaded or not"}`, ok ? null : JSON.stringify(seen), page);
       });
       await page.context().close();
     }

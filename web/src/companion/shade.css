@@ -1,0 +1,13 @@
+/* The shadow a companion stands in (`Shade.tsx`), wherever its figure is moved by boxes of its own. */
+/* the shadow under a figure: on the felt, outside the boxes that turn and lift it, so a jump leaves it there. It
+   scales about its own middle; `Shade.tsx` says which side of the box that is */
+.tc-shade { position: absolute; left: 0; top: 0; display: block; line-height: 0; transition: transform 180ms linear; }
+.tc-shade-box { display: block; transform-origin: 50% 89%; will-change: transform, opacity; }
+.tc-shade svg { display: block; overflow: visible; }
+/* a hop or a cheer the drawing jumps in: its shadow's keyframes (companion.css, companion.store.css), about its middle */
+.tc-shade .cmp-shadow { transform-box: fill-box; transform-origin: 50% 50%; }
+.live-paused .tc-shade * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .tc-shade { transition: none; }
+  .tc-shade * { animation: none !important; }
+}

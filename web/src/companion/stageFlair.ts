@@ -12,7 +12,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent, RefObject } from "react";
 import { prefersReducedMotion } from "../motion";
-import { BIG, DROOPS, GROW, LOOK_BACK_MS, LOOK_MS, LUNGE_BACK, LUNGE_REACH, PERKS, RELAX, lookFrames, lungeFrames, reachOfFrames } from "./beats";
+import { BIG, DROOPS, GROW, LOOK_BACK_MS, LOOK_MS, LUNGE_BACK, LUNGE_REACH, PERKS, RELAX, TURN_BLINK_MS, TURN_FIRST_MS, lookFrames, lungeFrames, reachOfFrames, shadeFrames, turnFrames } from "./beats";
 import type { Pose } from "./Companion";
 import { DRAWINGS } from "./kinds";
 import type { DrawnKind } from "./kinds";
@@ -24,6 +24,9 @@ import type { Spot } from "./seatZones";
 import { useCue, useFlairLayer } from "./flairHooks";
 import { FullTier } from "./flairLayer";
 import type { TierSampler } from "./flairLayer";
+import { shadeAside } from "./shadeAside";
+import { animate } from "./tableMoves";
+import { Wheels } from "./wheels";
 
 /** The stage's stroll is the table's: half a second a figure's width, 1.2 s at least for a tap, 3 s at most. */
 const STROLL_MS_PER_FIGURE = 500;
@@ -96,7 +99,10 @@ const at2 = (p: Spot) => `translate(${p.x}px, ${p.y}px)`;
 
 export interface StageRefs {
   felt: RefObject<HTMLDivElement | null>; walk: RefObject<HTMLSpanElement | null>; face: RefObject<HTMLSpanElement | null>;
-  move: RefObject<HTMLSpanElement | null>; back: RefObject<HTMLCanvasElement | null>; front: RefObject<HTMLCanvasElement | null>;
+  move: RefObject<HTMLSpanElement | null>;
+  /** Its shadow's box on the felt, and the box that keeps it to its side (`Shade`). */
+  shade: RefObject<HTMLSpanElement | null>; shadeSide: RefObject<HTMLSpanElement | null>;
+  back: RefObject<HTMLCanvasElement | null>; front: RefObject<HTMLCanvasElement | null>;
 }
 
 /** The stage's walks and pieces for `kind` drawn `size` px wide, in `pose`
@@ -126,6 +132,12 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
   const at = useRef(spot);
   const atY = useRef(spotY);
   const dir = useRef<1 | -1>(1);
+  // the Tractor's wheels, and its eyes shut for a moment as it turns
+  const wheels = useRef(new Wheels());
+  const [blink, setBlink] = useState(false);
+  const eyes = useRef(0);
+  useEffect(() => () => window.clearTimeout(eyes.current), []);
+  const boxes = { box: refs.move, shade: refs.shade };
   const flight = useRef<{ pts: Spot[]; t0: number; ms: number; anims: Animation[]; timers: number[] } | null>(null);
   // its spot at rest, kept whole-px as every walk's goal is
   const home = useRef(spot);
@@ -145,7 +157,7 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
   const still = () => prefersReducedMotion() || document.visibilityState === "hidden";
   const here = (): Spot => {
     const f = flight.current;
-    return f ? alongAt(f.pts, Math.min(1, (performance.now() - f.t0) / f.ms)) : { x: at.current, y: atY.current };
+    return f ? alongAt(f.pts, Math.min(1, Math.max(0, (performance.now() - f.t0) / f.ms))) : { x: at.current, y: atY.current };
   };
   /** The figure as a moment sees it, standing `dx` from the stage's middle. */
   const stance = (dx: number): Stance | null => {
@@ -167,6 +179,7 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
   const stop = () => {
     const f = flight.current;
     if (!f) return;
+    wheels.current.stop();
     for (const a of f.anims) a.cancel();
     for (const t of f.timers) window.clearTimeout(t);
     flight.current = null;
@@ -206,8 +219,18 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     if (dist < 1) return;
     const ms = Math.max(tap ? TAP_MS[0] : 0, Math.min(TAP_MS[1], (dist / size) * STROLL_MS_PER_FIGURE));
     const d = goal.x < from.x ? -1 : goal.x > from.x ? 1 : dir.current;
+    // it turns first, its eyes shut for a moment, and then goes, as at the table
+    const turn = d === dir.current ? 0 : TURN_FIRST_MS;
+    const facing = (to: 1 | -1) => ({ dir: to, lean: 0, up: false });
+    const turning = turn ? [face.animate(turnFrames(facing(dir.current), facing(d), -3), { duration: turn })] : [];
+    if (turn) {
+      window.clearTimeout(eyes.current);
+      setBlink(true);
+      eyes.current = window.setTimeout(() => setBlink(false), TURN_BLINK_MS);
+    }
     dir.current = d;
     face.style.transform = `scaleX(${d})`;
+    if (refs.shadeSide.current) refs.shadeSide.current.style.transform = shadeAside(kind as DrawnKind, d);
     const gait = (GAITS as Record<string, Gait | undefined>)[kind] ?? PLAIN_GAIT;
     const hops = Math.max(1, Math.round(ms / gait.step));
     // each turn of the walk keyed at its share of the whole length, so the walk's one ease runs over all of it
@@ -216,8 +239,10 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
       if (i > 0) run += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y);
       return { transform: at2(p), offset: run / dist };
     });
-    const anims = [walk.animate(frames, { duration: ms, easing: "ease-in-out" }),
-      face.animate(gaitFrames(gait, d), { duration: ms / hops, iterations: hops })];
+    const steps = gaitFrames(gait, d), ground = shadeFrames(steps), each = { duration: ms / hops, iterations: hops, delay: turn };
+    const anims = [walk.animate(frames, { duration: ms, easing: "ease-in-out", delay: turn, fill: "backwards" }), ...turning, face.animate(steps, each)];
+    if (ground && refs.shade.current) anims.push(refs.shade.current.animate(ground, each));
+    if (kind === "tractor" && refs.move.current) anims.push(...wheels.current.go(refs.move.current, dist / size, { ms, delay: turn }));
     const timers: number[] = [];
     const base = stance(0);
     if (material && layer && base) {
@@ -228,10 +253,10 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
           const n = k === drops || k % 2 ? 3 : 2;
           layer.spawn(OWNER, true, "trail", fitted(trailPieces(material, { ...base, x: base.x + p.x, y: base.y + p.y - from.y, dir: d }, { x: d, y: 0 }, n, dropped.current), 0, felt.clientWidth));
           dropped.current += n;
-        }, (k * ms) / drops));
+        }, turn + (k * ms) / drops));
       }
     }
-    const mine = { pts, t0: performance.now(), ms, anims, timers };
+    const mine = { pts, t0: performance.now() + turn, ms, anims, timers };
     flight.current = mine;
     void anims[0].finished.then(() => { if (flight.current === mine) { flight.current = null; stood.current = performance.now(); } }, () => {});
   };
@@ -270,10 +295,10 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     const up = felt ? Math.max(0, el.getBoundingClientRect().top - felt.getBoundingClientRect().top) : 0;
     const ways = (ARRIVES as Record<string, readonly Beat[] | undefined>)[kind];
     const beat = ways?.find((b) => reachOfFrames(b.frames, size).up <= up) ?? ways?.[ways.length - 1];
-    const a = beat ? el.animate(beat.frames, { duration: beat.ms, easing: beat.easing }) : null;
-    if (a) acts.current.anims.push(a);
+    const way = beat ? animate(boxes, beat.frames, { duration: beat.ms, easing: beat.easing }) : [];
+    acts.current.anims.push(...way);
     if (material) emit("entrance", (s) => entrancePieces(material, s, 8));
-    return () => a?.cancel();
+    return () => { for (const a of way) a.cancel(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layer, arrives, paused]);
   // at rest: its cue on its own clock, and a stroll by itself now and then, so the trail shows
@@ -302,27 +327,29 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     const move = refs.move.current, face = refs.face.current, felt = refs.felt.current;
     if (!move || !face || !felt || typeof move.animate !== "function" || still()) return;
     settle();
-    const play = (el: HTMLElement, b: { frames: Keyframe[]; ms: number; easing: string }, hold = false) => {
-      const a = el.animate(b.frames, { duration: b.ms, easing: b.easing, ...(hold ? { fill: "forwards" as const } : {}) });
-      acts.current.anims.push(a);
-      return a;
+    const play = (b: { frames: Keyframe[]; ms: number; easing: string }, hold = false, on = boxes) => {
+      const all = animate(on, b.frames, { duration: b.ms, easing: b.easing, ...(hold ? { fill: "forwards" as const } : {}) });
+      acts.current.anims.push(...all);
+      return { cancel: () => { for (const a of all) a.cancel(); } };
     };
+    // a lean is the face's alone: the shadow keeps still under it
+    const looks = { box: refs.face, shade: { current: null } };
     const after = (ms: number, fn: () => void) => { acts.current.timers.push(window.setTimeout(fn, ms)); };
     if (what === "habit") {
       const own = (QUIRKS as Record<string, Beat | undefined>)[kind];
-      if (own) play(move, own);
+      if (own) play(own);
     } else if (what === "ready") {
       // the highest jump the stage has room over the figure for; then it stands larger a moment and settles
       const up = Math.max(0, move.getBoundingClientRect().top - felt.getBoundingClientRect().top);
       const perk = PERKS.find((b) => reachOfFrames(b.frames, size).up <= up) ?? GROW;
-      const held = play(move, perk, true);
-      after(perk.ms + HELD_MS, () => { held.cancel(); play(move, RELAX); });
+      const held = play(perk, true);
+      after(perk.ms + HELD_MS, () => { held.cancel(); play(RELAX); });
     } else if (what === "watch") {
       const d = dir.current, straight = { dir: d, lean: 0, up: false }, lean = { dir: d, lean: 8, up: false };
-      const held = play(face, { frames: lookFrames(straight, lean, true), ms: LOOK_MS, easing: "ease-out" }, true);
-      after(LOOK_MS + HELD_MS, () => { held.cancel(); play(face, { frames: lookFrames(lean, straight, false), ms: LOOK_BACK_MS, easing: "ease-out" }); });
+      const held = play({ frames: lookFrames(straight, lean, true), ms: LOOK_MS, easing: "ease-out" }, true, looks);
+      after(LOOK_MS + HELD_MS, () => { held.cancel(); play({ frames: lookFrames(lean, straight, false), ms: LOOK_BACK_MS, easing: "ease-out" }, false, looks); });
     } else if (what === "loss") {
-      play(move, DROOPS[0]);
+      play(DROOPS[0]);
       if (material) emit("burst", (s) => droopPiece(material, s));
     } else if (material) {
       special();
@@ -445,6 +472,10 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
 
   return {
     material: material !== null,
+    /** Its eyes are shut for a moment, as it turns. */
+    blink,
+    /** The way it faces. */
+    dir: dir.current,
     /** A chip or a tap on the figure is the player's: a moment in flight ends at once, so the move the player
      *  asked for starts from the figure at rest, the next moment waits its full time, and a way in still owed
      *  (the stage was out of view) is let go rather than played over what the player asked for. */

@@ -812,6 +812,8 @@ keeps the table on screen.
   throughout, its jump, and on a stage shorter still its growth, lowered only as far as the stage's own height
   needs, Reduce Motion's still pose included. Each chip plays its move once before the cycle resumes, the special's
   chip the same as a tap on the figure (either ends a move still playing), each drawn still under Reduce Motion.
+  On a short phone held upright (an iPhone SE) the companions' stage is 114 px and its figure 76, so with the Companions and
+  Tables tabs over it two rows of colours and the one button stand above the tab bar on the first view, for every companion.
   The row is one line on every phone, the iPhone SE included; its chips are labels only. Sleep, Ready, Watch and
   Try on your table are cut from the stage (the table keeps its own Ready and Watch). Then its colour
   swatches (56 px, four in a row on a phone), one status line and the one button. The status line names the
@@ -899,7 +901,8 @@ keeps the table on screen.
     - Both tabs are one page from the top down (Jerry 2026-12-23: "Is there a way we can have a more consistent design"):
       the stage, one height for every companion, table and view; the switch, Close-up · In game (近景 · 牌局中),
       centred under it; the chips; the profile pictures; the one line, a name and how it was got; the button. No height
-      changes with the tab, the item or the view, save for a table with no picture and below the line where a buyer has a price over the button.
+      changes with the tab, the item or the view, save for a table with no picture and below the line where a buyer has a price over the button,
+      and on a short phone held upright, where a companion's stage is shorter than a table's, whose felt shows whole across the width.
     - The stage shows the board with your hand on it and nothing played, a still picture (Jerry 2026-12-23: "remove the cards
       played- we can show the board with just the cards in hand"), so nothing covers the art in the middle, and there is no
       LEAD tag, Last trick button or player on turn: In game is the whole table, full width, on felt as tall
@@ -1061,9 +1064,10 @@ keeps the table on screen.
   drawing was swapped whole (so a cheer no longer jumps a few px in one frame); a hop crouches deeper and is in the air for more
   of the same 500 ms; a big trick lost shuts its eyes and drops its head until it shakes itself; and a stroll the other way turns
   first (180 ms, with a blink), its trail starting as much later. A turn narrows to about a third and never goes
-  edge-on. The Tractor's wheels roll as far as it walks. A jump is played only where the table keeps the room for it, as
+  edge-on. The Tractor's wheels roll as far as it walks and
+  stay at the angle they stopped at. A jump is played only where the table keeps the room for it, as
   before. Under Reduce Motion the loss is one still, sad drawing for a second and nothing else changes; at rest nothing new moves.
-  The Collection's stage and the home felt keep their own walks.
+  The Collection's close-up and the home felt walk the same way, turn first and then go, with the shadow on the ground.
 - **Character is every companion's; material is a store character's** (Jerry 2026-11-27: "i just want the premium
   companions to have that \"premium\" feel to make it worth the money- how about like trail of petals when walking";
   then "yea for TFT- we can apply to free companions too"; "The new premium animations are good - can we ship it").

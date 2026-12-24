@@ -4,6 +4,8 @@
 import { BIG, reachOfFrames } from "./beats";
 import type { Pose } from "./Companion";
 import { prefersReducedMotion } from "../motion";
+import { animate } from "./tableMoves";
+import type { Boxes } from "./tableMoves";
 
 export type StageBeat = "big";
 
@@ -65,10 +67,11 @@ export function fittedStill(beat: StageBeat, px: number, up: number): string {
   return String(lowered(still, 0, 0)[0].transform);
 }
 
-/** Play `beat` on `el` (the figure's move box, `px` wide, `up` px under the
- *  stage's top) once; `stop` ends it at once. Each step holds its last frame
+/** Play `beat` on a figure's boxes (its move box, `px` wide, `up` px under the
+ *  stage's top, and its shadow's) once; `stop` ends it at once. Each step holds its last frame
  *  until the next starts, and the whole beat lets go when its last step ends. */
-export function playStageBeat(el: HTMLElement | null, beat: StageBeat, room: { px: number; up: number }): { stop: () => void } {
+export function playStageBeat(boxes: Boxes, beat: StageBeat, room: { px: number; up: number }): { stop: () => void } {
+  const el = boxes.box.current;
   if (!el) return { stop: () => {} };
   if (prefersReducedMotion() || typeof el.animate !== "function") {
     // the still pose takes the same stage fit as the moving one
@@ -80,7 +83,7 @@ export function playStageBeat(el: HTMLElement | null, beat: StageBeat, room: { p
   }
   const steps = fittedSteps(beat, room.px, room.up);
   const running: Animation[] = [];
-  const start = (s: Step) => { running.push(el.animate(s.frames, { duration: s.ms, easing: s.easing, fill: "forwards" })); };
+  const start = (s: Step) => { running.push(...animate(boxes, s.frames, { duration: s.ms, easing: s.easing, fill: "forwards" })); };
   const stop = () => { timers.forEach((t) => window.clearTimeout(t)); running.forEach((a) => a.cancel()); running.length = 0; };
   // the first step starts at once; the rest at their times
   steps.filter((s) => s.at === 0).forEach(start);

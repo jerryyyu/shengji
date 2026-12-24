@@ -121,6 +121,7 @@ Files expire after ``RETENTION_DAYS``: the first write of each UTC day (so
 also the first after a restart) deletes day files whose whole day is older
 than that, at most ``MAX_PRUNE_PER_PASS`` per pass, and logs only the count.
 A pass that hits the cap leaves the day unmarked so the next write goes on.
+Each write of the store's totals runs a pass too.
 """
 from __future__ import annotations
 

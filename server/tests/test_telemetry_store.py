@@ -45,7 +45,8 @@ def _send(sock: object, *events: dict[str, Any], kind: str = "guest", **stamps: 
 
 NOON = 1_790_000_000 - 1_790_000_000 % 86400 + 43200.0
 DAY_FILE = f"ui-store-{store_totals._day(NOON)}.jsonl"
-TAP = {"e": "store", "step": "buy_tap", "item": "table"}
+SEEN = {"e": "store", "step": "price_shown", "item": "table"}
+TAP = {**SEEN, "step": "buy_tap"}
 
 
 @pytest.fixture
@@ -56,8 +57,57 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
 
 
 def _totals(directory: Path) -> dict[tuple[str, str], int]:
-    """Every word with a count, of all days."""
-    return {(r.get("step") or r["what"], r["item"]): r["n"] for r in _rows(directory, "ui-store-*.jsonl") if r["n"]}
+    """Every word with a number, of all days."""
+    return {(r.get("step") or r["what"], r["item"]): r["n"] for r in _rows(directory, "ui-store-*.jsonl") if r["n"] not in (0, "few")}
+
+
+ALL_FEW = {(step, item) for step in ("buy_tap", "cancelled", "failed") for item in ("companion", "table")}
+
+
+def _few(rows: list[dict[str, Any]]) -> set[tuple[str, str]]:
+    return {(r["step"], r["item"]) for r in rows if r["n"] == "few"}
+
+
+@pytest.mark.parametrize("closing", [False, True])
+def test_one_buyer_cancelled_failed_or_absent_gives_the_same_file(
+        sink: Path, clock: dict[str, float], closing: bool) -> None:
+    files = []
+    for steps in ((), ("buy_tap",), ("buy_tap", "cancelled"), ("buy_tap", "failed")):
+        clock["now"] = NOON
+        _send(_Sock(), SEEN, *({**SEEN, "step": step} for step in steps))
+        if not closing:
+            clock["now"] += store_totals.DAY
+        store_totals.flush(sink, telemetry.prune, closing=closing)
+        assert _few(_rows(sink, DAY_FILE)) == ALL_FEW
+        files.append((sink / DAY_FILE).read_bytes())
+        (sink / DAY_FILE).unlink()
+    assert len(set(files)) == 1
+
+
+def test_a_buy_step_has_a_number_from_five_a_day_across_a_stop(sink: Path, clock: dict[str, float]) -> None:
+    def taps(n: int) -> dict[tuple[str, str], int]:
+        for _ in range(n):
+            _send(_Sock(), TAP)
+        store_totals.flush(sink, telemetry.prune, closing=True)
+        return _totals(sink)
+    assert taps(4) == {}
+    assert taps(5) == {("buy_tap", "table"): 5}              # the four behind "few" are forgotten
+    assert taps(1) == {("buy_tap", "table"): 6}
+
+
+@pytest.mark.parametrize("closing", [False, True])
+def test_a_sink_with_only_store_totals_expires_its_old_files(
+        sink: Path, clock: dict[str, float], monkeypatch: pytest.MonkeyPatch, closing: bool) -> None:
+    monkeypatch.setattr(telemetry, "MAX_PRUNE_PER_PASS", 2)
+    sink.mkdir(parents=True)
+    old = [sink / f"ui-store-2020010{n}.jsonl" for n in (1, 2, 3)]
+    for path in old:
+        path.write_text("")
+    store_totals.flush(sink, telemetry.prune, closing=closing)
+    assert [path.exists() for path in old] == [False, False, True]     # bounded per pass
+    store_totals.flush(sink, telemetry.prune, closing=closing)
+    assert not old[2].exists()
+    assert len(list(sink.iterdir())) == 1
 
 
 def test_a_single_purchase_leaves_no_row_and_no_write_time_of_its_own(sink: Path, clock: dict[str, float]) -> None:
@@ -73,7 +123,7 @@ def test_a_single_purchase_leaves_no_row_and_no_write_time_of_its_own(sink: Path
         assert _send(sock, *words, kind="linked", form="phone", lang="en") == 0
         assert not sink.exists() or not list(sink.iterdir())
         clock["now"] = NOON + 43200 + 1
-        store_totals.flush(sink)
+        store_totals.flush(sink, telemetry.prune)
         (path,) = sink.iterdir()
         assert path.name == DAY_FILE and path.stat().st_mtime == NOON - 43200
         files.append(path.read_bytes())
@@ -81,40 +131,40 @@ def test_a_single_purchase_leaves_no_row_and_no_write_time_of_its_own(sink: Path
     assert files[0] == files[1]
     rows = [json.loads(line) for line in files[0].splitlines()]
     assert len(rows) == len(store_totals.STORE_ITEMS) * len(store_totals.OFFERS | store_totals.STORE_STEPS)
-    assert [r for r in rows if r["n"]] == [{"e": "store", "step": "buy_tap", "item": "table", "n": 1},
-                                          {"e": "store", "step": "price_shown", "item": "table", "n": 1}]
+    assert _few(rows) == ALL_FEW
+    assert [r for r in rows if r["n"] not in (0, "few")] == [{**SEEN, "n": 1}]
     assert {k for r in rows for k in r} == {"e", "what", "step", "item", "n"}
 
 
 def test_a_stop_adds_to_the_day_and_writes_it_whether_or_not_anything_was_counted(
         sink: Path, clock: dict[str, float]) -> None:
-    store_totals.flush(sink, closing=True)
+    store_totals.flush(sink, telemetry.prune, closing=True)
     empty = (sink / DAY_FILE).read_text()
     assert _totals(sink) == {}
-    _send(_Sock(), TAP)
-    store_totals.flush(sink)                                  # today is not over
+    _send(_Sock(), SEEN)
+    store_totals.flush(sink, telemetry.prune)                                  # today is not over
     assert (sink / DAY_FILE).read_text() == empty
-    store_totals.flush(sink, closing=True)
-    _send(_Sock(), TAP)
+    store_totals.flush(sink, telemetry.prune, closing=True)
+    _send(_Sock(), SEEN)
     inode = (sink / DAY_FILE).stat().st_ino
     clock["now"] += store_totals.DAY
-    store_totals.flush(sink)
-    assert _totals(sink) == {("buy_tap", "table"): 2}
+    store_totals.flush(sink, telemetry.prune)
+    assert _totals(sink) == {("price_shown", "table"): 2}
     assert (sink / DAY_FILE).stat().st_ino != inode
     inode = (sink / DAY_FILE).stat().st_ino
-    store_totals.flush(sink)                                  # rewritten with nothing new, and nothing counted twice
+    store_totals.flush(sink, telemetry.prune)                                  # rewritten with nothing new, and nothing counted twice
     assert (sink / DAY_FILE).stat().st_ino != inode
-    assert _totals(sink) == {("buy_tap", "table"): 2}
+    assert _totals(sink) == {("price_shown", "table"): 2}
 
 
 def test_a_failed_write_keeps_the_counts(sink: Path, clock: dict[str, float]) -> None:
     sink.write_text("not a directory")
-    _send(_Sock(), TAP)
+    _send(_Sock(), SEEN)
     clock["now"] += store_totals.DAY
-    store_totals.flush(sink)
+    store_totals.flush(sink, telemetry.prune)
     sink.unlink()
-    store_totals.flush(sink)
-    assert _totals(sink) == {("buy_tap", "table"): 1}
+    store_totals.flush(sink, telemetry.prune)
+    assert _totals(sink) == {("price_shown", "table"): 1}
 
 
 def test_the_daily_write_waits_for_the_day_to_end(sink: Path, clock: dict[str, float], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -125,28 +175,32 @@ def test_the_daily_write_waits_for_the_day_to_end(sink: Path, clock: dict[str, f
             raise asyncio.CancelledError
         slept.append(seconds)
         clock["now"] += seconds
-    _send(_Sock(), TAP)
+    _send(_Sock(), SEEN)
     monkeypatch.setattr(store_totals.asyncio, "sleep", sleep)
     with pytest.raises(asyncio.CancelledError):
-        store_totals._daily(lambda: sink).send(None)
+        store_totals._daily(lambda: sink, telemetry.prune).send(None)
     assert slept == [43201.0]
-    assert _totals(sink) == {("buy_tap", "table"): 1}
+    assert _totals(sink) == {("price_shown", "table"): 1}
 
 
 def test_the_server_runs_the_daily_write_and_writes_at_its_stop(sink: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ran: list[bool] = []
 
-    async def daily(_sink: object) -> None:
+    async def daily(_sink: object, _retain: object) -> None:
         ran.append(True)
     monkeypatch.setattr(store_totals, "_daily", daily)
+    sink.mkdir(parents=True)
+    old = sink / "ui-store-20200101.jsonl"
+    old.write_text("")
     with TestClient(srv.app) as c:
         with c.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "client_event", "v": 1, "events": [TAP]})
+            ws.send_json({"type": "client_event", "v": 1, "events": [SEEN]})
             ws.send_json({"type": "ping", "nonce": 1})
             _drain(ws, "pong")
-        assert not list(sink.glob("ui-store-*"))
+        assert list(sink.glob("ui-store-*")) == [old]
     assert ran == [True]
-    assert _totals(sink) == {("buy_tap", "table"): 1}
+    assert not old.exists()
+    assert _totals(sink) == {("price_shown", "table"): 1}
 
 
 def test_a_socket_counts_each_word_once_per_item_and_a_script_or_our_own_none(
@@ -163,7 +217,7 @@ def test_a_socket_counts_each_word_once_per_item_and_a_script_or_our_own_none(
     telemetry.handshake(ours, IOS_UA, 71)
     _send(ours, seen, offer)
     _send(_Sock(), seen)                                     # another connection is another count
-    store_totals.flush(sink, closing=True)
+    store_totals.flush(sink, telemetry.prune, closing=True)
     assert _totals(sink) == {("price_shown", "companion"): 2, ("priced", "companion"): 1, ("price_shown", "table"): 1}
 
 

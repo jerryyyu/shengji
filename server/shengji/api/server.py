@@ -205,7 +205,7 @@ async def _lifespan(_app):
         await ladder_routes.startup()
     except Exception:
         logging.getLogger(__name__).exception("ladder did not start")
-    async with store_totals.running(telemetry.telemetry_dir):
+    async with store_totals.running(telemetry.telemetry_dir, telemetry.prune):
         yield
     try:
         await ladder_routes.shutdown()

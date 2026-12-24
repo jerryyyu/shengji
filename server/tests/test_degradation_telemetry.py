@@ -272,3 +272,18 @@ def test_a_raising_bury_call_leaves_no_earlier_record(budget):
     with pytest.raises(bury_policy.BuryPolicyError):
         bot.decide_bury(played, rnd.banker)
     assert bot.last_bury_record is None
+
+
+def test_first_room_distinguishes_history_shortfalls_from_belief_errors(tmp_path):
+    output = _deploy_room_read([
+        {"belief_fallback": 0, "history_fallback_worlds": 4, "history_unchecked_worlds_all_draws": 4,
+         "history_fill_worlds_all_draws": 0},
+        {"belief_fallback": 0, "history_fallback_worlds": 0, "history_unchecked_worlds_all_draws": 0,
+         "history_fill_worlds_all_draws": 2},
+        {"history_fallback_worlds": 1},
+    ], tmp_path)
+    assert "belief-drawn 2 belief fallbacks 0" in output
+    assert "history_unchecked_worlds_all_draws 4 across 2/3 plays" in output
+    assert "history_fill_worlds_all_draws 2 across 2/3 plays" in output
+    legacy = _deploy_room_read([{"history_fallback_worlds": 1}], tmp_path)
+    assert "history_unchecked_worlds_all_draws unknown across 0/1 plays" in legacy

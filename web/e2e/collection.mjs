@@ -460,6 +460,9 @@ try {
         }
         return miss.length ? `${b.textContent}: missed at ${miss.join(",")}` : null;
       }).filter(Boolean));
+      // a phone held sideways has the switch below its first screen: brought up as a player would, clear of the tab bar
+      await page.evaluate(() => document.querySelector(".char-view .segmented").scrollIntoView({ block: "center" }));
+      await sleep(300);
       const missed = await reach();
       await rep.check(`${device} each segment and each chip is hit-testable over 44 px`, missed.length ? missed.join("; ") : null, page);
       await press(page.locator(".char-view .segmented-btn", { hasText: "In game" }));

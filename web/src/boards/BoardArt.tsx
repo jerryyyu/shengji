@@ -26,11 +26,12 @@ const CORNERS = ["tl", "tr", "bl", "br"] as const;
 
 const at = ([x, y, w, h]: Box, [ox, oy] = ORIGIN): CSSProperties => ({ left: x - ox, top: y - oy, width: w, height: h });
 
-/** A picture that did not arrive leaves the table without it, and no broken frame. */
+/** A picture that did not arrive leaves the table without it, and no broken frame, until one does arrive in its place. */
 const unseen = (e: SyntheticEvent<HTMLImageElement>) => { e.currentTarget.style.visibility = "hidden"; };
+const seen = (e: SyntheticEvent<HTMLImageElement>) => { e.currentTarget.style.visibility = ""; };
 /** `prop`: a thing standing on the table, which no companion stops on. */
 function Picture({ src, style, className, flip, prop = false }: { src: string; style?: CSSProperties; className?: string; flip?: Flip | undefined; prop?: boolean }) {
-  return <img className={prop ? "board-prop" : className} src={src} style={flip ? { ...style, transform: `scale(${flip.join(", ")})` } : style} alt="" draggable={false} onError={unseen} />;
+  return <img className={prop ? "board-prop" : className} src={src} style={flip ? { ...style, transform: `scale(${flip.join(", ")})` } : style} alt="" draggable={false} onError={unseen} onLoad={seen} />;
 }
 
 /** The still art anchored at `place`. */

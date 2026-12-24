@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   heard = [];
   from = performance.now();
-  vi.mocked(player.playSound).mockImplementation((set, when, ahead = 0) => { heard.push([`${set}/${when}`, Math.round(performance.now() + ahead - from)]); });
+  vi.mocked(player.playSound).mockImplementation((set, when, ahead = 0) => { heard.push([`${set}/${when}`, Math.round(performance.now() + ahead - from)]); return () => {}; });
 });
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 

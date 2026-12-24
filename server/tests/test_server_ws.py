@@ -2699,6 +2699,14 @@ def test_a_disconnected_turn_uses_takeover_and_is_not_a_timeout(client, clock, m
         assert (seat.timeouts_in_row, seat.timeouts_in_round, seat.away) == (0, 0, False)
 
 
+def _timer_pair(client, b, monkeypatch, seat=1):
+    a_ctx = client.websocket_connect("/ws")
+    code, room = _timer_game(client, a_ctx.__enter__(), monkeypatch)
+    b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": seat})
+    _drain(b, "state")
+    return a_ctx, code, room
+
+
 def _drop_and_return(client, a_ctx, b, code, room, clock, drop_at, back_at):
     """Seat 0 owes a play with its clock started at the current time; its
     socket closes ``drop_at`` seconds in and a new socket takes the seat back
@@ -2710,13 +2718,7 @@ def _drop_and_return(client, a_ctx, b, code, room, clock, drop_at, back_at):
     a_ctx.__exit__(None, None, None)
     _wait_for(lambda: not seat.connected)
     clock["v"] = started + back_at
-    back = client.websocket_connect("/ws")
-    ws = back.__enter__()
-    ws.send_json({"type": "table_join", "expect": "room", "code": code,
-                  "name": "jerry", "token": seat.token})
-    _drain(ws, "state")
-    _wait_for(lambda: seat.connected)
-    return back, ws
+    return _rejoin(client, code, seat)
 
 
 @pytest.mark.parametrize("drop_at,back_at,left", [
@@ -2733,11 +2735,7 @@ def test_a_returning_seat_resumes_its_clock_with_at_least_return_min(
     from shengji.api import server as srv
 
     with client.websocket_connect("/ws") as b:
-        a_ctx = client.websocket_connect("/ws")
-        a = a_ctx.__enter__()
-        code, room = _timer_game(client, a, monkeypatch)
-        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
-        _drain(b, "state")
+        a_ctx, code, room = _timer_pair(client, b, monkeypatch)
         assert _tick(client, room) is False          # starts the clock
         back, ws = _drop_and_return(client, a_ctx, b, code, room, clock, drop_at, back_at)
         try:
@@ -2770,11 +2768,7 @@ def test_a_seat_back_after_the_away_pause_finds_its_clock_run_down(
     from shengji.api import server as srv
 
     with client.websocket_connect("/ws") as b:
-        a_ctx = client.websocket_connect("/ws")
-        a = a_ctx.__enter__()
-        code, room = _timer_game(client, a, monkeypatch)
-        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
-        _drain(b, "state")
+        a_ctx, code, room = _timer_pair(client, b, monkeypatch)
         assert _tick(client, room) is False          # starts the clock
         back, ws = _drop_and_return(client, a_ctx, b, code, room, clock, drop_at, back_at)
         try:
@@ -2806,11 +2800,7 @@ def test_drop_and_return_cycles_cannot_hold_one_decision_open(
     from shengji.api import server as srv
 
     with client.websocket_connect("/ws") as b:
-        a_ctx = client.websocket_connect("/ws")
-        a = a_ctx.__enter__()
-        code, room = _timer_game(client, a, monkeypatch)
-        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
-        _drain(b, "state")
+        a_ctx, code, room = _timer_pair(client, b, monkeypatch)
         assert _tick(client, room) is False          # starts the clock
         seat = room.seats[0]
         started = seat.turn_started
@@ -2822,7 +2812,7 @@ def test_drop_and_return_cycles_cannot_hold_one_decision_open(
             live.__exit__(None, None, None)
             _wait_for(lambda: not seat.connected)
             clock["v"] += away_for
-            live = _rejoin(client, code, seat)
+            live, _ = _rejoin(client, code, seat)
             if _tick(client, room) or _plays_by(room, 0) > before:
                 played_at = clock["v"]
                 break
@@ -2851,11 +2841,7 @@ def test_one_drop_and_return_keeps_the_whole_floor_and_pause(client, clock, monk
     from shengji.api import server as srv
 
     with client.websocket_connect("/ws") as b:
-        a_ctx = client.websocket_connect("/ws")
-        a = a_ctx.__enter__()
-        code, room = _timer_game(client, a, monkeypatch)
-        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
-        _drain(b, "state")
+        a_ctx, code, room = _timer_pair(client, b, monkeypatch)
         assert _tick(client, room) is False          # starts the clock
         back, ws = _drop_and_return(client, a_ctx, b, code, room, clock, 55.0, 56.0)
         seat = room.seats[0]
@@ -2864,7 +2850,7 @@ def test_one_drop_and_return_keeps_the_whole_floor_and_pause(client, clock, monk
         back.__exit__(None, None, None)
         _wait_for(lambda: not seat.connected)
         clock["v"] += 1.0
-        back = _rejoin(client, code, seat)
+        back, _ = _rejoin(client, code, seat)
         try:
             assert srv._turn_deadline(room, 0) == 5.0
             assert seat.pause_used == 2.0 and seat.floor_used is True
@@ -2880,11 +2866,7 @@ def test_a_dropped_seat_whose_clock_runs_out_inside_the_hold_is_played_for(
     from shengji.api import server as srv
 
     with client.websocket_connect("/ws") as b:
-        a_ctx = client.websocket_connect("/ws")
-        a = a_ctx.__enter__()
-        code, room = _timer_game(client, a, monkeypatch)
-        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
-        _drain(b, "state")
+        a_ctx, _, room = _timer_pair(client, b, monkeypatch)
         _tick(client, room)
         seat = room.seats[0]
         started = seat.turn_started
@@ -2912,7 +2894,7 @@ def _rejoin(client, code, seat):
                   "name": "jerry", "token": seat.token})
     _drain(ws, "state")
     _wait_for(lambda: seat.connected)
-    return back
+    return back, ws
 
 
 def test_a_clock_run_out_while_away_is_no_strike_when_the_return_beats_the_poll(
@@ -2923,11 +2905,7 @@ def test_a_clock_run_out_while_away_is_no_strike_when_the_return_beats_the_poll(
     from shengji.api import server as srv
 
     with client.websocket_connect("/ws") as b:
-        a_ctx = client.websocket_connect("/ws")
-        a = a_ctx.__enter__()
-        code, room = _timer_game(client, a, monkeypatch)
-        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
-        _drain(b, "state")
+        a_ctx, code, room = _timer_pair(client, b, monkeypatch)
         assert _tick(client, room) is False          # starts the clock
         back, ws = _drop_and_return(client, a_ctx, b, code, room, clock, 55.0, 80.25)
         try:
@@ -2948,11 +2926,7 @@ def test_a_clock_run_out_while_away_is_no_strike_when_the_return_beats_the_commi
     from shengji.api import server as srv
 
     with client.websocket_connect("/ws") as b:
-        a_ctx = client.websocket_connect("/ws")
-        a = a_ctx.__enter__()
-        code, room = _timer_game(client, a, monkeypatch)
-        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
-        _drain(b, "state")
+        a_ctx, code, room = _timer_pair(client, b, monkeypatch)
         assert _tick(client, room) is False          # starts the clock
         seat = room.seats[0]
         started = seat.turn_started
@@ -2970,7 +2944,7 @@ def test_a_clock_run_out_while_away_is_no_strike_when_the_return_beats_the_commi
         assert snap is not None, "the run-out clock did not make the turn the bot's"
         prepared = srv._PreparedBotTurn(srv._compute_bot_turn(snap), 0.0, 0.0, 0.0)
         clock["v"] = started + 80.25
-        back = _rejoin(client, code, seat)
+        back, _ = _rejoin(client, code, seat)
         try:
             async def commit():
                 async with room.lock:
@@ -2989,12 +2963,12 @@ def test_a_drop_past_the_hold_window_is_covered_then_a_return_gets_a_fresh_clock
     with no strike; a later return finds a new decision and a whole clock."""
     from shengji.api import server as srv
 
+    # Seat 2 wins the first trick. A human there holds the next lead so
+    # the pump cannot cover seat 0 again before the reconnect.
+    monkeypatch.setenv("SHENGJI_BOT", "heuristic")
+    monkeypatch.setattr(srv, "live_deck_rng", lambda: random.Random(29))
     with client.websocket_connect("/ws") as b:
-        a_ctx = client.websocket_connect("/ws")
-        a = a_ctx.__enter__()
-        code, room = _timer_game(client, a, monkeypatch)
-        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
-        _drain(b, "state")
+        a_ctx, code, room = _timer_pair(client, b, monkeypatch, seat=2)
         _tick(client, room)
         seat = room.seats[0]
         started = seat.turn_started
@@ -3007,6 +2981,17 @@ def test_a_drop_past_the_hold_window_is_covered_then_a_return_gets_a_fresh_clock
         assert client.portal.call(srv.watchdog_tick, room) is True
         assert _plays_by(room, 0) == before + 1
         assert (seat.timeouts_in_row, seat.timeouts_in_round, seat.away) == (0, 0, False)
+        assert _my_turn(room, 2)
+        back, ws = _rejoin(client, code, seat)
+        try:
+            clock["v"] += 2.0
+            _real_play(client, b, room, seat=2)
+            state = _state_until(ws, lambda m: m["players"][0]["turn_deadline"] is not None)
+            assert state["players"][0]["turn_deadline"] == srv.MOVE_TIMER
+            assert _my_turn(room)
+            assert _plays_by(room, 0) == before + 1
+        finally:
+            back.__exit__(None, None, None)
 
 
 def test_a_returning_seat_in_a_casual_room_has_no_clock(client, clock, monkeypatch):

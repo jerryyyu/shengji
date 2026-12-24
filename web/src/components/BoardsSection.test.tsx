@@ -173,6 +173,20 @@ describe("the Collection's boards", () => {
     expect([ups, page.scrollTop]).toEqual([1, 300]);
   });
 
+  it.each(["touchstart", "wheel"])("a player's own %s after picking a tile keeps the page where they have it", async (move) => {
+    await draw(user());
+    await openBoards();
+    const page = host.querySelector<HTMLElement>(".coll-page")!;
+    const ups = vi.fn();
+    page.scrollTo = ups;
+    page.scrollTop = 300;
+    await press("Koi Garden");
+    // the page's own pull to refresh reads the finger
+    page.dispatchEvent(Object.assign(new Event(move, { bubbles: true }), { touches: [{ clientX: 100, clientY: 300 }] }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
+    expect([ups.mock.calls.length, page.scrollTop]).toEqual([0, 300]);
+  });
+
   it("Use with no connection says so, and the board in use stays", async () => {
     await draw(user({ products: [NEWYEAR] }));
     await openBoards();

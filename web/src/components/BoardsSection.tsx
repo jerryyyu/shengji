@@ -98,11 +98,20 @@ function BoardFoot({ board, shelf, user, shop, inUse, onOwned, onUsed }: {
 /** Ms a tile's own answer to a tap is watched before the page goes up to the stage. */
 const LINGER_MS = 450;
 
-/** Which tile was tapped last, as `BoardTilePicture` counts its `moment`; and the page's way up to the stage, once that has been seen. */
+/** Which tile was tapped last, as `BoardTilePicture` counts its `moment`; and the page's way up to the stage, once that has been seen,
+ *  unless the player has put a finger down or turned the wheel since: the page is theirs then. */
 function useTileTaps(onLeave: () => void) {
   const [tapped, setTapped] = useState<{ id: string | null; n: number }>({ id: null, n: 0 });
   const leaving = useRef(0);
-  useEffect(() => () => { window.clearTimeout(leaving.current); }, []);
+  useEffect(() => {
+    const stay = () => { window.clearTimeout(leaving.current); };
+    const theirs = ["touchstart", "wheel"] as const;
+    for (const move of theirs) window.addEventListener(move, stay, { passive: true, capture: true });
+    return () => {
+      stay();
+      for (const move of theirs) window.removeEventListener(move, stay, { capture: true });
+    };
+  }, []);
   return {
     momentOf: (b: TableBoard) => (tapped.id === b.id ? tapped.n : 0),
     // any tap keeps the page where it is, one before it that was about to leave included

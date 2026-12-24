@@ -153,6 +153,38 @@ def test_model_house_seats_play_legal_moves_through_full_games(tmp_path, cheap_e
     assert (worker.spawns, worker.failures) == (1, 0)
 
 
+def test_worker_scores_worlds_with_the_cards_returned_by_an_earlier_throw():
+    from shengji.ladder.model_worker import _Bots
+    from tests.test_ladder_view import _past_throw_notice
+    from test_world_history_legal import served
+
+    before, later, _ = _past_throw_notice()
+    scored = []
+
+    def build(policy, seed):
+        bot = served(seed=seed, worlds=4, refusal_constraints=True, world_history_legal=True,
+                     world_history_draw=True)
+        bot.policy_name = policy
+        score = bot.scores
+
+        def capture(rnd, seat, actions, worlds):
+            scored.append([set(hands[2]) for hands, _ in worlds])
+            return score(rnd, seat, actions, worlds)
+
+        bot.scores = capture
+        return bot
+
+    bots = _Bots(build, {"test": "test"})
+    for seq, (view, seed) in enumerate([(before, 3), (later, 12), (dict(later, game_id="fresh"), 12)]):
+        reply = bots.answer((seq, "test", view["game_id"], view["you"], "play", view, seed))
+        assert reply[1] == "ok", reply
+    # Only the cached seat saw the failed throw. The same later view alone cannot pin both cards.
+    _, remembered, fresh = scored
+    assert len(remembered) == len(fresh) == 4
+    assert all({"D8", "DK"} <= hand for hand in remembered)
+    assert any(not {"D8", "DK"} <= hand for hand in fresh)
+
+
 def test_the_model_bots_are_the_ones_a_room_builds(cheap_env, sf_package, monkeypatch):
     from shengji.api import server
     from tests.ladder_house_helpers import build

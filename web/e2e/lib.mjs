@@ -1,6 +1,7 @@
 // Shared pieces of the interaction suite: the browser, the device sizes, the
 // page probes (rectangles, overlaps, clipping) and the environment levers
 // from inject.js (socket drop, audio interruption, background, keyboard).
+import { LIVE } from "./overlay.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import path from "node:path";
@@ -95,6 +96,7 @@ export async function open(browser, device, { url = "", storage = {}, base = BAS
   if (Object.keys(storage).length) {
     await page.addInitScript(`for (const [k, v] of Object.entries(${JSON.stringify(storage)})) { try { if (localStorage.getItem(k) === null) localStorage.setItem(k, v); } catch {} }`);
   }
+  if (LIVE) await page.addInitScript(LIVE);
   await page.addInitScript(INJECT);
   // telemetry.ts stamps this page's batches automated, so a run against a real server
   // never counts as players (navigator.webdriver says the same in Chromium)
@@ -407,6 +409,8 @@ export class Report {
   /** `partial`: only some checks ran (a filter was given), so an unmatched known issue proves nothing. */
   constructor(suite, { partial = false } = {}) {
     this.suite = suite; this.rows = []; this.t0 = Date.now(); this.partial = partial;
+    /** The screens and sections there are, and those of them this run was for. */
+    this.asked = new Set(); this.ran = new Set();
     // Open findings the suite already fails on: [{ suite, match, why, platform? }]. A known failure
     // does not fail the run; a known entry that no longer fails does, so the list only ever shrinks.
     // `platform` (a process.platform value) scopes an entry to the fonts of that OS: elsewhere the
@@ -416,6 +420,14 @@ export class Report {
       .filter((k) => k.suite === suite && (!k.platform || k.platform === process.platform))
       .map((k) => ({ ...k, re: new RegExp(k.match), hits: 0 }));
   }
+  /** Whether the filter `only` takes the screen or section `name`; noted, so that no part of a suite is left out unseen. */
+  takes(only, name) {
+    this.asked.add(name);
+    const yes = !only || only.test(name);
+    if (yes) this.ran.add(name);
+    return yes;
+  }
+  /** Each violation is judged on its own: pass them as a list, never as one string. */
   async check(id, violations, page = null) {
     const bad = (Array.isArray(violations) ? violations : violations ? [violations] : []).filter(Boolean);
     const row = { id, ok: bad.length === 0, violations: bad };
@@ -437,7 +449,9 @@ export class Report {
     const stale = this.partial || process.env.NO_KNOWN ? [] : this.known.filter((k) => k.hits === 0);
     for (const k of stale) console.log(`FIXED? known issue no longer fails, remove it from e2e/known.json: ${k.match} (${k.why})`);
     const file = path.join(OUT, `${this.suite}.json`);
-    fs.writeFileSync(file, JSON.stringify({ suite: this.suite, seconds: (Date.now() - this.t0) / 1000, checks: this.rows.length, failed: failed.length, known: known.length, stale: stale.map((k) => k.match), rows: this.rows }, null, 1));
+    fs.writeFileSync(file, JSON.stringify({ suite: this.suite, seconds: (Date.now() - this.t0) / 1000, checks: this.rows.length, failed: failed.length, known: known.length, stale: stale.map((k) => k.match), rows: this.rows,
+      // for parts.mjs, which puts a suite run in parts together again
+      hits: this.known.map((k) => [k.match, k.hits]), asked: [...this.asked], ran: [...this.ran] }, null, 1));
     console.log(`\n${this.suite}: ${this.rows.length} checks, ${failed.length} failed, ${known.length} known, ${((Date.now() - this.t0) / 1000).toFixed(0)} s -> ${file}`);
     return failed.length || stale.length ? 1 : 0;
   }

@@ -27,7 +27,7 @@ const watched = () => {
   return { table: "a1b2c3d4", watcher: "f".repeat(32), mode: "ranked", live_round: 2, code: null, rerun: false,
     waiting: false, round: 1, seat: banker, players: NAMES, finished: true, events };
 };
-const presence = { type: "presence", tables: 1, playing: 1, waiting: 0, ranked: 1, casual: 0, watch: 1, rerun: true };
+const presence = { type: "presence", tables: 1, playing: 1, waiting: 0, ranked: 1, casual: 0, watch: 1, rerun: true, playing_ranked: 1, playing_casual: 0 };
 
 /** The violations of one open pop-up: hidden or clipped by an ancestor, off
  *  the screen, or a row that a tap at its middle would miss. */

@@ -1056,6 +1056,14 @@ keeps the table on screen.
   share a darker contact inside their soft shadow and a thicker mouth, and all but the Little Dragon, whose drawing is otherwise
   as it was, take the table's own colour on their shaded edge. The portrait beside a name is the same drawing. Names, prices and
   the room a figure takes are unchanged.
+- **The moves, December** (the same page): at the table the shadow stays on the felt under a jump, shrinking and softening as
+  the body rises; ears, wings, tails, the Cat's bell and the rider's hat follow a hop or a cheer and settle, where the
+  drawing was swapped whole (so a cheer no longer jumps a few px in one frame); a hop crouches deeper and is in the air for more
+  of the same 500 ms; a big trick lost shuts its eyes and drops its head until it shakes itself; and a stroll the other way turns
+  first (180 ms, with a blink), its trail starting as much later. A turn narrows to about a third and never goes
+  edge-on. The Tractor's wheels roll as far as it walks. A jump is played only where the table keeps the room for it, as
+  before. Under Reduce Motion the loss is one still, sad drawing for a second and nothing else changes; at rest nothing new moves.
+  The Collection's stage and the home felt keep their own walks.
 - **Character is every companion's; material is a store character's** (Jerry 2026-11-27: "i just want the premium
   companions to have that \"premium\" feel to make it worth the money- how about like trail of petals when walking";
   then "yea for TFT- we can apply to free companions too"; "The new premium animations are good - can we ship it").

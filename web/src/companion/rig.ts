@@ -74,11 +74,14 @@ export function rim(name: string, id: string, colour: string, opacity = 0.9): st
     + `<stop offset="1" stop-color="${colour}" stop-opacity="${opacity}"/></linearGradient>`;
 }
 
+/** The two paints of the ground shadow. */
+export const shadowDefs = (id: string): string => glow("shadow", id, "#000", 0.46) + glow("contact", id, "#000", 0.62, 0.3);
+
 /** The defs every character shares: the eye, the ground shadow in its two parts, the light along a form's edge
  *  (`edge`) and the shade down a flat one. */
 export function sharedDefs(id: string): string {
   return `<radialGradient id="eye-${id}" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#5a3528"/><stop offset=".6" stop-color="#2b1713"/><stop offset="1" stop-color="#170b09"/></radialGradient>`
-    + glow("shadow", id, "#000", 0.46) + glow("contact", id, "#000", 0.62, 0.3)
+    + shadowDefs(id)
     + `<linearGradient id="edge-${id}" x1=".1" y1="0" x2=".95" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".34" stop-color="#fff" stop-opacity="0"/>`
     + `<stop offset=".68" stop-color="var(--cmp-bounce, #fff)" stop-opacity="0"/><stop offset="1" stop-color="var(--cmp-bounce, #fff)" stop-opacity=".5"/></linearGradient>`
     + `<linearGradient id="form-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".34" stop-color="#fff" stop-opacity="0"/><stop offset=".55" stop-color="#1a0410" stop-opacity="0"/><stop offset="1" stop-color="#1a0410" stop-opacity=".42"/></linearGradient>`;

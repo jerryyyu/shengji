@@ -21,6 +21,8 @@ vi.mock("../auth", async (importOriginal) => {
 
 import TableCompanions from "./TableCompanions";
 import { Companion } from "./Companion";
+import { BIG, TURN_FIRST_MS } from "./beats";
+import { DRAWINGS } from "./kinds";
 import { FlairLayer, sessionTier } from "./flairLayer";
 import type { Piece } from "./flair";
 import type { Rect } from "./seatZones";
@@ -39,7 +41,7 @@ const state = (over: Partial<GameState> = {}): GameState => ({
   trick: { leader: 1, plays: [] }, last_trick: null, round_result: null, ...over,
 } as unknown as GameState);
 
-interface Rec { seat: string | null; box: string; frames: Keyframe[]; ms: number; iters: number; at: number; done: boolean; cancelled: boolean }
+interface Rec { seat: string | null; box: string; frames: Keyframe[]; ms: number; delay: number; iters: number; at: number; done: boolean; cancelled: boolean }
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let anims: Rec[];
@@ -68,9 +70,9 @@ beforeEach(() => {
   had = proto.animate;
   proto.animate = function (this: Element, frames: Keyframe[], opts: KeyframeAnimationOptions) {
     let timer = 0;
-    const rec: Rec = { seat: this.closest(".tc-seat")?.getAttribute("data-seat") ?? null, box: this.className.toString().split(" ")[0],
-      frames, ms: Number(opts?.duration ?? 0), iters: Number(opts?.iterations ?? 1), at: Date.now(), done: false, cancelled: false };
-    const finished = new Promise<void>((r) => { timer = window.setTimeout(() => { rec.done = true; r(); }, rec.ms * rec.iters); });
+    const rec: Rec = { seat: this.closest(".tc-seat")?.getAttribute("data-seat") ?? null, box: (this.getAttribute("class") ?? "").split(" ")[0],
+      frames, ms: Number(opts?.duration ?? 0), delay: Number(opts?.delay ?? 0), iters: Number(opts?.iterations ?? 1), at: Date.now(), done: false, cancelled: false };
+    const finished = new Promise<void>((r) => { timer = window.setTimeout(() => { rec.done = true; r(); }, rec.delay + rec.ms * rec.iters); });
     anims.push(rec);
     return { finished, cancel: () => { window.clearTimeout(timer); if (!rec.done) rec.cancelled = true; rec.done = true; } };
   };
@@ -270,7 +272,7 @@ describe("big plays", () => {
     expect(anims.filter(isBig).every((a) => a.ms === 1500)).toBe(true);
     expect(anims.filter(isDroop).map((a) => a.seat).sort()).toEqual(["1", "3"]);
     // the winners are drawn cheering through the jump
-    expect(host.querySelector('.tc-seat[data-seat="0"] svg')!.getAttribute("data-pose")).toBe("cheer");
+    expect(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.getAttribute("data-pose")).toBe("cheer");
     await advance(1800);
     expect([0, 1, 2, 3].map((s) => el(s, "move").getAttribute("data-move"))).toEqual(["idle", "idle", "idle", "idle"]);
   });
@@ -417,8 +419,8 @@ describe("under Reduce Motion each is a held pose, and nothing animates", () => 
   it("a big play is the cheer drawn still for the winners and the droop held for a second for the others", async () => {
     await render(state());
     await render(state({ last_trick: taken(0, 20) }));
-    expect(host.querySelector('.tc-seat[data-seat="0"] svg')!.classList.contains("cmp-still")).toBe(true);
-    expect(host.querySelector('.tc-seat[data-seat="0"] svg')!.getAttribute("data-pose")).toBe("cheer");
+    expect(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.classList.contains("cmp-still")).toBe(true);
+    expect(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.getAttribute("data-pose")).toBe("cheer");
     expect(el(1, "move").style.transform).toMatch(/^rotate\([246]deg\) scale\(1\.07, 0\.84\)$/);
     await advance(1100);
     expect(el(1, "move").style.transform).toBe("");
@@ -592,7 +594,7 @@ describe("character and material at the table", () => {
     await render(paid({ phase: "deal" } as Partial<GameState>));
     await render(paid());
     await advance(3000);
-    expect(anims.filter(isArrive)).toHaveLength(1);
+    expect(anims.filter((a) => a.box === "tc-move" && isArrive(a))).toHaveLength(1);
     expect(calls("entrance")).toHaveLength(1);
   });
 
@@ -752,6 +754,44 @@ describe("character and material at the table", () => {
     for (const p of last.pieces) expect((p.keys[p.keys.length - 1].x - (xs[xs.length - 1] + 22)) * dir).toBeLessThan(0);
   });
 
+  it("a walk the other way turns first, and its trail starts as long after: no piece leads the figure", async () => {
+    const goes = async (x: number) => {
+      const from = anims.length, was = calls("trail", "0").length, t0 = Date.now();
+      click(x, 200);
+      const turn = on(0, "face", from).find((a) => a.ms === TURN_FIRST_MS), walk = on(0, "walk", from)[0], gait = on(0, "face", from).at(-1)!;
+      const at: number[] = [];
+      for (let t = 0; t < walk.delay + walk.ms + 40; t += 20) {
+        await advance(20);
+        while (calls("trail", "0").length - was > at.length) at.push(Date.now() - t0);
+      }
+      return { turn, walk, gait, at };
+    };
+    await render(paid());
+    await advance(1000);
+    // yours stands at the left, facing right
+    const out = await goes(420);
+    expect(out.turn).toBeUndefined();
+    expect(out.walk.delay).toBe(0);
+    await advance(600);
+    const back = await goes(150);
+    expect(back.turn).toBeDefined();
+    expect([back.walk.delay, back.gait.delay]).toEqual([TURN_FIRST_MS, TURN_FIRST_MS]);
+    for (const w of [out, back]) {
+      const step = w.walk.ms / w.at.length;
+      for (const [k, t] of w.at.entries()) expect(Math.abs(t - (w.walk.delay + (k + 1) * step)), `piece ${k}`).toBeLessThanOrEqual(20);
+    }
+  });
+
+  it("a big play's mark and burst come as its jump rises, before the top", async () => {
+    await render(paid());
+    await render(paid({ last_trick: { winner: 0, points: 25, plays: [] } } as unknown as Partial<GameState>));
+    const burst = calls("burst", "0")[0].pieces;
+    const first = Math.min(...burst.map((p) => p.delay));
+    const [, crouch, top] = BIG.frames;
+    expect(first).toBeGreaterThan(crouch.offset! * BIG.ms);
+    expect(first).toBeLessThan(top.offset! * BIG.ms);
+  });
+
   /** Tap the felt, and the trail calls yours makes on that walk. */
   const tapWalk = async () => {
     await render(paid());
@@ -905,7 +945,7 @@ describe("character and material at the table", () => {
     await render(paid({ last_trick: taken(0, 25, 1) }));
     const mark = calls("burst").slice(before).find((c) => c.owner === "0")!.pieces.find((p) => p.shape === "blossom")!;
     // the ring opens round its middle: 300 ms into an eased walk it has barely left
-    const px = Number(host.querySelector('.tc-seat[data-seat="0"] svg')!.getAttribute("width"));
+    const px = Number(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.getAttribute("width"));
     const middle = mark.keys[0].x - px / 2;
     expect(Math.abs(middle - start)).toBeLessThan(Math.abs(goal - start) * 0.3);
     expect(Math.abs(middle - goal)).toBeGreaterThan(Math.abs(goal - start) * 0.7);
@@ -999,7 +1039,12 @@ describe("the table draws each companion as its preview does", () => {
         const [kind, colour] = look.split("/");
         await act(async () => { other.render(<Companion kind={kind as never} colour={colour as never} size={Number(drawn.getAttribute("width"))} still idle="rest" />); });
         const preview = side.querySelector("svg.cmp")!;
-        expect(shapes(drawn), look).toEqual(shapes(preview));
+        // the preview's shadow is in its drawing; the table's is the same two shapes, on the felt outside the boxes that move
+        const plain = (all: string[]) => all.filter((x) => !/^g class=cmp-shadow|url\(#(shadow|contact)-/.test(x));
+        expect(shapes(drawn), look).toEqual(plain(shapes(preview)));
+        const under = host.querySelector(`.tc-seat[data-seat="${seat}"] .tc-shade svg`)!;
+        expect(shapes(under).filter((x) => x.startsWith("ellipse")).map((x) => x.replace(/ cx=\d+/, "")), look)
+          .toEqual(shapes(preview).filter((x) => /url\(#(shadow|contact)-/.test(x)).map((x) => x.replace(/ cx=\d+/, "")));
         expect(drawn.getAttribute("class"), look).not.toMatch(/cmp-(us|them)/);
         expect(drawn.innerHTML, look).not.toMatch(/cmp-team|#5b9dff|#ff9d4d/);
       }
@@ -1009,6 +1054,114 @@ describe("the table draws each companion as its preview does", () => {
     } finally {
       act(() => other.unmount());
       side.remove();
+    }
+  });
+});
+
+// A figure stands in its shadow on the felt, its own parts follow a jump, a
+// lost trick shows on its face, and it turns before it walks.
+describe("how a move looks", () => {
+  const taken = (winner: number, points: number) => state({ last_trick: { winner, points, plays: [] } } as unknown as Partial<GameState>);
+  const fig = (seat: number) => host.querySelector<SVGSVGElement>(`.tc-seat[data-seat="${seat}"] svg.cmp`)!;
+  const shade = (seat: number) => host.querySelector<HTMLElement>(`.tc-seat[data-seat="${seat}"] .tc-shade`)!;
+
+  it("the shadow stays on the felt in a hop: it is outside the boxes that move, and shrinks and softens as the body rises", async () => {
+    await render(state());
+    await render(taken(0, 5));
+    const hop = on(0, "move").at(-1)!;
+    expect(hop.ms).toBe(500);
+    // no shadow is drawn inside the box that jumps, nor inside the one that turns
+    expect(el(0, "move").querySelector(".cmp-shadow, [fill^='url(#shadow']")).toBeNull();
+    expect(shade(0).closest(".tc-face, .tc-move")).toBeNull();
+    expect(shade(0).parentElement).toBe(el(0, "walk"));
+    const under = anims.filter((a) => a.seat === "0" && a.box === "tc-shade-box").at(-1)!;
+    expect([under.ms, under.at, under.frames.map((k) => k.offset)]).toEqual([hop.ms, hop.at, hop.frames.map((k) => k.offset)]);
+    for (const k of under.frames) expect(String(k.transform)).toMatch(/^scale\([\d.]+\)$/);
+    const rise = hop.frames.map((k) => -Number(/translateY\((-?[\d.]+)/.exec(String(k.transform))![1]));
+    const top = rise.indexOf(Math.max(...rise));
+    const sizes = under.frames.map((k) => Number(/[\d.]+/.exec(String(k.transform))![0]));
+    expect(sizes.indexOf(Math.min(...sizes))).toBe(top);
+    expect(Math.min(...under.frames.map((k) => Number(k.opacity)))).toBe(under.frames[top].opacity);
+    expect([sizes[0], sizes.at(-1), under.frames[0].opacity, under.frames.at(-1)!.opacity]).toEqual([1, 1, 1, 1]);
+  });
+
+  it("a cheer has no jump of one frame: the drawing takes the cheer where the figure stands, and its parts move from there", async () => {
+    await render(state());
+    await render(taken(0, 10));
+    for (const seat of [0, 2]) {
+      expect(fig(seat).getAttribute("data-pose")).toBe("cheer");
+      // a drawing held still at the cheer's top carries the jump in a transform of its own
+      expect(fig(seat).classList.contains("cmp-still")).toBe(false);
+      const body = fig(seat).querySelector(".cmp-body")!;
+      expect(body.parentElement).toBe(fig(seat));
+      expect(body.hasAttribute("transform")).toBe(false);
+      expect(fig(seat).classList.contains("cmp-tbl")).toBe(true);
+    }
+    expect(on(0, "move").at(-1)!.frames[0].transform).toBe("translateY(0) scale(1, 1)");
+    await advance(1300);
+    expect(fig(0).getAttribute("data-pose")).toBe("idle");
+    expect(fig(0).classList.contains("cmp-still")).toBe(true);
+  });
+
+  it("the parts follow a hop and settle after it lands, then the drawing is still again", async () => {
+    await render(state());
+    await render(taken(0, 0));
+    expect(fig(0).getAttribute("data-pose")).toBe("idle");
+    await advance(50);
+    expect(fig(0).getAttribute("data-pose")).toBe("hop");
+    await advance(500);
+    expect(el(0, "move").getAttribute("data-move")).toBe("idle");
+    expect(fig(0).getAttribute("data-pose")).toBe("hop");
+    await advance(200);
+    expect([fig(0).getAttribute("data-pose"), fig(0).classList.contains("cmp-still")]).toEqual(["idle", true]);
+  });
+
+  it("a big trick lost shuts its eyes and drops its head, awake and undimmed, until it shakes itself", async () => {
+    await render(state());
+    await render(taken(0, 25));
+    await advance(150);
+    expect(fig(1).getAttribute("data-pose")).toBe("sad");
+    expect(fig(1).classList.contains("cmp-sleep")).toBe(false);
+    expect(fig(1).querySelector(".cmp-z, .cmp-eye")).toBeNull();
+    await advance(1400);
+    expect(fig(1).getAttribute("data-pose")).toBe("idle");
+  });
+
+  it("under Reduce Motion the loss is one still, sad drawing for a second, and nothing moves for a hop, a walk or a turn", async () => {
+    reduced = true;
+    await render(state());
+    await render(taken(0, 25));
+    await advance(1);
+    expect([fig(1).getAttribute("data-pose"), fig(1).classList.contains("cmp-still")]).toEqual(["sad", true]);
+    await advance(1000);
+    expect(fig(1).getAttribute("data-pose")).toBe("idle");
+    await render(taken(1, 5));
+    await advance(200);
+    expect(fig(1).getAttribute("data-pose")).toBe("idle");
+    expect(anims).toHaveLength(0);
+  });
+
+  it("the Tractor's wheels roll as far as it goes, for as long as the walk", async () => {
+    await render(state({ players: [player(0, { look: "tractor/red" }), player(1), player(2), player(3)] }));
+    await advance(1000);
+    const from = anims.length;
+    act(() => { host.querySelector(".felt")!.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 420, clientY: 200 })); });
+    const walk = on(0, "walk", from)[0], wheels = anims.slice(from).filter((a) => a.box === "cmp-wheel");
+    // the lugs and the bolts of each wheel
+    expect(wheels).toHaveLength(4);
+    expect(wheels.every((w) => w.ms === walk.ms && w.delay === walk.delay && w.iters === 1)).toBe(true);
+    const at = walk.frames.map((k) => /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(String(k.transform))!.slice(1).map(Number));
+    const far = at.slice(1).reduce((n, p, i) => n + Math.hypot(p[0] - at[i][0], p[1] - at[i][1]), 0);
+    const units = (far / Number(fig(0).getAttribute("width"))) * 400;
+    const turns = wheels.map((w) => Number(/rotate\(([\d.]+)rad/.exec(String(w.frames[1].transform))![1]));
+    expect(turns[0]).toBeCloseTo(units / 72, 3);
+    expect(turns[3]).toBeCloseTo(units / 46, 3);
+  });
+
+  it("the table's shadow is the one each drawing stands in", () => {
+    for (const [kind, d] of Object.entries(DRAWINGS)) {
+      const [, cx, rx] = /class="cmp-shadow"><ellipse cx="([\d.]+)" cy="[\d.]+" rx="([\d.]+)"/.exec(d.markup("" as never, "t", {}))!;
+      expect([Number(cx), Number(rx)], kind).toEqual([d.stand[0], Math.round(d.stand[1] * 12.2) / 10]);
     }
   });
 });

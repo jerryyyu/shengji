@@ -71,6 +71,14 @@
   70% { opacity: 1; transform: translateY(3%) scale(1.06); }
   100% { opacity: 0; transform: translateY(12%) scale(1.1); }
 }
+/* at the table the paper stays as wide as it opens, inside the room the table keeps for a jump */
+.cmp.cmp-tbl.cmp-cheer .cmp-confetti { animation-name: cmp-burst-table; }
+@keyframes cmp-burst-table {
+  0% { opacity: 0; transform: translateY(16%) scale(0.2); }
+  24% { opacity: 1; transform: translateY(0) scale(0.95); }
+  70% { opacity: 1; transform: translateY(3%) scale(0.95); }
+  100% { opacity: 0; transform: translateY(12%) scale(0.95); }
+}
 
 /* every character: a blink while idle, a breath while asleep */
 .cmp-char.cmp-idle .cmp-eye { animation: cmp-idle-blink 4.8s ease-in-out infinite; }
@@ -83,6 +91,21 @@
   0%, 100% { transform: scale(1, 1); }
   50% { transform: scale(1.012, 0.982); }
 }
+
+/* at the table the box makes the jump (`MOVES` in TableCompanions.tsx) and the drawing's parts follow it, so the body
+   itself holds still in it */
+.cmp.cmp-tbl.cmp-hop .cmp-body,
+.cmp.cmp-tbl.cmp-cheer .cmp-body { animation: none; }
+/* small beside a jump, and each a repaint of the figure in every frame of it */
+.cmp.cmp-tbl.cmp-cheer .cmp-eye,
+.cmp.cmp-tbl.cmp-cheer .cmp-puff { animation: none; }
+/* a figure that turns over in its special keeps a neutral shade, or the table's light would shine from above */
+.cmp-bun.cmp-react, .cmp-sparrow.cmp-react { --cmp-bounce: #b9a7c4; }
+
+/* The Tractor's wheels turn about their hubs */
+.cmp .cmp-wheel { transform-box: view-box; }
+.cmp .cmp-wheel-b { transform-origin: 140px 282px; }
+.cmp .cmp-wheel-f { transform-origin: 306px 308px; }
 
 /* The Tractor's rider */
 .cmp .cmp-rider, .cmp .cmp-hat, .cmp .cmp-wave { transform-box: view-box; }
@@ -102,6 +125,8 @@
 .cmp-tractor.cmp-react .cmp-wave { animation: rider-wave 0.4s ease-in-out 4; }
 .cmp-tractor.cmp-react .cmp-eye { animation: cmp-blink 1.3s ease-in-out 1; }
 .cmp-tractor.cmp-react .cmp-smoke { animation: tractor-smoke 0.9s ease-out 1 both; animation-delay: 0.2s; }
+/* the big wheel holds the ground it rears on; the front one, off it, spins free */
+.cmp-tractor.cmp-react .cmp-wheel-f { animation: tractor-wheel-free 1.6s cubic-bezier(0.3, 0.7, 0.3, 1) 1; }
 .cmp-tractor.cmp-react .cmp-smoke2 { animation-delay: 0.38s; }
 .cmp-tractor.cmp-react .cmp-smoke3 { animation-delay: 0.56s; }
 .cmp-tractor.cmp-react .cmp-dust-l { animation: tractor-dust-l 0.42s ease-out 1 both; animation-delay: 1.18s; }
@@ -116,6 +141,10 @@
   66% { transform: translate(14px, 0) rotate(-23deg) scale(1, 1); }
   77% { transform: translate(0, 0) rotate(2deg) scale(1.05, 0.93); }
   87% { transform: translate(0, 0) rotate(-4deg) scale(0.99, 1.02); }
+}
+@keyframes tractor-wheel-free {
+  0%, 10% { transform: rotate(0); }
+  77%, 100% { transform: rotate(720deg); }
 }
 @keyframes tractor-wheelie-shadow {
   0%, 9%, 77%, 100% { transform: scale(1); opacity: 1; }
@@ -566,6 +595,13 @@
   0%, 100% { transform: rotate(-3deg); }
   50% { transform: rotate(9deg); }
 }
+/* at the table the paw waves from where it is held, so it does not jump as the cheer starts */
+.cmp-cat.cmp-tbl.cmp-cheer .cmp-arm-r { animation: cat-wave-table 1.2s ease-in-out 1; }
+@keyframes cat-wave-table {
+  0%, 100% { transform: rotate(0); }
+  17%, 50%, 83% { transform: rotate(9deg); }
+  33%, 67% { transform: rotate(-3deg); }
+}
 @keyframes cat-tail {
   0%, 100% { transform: rotate(0); }
   50% { transform: rotate(-12deg); }
@@ -764,10 +800,11 @@
   98% { opacity: 1; transform: scale(0.3, 0.8); }
   100% { opacity: 0; transform: scale(0.1, 0.6); }
 }
+/* the cape is back before the costume folds away, so there is a body under the head all through */
 @keyframes lion-cape {
   0%, 12% { opacity: 1; }
-  14%, 96% { opacity: 0; }
-  99%, 100% { opacity: 1; }
+  14%, 88% { opacity: 0; }
+  94%, 100% { opacity: 1; }
 }
 @keyframes lion-poof {
   0%, 11% { opacity: 0; transform: scale(0.2); }
@@ -806,6 +843,14 @@
 @keyframes fox-swish {
   0%, 100% { transform: rotate(-4deg); }
   50% { transform: rotate(12deg); }
+}
+/* at the table its tail keeps to the room the table keeps for a jump */
+.cmp-fox.cmp-tbl.cmp-hop .cmp-tail,
+.cmp-fox.cmp-tbl.cmp-cheer .cmp-tail { animation-name: fox-swish-table; }
+@keyframes fox-swish-table {
+  0%, 100% { transform: rotate(0); }
+  35% { transform: rotate(8deg); }
+  70% { transform: rotate(-1deg); }
 }
 @keyframes fox-fire {
   0%, 70%, 100% { transform: scale(1, 1); }
@@ -1084,6 +1129,21 @@
 .cmp-chick.cmp-idle .cmp-head { animation: chick-rock 3.2s ease-in-out infinite; }
 .cmp-chick.cmp-idle .cmp-arm-l { animation: chick-flap-l 4.6s ease-in-out infinite; }
 .cmp-chick.cmp-idle .cmp-arm-r { animation: chick-flap-r 4.6s ease-in-out infinite; }
+/* at the table: the wings go up with the hop, and settle after it */
+.cmp-chick.cmp-tbl.cmp-hop .cmp-arm-l { animation: chick-hop-l 0.6s ease-out 1; }
+.cmp-chick.cmp-tbl.cmp-hop .cmp-arm-r { animation: chick-hop-r 0.6s ease-out 1; }
+@keyframes chick-hop-l {
+  0%, 100% { transform: rotate(0); }
+  30% { transform: rotate(62deg); }
+  55% { transform: rotate(20deg); }
+  72% { transform: rotate(46deg); }
+}
+@keyframes chick-hop-r {
+  0%, 100% { transform: rotate(0); }
+  30% { transform: rotate(-62deg); }
+  55% { transform: rotate(-20deg); }
+  72% { transform: rotate(-46deg); }
+}
 .cmp-chick.cmp-cheer .cmp-arm-l { animation: chick-up-l 1.2s ease-in-out 1; }
 .cmp-chick.cmp-cheer .cmp-arm-r { animation: chick-up-r 1.2s ease-in-out 1; }
 @keyframes chick-rock {
@@ -1129,7 +1189,8 @@
 }
 @keyframes chick-leap-shadow {
   0%, 15%, 74%, 100% { transform: scale(1); opacity: 1; }
-  46% { transform: scale(0.55); opacity: 0.4; }
+  30%, 62% { transform: scale(0.64); opacity: 0.5; }
+  46% { transform: scale(0.55); opacity: 0.36; }
 }
 @keyframes chick-beat-l {
   0%, 100% { transform: rotate(0) scale(1); }

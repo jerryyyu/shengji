@@ -22,6 +22,14 @@
 .tc-seat { position: absolute; left: 0; top: 0; }
 .tc-walk { position: absolute; left: 0; top: 0; display: block; line-height: 0; will-change: transform; }
 .tc-face { display: block; line-height: 0; transform-origin: 50% 100%; will-change: transform; }
+/* the shadow under a figure: on the felt, outside the boxes that turn and lift it, so a jump leaves it there. It
+   scales about its own middle; `Shade.tsx` says which side of the box that is */
+.tc-shade { position: absolute; left: 0; top: 0; display: block; line-height: 0; transition: transform 180ms linear; }
+.tc-shade-box { display: block; transform-origin: 50% 89%; will-change: transform, opacity; }
+.tc-shade svg { display: block; overflow: visible; }
+@media (prefers-reduced-motion: reduce) {
+  .tc-shade { transition: none; }
+}
 /* your own companion's tag, over its head and never mirrored */
 .tc-you {
   position: absolute;

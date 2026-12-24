@@ -91,7 +91,7 @@ describe("the players' companions", () => {
 
   it("draw a masked seat as the default Tractor and a listed one in its own look", async () => {
     await open();
-    const kindOf = (seat: number) => host.querySelector(`.table-companions .tc-seat[data-seat="${seat}"] svg`)?.getAttribute("class") ?? "";
+    const kindOf = (seat: number) => host.querySelector(`.table-companions .tc-seat[data-seat="${seat}"] svg.cmp`)?.getAttribute("class") ?? "";
     expect(kindOf(2)).toContain("tractor");
     expect(kindOf(0)).toContain("panda");
   });

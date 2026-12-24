@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import time
 from contextlib import closing
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -72,6 +73,34 @@ def test_unset_malformed_or_still_to_come_gives_nothing(store, monkeypatch, raw)
     if raw is not None:
         monkeypatch.setenv("WINTER_GIFT_AT", raw)
     assert store.owned_products(user) == frozenset() and store.given_products(user) == {}
+
+
+# ---------------------------------------------------- opened before the moment
+def test_the_gift_opened_early_reaches_everyone_made_before_the_moment(store, monkeypatch):
+    now = int(time.time())
+    moment = now + 3600
+    at = datetime.fromtimestamp(moment, UTC).strftime(gifts.GIFT_FORMAT)
+    old, new, late = (_made(store, t, f"e{t}") for t in (T, now, moment))
+    monkeypatch.setenv("WINTER_GIFT_AT", at)
+    monkeypatch.setenv("WINTER_GIFT_FROM", at)
+    assert not any(WINTER in _again(store).owned_products(i) for i in (old, new, late))
+    monkeypatch.setenv("WINTER_GIFT_FROM", AT)
+    assert [WINTER in _again(store).owned_products(i) for i in (old, new, late)] == [True, True, False]
+    # and the sale has not moved with it
+    assert not gifts.on_sale({"created_at": now}) and not gifts.on_sale({"created_at": moment})
+    monkeypatch.setattr(gifts.time, "time", lambda: moment + 1.0)
+    assert gifts.on_sale({"created_at": moment}) and not gifts.on_sale({"created_at": now})
+
+
+@pytest.mark.parametrize("opens, given", [("", False), ("christmas", False), (FUTURE, False), (AT, True)])
+def test_the_opening_does_nothing_alone_or_malformed_and_never_delays(store, monkeypatch, opens, given):
+    one = _made(store, T - 1)
+    monkeypatch.setenv("WINTER_GIFT_FROM", opens)
+    assert _again(store).owned_products(one) == frozenset()          # no moment, no gift
+    monkeypatch.setenv("WINTER_GIFT_AT", "2098-01-01T00:00:00Z")
+    assert (WINTER in _again(store).owned_products(one)) is given
+    monkeypatch.setenv("WINTER_GIFT_AT", AT)                         # passed: given whatever the opening says
+    assert WINTER in _again(store).owned_products(one)
 
 
 def test_a_malformed_setting_is_logged_once(store, monkeypatch, caplog):

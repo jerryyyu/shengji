@@ -639,7 +639,9 @@ already made stay, and keep what they bought. Setting it restarts the machine, s
 payload, page or App Store request names a board. `<id>,<id>` turns them on for those accounts, `all` for everyone
 the Collection is on for. `app:1.0.7` turns them on in the iOS app from that version up and nowhere else: its guests,
 and each account that opens it, on any device until the next restart. It lets App Review see what a version brings
-while the version on sale and the website stay as they are; entries combine, as in `<id>,classic,app:1.0.7`. An
+while the version on sale and the website stay as they are; entries combine, as in `<id>,classic,app:1.0.7`. `soon:all` shows the boards to everyone the Collection is on
+for, guests and every app version included, with each sold one they do not own as Coming soon; whoever the other entries cover is
+answered as without it, so App Review sees no change. An
 account also needs the store on to buy one. A table still being made (`"soon"` in `boards.BOARDS`) is told to nobody, `all`
 included; `inkwash:<id>` beside the rest gives it to that one account, to look at and use, never to buy. Turning it off puts every table back on Classic Felt; the board each account
 chose, and what it bought, stay stored. An open page follows at its next account read (opening the Collection, or a reload). Setting it restarts the machine, so it is a deploy decision (Jerry's).
@@ -658,7 +660,10 @@ own for good, whatever becomes of the setting. It is no purchase: no sale or ref
 
 The board goes on sale at that same time, with no deploy, to accounts made since. Until then an account shown the boards
 sees it as Soon; one `BOARDS_ACCESS` lists by id can buy it at any time. A purchase Apple has charged for is granted
-whenever it arrives. **Keep the setting in place afterwards**: unset, moved later or moved earlier, it no longer reaches
+whenever it arrives. `WINTER_GIFT_FROM`, a time in the same form, opens the gift
+earlier and moves nothing else: from then on every account made before `WINTER_GIFT_AT`, one made meanwhile included, is given it,
+and the board still goes on sale at `WINTER_GIFT_AT`. The first gift given counts as the time having passed, for the rollback rule below.
+**Keep the setting in place afterwards**: unset, moved later or moved earlier, it no longer reaches
 older accounts that have not been back yet, and unset or moved later it takes the board off sale again. Setting it
 restarts the machine, so it is a deploy decision (Jerry's).
 

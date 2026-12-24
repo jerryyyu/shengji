@@ -16,6 +16,9 @@ included, the default board's lamp and deck and nothing else. ``app:1.0.7`` in
 it turns the boards on in the iOS app from that version up: for its guests, and
 for each account seen in one since this process started (``saw_app``), wherever
 that account then plays. Apple reviews a build this way before anyone else has it.
+``soon:all`` in it shows the boards to everyone the Collection is on for, guests
+included, with every sold one they do not own as coming (``boards_soon``); whoever
+the rest of the list covers is answered as without it.
 ``inkwash:13`` in it shows account 13, where the boards are on for it, that one
 ``soon`` board, to look at and put in use for nothing (``previews``). A ``soon``
 board is named to nobody else, by any response, and is no product: nobody is
@@ -78,9 +81,25 @@ def boards_enabled() -> bool:
     return "all" in _listed()
 
 
-def boards_listed(user_id: int) -> bool:
-    """Whether the switch covers ``user_id``: on for all, or its id listed."""
+def coming_enabled() -> bool:
+    """Everyone is shown the boards, the sold ones as coming (``soon:all``)."""
+    return "soon:all" in _listed()
+
+
+def shown_to_all() -> bool:
+    """Everyone the Collection is on for, guests too, is shown the boards."""
+    return boards_enabled() or coming_enabled()
+
+
+def offered(user_id: int) -> bool:
+    """Whether ``user_id`` is offered the boards on sale: on for all, its id
+    listed, or met in a covered app. Anyone else shown them sees them as coming."""
     return boards_enabled() or named(user_id) or by_app(user_id)
+
+
+def boards_listed(user_id: int) -> bool:
+    """Whether the switch shows ``user_id`` the boards."""
+    return offered(user_id) or coming_enabled()
 
 
 def named(user_id: int) -> bool:
@@ -93,10 +112,15 @@ def previews(user_id: int | None) -> list[str]:
     return [b for b, sale in BOARDS.items() if sale == "soon" and f"{b}:{user_id}" in _listed()]
 
 
-def held_back(user_id: int, owned: Collection[str]) -> list[str]:
-    """The boards on sale to nobody yet but the accounts the switch lists by
-    id, less those among the products ``owned``."""
-    return [] if named(user_id) else [b for b in HELD if BOARD_PRODUCTS[b] not in owned]
+def held_back(user_id: int, owned: Collection[str], *, held: bool) -> list[str]:
+    """The boards ``user_id`` is shown as coming, less those among the products
+    ``owned``: every sold one for an account ``offered`` none; for any other
+    but one listed by id, those on sale to nobody yet, while ``held``."""
+    if not offered(user_id):
+        coming: Collection[str] = BOARD_PRODUCTS
+    else:
+        coming = HELD if held and not named(user_id) else ()
+    return [b for b in coming if BOARD_PRODUCTS[b] not in owned]
 
 
 def _parts(version: str) -> tuple[int, ...]:
@@ -141,10 +165,11 @@ def sounds_for(user_id: int | None) -> bool:
 def guest_fields(user_agent: str | None, *, store: bool, held: bool) -> dict[str, object]:
     """What ``/api/auth/config`` says is offered to someone signed out: that the
     ``store`` is on, and, where the boards are shown to everyone or in the app
-    asking, the boards and those not on sale yet, while ``held``."""
-    shown = boards_enabled() or app_covered(user_agent)
-    return {**({"store": True} if store else {}), **({"boards": True} if shown else {}),
-            **({"boards_soon": list(HELD)} if shown and held else {})}
+    asking, the boards and those not on sale to them yet (``held_back``)."""
+    offers = boards_enabled() or app_covered(user_agent)
+    soon: Collection[str] = (HELD if held else ()) if offers else BOARD_PRODUCTS if coming_enabled() else ()
+    return {**({"store": True} if store else {}), **({"boards": True} if offers or coming_enabled() else {}),
+            **({"boards_soon": list(soon)} if soon else {})}
 
 
 def features(user_id: int | None, *, shown: bool) -> dict[str, bool]:
@@ -176,7 +201,7 @@ def account_fields(row: Mapping[str, object], owned: Collection[str], *, held: b
     the switch lists by id the board whose gift it may look at early, and
     those being made that it may look at (``previews``)."""
     user_id = int(str(row["id"]))
-    soon, given = held_back(user_id, owned) if held else [], previews(user_id)
+    soon, given = held_back(user_id, owned, held=held), previews(user_id)
     return {"board": shown_board(row.get("board"), owned, given), **({"boards_soon": soon} if soon else {}),
             **({"gift_preview": GIFT_BOARD} if named(user_id) else {}), **({"boards_preview": given} if given else {})}
 

@@ -92,7 +92,7 @@
   50% { transform: scale(1.012, 0.982); }
 }
 
-/* at the table the box makes the jump (`MOVES` in TableCompanions.tsx) and the drawing's parts follow it, so the body
+/* at the table the box makes the jump (`MOVES` in tableMoves.ts) and the drawing's parts follow it, so the body
    itself holds still in it */
 .cmp.cmp-tbl.cmp-hop .cmp-body,
 .cmp.cmp-tbl.cmp-cheer .cmp-body { animation: none; }

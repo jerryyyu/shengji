@@ -17,7 +17,7 @@ import { ARRIVES, GAITS, QUIRKS, gaitFrames } from "./flair";
 import { COMPANION_KINDS } from "./look";
 import { LIFT } from "./seatZones";
 import { clear, figureBox } from "./seatZones";
-import { HOP_PEAKS, MOVES, hopFrames, hopPeak } from "./TableCompanions";
+import { HOP_PEAKS, MOVES, hopFrames, hopPeak } from "./tableMoves";
 import type { Layout } from "./seatZones";
 import { parseArt } from "./Tractor";
 import type { ArtNode } from "./Tractor";
@@ -627,11 +627,10 @@ describe("a figure's drawing under a move of its box", () => {
       const els = POSE(kind, pose), was = REST(kind);
       for (const t of [0, ms]) {
         const now = play(kind, ROOT(kind, pose), els, t);
-        for (const part of now.moved) {
-          expect(part.cls).not.toContain("cmp-body");
-          // the Tractor's smoke is no part of it, and its rider's arm comes out of the window only for the cheer
-          if (part.opacity > 0.05 && !/cmp-puff|cmp-wave/.test(part.cls)) expect(part.shift, `${part.cls} in the ${pose} at ${t} ms`).toBeLessThan(6);
-        }
+        expect(now.moved.filter((part) => part.cls.includes("cmp-body"))).toEqual([]);
+        // the Tractor's smoke is no part of it, and its rider's arm comes out of the window only for the cheer
+        const astray = now.moved.filter((part) => part.opacity > 0.05 && part.shift >= 6 && !/cmp-puff|cmp-wave/.test(part.cls));
+        expect(astray, `in the ${pose} at ${t} ms`).toEqual([]);
         // the paper is not there yet, and gone at the end
         if (kind !== "tractor") expect(Math.abs(now.box.y - was.y), `${pose} at ${t} ms`).toBeLessThan(6);
       }

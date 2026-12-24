@@ -36,15 +36,16 @@ import { usePageShown, useRoundEnds, type WatchReactions } from "./roundEnds";
 import { useMediaQuery, TABLET_SCREEN } from "../phoneLayout";
 import { Companion, Room } from "./Companion";
 import { Shade } from "./Shade";
+import { PARTS_HOP, STILL_BEAT_MS, SAD, animate, drawnPose, hopFrames, hopPeak, play, rollWheels } from "./tableMoves";
+import type { Boxes, Parts } from "./tableMoves";
 import { shadeAside } from "./shadeAside";
 import { DRAWINGS } from "./kinds";
-import type { Pose } from "./Companion";
 import { useCompanions } from "./feature";
 import { parseLook } from "./look";
 import { shownAtTable, useCompanionMode } from "./mode";
 import { countPoke, countWalk } from "./usage";
 import { BEAT_MAX, BIG, BeatLog, CHUGS, DROOPS, GROW, LOOK_BACK_MS, LOOK_MS, PERKS, READY_BOB, READY_BOBS, READY_BOB_GAP_MS, READY_HELD, READY_JUMP_GAP_MS, READY_SCALE, RELAX,
-  TURN_BLINK_MS, TURN_FIRST_MS, aim, canWatch, facingCss, fits, lastPlay, lookFrames, lungeFor, lungeFrames, pickBeat, reactions, sameFacing, shadeFrames, timed, turnFrames,
+  TURN_BLINK_MS, TURN_FIRST_MS, aim, canWatch, facingCss, fits, lastPlay, lookFrames, lungeFor, lungeFrames, pickBeat, reactions, sameFacing, shadeFrames, turnFrames,
   underBudget, yourTurn } from "./beats";
 import { ARRIVES, GAITS, GOLD_LEVEL, LUNGERS, PLAIN_GAIT, QUIRKS, accentPieces, burstPieces, cuePieces, droopPiece, entrancePieces, gaitFrames, materialOf, restPieces,
   showerPieces, trailPieces, walkAt } from "./flair";
@@ -54,7 +55,7 @@ import { useCue, useFlairLayer } from "./flairHooks";
 import type { FlairLayer, Tag } from "./flairLayer";
 import type { Beat, Facing, TableMove } from "./beats";
 import { NOT_FELT, PANELS, framed, framedPoint, onPlayed } from "./feltTap";
-import { HAND_LIFT, LIFT, clear, figureBox, nearest, nearestClear, nextSpot, pathClear, TAPPED_HIGH, TAPPED_WIDE, zoneAround, zonesFor } from "./seatZones";
+import { HAND_LIFT, clear, figureBox, nearest, nearestClear, nextSpot, pathClear, TAPPED_HIGH, TAPPED_WIDE, zoneAround, zonesFor } from "./seatZones";
 import type { Layout, Rect, SeatPos, Spot, Zone } from "./seatZones";
 import { useT } from "../i18n";
 import { LEVELS, companionSize, type Team } from "./rig";
@@ -64,105 +65,9 @@ import "./tableCompanions.css";
 export const levelIndex = (rank: string | undefined): number => Math.max(0, LEVELS.indexOf((rank ?? "2") as (typeof LEVELS)[number]));
 
 export { CHEER_POINTS } from "./beats";
-/** The fidget's length, and the shortest and longest wait before the next. */
-export const FIDGET_MS = 600;
+/** The shortest and longest wait before the next fidget. */
 const FIDGET_GAP: readonly [number, number] = [6000, 10000];
 
-/** A hop's peak, as a share of the figure's height: the highest of these
- *  whose rise stays clear where it stands (`hopPeak`). */
-export const HOP_PEAKS = [0.28, 0.2, 0.13] as const;
-/** How far a figure stretches at a hop's top: the lowest hop's fits the headroom every standing figure keeps (`LIFT`). */
-const hopStretch = (peak: number): number => (peak > LIFT ? 0.06 : 0.02);
-/** A hop: a deep crouch, a stretch in the air, and a landing that gives and settles. */
-export function hopFrames(peak: number): Keyframe[] {
-  return timed([
-    { transform: "translateY(0%) scale(1, 1)" }, { transform: "translateY(0%) scale(1.08, 0.89)", offset: 0.17 },
-    { transform: `translateY(-${Math.round(peak * 100)}%) scale(0.96, ${1 + hopStretch(peak)})`, offset: 0.46 },
-    { transform: "translateY(0%) scale(1.08, 0.9)", offset: 0.73 }, { transform: "translateY(-1.5%) scale(0.985, 1.025)", offset: 0.87 },
-    { transform: "translateY(0%) scale(1, 1)" }]);
-}
-/** The highest hop a figure `px` wide standing at `s` has room for: its
- *  box raised by the rise and stretch past the zone's own headroom (`LIFT`) stays
- *  clear of the table, the nameplates and the felt's top edge. */
-export function hopPeak(s: Spot | null, px: number, tag: boolean, layout: Layout): number {
-  const low = HOP_PEAKS[HOP_PEAKS.length - 1];
-  if (!s) return low;
-  return HOP_PEAKS.find((k) => clear({ x: s.x, y: s.y - Math.max(0, Math.ceil((k + hopStretch(k) - LIFT) * px)) }, px, tag, layout)) ?? low;
-}
-
-/** The moves at the table, as Web Animations of the box round the drawing,
- *  so the compositor plays them. */
-export const MOVES: Record<"fidget" | "nudge" | "hop" | "cheer", { frames: Keyframe[]; ms: number; easing: string }> = {
-  fidget: { ms: FIDGET_MS, easing: "ease-in-out", frames: [
-    { transform: "rotate(0)" }, { transform: "rotate(-3deg)", offset: 0.35 }, { transform: "rotate(2deg)", offset: 0.7 }, { transform: "rotate(0)" }] },
-  nudge: { ms: 420, easing: "linear", frames: timed([
-    { transform: "translateY(0) scale(1, 1)" }, { transform: "translateY(-7%) scale(0.99, 1.02)", offset: 0.45 },
-    { transform: "translateY(0) scale(1.02, 0.98)", offset: 0.8 }, { transform: "translateY(0) scale(1, 1)" }]) },
-  hop: { ms: 500, easing: "linear", frames: hopFrames(HOP_PEAKS[HOP_PEAKS.length - 1]) },
-  cheer: { ms: 1200, easing: "linear", frames: timed([
-    { transform: "translateY(0) scale(1, 1)" }, { transform: "translateY(0) scale(1.09, 0.89)", offset: 0.08 },
-    { transform: "translateY(-9%) scale(0.95, 1.05)", offset: 0.26 }, { transform: "translateY(0) scale(1.1, 0.88)", offset: 0.44 },
-    { transform: "translateY(-6%) scale(0.97, 1.04)", offset: 0.62 }, { transform: "translateY(0) scale(1.06, 0.93)", offset: 0.8 },
-    { transform: "translateY(0) scale(1, 1)" }]) },
-};
-
-/** A level gained: the figure pops from its old size (`from`, old over new)
- *  past its new one and settles, then cheers; one animation of the box. */
-export const POP_MS = 500;
-export const LEVEL_UP_MS = POP_MS + MOVES.cheer.ms;
-function levelUpFrames(from: number): Keyframe[] {
-  const pop = POP_MS / LEVEL_UP_MS;
-  const cheer = MOVES.cheer.frames;
-  return [
-    { transform: `translateY(0) scale(${from.toFixed(3)})`, offset: 0, easing: "cubic-bezier(0.3, 0.7, 0.3, 1)" },
-    { transform: "translateY(0) scale(1.22)", offset: pop * 0.5 },
-    { transform: "translateY(0) scale(0.95)", offset: pop * 0.78 },
-    ...cheer.map((f, i) => ({ ...f, offset: pop + (1 - pop) * (f.offset ?? i / (cheer.length - 1)) })),
-  ];
-}
-
-/** When the drawing's parts follow a move of the box: how long after it starts, and for how long. A hop's settle
- *  after the landing. */
-const PARTS_HOP = { hop: [40, 660], chug: [40, 760], ready: [60, 700] } as const;
-/** A trick lost: when its eyes shut and its head drops, and for how long. */
-const SAD_AT_MS = 110;
-const SAD_MS = 1310;
-
-/** The two boxes a move plays on: the figure's, and its shadow's under it. */
-interface Boxes { box: RefObject<HTMLSpanElement | null>; shade: RefObject<HTMLSpanElement | null> }
-/** Play `frames` on the figure's box, and what they mean for its shadow on the shadow's. */
-function animate({ box, shade }: Boxes, frames: Keyframe[], opts: KeyframeAnimationOptions): Animation[] {
-  const el = box.current, under = shade.current;
-  if (!el || typeof el.animate !== "function") return [];
-  const ground = under ? shadeFrames(frames) : null;
-  return [el.animate(frames, opts), ...(under && ground ? [under.animate(ground, opts)] : [])];
-}
-
-/** Play one move on a figure's boxes, or a level gained from `from` (old size over new);
- *  resolves when it ends (at once where the element cannot animate, or under
- *  Reduce Motion, after the move's length: a level gained holds its still
- *  badge as long as the move would have taken). */
-function play(on: Boxes, name: keyof typeof MOVES | "levelup" | Beat, from = 1, frames: Keyframe[] | null = null): { done: Promise<void>; stop: () => void } {
-  const m = typeof name !== "string" ? name
-    : name === "levelup" ? { frames: levelUpFrames(from), ms: LEVEL_UP_MS, easing: "linear" }
-    : frames ? { ...MOVES[name], frames } : MOVES[name];
-  const el = on.box.current;
-  if (!el || typeof el.animate !== "function" || prefersReducedMotion()) {
-    let timer = 0;
-    // a move with a held pose (the droop) stands in it for its still length
-    const held = typeof name !== "string" && el ? name.still : undefined;
-    const was = el?.style.transform ?? "";
-    if (held && el) el.style.transform = held;
-    const done = new Promise<void>((r) => { timer = window.setTimeout(r, name === "levelup" ? m.ms : held ? STILL_BEAT_MS : Math.min(m.ms, FIDGET_MS)); })
-      .then(() => { if (held && el) el.style.transform = was; });
-    return { done, stop: () => { window.clearTimeout(timer); if (held && el) el.style.transform = was; } };
-  }
-  const all = animate(on, m.frames, { duration: m.ms, easing: m.easing });
-  return { done: all[0].finished.then(() => undefined, () => undefined), stop: () => { for (const a of all) a.cancel(); } };
-}
-
-/** How long a move's held pose stands under Reduce Motion. */
-export const STILL_BEAT_MS = 1000;
 /** How soon a fidget or walk that fell due mid-move looks again. */
 const RETRY_MS = 1000;
 /** The fidgets a companion at rest plays in turn. */
@@ -425,18 +330,6 @@ export const SPECIAL_COOLDOWN_MS = 3000;
 /** Taps on the felt that walk your companion are at least this far apart. */
 export const TAP_THROTTLE_MS = 500;
 
-/** The Tractor's wheels and their radii, in its drawing's units. */
-const WHEELS = [[".cmp-wheel-b", 72], [".cmp-wheel-f", 46]] as const;
-
-/** What a figure's drawing does now: asleep while its person is away, else what is asked of it, the largest first. */
-function drawnPose(away: boolean, up: boolean, playing: boolean, move: TableMove, parts: "hop" | "sad" | null): Pose | "sad" {
-  if (away) return "sleep";
-  if (up) return "cheer";
-  if (playing) return "react";
-  if (move === "big" || move === "cheer") return "cheer";
-  return parts ?? (move === "sleep" || move === "react" ? move : "idle");
-}
-
 /** One companion by its player's nameplate. It stands on its zone's home,
  *  and every 8 to 15 s walks a few hopping steps to another clear spot of
  *  its zone, facing the way it goes; when cards land on it, it walks to the
@@ -514,7 +407,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
   layoutNow.current = layout;
   const [blink, setBlink] = useState(false);
   // what the drawing does under a move of its box: its parts follow a hop, or it is sad
-  const [parts, setParts] = useState<"hop" | "sad" | null>(null);
+  const [parts, setParts] = useState<Parts>(null);
   const partsTimers = useRef<number[]>([]);
   const still = () => away || prefersReducedMotion() || document.visibilityState === "hidden";
   const stopParts = () => { for (const id of partsTimers.current) window.clearTimeout(id); partsTimers.current = []; setParts(null); };
@@ -642,12 +535,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
     const each = { duration: ms / hops, iterations: hops, delay: turn };
     const ground = shadeFrames(gait);
     steps.push(face.current?.animate(gait, each), ground ? shade.current?.animate(ground, each) : undefined);
-    // the Tractor's wheels turn as far as it goes
-    for (const [cls, r] of kind === "tractor" ? WHEELS : []) {
-      for (const g of box.current?.querySelectorAll(cls) ?? []) {
-        steps.push(g.animate([{ transform: "rotate(0rad)" }, { transform: `rotate(${((dist / px) * 400) / r}rad)` }], { duration: ms, easing: "ease-in-out", delay: turn }));
-      }
-    }
+    if (kind === "tractor") steps.push(...rollWheels(box.current, dist / px, { duration: ms, easing: "ease-in-out", delay: turn }));
     const going = steps.filter((s) => s !== undefined);
     walking.current = [a, ...going];
     const flight = { from, to, via, share: via && dist > 0 ? leg / dist : 0, t0: performance.now() + turn, ms };
@@ -1021,7 +909,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
     // a hop as high as stays clear where it stands; a big jump only where it
     // has the room, else the cheer; the droop and the tractor's hops at the
     // largest that stays clear
-    if (move === "droop") playParts("sad", prefersReducedMotion() ? [0, STILL_BEAT_MS] : [SAD_AT_MS, SAD_MS]);
+    if (move === "droop") playParts("sad", prefersReducedMotion() ? [0, STILL_BEAT_MS] : SAD);
     else if ((move === "hop" || move === "chug") && !still()) playParts("hop", PARTS_HOP[move]);
     const run = move === "hop" ? play(boxes, "hop", 1, hopFrames(hopPeak(s, px, you, roamNow.current)))
       : move === "cheer" ? play(boxes, "cheer")
@@ -1108,7 +996,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
     onSpecial?.();
   };
 
-  const drawn = drawnPose(away, up !== null, playing, move, parts);
+  const drawn = drawnPose({ away, up: up !== null, playing, move, parts });
   // the tag rides up with a figure standing larger
   const lift = readyOn ? { transform: `translate(-50%, -${Math.ceil(px * (READY_SCALE - 1))}px)` } : undefined;
 

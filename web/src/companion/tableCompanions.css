@@ -12,7 +12,7 @@
 [data-board="inkwash"] .table-companions { --cmp-bounce: #cbc4b2; }
 
 /* A figure's hop, cheer and fidget are Web Animations of this box (`MOVES`
-   in TableCompanions.tsx) round a still drawing. It is its own layer from
+   in tableMoves.ts) round the drawing. It is its own layer from
    the start, so a move repaints nothing as it starts or ends; a jump and its
    confetti may leave the box, so nothing clips it. */
 .tc-move { display: flow-root; line-height: 0; transform-origin: 50% 100%; will-change: transform; }
@@ -53,7 +53,7 @@
 }
 
 /* A level gained: the new level flashes by the figure's head as it pops and
-   cheers (`LEVEL_UP_MS` in TableCompanions.tsx), clear of the "You" tag.
+   cheers (`LEVEL_UP_MS` in tableMoves.ts), clear of the "You" tag.
    Under Reduce Motion it stands still for the same time. */
 .tc-level {
   position: absolute;

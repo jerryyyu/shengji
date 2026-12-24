@@ -353,7 +353,7 @@ PUBLIC_KEYS: dict[str, tuple[str, ...]] = {
 }
 # The fixed prefix ``Room.log_event`` writes, so a scan can find each
 # record's round and kind without decoding the whole line.
-_PREFIX = re.compile(rb'^\{"t": [^,]*, "room": "[^"]*", "round": (\d+), "e": "([a-z_]+)"')
+_PREFIX = re.compile(rb'^\{"t": [^,]*, ?"room": "[^"]*", ?"round": (\d+), ?"e": "([a-z_]+)"')
 _CACHE_MAX = 256
 _segments: dict[tuple[str, int], tuple[int, "Segment"]] = {}
 _names: dict[str, list[str]] = {}

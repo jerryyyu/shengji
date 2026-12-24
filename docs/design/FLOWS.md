@@ -928,7 +928,9 @@ keeps the table on screen.
     heard, at your table and in the Collection, on a board not owned too. What a widget sets off, a deal, a trick, another
     player and a watched game are silent, as is a hop. The Sound switch covers it. A voice call always wins: a toy's
     sound is quieter under one, is left out if it would take the last voice, and one that would be late is not played.
-    A sound for a round won is not approved: no board's file has one. With no connection the app goes by the last answer
+    **A round won** has one sound, the same at every table, a board on it or none (Jerry 2026-12-23: "I like zither for round won";
+    surfaces added 0, strings 0): a thumb across four strings as the result opens, or a longer one for the game, once the
+    voice call being made is over. A loss, a table watched, and a result found on opening the table or reconnecting are silent. With no connection the app goes by the last answer
     it was given, and one whose own store says it was never given an answer is heard (Jerry 2026-12-23: "Turn table sounds for everyone").
   - **Moving about is silent** (Jerry 2026-12-23, after hearing sounds there: "i dont like the sounds on tabs or play nav
     sorry"): no sound for a tab, a page, Play or Start. In the app, with the Haptics switch on, a page a tap opens gives a

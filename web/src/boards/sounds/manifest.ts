@@ -1,4 +1,4 @@
-// What each sound file holds, a board's or the gift's. `manifest.json` names each sound, what
+// What each sound file holds: a board's, the gift's, or a round won. `manifest.json` names each sound, what
 // plays it and where its takes lie in the file; `scripts/board_sounds.mjs`
 // cuts the files and fills in all that is measured, so new audio is new files
 // and new numbers, and no code.
@@ -7,7 +7,7 @@ import type { BoardId } from "../registry";
 
 export interface Sound {
   /** What plays it: `spot/act` for an act a tap starts, a hop's too
-   *  (`prop-lantern/poke`), or `won` for a round won; in the gift's file a part of its opening. */
+   *  (`prop-lantern/poke`); in the gift's file a part of its opening; `won` and `game` for a round and a game won. */
   when: readonly string[];
   /** Ms into the act at which it starts, to land where the act shows it. */
   at: number;
@@ -33,8 +33,8 @@ export interface SoundFile {
   sounds: Readonly<Record<string, Sound>>;
 }
 
-/** Whose sounds: a board's, or those of Winter Pines' gift (`gift/sound.ts`). */
-export type SoundSet = BoardId | "gift";
+/** Whose sounds: a board's, those of Winter Pines' gift (`gift/sound.ts`), or a round won, at every table (`useWinSound.ts`). */
+export type SoundSet = BoardId | "gift" | "round";
 export type Manifest = Partial<Record<SoundSet, SoundFile>>;
 export const MANIFEST: Manifest = raw;
 

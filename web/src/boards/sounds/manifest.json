@@ -192,5 +192,32 @@
     ]
    }
   }
+ },
+ "round": {
+  "v": "f9e5b894f0",
+  "first": 52,
+  "sounds": {
+   "won": {
+    "when": ["won"],
+    "at": 0,
+    "gain": 1,
+    "from": "zither_round",
+    "peak": -7.1,
+    "takes": [
+     [50, 1250],
+     [1360, 1250]
+    ]
+   },
+   "game": {
+    "when": ["game"],
+    "at": 0,
+    "gain": 1,
+    "from": "zither_game",
+    "peak": -6.7,
+    "takes": [
+     [2670, 2400]
+    ]
+   }
+  }
  }
 }

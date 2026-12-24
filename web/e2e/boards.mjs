@@ -26,9 +26,11 @@ const BOARDS = {
   koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
   teahouse: { ground: "rgb(31, 10, 27)", ms: 5550, changes: true },
   moon: { ground: "rgb(27, 16, 52)", ms: 3060, changes: true },
+  // the painting comes back as it was
+  inkwash: { ground: "rgb(150, 142, 122)", ms: 5400, changes: false },
 };
 /** Those still being made, which only an account the server names is shown. */
-const PREVIEWS = ["teahouse", "moon"];
+const PREVIEWS = ["teahouse", "moon", "inkwash"];
 /** And the table every player has, which nothing stands in the middle of. */
 const ALL = ["classic", ...Object.keys(BOARDS)].filter((b) => !one || b === one);
 const DRAWN = Object.keys(BOARDS).filter((b) => ALL.includes(b));
@@ -610,6 +612,7 @@ const STAGE = {
   Teahouse: { teapot: [743, 82], "bird cage": [650, 26], ...PLACES },
   "Koi Garden": { koi: [741, 72], willow: [650, 22], ...PLACES, "upper right prop": [560, 72], "lower right prop": [652, 232] },
   "Moon Rooftop": { rabbit: [741, 72], branch: [599, 45], ...PLACES },
+  "Ink-wash Mountains": { brush: [741, 72], seal: [650, 22], ...PLACES },
 };
 /** Where the frame's point (x, y) is on the stage `r` in each view, and what every screen's view shows of it: from x, down to y. */
 const VIEW = {
@@ -666,7 +669,7 @@ async function dragged(page) {
 
 /** Each board on the stage, one owned and two not, in both views: what a tap plays, its named buttons and its marks. */
 async function stage(page, device, press) {
-  const shown = Object.entries(STAGE).filter(([name]) => !one || name === { teahouse: "Teahouse", moon: "Moon Rooftop" }[one]).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
+  const shown = Object.entries(STAGE).filter(([name]) => !one || name === { teahouse: "Teahouse", moon: "Moon Rooftop", inkwash: "Ink-wash Mountains" }[one]).flatMap(([name, spots]) => Object.entries(VIEW).map(([view, { at, shows: [left, foot] }]) => ({
     name, view, at, spots: Object.entries(spots).filter(([, [x, y]]) => x >= left + 10 && y < foot) })));
   for (const { name, view, at, spots } of shown) {
     await page.locator(".coll-tile", { hasText: name })[press]();

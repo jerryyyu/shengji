@@ -944,6 +944,13 @@ keeps the table on screen.
         hare in profile, nothing like the Jade Rabbit companion.
         A winning play has the same ring as on every table, with no line round it (Jerry 2026-12-23: "the dark outline is too
         strong for the cards played"); on the lit moon that ring is a deeper gold.
+      - Ink-wash Mountains (Jerry 2026-12-23: "the ink wash mountains are so good") is the one pale table: a range in ink on
+        paper, the paper version of the mock alone. A tap on the brush, or on the mountains, washes them away and lets three
+        drops fall on the summit, from which each range spreads again, and the sun last. A tap on the seal, or a round won,
+        presses the next of four prints under it: 升级, 山水, 大吉, 如意. The sun with its geese, the pine, the boat and the
+        pavilion hop. No card has an outline there: its shadow and the damp under each play close its edge, and a winning or
+        chosen card's ring is a darker gold. Under Reduce Motion the brush is lifted and laid back, and the print changes.
+        Its two sounds are the brush lifted and carried over, and the seal pressed, 0.7 and 0.6 s (Jerry approved them, shorter).
   - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
     snowman, the oranges, envelope, blossoms and coins, the dishes, and the lily pads each hop once when tapped, 5 to 8 px
     for 0.35 s over a shadow that stays, and do nothing else. No mark says so. A widget near one is played first.

@@ -92,3 +92,18 @@ export const MOON: BoardTokens = {
   // the back's own lines are its picture's (art/moon/moon.css)
   cardBack: ["#5f479f", "#2f1e5a", "#d9b06c"],
 };
+
+/** The one pale mat: inkwash.css closes each card's edge on it with a shadow, and darkens the marks drawn for a dark one. */
+export const INKWASH: BoardTokens = {
+  mat: ["#cbc4b2", "#b7af9c", "#968e7a"],
+  ink: "29, 30, 34",
+  pillAlpha: 0.84,
+  textDim: "#2c2a25",
+  surface: "radial-gradient(ellipse 46% 30% at 22% 8%, rgba(255, 252, 240, 0.2), transparent 70%), radial-gradient(ellipse 40% 26% at 78% 62%, rgba(255, 252, 240, 0.1), transparent 70%)",
+  vignette: "rgba(58, 46, 26, 0.34)",
+  tag: "rgba(29, 30, 34, 0.84)",
+  emblem: "transparent",
+  cardBack: ["#2a2b30", "#17181b", "#c9421a"],
+  cardBackLine: "rgba(236, 231, 218, 0.13)",
+  companionLight: "radial-gradient(closest-side, rgba(255, 250, 236, 0.5), rgba(255, 250, 236, 0.2) 55%, transparent)",
+};

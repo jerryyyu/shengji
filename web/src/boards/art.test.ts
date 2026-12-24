@@ -2,6 +2,7 @@
 // art module is held to all of this as soon as the registry names it.
 import { describe, expect, it } from "vitest";
 import classic from "./art/classic";
+import inkwash from "./art/inkwash";
 import koi from "./art/koi";
 import market from "./art/market";
 import moon from "./art/moon";
@@ -75,7 +76,8 @@ const takes = (states: Widget["states"] = {}, how: SetOff = "sparked") => Object
 
 it.each([[winter, ["prop-snowman", "window-tl", "window-tr", "window-br", "window-bl"]], [newyear, ["window-tl", "window-tr", "window-bl", "window-br"]],
   [market, ["window-tl", "window-tr", "window-bl", "window-br"]], [koi, ["prop-lowerRight", "prop-lowerLeft", "prop-upperLeft", "prop-upperRight"]], 
-  [moon, ["prop-lantern", "prop-far", "prop-tea", "prop-cakes"]], [teahouse, ["window-tr", "window-br", "window-bl", "window-tl"]], [classic, []]] as const)(
+  [moon, ["prop-lantern", "prop-far", "prop-tea", "prop-cakes"]], [teahouse, ["window-tr", "window-br", "window-bl", "window-tl"]],
+  [inkwash, ["window-tr", "window-br", "window-bl", "window-tl"]], [classic, []]] as const)(
   "every small still thing on a board hops: %#", (art, ids) => expect(hopsOf(art).map((h) => h.id)).toEqual(ids));
 
 /** Every drawn board, and the one the tests draw, which has a part of every kind. */

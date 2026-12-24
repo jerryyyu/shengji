@@ -297,5 +297,34 @@
     ]
    }
   }
+ },
+ "inkwash": {
+  "v": "044a2ed574",
+  "first": 58,
+  "sounds": {
+   "brush": {
+    "when": ["R/paint"],
+    "at": 0,
+    "gain": 1,
+    "from": "ink_brush",
+    "peak": -9.6,
+    "takes": [
+     [50, 720],
+     [830, 720]
+    ]
+   },
+   "seal": {
+    "when": ["E/press0", "E/press1", "E/press2", "E/press3"],
+    "at": 0,
+    "gain": 1,
+    "from": "ink_seal",
+    "peak": -8.3,
+    "takes": [
+     [1610, 600],
+     [2270, 600],
+     [2930, 600]
+    ]
+   }
+  }
  }
 }

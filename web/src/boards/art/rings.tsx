@@ -168,8 +168,42 @@ const TEAHOUSE = (
   </>
 );
 
+/** One loaded stroke of the brush round the picture, heavy where it lands and running dry before it closes, in the pieces it is drawn by. */
+function enso(pieces: number): string[] {
+  const steps = 72;
+  const at = (n: number): readonly [outer: string, inner: string] => {
+    const u = n / steps;
+    const angle = ((128 + 336 * u) * Math.PI) / 180;
+    const half = (u < 0.05 ? 1.2 + 30 * u : 2.7 - 2.2 * Math.pow((u - 0.05) / 0.95, 0.8)) / 2;
+    const r = 11.8 + 0.3 * Math.sin(u * 9) + 0.2 * Math.sin(u * 23 + 1);
+    const point = (far: number) => `${(far * Math.cos(angle)).toFixed(2)} ${(far * Math.sin(angle)).toFixed(2)}`;
+    return [point(r + half), point(r - half)];
+  };
+  const each = steps / pieces;
+  // each runs a step into the next, so no seam shows between them
+  return Array.from({ length: pieces }, (_, k) => {
+    const edge = Array.from({ length: Math.min(each + 2, steps - k * each + 1) }, (_n, n) => at(k * each + n));
+    return `M${[...edge.map(([outer]) => outer), ...edge.map(([, inner]) => inner).reverse()].join("L")}Z`;
+  });
+}
+
+const INKWASH = (
+  <>
+    <circle r="11.8" fill="none" stroke="#efe9da" strokeWidth="3.6"/>
+    <circle r="13.6" fill="none" stroke="#000000" strokeOpacity=".25" strokeWidth="0.5"/>
+    {enso(8).map((d, n) => <path key={d} className="ring-ink" style={own({ "--i": n })} d={d} fill="#16171a"/>)}
+    <path d="M6 10.39A12 12 0 0 0 11.28 4.1M10.63 -4.96A11.5 11.5 0 0 0 5.75 -9.96" fill="none" stroke="#efe9da" strokeOpacity=".45" strokeWidth="0.4"/>
+    <g transform="translate(9.8 10.4) rotate(7)">
+      <g className="ring-stamp">
+        <rect x="-3" y="-3" width="6" height="6" rx="0.9" fill="#d2481e" stroke="#efe9da" strokeWidth="0.6"/>
+        <path d="M-1.3 -1.1H1.3M0 -1.1V1.4M-1.4 1.4H1.4M-1.2 0.2H1.2" stroke="#fbe9dc" strokeWidth="0.55" strokeLinecap="round"/>
+      </g>
+    </g>
+  </>
+);
+
 /** By board; a board with no ring, or one this build does not know, has none. */
-const RINGS: ReadonlyMap<string, ReactNode> = new Map([["parlour", WINTER], ["newyear", NEWYEAR], ["market", MARKET], ["koi", KOI], ["teahouse", TEAHOUSE], ["moon", MOON_RING]]);
+const RINGS: ReadonlyMap<string, ReactNode> = new Map([["parlour", WINTER], ["newyear", NEWYEAR], ["market", MARKET], ["koi", KOI], ["teahouse", TEAHOUSE], ["moon", MOON_RING], ["inkwash", INKWASH]]);
 
 /** The ring of `board` round a picture `size` px across, playing `act` as it is drawn. */
 export function RingArt({ board, size, act }: { board: string; size: number; act: "sit" | "win" | "rest" }) {

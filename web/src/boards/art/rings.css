@@ -9,7 +9,7 @@
 .ring .ring-lan { transform-origin: 50% 0; }
 .ring :is(.ring-cup, .ring-pot) { transform-origin: 50% 100%; }
 .ring .ring-lilyf { transform-origin: 50% 50%; }
-.ring :is(.ring-koi, .ring-glaze) { transform-origin: 0 0; }
+.ring :is(.ring-koi, .ring-glaze, .ring-stamp) { transform-origin: 0 0; }
 
 @media (prefers-reduced-motion: no-preference) {
   .ring .ring-fl { animation: ring-flake 1500ms ease-in calc(var(--i) * 160ms) backwards; }
@@ -25,6 +25,8 @@
   .ring .ring-pot { animation: ring-tip 1100ms ease-in-out; }
   .ring .ring-steam { animation: ring-steam 1500ms ease-out calc(420ms + var(--i) * 220ms) backwards; }
   .ring .ring-glaze { animation: ring-glaze 1300ms cubic-bezier(0.4, 0, 0.3, 1) 150ms; }
+  .ring .ring-ink { animation: ring-fade 140ms linear calc(var(--i) * 100ms) backwards; }
+  .ring .ring-stamp { animation: ring-stamp 420ms ease-out 820ms backwards; }
   .ring-win .ring-sl { animation: ring-chase 1900ms linear calc(520ms + var(--i) * 150ms) backwards; }
   .ring-win .ring-cup { animation: ring-rock 700ms ease-in-out 1500ms 2; }
   .ring-win .ring-pot { animation: ring-tip 900ms ease-in-out 2; }
@@ -54,6 +56,7 @@
 }
 @keyframes ring-swing { 25% { transform: rotate(16deg); } 60% { transform: rotate(-11deg); } 82% { transform: rotate(5deg); } }
 @keyframes ring-fade { 0% { opacity: 0; } }
+@keyframes ring-stamp { 0% { opacity: 0; transform: rotate(-19deg) scale(2); } 55% { opacity: 1; transform: scale(0.88); } }
 @keyframes ring-lap { 100% { transform: rotate(360deg); } }
 @keyframes ring-tail { 50% { transform: rotate(16deg); } }
 @keyframes ring-wake { 12%, 82% { opacity: 0.9; } }

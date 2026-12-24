@@ -1021,6 +1021,9 @@ keeps the table on screen.
   - **Koi Garden's flowers** (the lotus is the mock's "Mild", no two petals alike, turning as one flower): the koi and the willow both open and close the four lilies. What the willow opens lights from
     within, and the lotus with it; what the koi open is not lit (Jerry: "for the koi open ones, they dont need to light
     up"). The next pull or lap puts it all out.
+    The table is painted (Jerry 2026-12-23: "Koi bottom"): deep, still water with one soft, uneven net of light on it, from the
+    lotus out to the fish and never under the hand, a side play or a name. A tap leaves nothing new behind but what was lit:
+    the lit lotus's light on the water, and two willow leaves afloat while it lasts.
   - **Teahouse** (Jerry 2026-12-23, of its mock: "i like teh tea interaction too"; still being made, shown to nobody): a
     celadon tray and bowl on a plum mat. The pot pours: the bowl fills and lights from within, the light runs out through
     the cracks in the glaze, and the cup, the aroma pair, the tea pet and the gaiwan take tea in turn, 5.2 s. It stays

@@ -158,8 +158,9 @@ describe("what a board loads", () => {
   /** The most each board's own files may take, compressed, in kB: its code as written and its pictures.
    *  Classic Felt, which everyone loads, is 9 of its 16 in two tiles, the felt's grain and the nap its lamp picks out.
    *  New Year Courtyard's is mostly its painted tray, 88, and the light across the table, 13 for a phone's and 9 for a larger table's, of which a player loads one.
-   *  Night Market is painted: wet ground, glass and light are pictures no drawing of its size could be. */
-  const MOST: Record<keyof typeof MODULES, number> = { classic: 16, parlour: 225, newyear: 151, market: 110, koi: 24, teahouse: 95, moon: 100, inkwash: 140 };
+   *  Night Market is painted: wet ground, glass and light are pictures no drawing of its size could be.
+   *  Koi Garden's are mostly painted: the lotus at rest and lit is 44, the net of light on the water 21, the pool 14. */
+  const MOST: Record<keyof typeof MODULES, number> = { classic: 16, parlour: 225, newyear: 151, market: 110, koi: 152, teahouse: 95, moon: 100, inkwash: 140 };
   /** What every table with a board loads, whichever it is. */
   const shared = loads(join(HERE, "TableBoard.tsx"));
   const own = (name: string) => [...loads(join(HERE, "art", `${name}.ts`))].filter((f) => !shared.has(f));

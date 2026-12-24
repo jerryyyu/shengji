@@ -1,6 +1,9 @@
 // The boards where the app plays with no server: the bundled page's Classic
 // Felt, the board kept for the tables the device serves, and the art loaded
 // before the network goes.
+import { readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthState, AuthUser } from "../auth";
 
@@ -56,6 +59,16 @@ describe("the art loaded ahead", () => {
     expect(new Set(asked).size).toBe(asked.length);
     expect(asked.map((src) => src.split("/").pop()).sort()).toEqual(["bulbs", "corner_bl", "corner_br", "corner_tl", "corner_tr", "cupwet", "grain", "lamp", "neon", "puff", "refl_bl", "refl_br", "refl_tl", "refl_tr", "ring",
       "steamL", "steamM", "steamR", "tray", "warm", "wash0", "wash1", "wash2", "wash3", "wet_b", "wet_c", "wet_l", "wet_r"].map((n) => `${n}.webp`));
+  });
+
+  it("brings each of a painted board's own pictures", async () => {
+    vi.resetModules();
+    const asked: string[] = [];
+    vi.stubGlobal("Image", class { set src(src: string) { asked.push(src); } });
+    const { BOARDS } = await import("./registry");
+    const { loadAhead } = await import("./useArt");
+    await loadAhead(BOARDS.find((b) => b.id === "koi")!);
+    expect(asked.map((src) => src.split("/").pop()).sort()).toEqual(readdirSync(join(dirname(fileURLToPath(import.meta.url)), "art/koi")).filter((f) => f.endsWith(".webp")).sort());
   });
 
   it("does not fail where a file does not arrive", async () => {

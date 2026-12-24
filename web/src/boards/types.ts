@@ -46,6 +46,18 @@ export type Box = readonly [number, number, number, number];
 export type Flip = readonly [1 | -1, 1 | -1];
 type CornerId = "tl" | "tr" | "bl" | "br";
 
+/** Light lying on the whole mat, under all else: a see-through picture repeated both ways. A board's own CSS (`.board-floor`)
+ *  says where a table keeps it bare. */
+export interface Floor {
+  src: string;
+  /** Its width and height, in board units. */
+  tile: readonly [number, number];
+  /** The point of it that lies on the middle of the trick cross. */
+  from: readonly [number, number];
+  /** How much of the picture's own light shows, 0 to 1. */
+  strength: number;
+}
+
 /** A free window beside the trick cross, by its corner of the table. */
 export type WindowId = "window-tl" | "window-tr" | "window-bl" | "window-br";
 
@@ -274,6 +286,7 @@ export interface BoardArt {
   /** Drawn over the still art and under every widget. */
   fixtures?: readonly Fixture[];
   widgets: readonly Widget[];
+  floor?: Floor;
 }
 
 /** How a board is drawn: `table`, the table's own colours and layout, with

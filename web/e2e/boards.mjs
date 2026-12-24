@@ -497,7 +497,7 @@ async function willow(browser, device) {
       await sleep(ms);
       return page.evaluate(() => {
         const inside = (from) => [...document.querySelectorAll(`${from} > .board-part > .board-part`)];
-        const lights = [...inside("[data-fixture] .board-hop > .board-part"), ...inside(".board-centre > .board-part")].map((e) => getComputedStyle(e).opacity).join("");
+        const lights = [...inside("[data-fixture] .board-hop > .board-part"), ...inside(".board-centre > .board-part > .board-part")].map((e) => getComputedStyle(e).opacity).join("");
         const open = [...document.querySelectorAll("[data-fixture] .board-hop > .board-part > .board-part")].filter((e) => e.style.transform.startsWith("scale(1)")).length;
         return [open, lights, document.getAnimations().filter((a) => a.effect.target.closest(".board")).length];
       });
@@ -515,19 +515,115 @@ async function willow(browser, device) {
   await page.context().close();
 }
 
+/** How bright the net of light on the water is at its brightest, 0 to 1 of the picture's own, in each box given and on the whole table, last:
+ *  the board alone, with the net against without. `full`: at full strength, to tell where it lies; else as the page shows it, by its own styles. */
+async function netIn(page, boxes, { full = false } = {}) {
+  const look = async (net) => {
+    await page.evaluate((net) => {
+      const s = document.getElementById("only-water") ?? document.head.appendChild(Object.assign(document.createElement("style"), { id: "only-water" }));
+      s.textContent = `.table-screen *:not(.felt, .board-host, .board, .board-floor, .board-floor > div) { visibility: hidden !important } .board-floor { ${net} }`;
+    }, net);
+    await sleep(150);
+    return (await page.screenshot()).toString("base64");
+  };
+  const pictures = [await look(full ? "opacity: 1 !important" : ""), await look("opacity: 0 !important")];
+  await page.evaluate(() => document.getElementById("only-water").remove());
+  return page.evaluate(async ([pictures, boxes]) => {
+    const [on, off] = await Promise.all(pictures.map(async (png) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+      pen.drawImage(bitmap, 0, 0);
+      return pen;
+    }));
+    const k = on.canvas.width / innerWidth;
+    return [...boxes, [0, 0, innerWidth, innerHeight]].map(([x, y, w, h]) => {
+      const box = [Math.max(0, x) * k, Math.max(0, y) * k, Math.min(w, innerWidth - x) * k, Math.min(h, innerHeight - y) * k].map(Math.round);
+      if (box[2] < 1 || box[3] < 1) return 0;
+      const [a, b] = [on, off].map((pen) => pen.getImageData(...box).data);
+      let most = 0;
+      // red: the water has next to none of it, the light a good deal
+      for (let i = 0; i < a.length; i += 4) most = Math.max(most, a[i] - b[i]);
+      return Math.round((most / 120) * 100) / 100;
+    });
+  }, [pictures, boxes]);
+}
+/** How far the net's own point is drawn from the middle of the trick cross, across and down in px: a picture of the net's size with a red
+ *  square about that point stands in for it, and is looked for on the screen. */
+async function netOffCentre(page, [w, h], [x, y]) {
+  const marks = [-w, 0, w].map((dx) => `<rect x="${x + dx - 10}" y="${y - 10}" width="20" height="20" fill="red"/>`).join("");
+  await page.evaluate((src) => {
+    document.querySelector(".board-floor > div").style.backgroundImage = `url("${src}")`;
+    document.head.appendChild(Object.assign(document.createElement("style"), { id: "only-marks", textContent: ".table-screen *:not(.felt, .board-host, .board, .board-floor, .board-floor > div) { visibility: hidden !important } .board-floor { opacity: 1 !important; -webkit-mask-image: none !important; mask-image: none !important }" }));
+  }, `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${marks}</svg>`)}`);
+  await sleep(200);
+  const png = (await page.screenshot()).toString("base64");
+  return page.evaluate(async (png) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+    pen.drawImage(bitmap, 0, 0);
+    const k = bitmap.width / innerWidth;
+    const middle = document.querySelector(".board-centre").getBoundingClientRect();
+    const { data } = pen.getImageData(0, 0, bitmap.width, bitmap.height);
+    const near = 40 * k;
+    const sum = [0, 0, 0];
+    for (let py = Math.max(0, Math.round(middle.top * k - near)); py < Math.min(bitmap.height, middle.top * k + near); py++) {
+      for (let px = Math.max(0, Math.round(middle.left * k - near)); px < Math.min(bitmap.width, middle.left * k + near); px++) {
+        const i = 4 * (py * bitmap.width + px);
+        if (data[i] > 200 && data[i + 1] < 90 && data[i + 2] < 90) { sum[0]++; sum[1] += px + 0.5; sum[2] += py + 0.5; }
+      }
+    }
+    const { a, b } = new DOMMatrix(getComputedStyle(document.querySelector(".board-centre")).transform);
+    const [n, mx, my] = sum;
+    // the whole square, not a corner of one that stands elsewhere
+    return n < 0.8 * (20 * Math.hypot(a, b) * k) ** 2 ? null : [mx / n / k - middle.left, my / n / k - middle.top].map((v) => Math.round(v * 10) / 10);
+  }, png);
+}
+/** Koi Garden's net of light lies in the open water: none under a hand, a name, the header or a card played, while the cards are dealt and in play. */
+async function water(browser, device) {
+  const page = await open(browser, device, { ...OPTIONS, setup: signedIn(account("koi")), fakeSocket: fakeSocketScript([THEIRS]) });
+  const { deal, yours } = phases(TABLES_OF.people);
+  await scenario(rep, `${device} water`, page, async () => {
+    await until(page, () => document.querySelectorAll(".board-slot").length === 2);
+    for (const [phase, f] of Object.entries({ deal, yours, "four cards each": frame({ turn: 1, trick: { leader: 1, plays: plays(1, 4, 4) } }) })) {
+      await push(page, f);
+      await sleep(900);
+      const things = await page.evaluate(() => [...document.querySelectorAll(".hand .card, .opponent, .you-tagline, .hud-group, .trick-play .card")]
+        .map((e) => { const b = e.getBoundingClientRect(); return { name: `${e.className}`.slice(0, 40), box: [b.left, b.top, b.width, b.height] }; }).filter(({ box }) => box[2] > 0));
+      const got = await netIn(page, things.map((t) => t.box), { full: true });
+      const lit = things.map(({ name }, n) => [name, got[n]]).filter(([, v]) => v > 0.12);
+      await rep.check(`${device} koi, ${phase}: the net of light is on the open water, and under no hand, name or play`, lit.length || got.at(-1) < 0.5 ? JSON.stringify([lit, got.at(-1)]) : null, page);
+      const [shown] = await netIn(page, []);
+      await rep.check(`${device} koi, ${phase}: the net is seen, and is faint`, shown >= 0.12 && shown <= 0.3 ? null : JSON.stringify(shown), page);
+    }
+    // the reader itself: a net the page does not show reads as none, however it is hidden
+    for (const hide of ["opacity: 0", "visibility: hidden", "display: none"]) {
+      await page.evaluate((css) => { const f = document.querySelector(".board-floor"); f.dataset.was = f.style.cssText; f.style.cssText += `;${css}`; }, hide);
+      const [shown] = await netIn(page, []);
+      await page.evaluate(() => { const f = document.querySelector(".board-floor"); f.style.cssText = f.dataset.was; });
+      await rep.check(`${device} koi: a net with ${hide} is told from one that shows`, shown < 0.05 ? null : JSON.stringify(shown), page);
+    }
+    // the net's own place, as art/koi.ts has it
+    const off = await netOffCentre(page, [880, 440], [0, 150]);
+    await rep.check(`${device} koi: the net hangs on the middle of the trick cross`, off && off.every((v) => Math.abs(v) <= 1) ? null : JSON.stringify(off), page);
+  });
+  await page.context().close();
+}
+
 /** How far each window prop's middle is from every play, tag, seat and header group on the page now, in the board's px. */
-const distances = (page, fixed) => page.evaluate((f) => {
+const distances = (page, board) => page.evaluate((board) => {
   const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
-  const near = ([x0, y0, x1, y1], [a0, b0, a1, b1]) => {
-    const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 48];
+  const near = ([x0, y0, x1, y1, wide = 48], [a0, b0, a1, b1]) => {
+    const [x, y, k] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / wide];
     return Math.hypot(Math.max(a0 - x, 0, x - a1), Math.max(b0 - y, 0, y - b1)) / k;
   };
   const things = [...document.querySelectorAll(".trick-cards, .trick-tag > *, .opponent, .you-tagline, .hud-group, .last-trick-btn")]
     .map((e) => ({ name: e.classList[0], at: box(e) })).filter(({ at }) => at[2] > at[0]);
   // the props are the 48 x 48 pictures round the cross, each drawn twice in one place (unlit and lit): top left, top right, bottom left, bottom right
-  const props = [...new Set([...document.querySelectorAll(f ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map((i) => box(i).join()))].map((b) => b.split(",").map(Number));
+  const fixed = [...document.querySelectorAll("[data-fixture] .board-hop > .board-prop")];
+  // Koi Garden's are its lily pads, each of a size of its own and two of them in the corners of the centre art
+  const props = board === "koi" ? fixed.map((i) => [...box(i), Number.parseFloat(i.style.width)]) : [...new Set([...document.querySelectorAll(board === "moon" ? ".board-centre [data-fixture] .board-prop" : ".board-centre img")].filter((i) => i.style.width === "48px").map((i) => box(i).join()))].map((b) => b.split(",").map(Number));
   return props.flatMap((p, prop) => things.map(({ name, at }) => ({ prop, name, d: near(p, at) })));
-}, fixed);
+}, board);
 
 /** The four window props against every play of 1, 2, 4 and 8 cards, led and won from each side. A prop is
  *  a circle of 22 inside its square. */
@@ -543,7 +639,7 @@ async function windows(browser, device, board = "newyear") {
       await sleep(250);
       await push(page, frame({ turn: null, tricks_done: 6, trick: { leader, plays: [] }, last_trick: { ...trick, winner: leader, points: 0 } }));
       await sleep(400);
-      return distances(page, board === "moon");
+      return distances(page, board);
     });
     console.log(`     ${device} ${board} least clearance ${least.map(({ d, name, n }) => `${d.toFixed(1)} (${name} n=${n})`).join(", ")}`);
     await rep.check(`${device} ${board}: no play, tag or seat reaches a window prop`, close, page);
@@ -875,7 +971,8 @@ try {
   }
   for (const d of [...TABLES, ...["phone-land-max", "ipad-mini-land", "ipad13-land", "ipad11-port", "desktop-1920", "desktop-1280x700"].filter(wanted)]) {
     if (!one || one === "newyear") await windows(browser, d);
-    for (const board of PREVIEWS.filter((b) => !one || b === one)) await windows(browser, d, board);
+    for (const board of ["koi", ...PREVIEWS].filter((b) => !one || b === one)) await windows(browser, d, board);
+    if (!one || one === "koi") await water(browser, d);
   }
   for (const d of one ? [] : ["phone-land-app"].filter(wanted)) {
     await plain(browser, d, account("classic", false), "Classic");

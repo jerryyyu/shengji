@@ -1,51 +1,64 @@
-// Koi Garden: a lotus on a round pond among lily pads. A pull on the willow
-// turns the flower once about; the two koi in the corner swim once round the
-// middle, under the cards, and come home. Four of the pads have a flower, open
-// or closed: the koi change each as they pass it,
-// and the willow all four in a wave. What the willow opens lights from
-// within, and the lotus with it; what the koi open does not.
+// Koi Garden: a lotus on a round pool among lily pads, in clear water. A pull on
+// the willow turns the flower once about; the two koi in the corner swim once
+// round the middle, under the cards, and come home. Four of the pads have a
+// flower, open or closed: the koi change each as they pass it, and the willow
+// all four in a wave. What the willow opens lights from within, and the lotus
+// with it, from its heart outward; what the koi open does not.
+// Every drawing is a painted picture in ./koi; the lotus and the lilies are the
+// shapes they were, petal for petal.
 // The centre is drawn about the middle of the trick cross, (0, 0).
-import { apart, drawn, radial, radialAt, round } from "../drawing";
+import { round } from "../drawing";
 import { fade, fadeOut, heldAt, move, scale, turn } from "../moves";
-import { INNER, LILY_ART, OUTER, SHADE } from "./lotus";
-import type { Act, BoardArt, Box, Fixture, FixtureId, Part, Place, Pose, Row, Spark, Step, Widget } from "../types";
+import type { Act, BoardArt, Box, Fixture, Floor, FixtureId, Part, Place, Pose, Row, Spark, Step, Widget } from "../types";
+import pondSrc from "./koi/pond.webp";
+import pondRingsSrc from "./koi/pond_rings.webp";
+import padSmallSrc from "./koi/pad_small.webp";
+import ringSrc from "./koi/ring.webp";
+import wakeSrc from "./koi/wake.webp";
+import "./koi.css";
+import netSrc from "./koi/net.webp";
+import lightSrc from "./koi/light.webp";
+import glowSrc from "./koi/lotus_glow.webp";
+import outerSrc from "./koi/lotus_outer.webp";
+import outerLitSrc from "./koi/lotus_outer_lit.webp";
+import innerSrc from "./koi/lotus_inner.webp";
+import innerLitSrc from "./koi/lotus_inner_lit.webp";
+import shadeSrc from "./koi/lotus_shade.webp";
+import strand0 from "./koi/willow_strand0.webp";
+import strand1 from "./koi/willow_strand1.webp";
+import strand2 from "./koi/willow_strand2.webp";
+import leaf0 from "./koi/willow_leaf0.webp";
+import leaf1 from "./koi/willow_leaf1.webp";
+import afloatSrc from "./koi/willow_float.webp";
+import poolSrc from "./koi/koi_pool.webp";
+import koiWakeSrc from "./koi/koi_wake.webp";
+import redBody from "./koi/koi_red_body.webp";
+import redTail from "./koi/koi_red_tail.webp";
+import blackBody from "./koi/koi_black_body.webp";
+import blackTail from "./koi/koi_black_tail.webp";
+import padLowerRight from "./koi/pad_lowerRight.webp";
+import shadeLowerRight from "./koi/padshade_lowerRight.webp";
+import lilyLowerRight from "./koi/lily_lowerRight.webp";
+import lilyLitLowerRight from "./koi/lily_lowerRight_lit.webp";
+import padLowerLeft from "./koi/pad_lowerLeft.webp";
+import shadeLowerLeft from "./koi/padshade_lowerLeft.webp";
+import lilyLowerLeft from "./koi/lily_lowerLeft.webp";
+import lilyLitLowerLeft from "./koi/lily_lowerLeft_lit.webp";
+import padUpperLeft from "./koi/pad_upperLeft.webp";
+import shadeUpperLeft from "./koi/padshade_upperLeft.webp";
+import lilyUpperLeft from "./koi/lily_upperLeft.webp";
+import lilyLitUpperLeft from "./koi/lily_upperLeft_lit.webp";
+import padUpperRight from "./koi/pad_upperRight.webp";
+import shadeUpperRight from "./koi/padshade_upperRight.webp";
+import lilyUpperRight from "./koi/lily_upperRight.webp";
+import lilyLitUpperRight from "./koi/lily_upperRight_lit.webp";
 
-/** Art drawn on the 844 x 390 frame, whose cross has its middle at (422, 150). */
-const framed = (body: string, x = -422, y = -150) => `<g transform="translate(${x} ${y})">${body}</g>`;
-
-// the pond
-
-const PADS = {
-  upperLeft: `<path d="M195.5 80.5L203.2 63.1A19 19 0 1 0 211.3 69.9Z" fill="#083a58"/><path d="M192 76L199.7 58.6A19 19 0 1 0 207.8 65.4Z" fill="#2c7a55"/><path d="M175.7 72.2A17.1 17.1 0 0 1 193.9 59.3A23.8 23.8 0 0 0 175.7 72.2Z" fill="#358159"/><path d="M208.7 79.8A17.1 17.1 0 0 1 190.1 92.7A24.7 24.7 0 0 0 208.7 79.8Z" fill="#1d5a41"/><path d="M192 76L199.8 89.5M192 76L190.6 91.5M192 76L182 87.9M192 76L177 80M192 76L177.4 70.7" stroke="#1d5a41" stroke-width=".8"/>`,
-  small: `<path d="M225.5 64.5L224.8 74.5A10 10 0 1 0 219.6 72.6Z" fill="#083a58"/><path d="M222 60L221.3 70A10 10 0 1 0 216.1 68.1Z" fill="#2c7a55"/><path d="M213.4 58A9 9 0 0 1 223 51.2A12.5 12.5 0 0 0 213.4 58Z" fill="#358159"/><path d="M230.8 62A9 9 0 0 1 221 68.8A13 13 0 0 0 230.8 62Z" fill="#1d5a41"/><path d="M222 60L215.7 54.7M222 60L219.9 52.1M222 60L224.8 52.3M222 60L228.7 55.3M222 60L230.2 60" stroke="#1d5a41" stroke-width=".8"/>`,
-  upperRight: `<path d="M563.5 76.5L549.8 70.4A15 15 0 1 0 555.1 64.1Z" fill="#083a58"/><path d="M560 72L546.3 65.9A15 15 0 1 0 551.6 59.6Z" fill="#2c7a55"/><path d="M547.1 69A13.5 13.5 0 0 1 561.5 58.8A18.8 18.8 0 0 0 547.1 69Z" fill="#358159"/><path d="M573.2 75A13.5 13.5 0 0 1 558.5 85.2A19.5 19.5 0 0 0 573.2 75Z" fill="#1d5a41"/><path d="M560 72L570.7 65.8M560 72L572.3 73.1M560 72L569.4 79.9M560 72L563.2 83.9M560 72L555.8 83.6" stroke="#1d5a41" stroke-width=".8"/>`,
-  lowerLeft: `<path d="M287.5 230.5L303 234.4A16 16 0 1 0 298.6 242Z" fill="#083a58"/><path d="M284 226L299.5 229.9A16 16 0 1 0 295.1 237.5Z" fill="#2c7a55"/><path d="M270.2 222.8A14.4 14.4 0 0 1 285.6 211.9A20 20 0 0 0 270.2 222.8Z" fill="#358159"/><path d="M298.1 229.2A14.4 14.4 0 0 1 282.4 240.1A20.8 20.8 0 0 0 298.1 229.2Z" fill="#1d5a41"/><path d="M284 226L273.9 234.4M284 226L270.9 227.1M284 226L272.6 219.4M284 226L278.5 214.1M284 226L286.3 213.1" stroke="#1d5a41" stroke-width=".8"/>`,
-  lowerRight: `<path d="M655.5 236.5L639.3 248.3A20 20 0 1 0 635.5 237.9Z" fill="#083a58"/><path d="M652 232L635.8 243.8A20 20 0 1 0 632 233.4Z" fill="#2c7a55"/><path d="M634.8 228A18 18 0 0 1 654 214.4A25 25 0 0 0 634.8 228Z" fill="#358159"/><path d="M669.6 236A18 18 0 0 1 650 249.6A26 26 0 0 0 669.6 236Z" fill="#1d5a41"/><path d="M652 232L652 215.6M652 232L661.4 218.6M652 232L667.4 226.4M652 232L667.8 236.2M652 232L662.5 244.6" stroke="#1d5a41" stroke-width=".8"/>`,
-};
-const ripple = (r: number) => `<circle r="${r}" fill="none" stroke="#4998a7" stroke-width="1.2"/>`;
-const pond = `${radialAt("deep", [[0.35, "#083a58"], [1, "#0c4a6e"]], [0, 0, 98])}${ripple(102)}${ripple(106)}<circle r="98" fill="url(#deep)"/>${ripple(98)}`;
-
-// lit from within
-
-type Rgb = readonly [number, number, number];
-const ROSE: Rgb = [226, 84, 140];
-/** How pale the palest petal is lit: a lily's, and the big lotus's, which lies under the cards and stops well short of a card's face. */
-const CREAM: Rgb = [255, 240, 208];
-const PEACH: Rgb = [255, 208, 186];
-const POD: Readonly<Record<string, string>> = { "#6f7030": "#fff0b0", "#78782d": "#fff8d6" };
-/** The veins and shadows, which take no light. */
-const DARK = ["#552b45", "#083a58", "#0a4466"];
-const at = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
-const rgb = (hex: string): Rgb => [at(hex, 1), at(hex, 3), at(hex, 5)];
-const bright = ([r, g, b]: Rgb) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
-const [DEEPEST, PALEST] = [bright(rgb("#5a2a48")), bright(rgb("#a35f88"))];
-/** A flower's own drawing lit: the darker a petal's tone, the rosier, so the light sits inside the petals. */
-const relit = (body: string, to: Rgb): string => body.replace(/(fill|stroke)="(#[0-9a-f]{6})"/g, (all, paint: string, hex: string) => {
-  if (DARK.includes(hex)) return all;
-  const k = Math.min(1, Math.max(0, (bright(rgb(hex)) - DEEPEST) / (PALEST - DEEPEST))) ** 0.85;
-  const lit = ROSE.map((v, i) => Math.round(v + (to[i] - v) * k).toString(16).padStart(2, "0")).join("");
-  return `${paint}="${POD[hex] ?? `#${lit}`}"`;
-});
+/** How bright the brightest line of the net of light on the still water is: this alone makes the whole net fainter or stronger. */
+const NET = 0.235;
+/** The net, repeated beside and below itself; the middle of the trick cross stands on its left edge, 150 down it. Where a table keeps the water bare is koi.css's. */
+const net: Floor = { src: netSrc, tile: [880, 440], from: [0, 150], strength: NET };
+/** The light that crosses the floor while the water is stirred: between the plays, so it reaches no hand, header or name on any table. */
+const LIGHT_BOX: Box = [-260, -120, 520, 270];
 
 // the lilies
 const CLOSED = `${scale(0.3)} ${turn(-50)}`;
@@ -65,21 +78,17 @@ const OUT_MS = 450;
 const dimmed: Act = { ms: 1, rows: { light: fadeOut(0, OUT_MS) } };
 const close: Act = { ms: TOUCH + 950, ease: "linear", rows: { ...stirred, flower: flower([120, OPEN], [520, `${scale(0.5)} ${turn(-30)}`], [900, CLOSED]) } };
 const closeLit: Act = { ...close, rows: { ...close.rows, light: fadeOut(0, OUT_MS) } };
-/** One pad of radius `r` about (x, y), measured from the corner or middle it stands by. */
-function lily(id: FixtureId, at: Fixture["at"], { x, y, r, pad, art }: { x: number; y: number; r: number; pad: string; art: keyof typeof LILY_ART }): Fixture {
+/** One pad of radius `r` about (x, y), measured from the corner or middle it stands by: the leaf, its shade on the floor, its flower shut and lit. */
+function lily(id: FixtureId, at: Fixture["at"], { x, y, r, art, pad, shade, flower, lit }: { x: number; y: number; r: number; art: string; pad: string; shade: string; flower: string; lit: string }): Fixture {
   const middle = [x, y] as const;
   const about = (w: number, h: number): Box => [x - w, y - h, 2 * w, 2 * h];
-  const placed = (body: string) => `<g transform="translate(${x} ${y})">${body}</g>`;
-  const { at: [fx, fy], shadow, petals } = LILY_ART[art];
-  const flower = (body: string) => drawn(about(15, 15), framed(body, x - fx, y - fy));
   const pose = (turned: string, light: number) => ({ rings: { opacity: 0 }, flower: { transform: turned }, light: { opacity: light } });
-  const [shade, leaf] = apart(pad, (shape) => shape.includes("#083a58"));
   return {
     id, at, start: "closed",
-    hop: { id: `prop-${art}`, foot: [x, y + r], up: 6, shadow: drawn(about(r + 8, r + 8), shade).src },
+    hop: { id: `prop-${art}`, foot: [x, y + r], up: 6, shadow: shade },
     parts: [
-      { id: "pad", origin: middle, ...drawn(about(r + 8, r + 8), leaf), parts: [{ id: "flower", origin: middle, ...flower(shadow + petals), parts: [{ id: "light", origin: middle, ...flower(relit(petals, CREAM)) }] }] },
-      { id: "rings", origin: middle, ...drawn(about(r + 8, r + 6), placed(`<g fill="none" stroke="#4998a7"><ellipse rx="${r + 6}" ry="${r + 2}" stroke-width="1.6"/><ellipse rx="${r - 4}" ry="${r - 7}"/></g>`)) },
+      { id: "pad", origin: middle, box: about(r + 8, r + 8), src: pad, parts: [{ id: "flower", origin: middle, box: about(15, 15), src: flower, parts: [{ id: "light", origin: middle, box: about(15, 15), src: lit }] }] },
+      { id: "rings", origin: middle, box: about(r + 8, r + 6), src: ringSrc },
     ],
     states: {
       closed: { pose: pose(CLOSED, 0), on: { sparked: { act: "open", to: "open" }, glow: { act: "openLit", to: "lit" } } },
@@ -92,11 +101,11 @@ function lily(id: FixtureId, at: Fixture["at"], { x, y, r, pad, art }: { x: numb
   };
 }
 const LILIES: readonly Fixture[] = [
-  lily("fixture-lower-right", "br", { x: -29, y: -30, r: 20, pad: framed(PADS.lowerRight, -681, -262), art: "lowerRight" }),
+  lily("fixture-lower-right", "br", { x: -29, y: -30, r: 20, art: "lowerRight", pad: padLowerRight, shade: shadeLowerRight, flower: lilyLowerRight, lit: lilyLitLowerRight }),
   // clear of the WINS tag and an upright iPad's plays
-  lily("fixture-lower-left", "centre", { x: -128, y: 91, r: 16, pad: framed(PADS.lowerLeft, -412, -135), art: "lowerLeft" }),
-  lily("fixture-upper-left", "tl", { x: 29, y: 32, r: 19, pad: framed(PADS.upperLeft, -163, -44), art: "upperLeft" }),
-  lily("fixture-upper-right", "centre", { x: 138, y: -78, r: 15, pad: framed(PADS.upperRight), art: "upperRight" }),
+  lily("fixture-lower-left", "centre", { x: -128, y: 91, r: 16, art: "lowerLeft", pad: padLowerLeft, shade: shadeLowerLeft, flower: lilyLowerLeft, lit: lilyLitLowerLeft }),
+  lily("fixture-upper-left", "tl", { x: 29, y: 32, r: 19, art: "upperLeft", pad: padUpperLeft, shade: shadeUpperLeft, flower: lilyUpperLeft, lit: lilyLitUpperLeft }),
+  lily("fixture-upper-right", "centre", { x: 138, y: -78, r: 15, art: "upperRight", pad: padUpperRight, shade: shadeUpperRight, flower: lilyUpperRight, lit: lilyLitUpperRight }),
 ];
 /** The four from left to right, as the willow's wave reaches them. */
 const ACROSS = [2, 1, 3, 0].map((n) => LILIES[n].id);
@@ -113,41 +122,45 @@ const tug = (n: number): Row[] => {
   const pull = (y: number, deg: number) => `translateY(${y}px) rotate(${deg}deg)`;
   return [[0, pull(0, 0)], [at + 150, pull(5, -2)], [at + 370, pull(-1.5, 6)], [at + 600, pull(0, -4)], [at + 820, pull(0, 2)], [at + 1020, pull(0, 0)]];
 };
-const STRANDS = [[10, 34], [20, 42], [30, 30]] as const;
-const strand = (x: number, long: number) => `<path d="M${x} 0Q${x + 2} ${long / 2} ${x} ${long}" stroke="#2e6f4b" stroke-width="1.2" fill="none"/>${Array.from({ length: Math.floor(long / 6) }, (_, n) =>
-  `<ellipse cx="${x + (n % 2 ? 2.4 : -2)}" cy="${5 + n * 6}" rx="1.6" ry="3.4" fill="#6fb388" fill-opacity=".8" transform="rotate(${n % 2 ? 24 : -24} ${x} ${5 + n * 6})"/>`).join("")}`;
-const leaf = (x: number, y: number, deg: number) => `<ellipse cx="${x}" cy="${y}" rx="1.8" ry="3.8" fill="#8fd0a0" transform="rotate(${deg} ${x} ${y})"/>`;
+const STRANDS = [[10, strand0], [20, strand1], [30, strand2]] as const;
 const pulled: Act["rows"] = {
   outerFlare: flare(1.13, 520, 1500), outer: spin(18), innerFlare: flare(1.12, 480, 1400), inner: spin(11),
-  ring: [[560, scale(1), 0], [620, scale(1), 0.85], [1500, scale(109 / 98), 0]],
+  // a ring goes out from inside the pool's rim, over the water
+  ring: [[560, scale(0.74), 0], [620, scale(0.76), 0.9], [1050, scale(1.12), 0.5], [1500, scale(1.5), 0]],
+  // the light crosses the floor from the willow's side of the pond to the far one, as the wave over the lilies does
+  sweep: [[0, move(-26, -7), 0], [200, move(-23, -6), 0], [560, move(-12, -3), 0.6], [1150, move(10, 3), 0.55], [1800, move(26, 7), 0]],
   strand0: tug(0), strand1: tug(1), strand2: tug(2),
   leaf0: [[0, move(0, 0), 0], [220, move(0, 0), 0], [280, move(0, 0), 1], [1050, move(-6, 24, 150), 0.9], [1250, move(-7, 28, 180), 0]],
   leaf1: [[0, move(0, 0), 0], [400, move(0, 0), 0], [460, move(0, 0), 1], [1250, move(5, 26, -160), 0.9], [1450, move(6, 30, -190), 0]],
 };
 /** A fade's own soft start and end, in an act whose moves are thrown and slow. */
 const softly = (from: number, to: number): Row[] => Array.from({ length: 9 }, (_, n): Row => [from + ((to - from) * n) / 8, null, smooth(n / 8)]);
-const lights = { outerLight: softly(420, 1150), innerLight: softly(640, 1400) };
-const out = { outerLight: fadeOut(0, OUT_MS), innerLight: fadeOut(0, OUT_MS) };
+/** The light starts in the heart and goes out through the petals to the water; the two leaves that fell lie where they came down. */
+const lights = { innerLight: softly(420, 1150), outerLight: softly(640, 1400), glow: softly(820, 1750), afloat: [[0, null, 0], [1240, null, 0], [1520, null, 1]] as Row[] };
+const out = { innerLight: fadeOut(0, OUT_MS), outerLight: fadeOut(0, OUT_MS), glow: fadeOut(0, OUT_MS), afloat: fadeOut(0, 300) };
 const turned = heldAt(pulled, 560, 1000);
-const held = (light: number): NonNullable<Act["still"]> => ({ ...turned, pose: { ...turned.pose, outerLight: { opacity: light }, innerLight: { opacity: light } } });
+const held = (light: number): NonNullable<Act["still"]> => ({ ...turned, pose: { ...turned.pose, outerLight: { opacity: light }, innerLight: { opacity: light }, sweep: { opacity: 0 }, glow: { opacity: light }, afloat: { opacity: light } } });
 /** The willow's wave over the lilies, each changed as `how` says; one that closes them puts their light out first. */
 const wave = (how: "sparked" | "glow"): Spark[] => [
   ...(how === "sparked" ? ACROSS.map((to): Spark => ({ to, how: "dim", at: 0 })) : []),
   ...ACROSS.map((to, n): Spark => ({ to, how, at: 480 - TOUCH + 170 * n })),
 ];
-const waiting = (light: number): Pose => ({ ring: { opacity: 0 }, leaf0: { opacity: 0 }, leaf1: { opacity: 0 }, outerLight: { opacity: light }, innerLight: { opacity: light } });
+const waiting = (light: number): Pose => ({ ring: { opacity: 0 }, leaf0: { opacity: 0 }, leaf1: { opacity: 0 }, outerLight: { opacity: light }, innerLight: { opacity: light }, sweep: { opacity: 0 }, glow: { opacity: light }, afloat: { opacity: light } });
 const FLOWER = round(110);
-const ringOf = (id: string, body: string): Part => ({ id: `${id}Flare`, at: "centre", box: FLOWER, parts: [{ id, ...drawn(FLOWER, framed(body)), parts: [{ id: `${id}Light`, ...drawn(FLOWER, framed(relit(body, PEACH))) }] }] });
+const ringOf = (id: string, src: string, lit: string): Part => ({ id: `${id}Flare`, box: FLOWER, parts: [{ id, box: FLOWER, src, parts: [{ id: `${id}Light`, box: FLOWER, src: lit }] }] });
 const willow: Widget = {
   slot: "E", names: { en: "Willow", zh: "柳枝", hant: "柳枝" }, plays: ["centre"],
   parts: [
-    ringOf("outer", OUTER),
-    // the shade under the heart stands still between them
-    { id: "shadow", at: "centre", ...drawn(round(66), framed(SHADE)) },
-    ringOf("inner", INNER),
-    { id: "ring", at: "centre", ...drawn(round(100), `<circle r="98" fill="none" stroke="#4998a7" stroke-width="1.8"/>`) },
-    ...STRANDS.map(([x, long], n): Part => ({ id: `strand${n}`, origin: [x, 0], ...drawn([x - 8, 0, 16, 48], strand(x, long)) })),
-    { id: "leaf0", ...drawn([6, 24, 12, 12], leaf(12, 30, -20)) }, { id: "leaf1", ...drawn([23, 19, 12, 12], leaf(29, 25, 25)) },
+    { id: "sweep", at: "centre", box: LIGHT_BOX, src: lightSrc },
+    // the lit lotus's light on the water round it
+    { id: "glow", at: "centre", box: round(150), src: glowSrc },
+    // the whole flower as one part, which only the koi's lap moves; the shade under the heart stands still between its rings
+    { id: "bob", at: "centre", box: FLOWER, parts: [ringOf("outer", outerSrc, outerLitSrc), { id: "shadow", box: round(70), src: shadeSrc }, ringOf("inner", innerSrc, innerLitSrc)] },
+    { id: "ring", at: "centre", box: round(122), src: ringSrc },
+    ...STRANDS.map(([x, src], n): Part => ({ id: `strand${n}`, origin: [x, 0], box: [x - 8, 0, 16, 48], src })),
+    { id: "leaf0", box: [6, 24, 12, 12], src: leaf0 }, { id: "leaf1", box: [23, 19, 12, 12], src: leaf1 },
+    // the two leaves, where they came down, until the next tap
+    { id: "afloat", box: [-3, 44, 48, 24], src: afloatSrc },
   ],
   start: "shut",
   // what the lilies are, or will be once the koi have been round: a lap flips
@@ -158,7 +171,7 @@ const willow: Widget = {
     lit: { pose: waiting(1), on: { tap: { act: "douse", to: "shut", sparks: wave("sparked") }, sparked: { act: "dim", to: "shut" } } },
   },
   acts: {
-    pull: { ms: 1800, ease: EASE, rows: pulled, still: held(0) },
+    pull: { ms: 1800, ease: EASE, rows: { ...pulled, afloat: fadeOut(0, 300) }, still: held(0) },
     light: { ms: 1800, ease: EASE, rows: { ...pulled, ...lights }, still: held(1) },
     douse: { ms: 1800, ease: EASE, rows: { ...pulled, ...out }, still: held(0) },
     dim: { ms: 1, rows: out },
@@ -169,24 +182,17 @@ const willow: Widget = {
 
 // the koi
 
-const BODY = "M-10.5 0Q-6.5 -6 1.5 -5Q7.5 -4 10.5 0Q7.5 4 1.5 5Q-6.5 6 -10.5 0Z";
+type Koi = { at: readonly [number, number]; body: string; tail: string; wake: Box; facing: 1 | -1 };
 const SIZE = 1.4;
-type Facing = 1 | -1;
-type Koi = { at: readonly [number, number]; facing: Facing; mark: string; shade: string; tail: string };
-const RED: Koi = { at: [17, 17], facing: 1, mark: "#e2474a", shade: "#a82a30", tail: "#f6f1e6" };
-const BLACK: Koi = { at: [35, 37], facing: -1, mark: "#23252e", shade: "#0e1016", tail: "#2b2d36" };
-const posed = ({ at: [x, y], facing }: Koi, body: string) => `<g transform="translate(${x} ${y}) scale(${SIZE * facing} ${SIZE})">${body}</g>`;
-const fish = (koi: Koi) => posed(koi, `<path d="${BODY}" transform="translate(${2.2 * koi.facing} 3.2)" fill="#02182a" fill-opacity=".4"/><path d="M3 -4.2l-3.6 -4.6l5.8 2.4ZM3 4.2l-3.6 4.6l5.8 -2.4Z" fill="#f6f1e6" fill-opacity=".72"/><path d="${BODY}" fill="#f6f1e6"/>`
-  + `<path d="M-10.5 0Q-6.5 6 1.5 5Q7.5 4 10.5 0Q3 2.4 -10.5 0Z" fill="#b5ad9c" fill-opacity=".62"/><path d="M-6 -2.6Q-1.5 -5.2 2 -3.2Q0 1.2 -4.6 0.2Z" fill="${koi.mark}"/><path d="M-4.6 0.2Q0 1.2 2 -3.2Q1.2 0.2 -1.4 1Z" fill="${koi.shade}"/>`
-  + `<ellipse cx="7" rx="2.7" ry="3" fill="${koi.mark}"/><path d="M5 1.6a2.7 3 0 0 0 4.6 -0.6a3.6 3.2 0 0 1 -4.6 0.6Z" fill="${koi.shade}"/><path d="M-3.4 2.2q1.3 1.2 2.6 0M-0.2 2.6q1.3 1.2 2.6 0M-6.4 1.6q1.1 1 2.2 0" fill="none" stroke="#3a3428" stroke-opacity=".3" stroke-width=".5"/>`
-  + `<path d="M-7.4 -1Q0 -3.6 8.4 -0.8" fill="none" stroke="#fff" stroke-opacity=".62" stroke-linecap="round"/><circle cx="8.3" cy="-2" r=".7" fill="#16181e"/><circle cx="8.3" cy="2" r=".7" fill="#16181e"/>`);
-const tail = (koi: Koi) => posed(koi, `<path d="M-10.5 0L-17.6 -5.6Q-15 0 -17.6 5.6Z" transform="translate(${2.2 * koi.facing} 3.2)" fill="#02182a" fill-opacity=".4"/><path d="M-10.5 0L-17.6 -5.6Q-15 0 -17.6 5.6Z" fill="${koi.tail}"/><path d="M-10.5 0L-17.6 5.6Q-15.4 2 -15.2 0Z" fill-opacity=".16"/>`
-  + `<path d="M-11.5 0L-16.6 -3.6M-11.5 0L-16 0M-11.5 0L-16.6 3.6" stroke="#3a3428" stroke-opacity=".28" stroke-width=".5"/>`);
-/** One koi: the part that swims, the body that sways in it, the tail that beats. */
+/** Each with the box of the V it draws behind it, whose point is at its tail. */
+const RED: Koi = { at: [17, 17], body: redBody, tail: redTail, wake: [-78, -5, 70, 44], facing: 1 };
+const BLACK: Koi = { at: [35, 37], body: blackBody, tail: blackTail, wake: [60, 15, 70, 44], facing: -1 };
+/** One koi: the part that swims, its wake, the body that sways in it, the tail that beats. */
 const koiPart = (id: string, koi: Koi): Part => {
   const box: Box = [koi.at[0] - 30, koi.at[1] - 30, 60, 60];
   return { id, box, origin: koi.at, parts: [
-    { id: `${id}Body`, origin: koi.at, ...drawn(box, fish(koi)), parts: [{ id: `${id}Tail`, origin: [koi.at[0] - 10.5 * SIZE * koi.facing, koi.at[1]], ...drawn(box, tail(koi)) }] }] };
+    { id: `${id}Wake`, box: koi.wake, src: koiWakeSrc },
+    { id: `${id}Body`, origin: koi.at, box, src: koi.body, parts: [{ id: `${id}Tail`, origin: [koi.at[0] - 10.5 * SIZE * koi.facing, koi.at[1]], box, src: koi.tail }] }] };
 };
 
 /** The lap: ms, how far from home and the heading there, on the phone's table. */
@@ -283,16 +289,26 @@ const wake = (ms: number, x: number, y: number) => (at: Place): Row[] => {
   const there = (k: number) => `translate(${wx.toFixed(1)}px, ${wy.toFixed(1)}px) ${scale(k)}`;
   return [[0, there(0.3), 0], [ms - 1, there(0.3), 0], [ms, there(0.3), 0.7], [ms + 900, there(1.6), 0]];
 };
-const RING: Row[] = [[0, scale(0.3), 0.6], [700, scale(1.5), 0]];
+/** The splash they set out with. */
+const RING: Row[] = [[0, scale(0.25), 0.95], [700, scale(1.9), 0]];
+/** The black koi's wake is the red one's, turned about. */
+const FLIP = "scaleX(-1)";
+const CALM: Pose = { shimmer: { opacity: 0 }, redWake: { opacity: 0 }, blackWake: { opacity: 0, transform: FLIP } };
+const wakeRows = (lag: number): Row[] => [[0, null, 0], [lag + 250, null, 0], [lag + 800, null, 0.95], [lag + LAP_MS - 900, null, 0.95], [lag + LAP_MS - 150, null, 0]];
 const NO_WAKE: Pose = Object.fromEntries(WAKE.map((_, n) => [`wake${n}`, { opacity: 0 }]));
 const lap: Act = { ms: LAP_MS + LAG + 500, ease: "linear",
   rows: {
     red: swim, black: follow, redBody: wag(0, LAP_MS, 5, 0.3), redTail: wag(0, LAP_MS, -22, 0),
     blackBody: wag(LAG, LAP_MS + LAG, 5, 0.3), blackTail: wag(LAG, LAP_MS + LAG, -22, 0), ring: RING,
+    redWake: wakeRows(0), blackWake: wakeRows(LAG),
+    // the light drifts the way they go round, and is strongest while they are under the cards
+    shimmer: [[0, move(24, -7), 0], [500, move(21, -6), 0.4], [1800, move(7, -1), 0.62], [3400, move(-13, 6), 0.62], [5200, move(-26, 1), 0.5], [6400, move(-19, -5), 0.25], [7200, move(-15, -6), 0]],
+    // as they come home the swell they made reaches the lotus, which rocks once and is still
+    "E/bob": [[5150, "rotate(0deg) scale(1)"], [5700, "rotate(-4.5deg) scale(1.025)"], [6300, "rotate(2.4deg) scale(0.995)"], [6800, "rotate(-0.9deg) scale(1.004)"], [7200, "rotate(0deg) scale(1)"]],
     ...Object.fromEntries(WAKE.map(([ms, x, y], n) => [`wake${n}`, wake(ms, x, y)])),
   },
   // Reduce Motion: they turn where they are
-  still: { ms: 1000, pose: { ...NO_WAKE, red: { transform: move(-14, 10, REST - 30) }, black: { transform: move(12, -8, 25) }, ring: { transform: scale(1.14), opacity: 0.18 } } } };
+  still: { ms: 1000, pose: { ...NO_WAKE, ...CALM, red: { transform: move(-14, 10, REST - 30) }, black: { transform: move(12, -8, 25) }, ring: { transform: scale(1.14), opacity: 0.18 } } } };
 /** A lap puts out what is lit, then changes each lily as the red koi reaches it. */
 const aLap: Step = { act: "lap", to: "home", sparks: [
   { to: "E", at: 0 }, ...LILIES.map(({ id }): Spark => ({ to: id, how: "dim", at: 0 })),
@@ -301,14 +317,15 @@ const aLap: Step = { act: "lap", to: "home", sparks: [
 const koi: Widget = {
   slot: "R", names: { en: "Koi", zh: "锦鲤", hant: "錦鯉" },
   parts: [
-    { id: "pool", ...drawn([-20, -12, 92, 78], `${radial("pool", [[0, "#0b302c", 0.55], [0.7, "#0b302c", 0.4], [1, "#0b302c", 0]])}<ellipse cx="26" cy="27" rx="46" ry="39" fill="url(#pool)"/>`) },
-    ...WAKE.map((_, n): Part => ({ id: `wake${n}`, ...drawn([4, 10, 32, 20], `<g fill="none" stroke="#e9efe6"><ellipse cx="20" cy="20" rx="13" ry="8" stroke-opacity=".8" stroke-width="1.2"/><ellipse cx="20" cy="20" rx="7" ry="4.2" stroke-opacity=".5"/></g>`) })),
-    { id: "ring", origin: [26, 27], ...drawn([8, 14, 36, 26], `<path d="M12 27A14 9 0 0 1 40 27M15 33A12 6 0 0 0 30 36" stroke="#e9efe6" stroke-opacity=".75" fill="none" stroke-linecap="round"/>`) },
+    { id: "shimmer", at: "centre", box: LIGHT_BOX, src: lightSrc },
+    { id: "pool", box: [-20, -12, 92, 78], src: poolSrc },
+    ...WAKE.map((_, n): Part => ({ id: `wake${n}`, box: [4, 10, 32, 20], src: wakeSrc })),
+    { id: "ring", origin: [26, 27], box: [2, 3, 48, 48], src: ringSrc },
     koiPart("black", BLACK), koiPart("red", RED),
   ],
   start: "home",
   states: { home: {
-    pose: { red: { transform: move(0, 0, REST) }, ring: { opacity: 0 }, ...NO_WAKE },
+    pose: { red: { transform: move(0, 0, REST) }, ring: { opacity: 0 }, ...NO_WAKE, ...CALM },
     on: { tap: aLap, won: aLap, trick20: { act: "ripple", to: "home" } },
   } },
   acts: { lap, ripple: { ms: 700, rows: { ring: RING } } },
@@ -316,9 +333,12 @@ const koi: Widget = {
 };
 
 const art: BoardArt = {
+  floor: net,
   still: [
-    { at: "centre", ...drawn(round(107), pond) },
-    { at: "tl", ...drawn([44, 4, 34, 32], framed(PADS.small, -163, -44)) },
+    // the deep round pool and its three rings
+    { at: "centre", box: round(107), src: pondSrc },
+    { at: "centre", box: round(107), src: pondRingsSrc },
+    { at: "tl", box: [44, 4, 34, 32], src: padSmallSrc },
   ],
   fixtures: LILIES,
   widgets: [koi, willow],

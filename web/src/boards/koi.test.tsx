@@ -2,12 +2,14 @@
 // the willow change, each keeping its own state.
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import art, { passes } from "./art/koi";
 import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
-import type { Box, Place, Row } from "./types";
+import type { Box, Part, Place, Row } from "./types";
 
+const flat = (parts: readonly Part[]): Part[] => parts.flatMap((p) => [p, ...flat(p.parts ?? [])]);
 const PHONE: Place = { felt: [-715, -46, 844, 390], centre: [-293, 104], window: () => [-165, 20] };
 /** A sideways iPad 13: a little wider, and the middle far lower. */
 const IPAD: Place = { felt: [-756, -46, 860, 600], centre: [-349, 233], window: () => [-165, 20] };
@@ -62,6 +64,25 @@ describe("the koi's lap", () => {
   });
 });
 
+describe("the net of light on the water", () => {
+  const { src, tile: [w, h], from: [x, y], strength } = art.floor!;
+  it("is laid once, faint, under everything else, with its own point on the middle of the cross at any size", () => {
+    for (const u of [1, 1.6]) {
+      const html = renderToStaticMarkup(<BoardArt art={art} u={u} handle={null} boxOf={() => [0, 0, 0, 0]} />);
+      const host = document.createElement("div");
+      host.innerHTML = html;
+      const floor = host.querySelector<HTMLElement>(".board")!.firstElementChild as HTMLElement;
+      expect([floor.className, html.split(src).length - 1, Number(floor.style.opacity)]).toEqual(["board-floor", 1, strength]);
+      expect(floor.style.getPropertyValue("--unit")).toBe(`${u}px`);
+      expect((floor.firstElementChild as HTMLElement).style.backgroundSize).toBe(`${w * u}px ${h * u}px`);
+      // its place down the mat is a box's own, whose share of the mat's height is of the whole of it
+      expect(html).toContain(`top:calc(var(--board-mid) - ${(h + y) * u}px)`);
+      expect(html).toContain(`background-position:calc(50% + ${(w / 2 - x) * u}px) 0`);
+    }
+    expect(strength).toBeLessThanOrEqual(0.25);
+  });
+});
+
 describe("the lotus", () => {
   it.each(["pull", "light", "douse"])("turns as one flower as the willow is pulled (%s): both rings the same way, once about, resting as they began", (act) => {
     const { rows } = art.widgets[1].acts[act];
@@ -112,9 +133,13 @@ describe("the lilies", () => {
   /** What the four show, open "o" or closed ".", in the lap's order. */
   const seen = () => padsDrawn().map((p) => (p.querySelector<HTMLElement>(".board-part .board-part")!.style.transform.startsWith("scale(1)") ? "o" : ".")).join("");
   /** Which of them, then the lotus's two rings, are lit "*" or not ".". */
-  const lit = () => [...padsDrawn(), ...host.querySelectorAll<HTMLElement>(".board-centre > .board-part")]
-    .map((p) => p.querySelector<HTMLElement>(".board-part .board-part .board-part, .board-centre > .board-part > .board-part > .board-part")).filter((l) => l !== null)
+  const lit = () => [...padsDrawn().map((p) => p.querySelector<HTMLElement>(".board-part .board-part .board-part")!), partOf("outerLight"), partOf("innerLight")]
     .map((l) => (l.style.opacity === "1" ? "*" : ".")).join("");
+  /** The element of a widget's part that is a picture, told by that. */
+  const partOf = (id: string) => {
+    const src = flat(art.widgets.flatMap((w) => w.parts)).find((p) => p.id === id)!.src;
+    return [...host.querySelectorAll("img")].find((i) => i.getAttribute("src") === src)!.parentElement!;
+  };
   const draw = () => {
     /** The phone's table, in the felt's px. */
     const boxOf = (el: Element | null): Box => {
@@ -230,6 +255,30 @@ describe("the lilies", () => {
     handle.current!.tap(WILLOW);
     wait(12_000);
     expect([seen(), lit()]).toEqual(["oooo", "******"]);
+  });
+
+  it("the lit lotus's light and the two fallen leaves are on the water while it is lit, and no longer", () => {
+    draw();
+    const lies = () => ["glow", "afloat"].map((id) => partOf(id).style.opacity).join();
+    expect(lies()).toBe("0,0");
+    handle.current!.tap(WILLOW);
+    wait(10_000);
+    expect(lies()).toBe("1,1");
+    handle.current!.tap(KOI);
+    wait(10_000);
+    expect(lies()).toBe("0,0");
+    // twice more: on, then put out by the willow itself
+    for (const then of ["1,1", "0,0"]) { handle.current!.tap(WILLOW); wait(10_000); expect(lies()).toBe(then); }
+  });
+
+  it("nothing that crosses the water or trails a koi is seen once it is still again, whatever was tapped", () => {
+    draw();
+    const seenOf = () => ["sweep", "shimmer", "redWake", "blackWake"].map((id) => partOf(id).style.opacity).join("");
+    for (const slot of [null, WILLOW, KOI, KOI, WILLOW, WILLOW]) {
+      if (slot) handle.current!.tap(slot);
+      wait(10_000);
+      expect([slot, seenOf()]).toEqual([slot, "0000"]);
+    }
   });
 
   it("one change waits for a flower that is still turning, and no more than one", () => {

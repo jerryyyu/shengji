@@ -515,14 +515,21 @@ describe("which hand-over may move a purchase off another phone's own account", 
     expect(calls("POST /api/store/verify").map((a) => Object.keys(a.body))).toEqual([["jws", "storefront"], ["jws", "storefront"]]);
   });
 
-  it("one that moved today is said to have failed, and stays with the App Store", async () => {
+  it.each([
+    ["en", "This purchase moved recently. Try again tomorrow."], ["zh-Hans", "这笔购买最近转移过，请明天再试。"], ["zh-Hant", "這筆購買最近轉移過，請明天再試。"],
+  ] as const)("one that moved within a day says when to try again, by Restore and by Buy, and stays with the App Store (%s)", async (language, said) => {
+    setLanguageChoice(language);
     me = account();
-    verify = () => refuse("moved_recently");
-    plugin.restore.mockResolvedValueOnce({ transactions: [sold(PANDA)] });
+    verify = (body) => (String(body.jws).includes("koi") ? grant(KOI) : refuse("moved_recently"));
+    plugin.restore.mockResolvedValueOnce({ transactions: [sold(KOI, "8"), sold(PANDA)] });
     await draw();
-    await press("Restore purchases");
-    expect(restoreLine()?.textContent).toBe("Couldn't restore purchases.");
-    expect(plugin.finish).not.toHaveBeenCalled();
+    await press(host.querySelector(".coll-restore")?.textContent ?? "");
+    // the other one is restored all the same
+    expect([restoreLine()?.textContent, auth.state.user?.products]).toEqual([said, [KOI]]);
+    await press({ en: "Baby Panda", "zh-Hans": "熊猫宝宝", "zh-Hant": "熊貓寶寶" }[language]);
+    await press(button() ?? "");
+    expect(line()).toBe(said);
+    expect(plugin.finish.mock.calls).toEqual([[{ transactionId: "8" }]]);
   });
 });
 

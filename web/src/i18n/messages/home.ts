@@ -101,6 +101,12 @@ export const home = defineMessages({
     zh: "请登录已有这些购买的账号。",
     hant: "請登入已有這些購買項目的帳號。",
   },
+  // a Restore or a Buy of one that changed phones less than a day ago
+  "home.shopMoved": {
+    en: "This purchase moved recently. Try again tomorrow.",
+    zh: "这笔购买最近转移过，请明天再试。",
+    hant: "這筆購買最近轉移過，請明天再試。",
+  },
   // under Use, on the visit it was bought in, for an account only this device knows
   "home.keepIt": { en: "Sign in to keep it", zh: "登录，换手机也在", hant: "登入後，換手機也還在" },
   "home.shopReceived": { en: "Purchase received — it'll appear in a moment.", zh: "已收到购买，稍后就会显示。", hant: "已收到購買，稍後就會顯示。" },

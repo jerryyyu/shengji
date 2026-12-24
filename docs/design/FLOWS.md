@@ -629,7 +629,7 @@ account has. Entry points: the Collection's Use, Buy and Restore purchases.
 - **Restore on a new phone** moves a purchase off an account that only an old phone knows (no Apple or Google sign-in) to
   whoever restores it: Apple's signed transaction is the proof of the same Apple ID. A tap on Buy does the same when Apple
   answers that it is bought already. Nothing moves by itself (an App Store hand-over in the background never asks), one
-  purchase moves at most once in 24 hours ("Couldn't restore purchases." until then), and the old phone's account, opened again, no
+  purchase moves at most once in 24 hours (until then "This purchase moved recently. Try again tomorrow.", on the same status line), and the old phone's account, opened again, no
   longer shows it or wears it. Each purchase moves by itself: two Apple IDs on one phone restore apart.
 - **Only for the player who asked.** A Buy or a Restore belongs to the account that tapped it. If somebody else signs in, or
   a sign-in is under way, the rest of a Restore is dropped, and a purchase just paid for goes to its payer. Each request

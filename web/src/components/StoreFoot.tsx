@@ -11,7 +11,6 @@ import { buysFirst, canPay, forBuyer, isPayerToken } from "../store/ownBuyer";
 import { buy, buyFirst, refusalMessage, restorePurchases, useSignInFirst } from "../store/shop";
 import type { ShopState } from "../store/shop";
 import { NO_RETRY } from "../store/useBuyLine";
-import { telemetry } from "../telemetry";
 
 /** Restore purchases, a text row at the foot of the Collection. What the
  *  server then grants is what the page shows as owned, and the one status line
@@ -108,7 +107,6 @@ export function BuyFoot({ product, shop, onOwned, onStatus }: {
     storeStep("buy_tap", product);
     setBusy(true);
     onStatus("");
-    telemetry.tap("store_buy");
     let at: string | undefined;
     (first ? buyFirst(product, () => { at = viewerScope(auth.state); }) : buy(product))
       .then((outcome) => {

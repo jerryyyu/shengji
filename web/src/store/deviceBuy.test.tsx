@@ -141,8 +141,8 @@ describe("the app's own account", () => {
     expect(keep()).toBe(KEEP);
     await press(KEEP);
     expect(sheet()).toMatchObject({ editing: true, toSignIn: true });
-    expect(telemetry.pending().filter((e) => e.e === "tap" && ["store_buy", "signin_open"].includes(e.id)))
-      .toEqual([expect.objectContaining({ id: "store_buy" }), expect.objectContaining({ id: "signin_open", from: "keep" })]);
+    expect(telemetry.pending().filter((e) => e.e === "tap" && e.id === "signin_open"))
+      .toEqual([expect.objectContaining({ id: "signin_open", from: "shop" })]);   // no word of ours says that this connection bought
   });
 
   it("the line is gone once signed in, and on the next visit", async () => {

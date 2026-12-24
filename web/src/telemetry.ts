@@ -35,14 +35,14 @@ export type TapId =
   | "menu_leave" | "chip_leave" | "leave_confirm" | "leave_keep" | "howto_open" | "guides_open" | "ladder_open"
   | "signin_open" | "coach_on" | "coach_off" | "invite_share" | "copy_code" | "app_store_badge"
   | "hint_preselect" | "rejoin_duo" | "app_update" | "app_update_later"
-  | "companions_on" | "companions_off" | "look_use" | "collection_tile" | "board_use" | "board_tile" | "store_buy"
+  | "companions_on" | "companions_off" | "look_use" | "collection_tile" | "board_use" | "board_tile"
   // a legacy wire value the server still accepts, which no control emits
   | "try_on";
 
 /** Where the identity sheet (the name, and Sign in) was opened. */
 export type SigninFrom =
   | "play_line" | "chip" | "me_row" | "me_signin" | "leaderboard_row" | "round_end" | "lapsed" | "report"
-  | "moved" | "collection" | "shop" | "keep";
+  | "moved" | "collection" | "shop";
 
 /** A provider sign-in: its button tapped, the account confirmed, a refusal,
  *  or the provider's sheet dismissed. */

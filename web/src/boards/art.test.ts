@@ -16,8 +16,9 @@ import { WINDOW_BOX, ZONE, spotOf } from "./slots";
 import type { BoardArt, Part, Place, Row, SetOff, Step, Widget } from "./types";
 
 const PLACE: Place = { felt: [-715, -46, 844, 390], centre: [-293, 104], window: () => [-165, 20] };
-/** The most parts one widget may move, and the most bytes all of a board's inline drawings may take. */
-const MAX_PARTS = 40;
+/** The most parts one widget may move, and the most bytes all of a board's inline drawings may take.
+ *  Night Market's lights come near it: sixteen lamps, eight sides of the sign, and what of them lies in the puddles. */
+const MAX_PARTS = 48;
 const MAX_BYTES = 150_000;
 /** The longest act: a lap of the table. */
 const MAX_MS = 7200;
@@ -25,6 +26,9 @@ const MAX_MS = 7200;
 const MAX_TRAIL = 1200;
 const MAX_HOP_MS = 400;
 const TRANSFORM = /^(none|((translate[XY]?|scale[XY]?|skew[XY]|rotate)\([^()]*\)\s*)+)$/;
+
+/** Water on Night Market's street: flat on the ground, it may lie under a hand or beside a widget, so it has a wider zone. */
+const PUDDLE = /market\/wet_/;
 
 const flat = (parts: readonly Part[]): Part[] => parts.flatMap((p) => [p, ...flat(p.parts ?? [])]);
 const sources = (a: BoardArt) => [...a.still.flatMap((s) => [s.src, s.hop?.shadow]),
@@ -190,6 +194,7 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
     const EDGE = 1; // half an outline
     for (const s of (await load()).still.filter((p) => p.at === "centre")) {
       const [x, y, w, h] = s.box;
+      if (PUDDLE.test(s.src)) { expect(x >= -270 && x + w <= 270 && y >= -ZONE.up && y + h <= 150).toBe(true); continue; }
       expect(x >= -ZONE.w / 2 && x + w <= ZONE.w / 2 && y >= -ZONE.up - EDGE && y + h <= ZONE.down).toBe(true);
     }
   });

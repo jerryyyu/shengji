@@ -18,11 +18,11 @@ const wanted = (d) => rep.takes(only, d);
 const TABLES = ["phone-land-app", "phone-land", "phone-land-se", "phone-port", "ipad11-land", "ipad-mini-port", "desktop"].filter(wanted);
 const PAGES = ["phone-port", "phone-port-se", "ipad11-port", "ipad11-land", "desktop"].filter(wanted);
 const PRODUCT = "com.jerryyu.shengji.board.newyear";
-/** Each drawn board: the page's ground, how long its corner widget plays, and whether that leaves it changed. */
+/** Each drawn board: the page's ground, how long its corner widget plays (Night Market's ripples outlast its cup), and whether that leaves it changed. */
 const BOARDS = {
   parlour: { ground: "rgb(12, 22, 54)", ms: 3500, changes: true },
   newyear: { ground: "rgb(71, 10, 17)", ms: 2760, changes: true },
-  market: { ground: "rgb(11, 32, 41)", ms: 1400, changes: true },
+  market: { ground: "rgb(11, 32, 41)", ms: 2600, changes: true },
   koi: { ground: "rgb(6, 45, 72)", ms: 7200, changes: true, over: lilies },
   teahouse: { ground: "rgb(31, 10, 27)", ms: 5550, changes: true },
   moon: { ground: "rgb(27, 16, 52)", ms: 3060, changes: true },

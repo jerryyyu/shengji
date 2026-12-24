@@ -7,10 +7,15 @@ const loaded = new Map<string, BoardArt>();
 const ready = ({ id, drawn }: TableBoard): Promise<void> | null =>
   drawn.kind === "undrawn" || loaded.has(id) ? null : drawn.load().then((m) => { loaded.set(id, m.default); });
 
-/** Loads what a table on `board` draws ahead of need: its art, the layer
- *  that draws it and the other players' rings. */
+/** Asks for the pictures an art names that are files of their own, wherever in it they stand. Nothing waits on them. */
+const askFor = (art: BoardArt | undefined): void => {
+  for (const src of new Set(JSON.stringify(art ?? null).match(/[^"\\(]+\.webp/g))) new Image().src = src;
+};
+
+/** Loads what a table on `board` draws ahead of need: its art and its
+ *  pictures, the layer that draws it and the other players' rings. */
 export const loadAhead = (board: TableBoard): Promise<unknown> =>
-  Promise.allSettled([ready(board), import("./TableBoard"), import("./Rings")]);
+  Promise.allSettled([Promise.resolve(ready(board)).then(() => { askFor(loaded.get(board.id)); }), import("./TableBoard"), import("./Rings")]);
 
 /** `board`'s art once it has loaded; null before, and for a board with none
  *  (or whose art could not be read: its mat is a whole table by itself). */

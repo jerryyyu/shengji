@@ -58,6 +58,19 @@ const scraps = () => {
 const litter = () => Object.entries(STRING.states).find(([, { pose }]) =>
   scraps().every((s, i) => s.opacity === String(pose[`scrap${i}`].opacity) && s.transform === (pose[`scrap${i}`].transform ?? "")))?.[0];
 const lit = () => shine().style.opacity === "";
+
+it("the light lost on one table is seen once the picture for another size arrives", () => {
+  const { src, large } = LANTERNS.parts.find((p) => p.id === "shine")!;
+  const picture = () => shine().querySelector("img")!;
+  const hears = (name: "error" | "load") => { act(() => { picture().dispatchEvent(new Event(name)); }); return picture().style.visibility; };
+  draw();
+  const first = picture();
+  expect([first.getAttribute("src"), hears("error")]).toEqual([src, "hidden"]);
+  draw(1.6);
+  // the same element, asked for another picture: hidden until that one is here
+  expect([picture() === first, picture().getAttribute("src"), picture().style.visibility]).toEqual([true, large!.src, "hidden"]);
+  expect(hears("load")).toBe("");
+});
 const table = () => [litter(), lit(), running()];
 const reduce = () => vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} }));
 

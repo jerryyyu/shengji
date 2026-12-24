@@ -60,10 +60,11 @@ describe.each([
       Object.assign(bright, Object.fromEntries(LIT_IDS.map((id, n) => [id, ["1", "0.4", "0", "0"][n]])));
       const before = moves.length;
       expect(runner.tap()).toBe(true);
-      expect(moves.slice(0, before).every((m) => m.stopped)).toBe(true);
+      // only a breath of steam already off the bowl drifts on
+      expect(moves.slice(0, before).every((m) => m.stopped || m.id === "puff")).toBe(true);
       expect(LIT_IDS.map((id) => moves.slice(before).find((m) => m.id === id)?.from)).toEqual([1, 0.4, 0, 0]);
       vi.advanceTimersByTime(10_000);
-      expect([LIT_IDS.map(look), moves.every((m) => m.stopped)]).toEqual([["0", "0", "0", "0"], true]);
+      expect([LIT_IDS.map(look), moves.every((m) => m.stopped || m.id === "puff")]).toEqual([["0", "0", "0", "0"], true]);
     });
 
     it("the props light on behind the next move, and a board put away stops them lit", () => {

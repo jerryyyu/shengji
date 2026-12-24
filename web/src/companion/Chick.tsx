@@ -45,7 +45,7 @@ export function chickMarkup(colour: ChickColourId | ChickColour, id: string, { p
   const foot = (x: number) => `<path d="M${x} 334V346M${x - 17} 353Q${x - 10} 345 ${x} 346Q${x + 10} 345 ${x + 17} 353M${x} 346V355" stroke="${p.leg}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
   const feet = foot(156) + foot(224);
   // the down is one closed outline, so no seam runs down the face
-  const down = fluff(190, 236, 108, 128, 106, 7, 6);
+  const down = fluff({ cx: 190, cy: 236, rx: 108, up: 128, down: 106, tufts: 7, amp: 6 });
   const beak = face.open
     ? `<path d="M174 236Q190 226 206 236Q200 244 190 245Q180 244 174 236Z" fill="${p.beak}"/><path d="M178 246Q190 242 202 246Q198 260 190 261Q182 260 178 246Z" fill="${p.beak}"/><path d="M181 244q9 4 18 0" stroke="#8a3038" stroke-width="5" stroke-linecap="round"/>`
     : `<path d="M174 238Q190 227 206 238Q199 253 190 255Q181 253 174 238Z" fill="${p.beak}"/>` + (detail ? `<path d="M178 241q12 5 24 0" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" opacity=".25"/>` : "");

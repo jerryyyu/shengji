@@ -26,7 +26,7 @@ describe("an outline of down", () => {
   });
 
   it("goes down one side and back up the other: it passes the middle only at the crown and the foot", () => {
-    const d = fluff(190, 236, 108, 128, 106, 7, 6);
+    const d = fluff({ cx: 190, cy: 236, rx: 108, up: 128, down: 106, tufts: 7, amp: 6 });
     const ends = [...d.matchAll(/(?:M|Q\S+ \S+ |C\S+ \S+ \S+ \S+ )(\S+?) (-?[\d.]+)(?=[A-Z])/g)].map((m) => Number(m[1]));
     const sides = ends.map((x) => Math.sign(Math.round(x - 190))).filter((s) => s !== 0);
     expect(sides.filter((s, i) => i > 0 && s !== sides[i - 1])).toHaveLength(1);

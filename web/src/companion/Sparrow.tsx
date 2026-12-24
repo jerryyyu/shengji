@@ -40,7 +40,7 @@ export function sparrowMarkup(colour: SparrowColourId | SparrowColour, id: strin
   const torso = part("cmp-tail", `<path d="M100 250L34 208Q22 250 40 292L110 294Z" fill="${u("wing")}" stroke-linejoin="round"/>`
       + (detail ? `<path d="M44 230L92 258M42 258L94 274" stroke="${p.wing[2]}" stroke-width="4" stroke-linecap="round" opacity=".6"/>` : ""), at.tail)
     + `<path d="M170 322v28M160 352h20M228 322v28M218 352h20" stroke="${p.leg}" stroke-width="8" stroke-linecap="round" fill="none"/>`
-    + `<path d="${fluff(196, 240, 108, 98, 96, 6, 5)}" fill="${u("belly")}"/>`
+    + `<path d="${fluff({ cx: 196, cy: 240, rx: 108, up: 98, down: 96, tufts: 6, amp: 5 })}" fill="${u("belly")}"/>`
     + `<ellipse cx="226" cy="224" rx="76" ry="22" fill="${u("under")}"/>`
     + part("cmp-arm-l", `<path d="M92 206C104 150 150 132 190 150C196 210 170 278 110 300C84 280 80 240 92 206Z" fill="${u("wing")}"/>`
       // three rows of feathers, each lit along its edge

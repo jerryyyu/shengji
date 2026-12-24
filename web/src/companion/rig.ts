@@ -183,11 +183,11 @@ export function portraitSvg(markup: string, cx: number, cy: number, r: number, d
 
 export const dataUrl = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
-/** A soft downy outline: an egg `up` tall over its middle and `down` under it, `tufts` soft points down each side,
- *  none at the crown or the foot.
+/** A soft downy outline: an egg `rx` wide a side, `up` tall over its middle and `down` under it, with `tufts` soft
+ *  points `amp` long down each side, none at the crown or the foot.
  *  One closed line, down the right side and back up the left: two halves meeting in the middle would show a
  *  hairline there. */
-export function fluff(cx: number, cy: number, rx: number, up: number, down: number, tufts: number, amp: number): string {
+export function fluff({ cx, cy, rx, up, down, tufts, amp }: { cx: number; cy: number; rx: number; up: number; down: number; tufts: number; amp: number }): string {
   const count = tufts + 2, w = Math.PI / count, top = -Math.PI / 2;
   const at = (side: number, a: number, k: number) => {
     const s = Math.sin(a);

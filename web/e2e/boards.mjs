@@ -774,9 +774,12 @@ async function stage(page, device, press) {
   for (const name of new Set(shown.map((item) => item.name))) {
     await rep.check(`${device} Collection lists ${name}`, available.has(name) ? null : "missing table tile", page);
   }
+  let picked = null;
   for (const { name, view, at, spots } of shown) {
     if (!available.has(name)) continue;
-    await page.locator(".coll-tile", { hasText: name })[press]();
+    // once a board: a tap on the tile already selected plays it where it is, and the page stays down there with it
+    if (name !== picked) await page.locator(".coll-tile", { hasText: name })[press]();
+    picked = name;
     // the page scrolls back up to the stage; a touch meanwhile would stop it
     await stood(page);
     await page.locator(".char-view .segmented-btn", { hasText: view })[press]();
@@ -800,6 +803,17 @@ async function stage(page, device, press) {
     await rep.check(`${device} ${name}, ${view}: each chip is hit-testable over 44 px`, short.length ? short.join("; ") : null, page);
   }
   if (page.qa.d.touch) await rep.check(`${device} a drag that starts on the stage scrolls the page`, (await dragged(page)) ? null : "it stayed", page);
+  const tile = page.locator(".coll-tile", { hasText: picked ?? "Classic Felt" });
+  await tile.evaluate((e) => { e.scrollIntoView({ block: "center" }); });
+  await sleep(300);
+  const down = () => page.evaluate(() => document.querySelector(".coll-page").scrollTop);
+  const before = await down();
+  // by a place on the screen: the driver's own tap would scroll to what the tab bar covers
+  const r = await tile.boundingBox();
+  await (page.qa.d.touch ? page.touchscreen : page.mouse)[press](r.x + r.width / 2, r.y + 24);
+  await sleep(1300);
+  await rep.check(`${device} a tap on the selected board's tile leaves the page where it is`, (await down()) === before ? null : `${before} to ${await down()}`, page);
+  await page.evaluate(() => { document.querySelector(".coll-page").scrollTop = 0; });
 }
 
 async function collection(browser, device) {

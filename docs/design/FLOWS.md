@@ -942,7 +942,8 @@ keeps the table on screen.
       light crosses the courtyard, the neon runs round, a koi swims under the lotus as it opens, the cloud leaves the moon, the
       tea is poured, a brush crosses and the ink follows. It stays lit while it is the one on the stage. Classic Felt's is always lit: its lamp catches
       again and its cards fan. The page goes up to the stage 0.45 s after the tap, once for several quick ones; a tap on the
-      one selected plays it again and scrolls nowhere, one quick enough to come before the page has gone up included. Another tile's tap stops the first at once. Nothing on a tile moves untapped,
+      one selected plays it again and scrolls nowhere, one quick enough to come before the page has gone up included. A finger put down or a wheel turned before
+      then keeps the page where the player has it. Another tile's tap stops the first at once. Nothing on a tile moves untapped,
       off the screen or on a hidden page, there is no sound, and under Reduce Motion its lights fade up in 0.2 s.
     - Teahouse, Moon Rooftop and Ink-wash Mountains are being made (Jerry 2026-12-23: "we can also use subagents to start
       coding the new designs as well"). No list, link, price or App Store request names one, to anybody, until the switch

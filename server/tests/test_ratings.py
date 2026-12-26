@@ -1456,24 +1456,24 @@ def _seed(store, now, specs):
     return ids
 
 
-def test_leaderboard_orders_by_rating_with_top_50_and_the_viewers_own_row(env):
+def test_leaderboard_orders_by_rating_with_top_100_and_the_viewers_own_row(env):
     from shengji.api import ratings
 
     srv, store, _ = env
     now = time.time()
-    specs = [(f"p{i:02d}", f"Pl{i:02d} Smith", 2000 - 10 * i, 25, 1, 3600, True) for i in range(54)]
+    specs = [(f"p{i:02d}", f"Pl{i:02d} Smith", 2000 - 5 * i, 25, 1, 3600, True) for i in range(104)]
     specs.append(("low", "Lowly", 1100, 5, -1, 3600, True))
     specs.append(("hidden", "Hidden", 2500, 30, 1, 3600, False))
     specs.append(("stale", "Stale", 2400, 30, 1, 30 * 86400, True))
     ids = _seed(store, now, specs)
     board = ratings.leaderboard(store, "all", ids["low"], now=now)
     names = [row["name"] for row in board["players"]]
-    assert len(names) == 50 and names[0] == "Stale" and "Hidden" not in names
+    assert len(names) == 100 and names[0] == "Stale" and "Hidden" not in names
     assert names[1:3] == ["Pl00", "Pl01"]       # first names only
-    assert [r["rank"] for r in board["players"]] == list(range(1, 51))
+    assert [r["rank"] for r in board["players"]] == list(range(1, 101))
     ratings_shown = [r["rating"] for r in board["players"]]
     assert ratings_shown == sorted(ratings_shown, reverse=True)
-    assert board["me"]["rank"] == 56 and board["me"]["rating"] == 1100
+    assert board["me"]["rank"] == 106 and board["me"]["rating"] == 1100
     assert board["me"]["provisional"] is True and board["me"]["levels_per_round"] == -1.0
     assert board["anchor"] == {"name": "Sheng Ji bot", "rating": 1059}
     assert board["anchors"] == {"advanced": 1059, "standard": 1000, "beginner": 1000}

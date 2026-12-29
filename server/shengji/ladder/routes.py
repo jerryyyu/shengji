@@ -51,7 +51,7 @@ from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, hou
 from .store import Bot, GameRow, LadderStore, NameTaken
 from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
 from .view import SPEC_VERSION
-from .watch import round_listing, watch_round
+from .watch import WATCHED, round_listing, watch_round
 
 log = logging.getLogger(__name__)
 
@@ -493,8 +493,10 @@ async def profile(bot_id: str, request: Request, *, current_engine: bool = False
     ladder.limit(ladder.limits.public, client_ip(request))
     engine = ladder.mm.engine if current_engine else None
     result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=ladder.house_ids()))
-    result["playing_now"] = any(table.status == "active" and info.bot_id == bot_id and seat not in table.forfeited
-                                for table in ladder.mm.tables.values() for seat, info in enumerate(table.seats))
+    playing = [table.game_id for table in ladder.mm.tables.values() for seat, info in enumerate(table.seats)
+               if table.status == "active" and info.bot_id == bot_id and seat not in table.forfeited]
+    # a house bot can sit at several tables, and none of them is its page's one game
+    result |= {"playing_now": bool(playing), "live_game": playing[0] if len(set(playing)) == 1 else None}
     return result
 
 
@@ -504,6 +506,19 @@ async def recent_games(request: Request, *, current_engine: bool = False) -> dic
     ladder.limit(ladder.limits.public, client_ip(request))
     engine = ladder.mm.engine if current_engine else None
     return {"games": await ladder.db(partial(ladder.store.recent_games, engine=engine))}
+
+
+@router.get("/games/live")
+async def live_games(request: Request) -> dict[str, Any]:
+    """The games being played, with nothing of the round in play but its
+    number: a card shown now could reach a bot at the table."""
+    ladder = _svc()
+    ladder.limit(ladder.limits.public, client_ip(request))
+    return {"games": [
+        {"id": t.game_id, "round": t.rounds_done + 1, "levels": list(t.game.levels),
+         "seats": [{"seat": i, "bot_id": s.bot_id, "name": s.name} for i, s in enumerate(t.seats)],
+         **({"exhibition": True} if t.exhibition else {})}
+        for t in ladder.mm.tables.values() if t.status == "active" and not t.replaying and not t.game.game_over]}
 
 
 @router.post("/queue")
@@ -590,13 +605,14 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
 
     def listing() -> dict[str, Any]:
         row = ladder.store.game(game_id)
-        if row is None or row.status != "finished":
-            raise ApiError(404, "not_found", "no replayable finished game with that id")
+        if row is None or row.status not in WATCHED:
+            raise ApiError(404, "not_found", "no replayable game with that id")
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
         result = row.result or {}
         gone = [names[seat] for seat in result.get("forfeited", [])]
         return {"players": names, "winner_team": exposure.winner(result),
-                "rounds": round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone}
+                "rounds": round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone,
+                "live": row.status == "active"}
 
     return await ladder.db(listing)
 

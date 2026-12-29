@@ -7,11 +7,14 @@ import { usePhoneLayout } from "../phoneLayout";
 import { syncCanonical } from "../siteOrigin";
 import WatchScreen, { load, type Loaded } from "./WatchScreen";
 import type { WatchDoc } from "./api";
+import { FOLLOW_MS } from "./follow";
 import "../site/site.css";
 import "../ladder/ladder.css";
 import "./ladder.css";
 
 interface Listing {
+  /** The game is still being played. */
+  live?: boolean;
   players: string[];
   /** Null when a forfeit ended the game. */
   winner_team?: number | null;
@@ -19,12 +22,34 @@ interface Listing {
   rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string; trump_rank: string }[];
 }
 
-type Page = { list: Listing } | { replay: Loaded } | "loading" | "failed" | "disabled";
+/** `next` is the round in play that the page waits to open. "failed" may pass, so a followed game keeps
+ *  its page and reads again; "missing" is the server's own answer and ends the wait. */
+type Page = { list: Listing; next?: number } | { replay: Loaded } | "loading" | "failed" | "missing" | "disabled";
+
+const ask = (game: string, round: number, signal: AbortSignal) =>
+  fetch(`/api/ladder/games/${game}/rounds${round ? `/${round}` : ""}`, { signal });
+
+/** The page for a round with no replay: the wait for the one in play, or the game's list once no round followed.
+ *  A round the list already has finished between the two reads, so its replay is asked for once more. */
+async function between(game: string, round: number, signal: AbortSignal): Promise<Page> {
+  const response = await ask(game, 0, signal);
+  if (!response.ok) return "failed";
+  const list: Listing = await response.json();
+  if (round <= list.rounds.length) return opened(await ask(game, round, signal), game, round);
+  if (round !== list.rounds.length + 1) return "failed";
+  return list.live ? { list, next: round } : { list };
+}
+
+const isLive = (page: Page) => typeof page !== "string" && "list" in page && !!page.list.live;
 
 async function read(game: string, round: number, signal: AbortSignal): Promise<Page> {
-  const response = await fetch(`/api/ladder/games/${game}/rounds${round ? `/${round}` : ""}`, { signal });
+  const response = await ask(game, round, signal);
   if (await ladderDisabled(response)) return "disabled";
-  if (!response.ok) return "failed";
+  return round && response.status === 404 ? between(game, round, signal) : opened(response, game, round);
+}
+
+async function opened(response: Response, game: string, round: number): Promise<Page> {
+  if (!response.ok) return response.status === 404 ? "missing" : "failed";
   if (!round) return { list: await response.json() };
   const doc: WatchDoc = await response.json();
   if (doc.table !== game || doc.round !== round || !doc.finished || !doc.rerun) return "failed";
@@ -49,6 +74,22 @@ function Score({ list }: { list: Listing }) {
   return <h1>{team(0)}<small>{t("me.games.vs")}</small>{team(1)}</h1>;
 }
 
+function Kind({ live }: { live: boolean }) {
+  const t = useT();
+  return live ? <span className="tag live">{t("watch.live")}</span> : <>{t("watch.replay")}</>;
+}
+
+/** What a game being played adds: the round in play, and the way to follow it from its latest finished round. */
+function InPlay({ list, base, waiting }: { list: Listing; base: string; waiting: boolean }) {
+  const t = useT();
+  const done = list.rounds.length;
+  if (!list.live) return null;
+  return <div className="in-play">
+    <p className="ladder-note"><strong role="status">{t("watch.inPlay", { n: done + 1 })}</strong> {t("watch.behind")}</p>
+    {!waiting && <a className="btn secondary wide" href={`${base}/${Math.max(1, done)}`}>{t("watch.watchLive")}</a>}
+  </div>;
+}
+
 /** A round's result under one team's heading: won, with the levels gained, or lost. */
 function Result({ list, team, winner, gain }: { list: Listing; team: number; winner: number; gain: number }) {
   const t = useT();
@@ -62,29 +103,43 @@ function Result({ list, team, winner, gain }: { list: Listing; team: number; win
 /** The tab's title and canonical link: a round by its number, the list by its teams. */
 function usePageName(base: string, round: number, page: Page) {
   const t = useT();
+  const live = isLive(page);
   const players = typeof page !== "string" && "list" in page ? page.list.players : undefined;
   useEffect(() => {
     const pair = (a: number) => players ? t("watch.partnership", { a: players[a], b: players[a + 2] }) : "";
     const teams = players && `${pair(0)} ${t("me.games.vs")} ${pair(1)}`;
     const name = round ? t("me.games.round", { n: round }) : teams;
-    document.title = [name, t("watch.replay"), "Sheng Ji"].filter(Boolean).join(" · ");
+    document.title = [name, t(live ? "watch.live" : "watch.replay"), "Sheng Ji"].filter(Boolean).join(" · ");
     syncCanonical(round ? `${base}/${round}` : base);
-  }, [base, round, players, t]);
+  }, [base, round, players, live, t]);
 }
 
 export default function LadderGame({ game, initial }: { game: string; initial: number }) {
   const t = useT();
   const [round, setRound] = useState(initial);
   const [page, setPage] = useState<Page>("loading");
+  const [reads, setReads] = useState(0);
   const { rotated } = usePhoneLayout(typeof page !== "string" && "replay" in page);
   const base = `/ladder/games/${game}`;
   useEffect(() => {
     const controller = new AbortController();
     void read(game, round, controller.signal).catch((): Page => "failed").then((result) => {
-      if (!controller.signal.aborted) setPage(result);
+      if (controller.signal.aborted) return;
+      if (round && typeof result !== "string" && "list" in result && !result.next) {
+        history.replaceState(null, "", base);
+        setRound(0);
+      }
+      // a read that fails while the game is followed leaves the page as it is
+      setPage(shown => result === "failed" && isLive(shown) ? shown : result);
     });
     return () => controller.abort();
-  }, [game, round]);
+  }, [game, base, round, reads]);
+  const live = isLive(page);
+  useEffect(() => {
+    if (!live) return;
+    const timer = window.setTimeout(() => setReads(n => n + 1), FOLLOW_MS);
+    return () => window.clearTimeout(timer);
+  }, [live, round, reads]);
 
   usePageName(base, round, page);
 
@@ -102,13 +157,14 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
   }
   return <div className="site ladder-game">
     <SiteFrame>
-    <p className="ladder-game-label">{t("watch.replay")}</p>
+    <p className="ladder-game-label"><Kind live={live} /></p>
     {typeof page === "string" ? <>
       <p role="status">{t(page === "loading" ? "common.loading" : "watch.failed")}</p>
       {round > 0 && <a href={base}>{t("me.games.roundsHead")}</a>}
     </> : <>
       <Score list={page.list} />
       <Forfeits names={page.list.forfeited ?? []} />
+      <InPlay list={page.list} base={base} waiting={!!page.next} />
       <div className="ladder-game-heads" aria-hidden="true">
         <span />
         {[0, 1].map(n => <span key={n}><bdi>{page.list.players[n]}</bdi><bdi>{page.list.players[n + 2]}</bdi></span>)}

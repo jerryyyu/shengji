@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useT, useLocale, type MessageKey } from "../i18n";
 import { BOT_GUIDE_PATH } from "../site/links";
+import { FOLLOW_MS } from "../watch/follow";
 
 import { ladderDisabled } from "./disabled";
 import SiteFrame from "./SiteFrame";
@@ -30,6 +31,14 @@ interface Game {
   /** Two opponents came from one network, so the game never counts. */
   exhibition?: boolean;
 }
+/** A game being played: the round in play, and the levels it is played at. */
+interface LiveGame {
+  id: string;
+  seats: { name: string }[];
+  round: number;
+  levels: [string, string];
+  exhibition?: boolean;
+}
 interface Data {
   bots: Standing[];
   fit: { at: number } | null;
@@ -48,6 +57,8 @@ interface Profile {
   standing: Standing | null;
   games: Game[];
   playing_now?: boolean;
+  /** The one game it plays now; null when it plays none, or several as a house bot. */
+  live_game?: string | null;
   placement_target?: { rounds: number; partners: number };
   placement_needed?: { rounds: number; partners: number };
   rounds?: number;
@@ -146,6 +157,44 @@ function Outcome({ game, botId }: { game: Game; botId: string | undefined }) {
   return <span className={won ? "outcome won" : "outcome"}>{t(won ? "me.games.won" : "me.games.lost")}</span>;
 }
 
+/** The games being played, read again while the page shows; nothing when there are none or the read fails. */
+function Live() {
+  const t = useT();
+  const [games, setGames] = useState<LiveGame[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const read = async () => {
+      if (document.hidden) return;
+      const response = await fetch("/api/ladder/games/live", { signal: controller.signal });
+      if (!response.ok) return;
+      const { games: now } = await response.json();
+      if (!controller.signal.aborted && Array.isArray(now)) setGames(now);
+    };
+    const again = () => void read().catch(() => {});
+    again();
+    const timer = window.setInterval(again, FOLLOW_MS);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, []);
+  if (!games.length) return null;
+  const pair = (game: LiveGame, team: number) =>
+    t("watch.partnership", { a: game.seats[team].name, b: game.seats[team + 2].name });
+  return <>
+    <h2 className="grp-head">{t("watch.liveNow")}</h2>
+    <ul className="grp live-games">{games.map(game => <li key={game.id}>
+      <a className="grp-row two" href={`/ladder/games/${game.id}`}>
+        <span className="grp-label">
+          {pair(game, 0)}{" "}{t("me.games.vs")}{" "}{pair(game, 1)}
+          <small>
+            {t("watch.inPlay", { n: game.round })}{" · "}{t("me.games.levels", { a: game.levels[0], b: game.levels[1] })}
+            {game.exhibition && <>{" · "}<span className="excluded">{t("watch.exhibition")}</span></>}
+          </small>
+        </span>
+        <span className="grp-value chev"><span className="tag live">{t("watch.live")}</span></span>
+      </a>
+    </li>)}</ul>
+  </>;
+}
+
 function Replays({ games, botId }: { games: Game[]; botId?: string }) {
   const t = useT();
   const locale = useLocale();
@@ -236,7 +285,9 @@ function BotPage({ profile }: { profile: Profile }) {
   return <>
     <h1 className="large-title ladder-title"><bdi>{bot.name}</bdi>
       {isNew && <span className="lb-new">{t("watch.newBot")}</span>}
-      {profile.playing_now && <span className="tag live">{t("watch.playingNow")}</span>}
+      {profile.playing_now && (profile.live_game
+        ? <a className="tag live" href={`/ladder/games/${profile.live_game}`}>{t("watch.playingNow")}</a>
+        : <span className="tag live">{t("watch.playingNow")}</span>)}
     </h1>
     {note && <p className="lead">{t(note)}</p>}
     <Tiles standing={standing} record={profile.record} />
@@ -292,7 +343,7 @@ export default function Board({ botId, onSettled }: { botId?: string | undefined
         {data.fit && <p className="ladder-note">{t("watch.rankedBy")} {t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
         <p className="ladder-note"><a href={locale === "en" ? "/report" : "/zh/report"}>{t("watch.report")}</a></p>
       </div>
-      <div className="rail"><Replays games={data.games} /></div>
+      <div className="rail"><Live /><Replays games={data.games} /></div>
     </div>
   </SiteFrame>;
 }

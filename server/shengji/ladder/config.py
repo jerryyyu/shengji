@@ -16,6 +16,11 @@ Secrets:
 - ``SHENGJI_LADDER_TAG_SECRET``: the HMAC key of the network tags
   (``keys.ip_tag``). Unset, a random key is made once and kept beside the
   ladder database, so tags stay comparable across restarts.
+
+The bots listed in ``SHENGJI_LADDER_RESEARCH`` (comma-separated bot ids) have
+one owner who says so. They may meet each other in rated games although they
+share a network, and ``GET /info`` names them. The rule stands between a
+listed bot and any other, and the cap on live bots per network counts them.
 """
 from __future__ import annotations
 
@@ -30,6 +35,7 @@ HOUSE_ENV = "SHENGJI_LADDER_HOUSE"
 DEAL_CARD_ENV = "SHENGJI_LADDER_DEAL_CARD_S"
 ADMIN_TOKEN_ENV = "SHENGJI_LADDER_ADMIN_TOKEN"
 TAG_SECRET_ENV = "SHENGJI_LADDER_TAG_SECRET"
+RESEARCH_ENV = "SHENGJI_LADDER_RESEARCH"
 
 # house policies that run a model and so count against max_model_tables
 MODEL_POLICIES = frozenset(("standard", "r56"))
@@ -86,6 +92,8 @@ class LadderSettings:
     long_poll_max_s: float = 25.0
     admin_token: str | None = None
     tag_secret: bytes | None = None
+    # bots of one declared owner, who may meet each other in rated games
+    research: frozenset[str] = frozenset()
 
 
 def load(env: Mapping[str, str] | None = None) -> LadderSettings:
@@ -101,4 +109,5 @@ def load(env: Mapping[str, str] | None = None) -> LadderSettings:
         deal_card_s=_float(env, DEAL_CARD_ENV, 2.0),
         admin_token=env.get(ADMIN_TOKEN_ENV) or None,
         tag_secret=secret.encode() if secret else None,
+        research=frozenset(b.strip() for b in env.get(RESEARCH_ENV, "").split(",") if b.strip()),
     )

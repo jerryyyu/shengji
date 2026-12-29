@@ -11,7 +11,8 @@ success to its sender and is not stored.
 link or a reload lands on the page; the web app picks the screen from the
 path. ``GET /rules``, ``GET /rules/zh`` and ``GET /rules/zh-hant`` answer
 with the static rules pages, which need no script, ``GET /report`` and
-``/zh/report`` with the tech report, and ``GET /guides``,
+``/zh/report`` with the tech report, ``GET /bench`` and
+``/bench-results`` with the RL Game Bench paper and its runs, and ``GET /guides``,
 ``/guides/<slug>``, ``/zh/guides``, ``/zh/guides/<slug>``, ``/zh-hant/guides``
 and ``/zh-hant/guides/<slug>`` with the static guide pages built from
 web/content/guides/. A retired guide's address (``MOVED_PAGES``) is a 301 to the page that
@@ -171,6 +172,8 @@ RULES_PAGES = {"/rules": "rules/index.html", "/rules/zh": "rules/zh/index.html",
                "/rules/zh-hant": "rules/zh-hant/index.html"}
 # The tech report in English and Chinese, self-contained pages (web/scripts/import_report.ts).
 REPORT_PAGES = {"/report": "report/index.html", "/zh/report": "zh/report/index.html"}
+# The RL Game Bench paper and the browser for its runs, self-contained pages built in their own repository.
+BENCH_PAGES = {"/bench": "bench/index.html", "/bench-results": "bench-results/index.html"}
 # Pages whose content lives at another address: links and search results still
 # name the old one.
 MOVED_PAGES = {"/guides/cheat-sheet": "/rules", "/zh/guides/cheat-sheet": "/rules/zh",
@@ -306,7 +309,7 @@ def register_support(app, dist: Path) -> None:
         handler = _app_page(dist / "index.html", f"/{name}")
         for path in (f"/{name}", f"/{name}/"):
             pages.add_api_route(path, handler, methods=["GET", "HEAD"], include_in_schema=False)
-    for path, rel in {**RULES_PAGES, **REPORT_PAGES, **guide_pages(dist)}.items():
+    for path, rel in {**RULES_PAGES, **REPORT_PAGES, **BENCH_PAGES, **guide_pages(dist)}.items():
         for variant in (path, path + "/"):
             pages.add_api_route(variant, _static_page(dist / rel), methods=["GET", "HEAD"],
                                 include_in_schema=False)

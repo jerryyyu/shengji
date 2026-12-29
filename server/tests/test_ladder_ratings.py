@@ -149,6 +149,36 @@ def test_live_rounds_stop_at_a_forfeit_and_do_not_dip_when_the_game_ends(tmp_pat
     assert store.live_exposure()["b_r2"] == store.rated_exposure("b_r2") == (2, 1)
 
 
+def test_record_counts_rated_games_with_a_winner_on_one_side(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    sides = ["a", "b", "c", "d"], ["b", "a", "c", "d"], ["a", "a", "c", "d"], ["a", "b", "a", "d"]
+    for i, seats in enumerate(sides):
+        _add_game(store, f"g{i}", seats, [])                    # seats 0 and 2 win each
+    _add_game(store, "unrated", sides[0], [], rated=False)
+    _add_game(store, "running", sides[0], [], status="active")
+    store.create_game(game_id="forfeit", seed_secret=b"s" * 32, config={}, seats=sides[0], engine_digest="e")
+    store.finish_game("forfeit", status="finished", rated=True, result={"winner_team": None, "forfeited": [1]})
+    assert store.record("a") == {"wins": 2, "losses": 1}
+    assert store.record("c") == {"wins": 3, "losses": 0}
+    assert store.record("d") == {"wins": 0, "losses": 4}
+    assert store.record("nobody") == {"wins": 0, "losses": 0}
+
+
+def test_forfeited_game_with_a_stored_winner_has_none(tmp_path):
+    """Play once went on after a forfeit, so a stored result can name a winner too."""
+    store = LadderStore(tmp_path / "ladder.db")
+    seats = ["a", "b", "c", "d"]
+    store.create_game(game_id="g", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    store.append_action(ActionRow("g", 0, 3, 2, 1, "pass", (), auto=1), StrikeRow("g", "c", 2, 1, "timeout"))
+    for n in range(1, 5):
+        store.record_round(RoundRow("g", n, 0, True, "S", 40, 0, 0, 1))
+    store.finish_game("g", status="finished", rated=True, result={"forfeited": [2], "winner_team": 0, "rounds": 4})
+    assert [store.record(b) for b in seats] == [{"wins": 0, "losses": 0}] * 4
+    card, = store.recent_games()
+    assert card["winner_team"] is None and card["rated"] and card["rated_rounds"] == 2
+    assert [store.rated_exposure(b) for b in seats] == [(2, 1)] * 4
+
+
 def test_first_forfeit_limits_all_seats_and_corrupt_game_is_skipped(tmp_path, caplog):
     store = LadderStore(tmp_path / "ladder.db")
     seats = ["a", "b", "c", "d"]
@@ -379,6 +409,7 @@ def test_the_ladder_board_and_house_pages_show_every_seated_house_bot_before_any
                 assert page["bot"] == {"id": entry["id"], "name": entry["name"], "house": True}
                 assert page["standing"] == entry and page["rank"] == entry["rank"]
                 assert page["games"] == [] and page["playing_now"] is False
+                assert page["record"] == {"wins": 0, "losses": 0}
             assert (await env.call("GET", "/bots/h_smart")).status_code == 404
             info = (await env.call("GET", "/info")).json()
             assert info["house"] == ["heuristic", "standard", "r56"]

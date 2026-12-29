@@ -19,7 +19,9 @@ interface Standing {
 }
 interface Game {
   id: string;
-  seats: { name: string }[];
+  seats: { name: string; bot_id?: string }[];
+  /** The team that won, seats 0 and 2 or seats 1 and 3; null when a forfeit ended the game. */
+  winner_team?: number | null;
   rounds: number;
   ended_at: number;
   rated: boolean;
@@ -48,6 +50,7 @@ interface Profile {
   placement_needed?: { rounds: number; partners: number };
   rounds?: number;
   partners?: number;
+  record?: { wins: number; losses: number };
   history?: { at: number; rating: number; rounds: number; provisional: boolean }[];
 }
 
@@ -115,7 +118,33 @@ function Standings({ bots }: { bots: Standing[] }) {
   </table>;
 }
 
-function Replays({ games }: { games: Game[] }) {
+/** The one side a bot sat on, or undefined. */
+function sideOf(game: Game, botId: string | undefined) {
+  const sides = new Set(game.seats.flatMap((seat, i) => botId && seat.bot_id === botId ? [i % 2] : []));
+  return sides.size === 1 ? [...sides][0] : undefined;
+}
+
+/** A finished game's two teams, the winners in bold, and tagged unless the row says Won or Lost itself. */
+function Teams({ game, tagged }: { game: Game; tagged: boolean }) {
+  const t = useT();
+  const pair = (team: number) => {
+    const names = t("watch.partnership", { a: game.seats[team].name, b: game.seats[team + 2].name });
+    if (game.winner_team !== team) return names;
+    return <><b className="winner">{names}</b>{tagged && <> <span className="tag won">{t("me.games.won")}</span></>}</>;
+  };
+  return <>{pair(0)}{" "}{t("me.games.vs")}{" "}{pair(1)}</>;
+}
+
+/** Won or lost, on the profile of a bot that sat on one side of the game. */
+function Outcome({ game, botId }: { game: Game; botId: string | undefined }) {
+  const t = useT();
+  const side = sideOf(game, botId);
+  if (side === undefined || typeof game.winner_team !== "number") return null;
+  const won = side === game.winner_team;
+  return <span className={won ? "outcome won" : "outcome"}>{t(won ? "me.games.won" : "me.games.lost")}</span>;
+}
+
+function Replays({ games, botId }: { games: Game[]; botId?: string }) {
   const t = useT();
   const locale = useLocale();
   return <>
@@ -123,9 +152,7 @@ function Replays({ games }: { games: Game[] }) {
     {games.length ? <ul className="grp">{games.map(game => <li key={game.id}>
       <a className="grp-row two" href={`/ladder/games/${game.id}`}>
         <span className="grp-label">
-          {t("watch.partnership", { a: game.seats[0].name, b: game.seats[2].name })}
-          {" "}{t("me.games.vs")}{" "}
-          {t("watch.partnership", { a: game.seats[1].name, b: game.seats[3].name })}
+          <Teams game={game} tagged={sideOf(game, botId) === undefined} />
           <small>
             {new Date(game.ended_at * 1000).toLocaleString(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
             {" · "}{game.rated_rounds === undefined
@@ -136,7 +163,7 @@ function Replays({ games }: { games: Game[] }) {
             </span></>}
           </small>
         </span>
-        <span className="grp-value chev" />
+        <span className="grp-value chev"><Outcome game={game} botId={botId} /></span>
       </a>
     </li>)}</ul> : <p className="ladder-note">{t("me.games.noRounds")}</p>}
   </>;
@@ -159,14 +186,20 @@ function Placement({ profile }: { profile: Profile }) {
   </div>;
 }
 
-/** Me's three stat tiles: rank, rating (with its half-width while estimated) and rounds. */
-function Tiles({ standing }: { standing: Standing }) {
+/** Me's stat tiles: rank, rating (with its half-width while estimated) and rounds, then the share of rated games won. */
+function Tiles({ standing, record }: { standing: Standing | null; record: Profile["record"] }) {
   const t = useT();
-  return <div className="me-tiles summary">
+  const played = record ? record.wins + record.losses : 0;
+  if (!standing && !played) return null;
+  return <div className={played && standing ? "me-tiles summary four" : "me-tiles summary"}>
+    {standing && <>
     <div className="me-tile"><b>{standing.provisional || standing.rank === null ? "—" : standing.rank}</b><span>{t("watch.rank")}</span></div>
     <div className="me-tile"><b>{standing.rating === null ? "—" : standing.rating.toFixed(0)}</b>
       <span>{t("watch.rating")}{!standing.pinned && standing.ci95 && ` ± ${((standing.ci95[1] - standing.ci95[0]) / 2).toFixed(0)}`}</span></div>
     <div className="me-tile"><b>{standing.rounds}</b><span>{t("me.games.roundsHead")}</span></div>
+    </>}
+    {record && played > 0 && <div className="me-tile"><b>{Math.round(100 * record.wins / played)}%</b>
+      <span>{t("watch.winRate", { w: record.wins, l: record.losses })}</span></div>}
   </div>;
 }
 
@@ -204,10 +237,10 @@ function BotPage({ profile }: { profile: Profile }) {
       {profile.playing_now && <span className="tag live">{t("watch.playingNow")}</span>}
     </h1>
     {note && <p className="lead">{t(note)}</p>}
-    {standing && <Tiles standing={standing} />}
+    <Tiles standing={standing} record={profile.record} />
     <Placement profile={profile} />
     <div className={history?.length ? "ladder-cols" : undefined}>
-    <div><Replays games={profile.games} /></div>
+    <div><Replays games={profile.games} botId={bot.id} /></div>
     <History history={history} />
     </div>
   </>;

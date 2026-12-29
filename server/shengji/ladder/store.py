@@ -537,7 +537,7 @@ class LadderStore:
                     counts["rated_rounds"] = n
                     rated = n > 0
                 games.append({"id": row["id"], "ended_at": row["ended_at"], "rated": rated, **counts,
-                              "winner_team": result.get("winner_team"), "rounds": result.get("rounds"),
+                              "winner_team": exposure.winner(result), "rounds": result.get("rounds"),
                               "seats": seats})
             ids = {seat for game in games for seat in game["seats"]}
             names = dict(conn.execute("SELECT id, name FROM ladder_bots WHERE id IN (SELECT value FROM json_each(?))",
@@ -546,6 +546,10 @@ class LadderStore:
             game["seats"] = [{"seat": i, "bot_id": seat, "name": names.get(seat, seat)}
                              for i, seat in enumerate(game["seats"])]
         return games
+
+    def record(self, bot_id: str) -> dict[str, int]:
+        with closing(self._open()) as conn:
+            return exposure.record(conn, bot_id)
 
     def last_played(self, bot_id: str) -> tuple[bool, float]:
         """Whether the bot has finished a round or missed a decision, and when

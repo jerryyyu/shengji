@@ -20,7 +20,8 @@ Secrets:
 The bots listed in ``SHENGJI_LADDER_RESEARCH`` (comma-separated bot ids) have
 one owner who says so. They may meet each other in rated games although they
 share a network, and ``GET /info`` names them. The rule stands between a
-listed bot and any other, and the cap on live bots per network counts them.
+listed bot and any other. The cap on live bots per network counts them for
+an unlisted bot, but not for one another.
 """
 from __future__ import annotations
 

@@ -926,7 +926,7 @@ keeps the table on screen.
       snow lies deeper with each shake and is thrown out on the fifth. Its lights bring frost over the glass and light the
       crystal on it.
     - New Year Courtyard is a carved lacquer tray on red silk (Jerry 2026-12-23: "New year yes"). A window's lattice of light
-      lies across the table while the lanterns are lit, and not before (Jerry 2026-12-29); the firecrackers' paper lands and stays until the next
+      lies across the table, faint, and full while the lanterns are lit; the firecrackers' paper lands and stays until the next
       string or the next deal.
     - Winter Pines is a gift to every account made before one moment, and sold like the others after it (Jerry 2026-12-23:
       "gifts can be given out to players who have accounts made before the day we have the gift go out", "otherwise it can be

@@ -12,6 +12,7 @@ import { WidgetRunner, movesOf } from "./runner";
 import type { TableBoard } from "./registry";
 import { FRAME } from "./slots";
 import { TILE_MS, tileOf } from "./tile";
+import type { TileArt } from "./tile";
 import { boardProps } from "./tokens";
 import type { Act, BoardArt as Art, Box, Row } from "./types";
 import { useArt } from "./useArt";
@@ -27,6 +28,7 @@ const FAN: Act = { ms: TILE_MS, ease: LIFT.ease ?? "ease", rows: { ...LIFT.rows,
 const nowhere = (): Box => [0, 0, 0, 0];
 
 /** The widget at the table's upper right. Classic Felt's is its deck, which the cards are. */
+const toyIn = (board: TableBoard, tile: TileArt | null, look: "rest" | "lit"): Art | undefined => (board.drawn.kind === "table" ? undefined : tile?.toy?.[look]);
 function Toy({ art, handle }: { art: Art | undefined; handle: Ref<BoardHandle> }) {
   return art ? <span className="board-toy" aria-hidden="true"><BoardArt art={art} u={1} handle={handle} boxOf={nowhere} /></span> : null;
 }
@@ -53,7 +55,7 @@ export function BoardTilePicture({ board, lit, moment }: { board: TableBoard; li
   }, [classic]);
 
   useEffect(() => {
-    const stop = () => { middle.current?.settle(); corner.current?.settle(); deck.current?.settle(); };
+    const stop = () => { for (const { current } of [middle, corner, deck]) current?.settle(); };
     const hidden = () => { if (document.visibilityState === "hidden") stop(); };
     document.addEventListener("visibilitychange", hidden);
     const box = cards.current?.parentElement;
@@ -67,9 +69,7 @@ export function BoardTilePicture({ board, lit, moment }: { board: TableBoard; li
 
   // before the tile is drawn lit, so its first frame is the dark one the act begins with
   useLayoutEffect(() => {
-    middle.current?.settle();
-    corner.current?.settle();
-    deck.current?.settle();
+    for (const { current } of [middle, corner, deck]) current?.settle();
     if (moment === 0 || !tile || !onScreen.current || document.visibilityState === "hidden") return;
     middle.current?.tap(tile.slot);
     corner.current?.tap("R");
@@ -80,7 +80,7 @@ export function BoardTilePicture({ board, lit, moment }: { board: TableBoard; li
   return (
     <>
       <span className="board-strip"><Frame board={board} art={tile ? tile[look] : null} k={0.45} x={FRAME.w / 2} y={150} handle={middle} /></span>
-      {classic ? null : <Toy art={tile?.toy?.[look]} handle={corner} />}
+      <Toy art={toyIn(board, tile, look)} handle={corner} />
       <span className="board-deck" ref={cards} aria-hidden="true" {...boardProps(board)}>
         <span data-card="deck">{CARDS.map((id) => <span key={id} data-card={id} className="card back" />)}</span>
       </span>

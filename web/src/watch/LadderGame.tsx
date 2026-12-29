@@ -13,6 +13,8 @@ import "./ladder.css";
 
 interface Listing {
   players: string[];
+  /** Null when a forfeit ended the game. */
+  winner_team?: number | null;
   forfeited?: string[];
   rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string; trump_rank: string }[];
 }
@@ -34,6 +36,27 @@ async function read(game: string, round: number, signal: AbortSignal): Promise<P
 function Forfeits({ names }: { names: string[] }) {
   const t = useT();
   return names.map(name => <p key={name} className="ladder-note">{t("watch.forfeited", { name })}</p>);
+}
+
+/** Both teams with the rounds each won, the game's winner marked. */
+function Score({ list }: { list: Listing }) {
+  const t = useT();
+  const team = (n: number) => <span className={list.winner_team === n ? "winner" : undefined}>
+    {t("watch.partnership", { a: list.players[n], b: list.players[n + 2] })}
+    {list.winner_team === n && <> <span className="tag won">{t("me.games.won")}</span></>}
+    <small>{t("watch.roundsWon", { n: list.rounds.filter(r => r.winner_team === n).length })}</small>
+  </span>;
+  return <h1>{team(0)}<small>{t("me.games.vs")}</small>{team(1)}</h1>;
+}
+
+/** A round's result under one team's heading: won, with the levels gained, or lost. */
+function Result({ list, team, winner, gain }: { list: Listing; team: number; winner: number; gain: number }) {
+  const t = useT();
+  const won = winner === team;
+  return <span className={won ? "result won" : "result"}>
+    <span className="sr-only">{t("watch.partnership", { a: list.players[team], b: list.players[team + 2] })} </span>
+    {t(won ? "me.games.won" : "me.games.lost")}{won && gain > 0 && ` +${gain}`}
+  </span>;
 }
 
 /** The tab's title and canonical link: a round by its number, the list by its teams. */
@@ -84,20 +107,21 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
       <p role="status">{t(page === "loading" ? "common.loading" : "watch.failed")}</p>
       {round > 0 && <a href={base}>{t("me.games.roundsHead")}</a>}
     </> : <>
-      <h1>
-        <span>{t("watch.partnership", { a: page.list.players[0], b: page.list.players[2] })}</span>
-        <small>{t("me.games.vs")}</small>
-        <span>{t("watch.partnership", { a: page.list.players[1], b: page.list.players[3] })}</span>
-      </h1>
+      <Score list={page.list} />
       <Forfeits names={page.list.forfeited ?? []} />
+      <div className="ladder-game-heads" aria-hidden="true">
+        <span />
+        {[0, 1].map(n => <span key={n}><bdi>{page.list.players[n]}</bdi><bdi>{page.list.players[n + 2]}</bdi></span>)}
+        <span />
+      </div>
       <ol>{page.list.rounds.map(({ round: n, winner_team: team, level_change: gain, banker, trump, trump_rank }) =>
         <li key={n}><a href={`${base}/${n}`}>
-          <strong>{t("me.games.round", { n })}</strong>
-          <span>{t("watch.partnership", { a: page.list.players[team], b: page.list.players[team + 2] })}
+          <span><strong>{t("me.games.round", { n })}</strong>
             <small>{t("me.replay.trump")} {trump === "NT" ? t("table.nt") : SUIT_SYMBOL[trump] ?? trump} {trump_rank}
               {" · "}{t("me.replay.banker")} <bdi>{page.list.players[banker]}</bdi></small>
           </span>
-          <b>{gain === 0 ? "—" : `+${gain}`}</b><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
+          {[0, 1].map(n => <Result key={n} list={page.list} team={n} winner={team} gain={gain} />)}
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
             <path fill="currentColor" d="M4 2 L15 8 L4 14 Z" />
           </svg>
         </a></li>)}</ol>

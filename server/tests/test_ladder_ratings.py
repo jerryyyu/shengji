@@ -149,6 +149,21 @@ def test_live_rounds_stop_at_a_forfeit_and_do_not_dip_when_the_game_ends(tmp_pat
     assert store.live_exposure()["b_r2"] == store.rated_exposure("b_r2") == (2, 1)
 
 
+def test_record_counts_rated_games_with_a_winner_on_one_side(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    sides = ["a", "b", "c", "d"], ["b", "a", "c", "d"], ["a", "a", "c", "d"], ["a", "b", "a", "d"]
+    for i, seats in enumerate(sides):
+        _add_game(store, f"g{i}", seats, [])                    # seats 0 and 2 win each
+    _add_game(store, "unrated", sides[0], [], rated=False)
+    _add_game(store, "running", sides[0], [], status="active")
+    store.create_game(game_id="forfeit", seed_secret=b"s" * 32, config={}, seats=sides[0], engine_digest="e")
+    store.finish_game("forfeit", status="finished", rated=True, result={"winner_team": None, "forfeited": [1]})
+    assert store.record("a") == {"wins": 2, "losses": 1}
+    assert store.record("c") == {"wins": 3, "losses": 0}
+    assert store.record("d") == {"wins": 0, "losses": 4}
+    assert store.record("nobody") == {"wins": 0, "losses": 0}
+
+
 def test_first_forfeit_limits_all_seats_and_corrupt_game_is_skipped(tmp_path, caplog):
     store = LadderStore(tmp_path / "ladder.db")
     seats = ["a", "b", "c", "d"]
@@ -379,6 +394,7 @@ def test_the_ladder_board_and_house_pages_show_every_seated_house_bot_before_any
                 assert page["bot"] == {"id": entry["id"], "name": entry["name"], "house": True}
                 assert page["standing"] == entry and page["rank"] == entry["rank"]
                 assert page["games"] == [] and page["playing_now"] is False
+                assert page["record"] == {"wins": 0, "losses": 0}
             assert (await env.call("GET", "/bots/h_smart")).status_code == 404
             info = (await env.call("GET", "/info")).json()
             assert info["house"] == ["heuristic", "standard", "r56"]

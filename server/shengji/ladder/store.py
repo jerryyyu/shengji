@@ -547,6 +547,10 @@ class LadderStore:
                              for i, seat in enumerate(game["seats"])]
         return games
 
+    def record(self, bot_id: str) -> dict[str, int]:
+        with closing(self._open()) as conn:
+            return exposure.record(conn, bot_id)
+
     def last_played(self, bot_id: str) -> tuple[bool, float]:
         """Whether the bot has finished a round or missed a decision, and when
         that game ended, or else when it registered: its place in line."""

@@ -57,7 +57,7 @@ describe("ladder replay", () => {
 
   it("links directly to rounds and displays the winning partnership", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      players: feed.players, forfeited: ["Lin"], rounds: [
+      players: feed.players, winner_team: 1, forfeited: ["Lin"], rounds: [
         { round: 1, winner_team: 1, level_change: 2, banker: 0, trump: "H", trump_rank: "2" },
         { round: 2, winner_team: 0, level_change: 0, banker: 3, trump: "NT", trump_rank: "5" },
       ],
@@ -67,11 +67,12 @@ describe("ladder replay", () => {
     expect(link?.getAttribute("href")).toBe(`${path}/1`);
     expect(document.title).toBe("Mei & Alice vs Li & Lin · Replay · Sheng Ji");
     expect(canonical.href).toBe(`https://playshengji.com${path}`);
-    expect(link?.textContent).toContain("Li & Lin");
-    expect(link?.textContent).toContain("+2");
+    const results = (n: number) => [...host.querySelectorAll(`li:nth-child(${n}) .result`)].map(r => [r.textContent, r.className]);
+    expect(results(1)).toEqual([["Mei & Alice Lost", "result"], ["Li & Lin Won +2", "result won"]]);
+    expect(results(2)).toEqual([["Mei & Alice Won", "result won"], ["Li & Lin Lost", "result"]]);
+    expect(host.querySelector("h1")?.textContent).toBe("Mei & AliceRounds won: 1vsLi & Lin WonRounds won: 1");
     expect(host.querySelector(".ladder-note")?.textContent).toBe("Lin forfeited");
     expect(link?.textContent).toContain("Trump ♥ 2 · Banker Mei");
-    expect(host.querySelector("li:last-child b")?.textContent).toBe("—");
     expect(host.querySelector("li:last-child small")?.textContent).toContain("Banker Lin");
   });
 

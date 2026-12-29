@@ -406,7 +406,7 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
         assert (await env.call("GET", "/bots/h_random?current_engine=true")).json()["games"] == []
         profile = (await env.call("GET", f"/bots/{bid}")).json()
         assert set(profile) == {"bot", "standing", "games", "rank", "rounds", "partners",
-                                "placement_needed", "placement_target", "page_url", "playing_now", "history"}
+                                "placement_needed", "placement_target", "page_url", "playing_now", "history", "record"}
         assert profile["history"] == []
         assert profile["placement_needed"] == {"rounds": ratings.PROVISIONAL_ROUNDS,
                                                "partners": ratings.PROVISIONAL_PARTNERS}
@@ -470,6 +470,7 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         listing = (await env.call("GET", path)).json()
         ranks = [r.pop("trump_rank") for r in listing["rounds"]]
         assert listing == {"players": [s["name"] for s in doc["game"]["seats"]], "forfeited": [],
+                           "winner_team": doc["game"]["result"]["winner_team"],
                            "rounds": [{"round": r["round_no"], "winner_team": r["winner_team"],
                                        "level_change": r["level_change"], "trump": r["trump"], "banker": r["banker"]}
                                       for r in doc["rounds"]]}

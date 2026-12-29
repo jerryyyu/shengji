@@ -167,6 +167,25 @@ it("links finished replays and presents daily snapshots newest first without inv
   expect(history[1].textContent).toContain("923New");
 });
 
+it("shows a bot's win rate and whether it won each game", async () => {
+  const seats = ["A", "B", "C", "D"].map(name => ({ name, bot_id: name === "A" ? fresh.id : name }));
+  const data = { bot: fresh, standing: fresh, record: { wins: 5, losses: 3 }, games: [
+    { ...game, id: "g_1", seats, winner_team: 0 }, { ...game, id: "g_2", seats, winner_team: 1 },
+    { ...game, id: "g_3", seats, winner_team: null },
+    { ...game, id: "g_4", seats: seats.map((s, i) => i === 1 ? { ...s, bot_id: fresh.id } : s), winner_team: 1 },
+  ] };
+  const page = await profile(data);
+  expect(page.querySelector(".me-tiles.four .me-tile:last-child")?.textContent).toBe("63%Win rate · 5–3");
+  const rows = [...page.querySelectorAll("ul.grp li")];
+  expect(rows.map(row => row.querySelector(".grp-value")?.textContent)).toEqual(["Won", "Lost", "", ""]);
+  expect(rows.map(row => row.querySelector(".winner")?.textContent)).toEqual(["A & C", "B & D", undefined, "B & D"]);
+  expect(rows.map(row => row.querySelectorAll(".tag").length)).toEqual([0, 0, 0, 1]);
+  const idle = await profile({ ...data, record: { wins: 0, losses: 0 } });
+  expect(idle.querySelectorAll(".me-tile")).toHaveLength(3);
+  const unplaced = await profile({ ...data, standing: null });
+  expect([...unplaced.querySelectorAll(".me-tile")].map(tile => tile.textContent)).toEqual(["63%Win rate · 5–3"]);
+});
+
 it("hides disabled profiles and refuses the wrong bot", async () => {
   expect((await profile({ error: { code: "ladder_disabled" } }, 503)).textContent).toBe("");
   expect((await profile({}, 503)).textContent).toContain("Couldn’t load");

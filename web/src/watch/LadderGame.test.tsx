@@ -188,6 +188,30 @@ describe("ladder replay", () => {
     expect(host.querySelector(".in-play")).toBeNull();
   });
 
+  it.each([[true], [false]])("opens a round that finishes between the two reads (game still live: %s)", async (live) => {
+    let asked = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/rounds")) return Response.json(listing(2, live));
+      asked += 1;
+      return asked === 1 ? new Response("", { status: 404 })
+        : Response.json({ ...feed, table: game, rerun: true, round: 2, last: !live });
+    }));
+    await act(async () => root.render(<LadderGame game={game} initial={2} />));
+    expect(tabs()).toHaveLength(4);
+    expect(asked).toBe(2);
+  });
+
+  it("asks only once more for a listed round that has no replay", async () => {
+    vi.useFakeTimers();
+    const answer = vi.fn(async (url: string) => url.endsWith("/rounds")
+      ? Response.json(listing(2, true)) : new Response("", { status: 404 }));
+    vi.stubGlobal("fetch", answer);
+    await act(async () => root.render(<LadderGame game={game} initial={2} />));
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS * 3); });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Couldn't open a table");
+    expect(answer).toHaveBeenCalledTimes(3);
+  });
+
   it("returns to the list when no round followed", async () => {
     history.replaceState(null, "", `${path}/2`);
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/rounds")

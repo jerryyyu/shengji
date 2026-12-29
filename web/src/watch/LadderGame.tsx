@@ -25,11 +25,16 @@ interface Listing {
 /** `next` is the round in play that the page waits to open. */
 type Page = { list: Listing; next?: number } | { replay: Loaded } | "loading" | "failed" | "disabled";
 
-/** The page for a round with no replay: the wait for the one in play, or the game's list once no round followed. */
+const ask = (game: string, round: number, signal: AbortSignal) =>
+  fetch(`/api/ladder/games/${game}/rounds${round ? `/${round}` : ""}`, { signal });
+
+/** The page for a round with no replay: the wait for the one in play, or the game's list once no round followed.
+ *  A round the list already has finished between the two reads, so its replay is asked for once more. */
 async function between(game: string, round: number, signal: AbortSignal): Promise<Page> {
-  const response = await fetch(`/api/ladder/games/${game}/rounds`, { signal });
+  const response = await ask(game, 0, signal);
   if (!response.ok) return "failed";
   const list: Listing = await response.json();
+  if (round <= list.rounds.length) return opened(await ask(game, round, signal), game, round);
   if (round !== list.rounds.length + 1) return "failed";
   return list.live ? { list, next: round } : { list };
 }
@@ -37,7 +42,7 @@ async function between(game: string, round: number, signal: AbortSignal): Promis
 const isLive = (page: Page) => typeof page !== "string" && "list" in page && !!page.list.live;
 
 async function read(game: string, round: number, signal: AbortSignal): Promise<Page> {
-  const response = await fetch(`/api/ladder/games/${game}/rounds${round ? `/${round}` : ""}`, { signal });
+  const response = await ask(game, round, signal);
   if (await ladderDisabled(response)) return "disabled";
   return round && response.status === 404 ? between(game, round, signal) : opened(response, game, round);
 }

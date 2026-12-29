@@ -156,8 +156,8 @@ describe("what a board loads", () => {
   }
   const MODULES = { classic: "classic", parlour: "winter", newyear: "newyear", market: "market", koi: "koi", moon: "moon" } as const;
   /** The most each board's own files may take, compressed, in kB: its code as written and its pictures.
-   *  Classic Felt, which everyone loads, is 9 of its 16 in two tiles, the felt's grain and the nap its lamp picks out. */
-  const MOST: Record<keyof typeof MODULES, number> = { classic: 16, parlour: 225, newyear: 16, market: 14, koi: 24, moon: 100 };
+   *  Classic Felt, which everyone loads, is 3 of its 10 in the felt's weave. */
+  const MOST: Record<keyof typeof MODULES, number> = { classic: 10, parlour: 225, newyear: 16, market: 14, koi: 24, moon: 100 };
   /** What every table with a board loads, whichever it is. */
   const shared = loads(join(HERE, "TableBoard.tsx"));
   const own = (name: string) => [...loads(join(HERE, "art", `${name}.ts`))].filter((f) => !shared.has(f));

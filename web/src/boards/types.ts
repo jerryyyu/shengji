@@ -130,8 +130,6 @@ export interface Part {
   /** The parts inside it show only within its box, or within the circle in it. */
   clip?: "box" | "round";
   src?: string;
-  /** A tile laid over the whole box, thinning to nothing at its edge (`.board-cloth`). */
-  cloth?: string;
   /** Words painted in the box in the player's own script, one line about its middle and as tall as the box; `only`, one
    *  character of them, where it stands among the rest whatever the font's widths. */
   words?: { text: Names; ink: string; glow?: string; only?: number };

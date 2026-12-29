@@ -442,6 +442,49 @@ def test_a_ban_that_undoes_a_placement_stops_an_exhibition_already_planned(tmp_p
     asyncio.run(main())
 
 
+# ---------------------------------------------- one declared owner
+@pytest.mark.usefixtures("no_tables")
+def test_listed_bots_of_one_network_meet_in_rated_games_and_only_each_other(tmp_path):
+    partners = set()
+    for seed in range(60):
+        mm = _mm(tmp_path, seed)
+        mm.settings = replace(mm.settings, research=frozenset({"a", "b"}))
+        _queue(mm, {b: {"n1"} for b in ("a", "b", "c")})
+        _ranked(mm, "a", "b", "c")
+        together, alone = sorted(mm.plan(), key=lambda p: -len(p.remote))
+        assert set(together.remote) == {"a", "b"} and not together.exhibition
+        assert alone.remote == ["c"]
+        assert mm.refusal(together) is None
+        seats = [i for i, s in enumerate(together.seats) if not s.house]
+        partners.add(seats[1] - seats[0] == 2)
+    assert partners == {True, False}
+
+
+def test_listed_bots_play_a_rated_game_and_the_ladder_names_them(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            for i in range(3):
+                await env.queued(f"Bot{i}", f"198.51.100.{i + 1}")
+            mm, ids = env.ladder.mm, sorted(env.ids.values())
+            env.ladder.settings = mm.settings = replace(mm.settings, research=frozenset(ids))
+            assert (await env.call("GET", "/info")).json()["research"] == ids
+            # the cap on live bots per network still counts them
+            env.clock.t += 600
+            assert (await env.register("Bot3", "198.51.100.4")).status_code == 201
+            for i in range(3):
+                await env.queued(f"Bot{i}", f"198.51.100.{i + 1}")
+            assert (await env.call("POST", "/queue", bot="Bot3", ip="198.51.100.4")).status_code == 429
+            [table] = await mm.tick()
+            assert sorted(s.bot_id for s in table.seats if not s.house) == ids
+            row = env.store.game(table.game_id)
+            assert row is not None and "exhibition" not in row.config
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
 # ---------------------------------------------- places at model tables
 def _model_mm(tmp_path, monkeypatch, cap: int):
     monkeypatch.setenv("SHENGJI_BOT", R56_BOT)

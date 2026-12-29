@@ -76,6 +76,8 @@ def test_settings_read_the_environment():
     assert (s.enabled, s.max_tables, s.house, s.deal_card_s, s.admin_token, s.max_model_tables) == (
         True, 3, ("random", "r56"), 0.5, "x", 1)
     assert load({"SHENGJI_LADDER": "yes"}).enabled is False
+    assert s.research == frozenset()
+    assert load({"SHENGJI_LADDER_RESEARCH": " b_1, b_2,,"}).research == {"b_1", "b_2"}
 
 
 def test_fly_toml_sets_no_ladder_key():

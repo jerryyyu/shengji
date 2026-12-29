@@ -649,7 +649,7 @@ async def info(request: Request) -> dict[str, Any]:
     return {"spec": SPEC_VERSION, "engine_digest": ladder.mm.engine,
             "config": asdict(table_config(ladder.settings)),
             "long_poll_max_s": ladder.settings.long_poll_max_s, "body_max": BODY_MAX, "house": list(ladder.mm.house_policies()),
-            "paused": ladder.mm.paused}
+            "paused": ladder.mm.paused, "research": sorted(ladder.settings.research)}
 
 
 @router.get("/leaderboard")

@@ -24,7 +24,7 @@ within ``seen_window_s`` and are not already at a table, at most
   ``REQ_META_DAYS`` days (stored and seen live; both expire on that window,
   and the stored rows are pruned hourly). Registration is anonymous, so
   this is what keeps one owner's bots from partnering or feeding each
-  other in a rated game;
+  other in a rated game. One declared owner's bots may (``Entry.shares``);
 - two bots that share a network may meet in an exhibition: as opponents,
   never partners, in a game stored as never rated. Each must have a full
   placement and a counted round since its last exhibition, so exhibitions
@@ -519,11 +519,10 @@ class Matchmaker:
             return []
         free = self.settings.max_tables - len(self.tables) - len(self._failed) - self._forming
         ready, today = self.waiting(), self._today()
-        tags = {e.bot_id: e.tags(today) for e in ready}
         groups: list[list[Entry]] = []
         for entry in ready:
             homes = [g for g in groups if len(g) < 4 and not any(
-                tags[entry.bot_id] & tags[o.bot_id] or self._just_met(entry, o, today) for o in g)]
+                self._share(entry, o, today) or self._just_met(entry, o, today) for o in g)]
             open_table = len(groups) < free
             if open_table:
                 homes = [g for g in homes if len(g) < MEET_SEATS]
@@ -533,7 +532,7 @@ class Matchmaker:
             elif open_table:
                 groups.append([entry])
         groups, shared = self._exhibitions(groups)
-        groups = [g for g in groups if len(g) > 1 or not self._waits(g[0], tags[g[0].bot_id], today)]
+        groups = [g for g in groups if len(g) > 1 or not self._waits(g[0], today)]
         groups.sort(key=lambda g: not any(e.needs_partners for e in g))      # stable: the line decides the rest
         models = self._model_tables()
         plans = []
@@ -553,27 +552,28 @@ class Matchmaker:
         pairs: list[list[Entry]] = []
         while alone:
             a = alone.pop(0)
-            b = next((o for o in alone if a.tags(today) & o.tags(today)), None)
+            b = next((o for o in alone if self._share(a, o, today)), None)
             if b is not None:
                 alone.remove(b)
                 pairs.append([a, b])
         paired = {e.bot_id for pair in pairs for e in pair}
         return [g for g in groups if g[0].bot_id not in paired], pairs
 
+    def _share(self, a: Entry, b: Entry, today: int) -> bool:
+        return a.shares(b, today, self.settings.research)
+
     def _just_met(self, a: Entry, b: Entry, today: int) -> bool:
         """Whether two bots should look past each other for now."""
-        if not a.last or a.last != b.last or self.now() - a.since >= MEET_WAIT_S:
-            return False
-        return any(o.last != a.last and self._live(o) and not a.tags(today) & o.tags(today) for o in self.queue.values())
+        return bool(a.last) and a.last == b.last and self.now() - a.since < MEET_WAIT_S and any(
+            o.last != a.last and self._live(o) and not self._share(a, o, today) for o in self.queue.values())
 
-    def _waits(self, entry: Entry, tags: set[str], today: int) -> bool:
+    def _waits(self, entry: Entry, today: int) -> bool:
         """Whether a bot alone at its table waits a little longer: its last
         game ended within ``MEET_WAIT_S``, and a bot it could meet plays now."""
         if not entry.played or self.now() - entry.since >= MEET_WAIT_S:
             return False
-        return any(self._live(o) and self.seated(o.bot_id)
-                   and (not tags & o.tags(today) or (entry.may_exhibit and o.may_exhibit))
-                   for o in self.queue.values() if o.bot_id != entry.bot_id)
+        return any(self._live(o) and self.seated(o.bot_id) and (not self._share(entry, o, today) or (
+            entry.may_exhibit and o.may_exhibit)) for o in self.queue.values() if o.bot_id != entry.bot_id)
 
     def _model_places(self, group: list[Entry]) -> int:
         """How many model tables there may be when ``group`` is seated: one
@@ -745,7 +745,7 @@ class Matchmaker:
         if plan.exhibition:
             return None if all(e.may_exhibit for e in entries) else "placement"
         today = self._today()
-        if any(a & b for a, b in itertools.combinations([e.tags(today) for e in entries], 2)):
+        if any(self._share(a, b, today) for a, b in itertools.combinations(entries, 2)):
             return "network"
         return None
 

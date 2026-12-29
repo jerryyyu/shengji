@@ -253,6 +253,7 @@ def test_crawler_files_and_rules_pages_are_served(tmp_path, path, content_type, 
 def test_the_bench_pages_link_each_other_and_ship_every_file_they_name(page, other):
     """Each address is absolute, since the page answers without a trailing
     slash, and carries its file's hash, so a changed file is fetched anew."""
+    import gzip
     import hashlib
 
     html = (PUBLIC / page / "index.html").read_text(encoding="utf-8")
@@ -266,6 +267,11 @@ def test_the_bench_pages_link_each_other_and_ship_every_file_they_name(page, oth
     for file, version in named:
         assert hashlib.sha256((PUBLIC / file).read_bytes()).hexdigest()[:8] == version, file
     shipped = {str(f.relative_to(PUBLIC)) for f in (PUBLIC / page).rglob("*") if f.is_file()}
+    if page == "bench-results":  # the videos are named by run, in the run list
+        runs = json.loads(gzip.decompress((PUBLIC / page / "runs.json.gz").read_bytes()))
+        films = {f"{page}/video/{name}" for name in ["stills.json", *(f"{run}.mp4" for run in runs["videos"])]}
+        assert runs["videos"] and films <= shipped
+        shipped -= films
     assert shipped - {f"{page}/index.html"} == {file for file, _ in named if file.startswith(page + "/")}
     assert not re.search(r'(?:src=|url\()"?https?://', html)
 

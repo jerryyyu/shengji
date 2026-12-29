@@ -704,12 +704,10 @@ describe("the site frame", () => {
       const page = ld(html)["@graph"][0] as unknown as { mainEntity: { itemListElement: { position: number; url: string }[] } };
       const items = page.mainEntity.itemListElement;
       const listed = items.map((i) => i.url.replace(SITE_ORIGIN, ""));
-      for (const list of [rows, listed]) {
-        const at = list.indexOf(`/${GUIDE_DIRS[lang]}/build-a-sheng-ji-bot`) + 1;
-        expect(list.slice(at, at + 3), lang).toEqual([report, "/bench", "/bench-results"]);
-      }
+      const pages = [report, "/bench", "/bench-results"], after = `/${GUIDE_DIRS[lang]}/build-a-sheng-ji-bot`;
+      for (const list of [rows, listed]) expect(list.slice(list.indexOf(after) + 1).slice(0, 3), lang).toEqual(pages);
       expect([[...listed].sort(), items.map((i) => i.position)], lang).toEqual([[...rows].sort(), rows.map((_, i) => i + 1)]);
-      for (const dir of [report, "/bench", "/bench-results"]) expect(existsSync(join(PUBLIC, dir, "index.html")), dir).toBe(true);
+      for (const dir of pages) expect(existsSync(join(PUBLIC, dir, "index.html")), dir).toBe(true);
       expect([html.includes("（簡體）"), html.includes("（英文）")], lang).toEqual([lang === "hant", lang !== "en"]);
     }
   });

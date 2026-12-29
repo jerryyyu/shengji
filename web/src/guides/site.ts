@@ -495,7 +495,7 @@ export function hubPage(lang: Lang, guides: Guide[]): string {
   }));
   // pages of their own, listed under how to build a bot
   entries.splice(entries.findLastIndex((e) => e.section === "bots") + 1, 0,
-    ...REPORT_ROWS[lang].map((r) => ({ section: "bots" as const, name: r.label, ...r })));
+    ...REPORT_ROWS[lang].map((r): (typeof entries)[number] => ({ section: "bots", name: r.label, ...r })));
   const graph = [
     {
       "@type": "CollectionPage",

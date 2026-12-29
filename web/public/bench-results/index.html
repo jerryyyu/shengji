@@ -27,8 +27,8 @@
 @font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url(/report/fonts/plex-mono-400.woff2?v=52de7009) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
 @font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:500;font-display:swap;src:url(/report/fonts/plex-mono-500.woff2?v=f17f5194) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
 .chip{font:inherit;font-size:15px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 14px;min-height:44px;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;gap:7px}.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.two{display:grid;grid-template-columns:230px minmax(0,1fr);gap:36px;align-items:start}.side{position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto;font-size:15px}.side h3{font-size:14px;color:var(--dim);font-weight:600;margin:14px 0 2px}.side h3:first-child{margin-top:0}.side a{display:block;color:inherit;text-decoration:none;padding:6px 10px;margin-left:-10px;border-radius:6px}.side a:hover{background:var(--line)}.side a[aria-current]{background:var(--felt-soft);font-weight:600}.pick{display:none}
-.pick,.fil select{font:inherit;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;max-width:100%}
+.two{display:grid;grid-template-columns:230px minmax(0,1fr);gap:36px;align-items:start}.side{position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto;font-size:15px}.side h3{font-size:14px;color:var(--dim);font-weight:600;margin:14px 0 2px}.side h3:first-child{margin-top:0}.side a{display:block;color:inherit;text-decoration:none;padding:6px 10px;margin-left:-10px;border-radius:6px}.side a:hover{background:var(--line)}.side a[aria-current]{background:var(--felt-soft);font-weight:600}.two.all{grid-template-columns:minmax(0,1fr)}.picks{margin-bottom:24px}
+.fil select{font:inherit;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;max-width:100%}
 .key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--dim);margin:0 0 6px}.key>span{display:inline-flex;align-items:center;gap:6px}.key i{width:18px;height:10px;border-radius:3px}
 .rn{border-top:1px solid var(--line);padding:18px 0 14px}.rn h3{font-size:18px;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}.rn h3 a{color:inherit}.rn h3 b{color:var(--red);font-weight:700}.rn h3 small,.dim{color:var(--dim);font-size:14px;font-weight:400}.rn>p{margin:4px 0 10px;max-width:80ch}
 .st{position:relative;height:74px}.st .ck{position:absolute;top:32px;height:40px;font:inherit;font-size:13px;line-height:1.2;text-align:left;color:inherit;background:none;border:0;padding:15px 2px 0 0;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.st .ck::before{content:"";position:absolute;left:0;right:2px;top:0;height:11px;border-radius:3px;background:var(--c)}.st .ck:hover::before,.st .ck.on::before{outline:2px solid var(--ink);outline-offset:-1px}
@@ -41,7 +41,7 @@
 .tag{display:flex;gap:9px;font-weight:600;margin-bottom:6px;max-width:74ch}.sp details{font-size:14px;color:var(--dim)}.sp summary{cursor:pointer;min-height:30px;overflow-wrap:anywhere}.sp details details{padding-left:16px;border-left:1px solid var(--line)}.sp pre{color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:10px;margin:4px 0 8px;overflow:auto;max-height:420px;font:13px/1.5 var(--mono)}
 .jg{border-top:1px solid var(--line);padding:14px 0}.jg h3{font-size:16px;margin-bottom:4px}
 [hidden]{display:none!important}
-@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr);gap:16px}.side.ts{display:none}.pick{display:block;width:100%;margin-bottom:16px}.side.ol2{position:static;max-height:260px;border:1px solid var(--line);border-radius:8px;padding:6px 18px 12px}}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr);gap:16px}.side.ol2{position:static;max-height:260px;border:1px solid var(--line);border-radius:8px;padding:6px 18px 12px}}
 @media(max-width:600px){.st .ck{font-size:0}.st{height:52px}.st .ck{height:20px}.mo1{grid-template-columns:22px minmax(0,1fr)}.mo1 small{grid-column:2}.sp{grid-template-columns:minmax(0,1fr)}.fil select{flex:1 1 130px}}
 .gf{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 24px;align-items:start;margin-bottom:12px}.gf:has(video){grid-template-columns:minmax(0,1fr)}.film{display:block;aspect-ratio:16/9;border-radius:8px;background:#120c0e;overflow:hidden}video.film{width:100%;max-width:760px}button.film{position:relative;width:240px;padding:0;border:0;cursor:pointer}.film img{display:block;width:100%;height:100%;object-fit:cover}.film span{position:absolute;left:8px;bottom:8px;padding:5px 10px;border-radius:6px;background:rgb(0 0 0/.78);color:#fff;font-size:14px;font-weight:600;line-height:1.2}.film:hover span{background:#000}@media(max-width:700px){.gf{grid-template-columns:minmax(0,1fr)}button.film{width:100%}}
 
@@ -60,7 +60,7 @@ h2{font:800 clamp(27px,3.6vw,38px)/1.08 var(--display);letter-spacing:-.02em;mar
 #sf{margin:0 0 34px}#q{width:100%;font:17px var(--body);min-height:48px;padding:0 14px;border:1px solid var(--rule);border-radius:8px;background:var(--plate);color:inherit}
 .note{color:var(--ink2);font-size:16px;max-width:80ch}.key,.ax2,.sp>span,.rn h3 small,.dim,.mo1 small{font-family:var(--mono);font-size:12.5px;color:var(--muted)}.key{color:var(--ink2)}
 .side{top:16px;margin-left:-10px;padding-left:10px;font-family:var(--display)}.side h3{font:500 12px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}.side a{font-size:14.5px;color:var(--ink2)}.side a[aria-current]{color:var(--felt);font-weight:700}
-.pick,.fil select,.chip,.sp summary{font-family:var(--display)}.st .ck{font:14px/1.2 var(--body)}.mb{font-family:var(--display)}
+.fil select,.chip,.sp summary{font-family:var(--display)}.st .ck{font:14px/1.2 var(--body)}.mb{font-family:var(--display)}
 .rn{background:var(--plate);border:1px solid var(--rule);border-radius:10px;padding:16px 18px 10px;margin:0 0 14px}.rn h3{font-size:20px}.rn h3 b{color:var(--felt)}.rn>p{color:var(--ink)}.two>div>div>.ax2{margin:0 19px}
 .tx h3 .dim{display:inline-block}.sp.now{background:var(--trump)}#tip{font-family:var(--display)}.sp pre{font-size:12.5px}.ol .oc{font-weight:700}
 .lk{font:600 15px var(--display);color:var(--felt);background:none;border:0;padding:0;min-height:36px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
@@ -105,13 +105,14 @@ const axis=max=>{const a=el("div.ax2",{"aria-hidden":"true"});for(const m of[0,1
 const key=()=>[el("p.key",{},KEY.map(([k,n])=>el("span",{},el("i",{css:{background:`var(--k-${k})`}}),n))),el("p.key",{},Object.keys(TYPE).map(t=>el("span",{},badge(t),TYPE[t][1])))];
 const facts=j=>[el("b",{},j.result),el("small",{},[`${j.minutes} min`,j.usd?`$${j.usd.toFixed(2)}`:""].filter(Boolean).join(", "))];
 // ---- by test
-const viewTest=t=>{const R=D.jobs.filter(j=>j.title===t),two=el("div.two"),nav=el("nav.side.ts",{"aria-label":"Tests"});
- for(const g of["Go","Chess","Catan","Sheng Ji"]){const L=TESTS.filter(x=>x.game===g);if(L.length)nav.append(el("h3",{},g),...L.map(x=>el("a",{href:"#runs-"+x.slug,"aria-current":x.t===t?"true":null},x.name)))}
- const pick=el("select.pick",{"aria-label":"Test",on:{change:e=>location.hash="runs-"+e.target.value}},TESTS.map(x=>el("option",{value:x.slug,...(x.t===t?{selected:""}:{})},x.t)));
+// two pickers, the game and the test in it; another game opens on its from-scratch test
+const viewTest=t=>{const R=D.jobs.filter(j=>j.title===t),now=TESTS.find(x=>x.t===t),of=g=>TESTS.filter(x=>x.game===g),had=document.activeElement?.id;
+ const pick=(id,label,opts,v,to)=>el("select",{id,"aria-label":label,on:{change:e=>location.hash="runs-"+to(e.target.value)}},opts.map(([k,n])=>el("option",{value:k,...(k===v?{selected:""}:{})},n)));
+ const picks=el("div.fil.picks",{},pick("pg","Game",["Go","Chess","Catan","Sheng Ji"].filter(g=>of(g).length).map(g=>[g,g]),now.game,g=>(of(g).find(x=>/from scratch$/i.test(x.name))||of(g)[0]).slug),pick("pt","Test",of(now.game).map(x=>[x.slug,x.name]),now.slug,x=>x));
  const m=el("div"),T=span(t),row=j=>el("article.rn",{},el("div.gf",{},el("div",{},el("h3",{},el("a",{href:`#run-${j.id}-1`},j.model),facts(j)),el("p",{},j.gist),code(j)),film(j)),strip(j,T));
  const A=R.filter(j=>j.round===2).sort((a,b)=>(b.rank??-1e9)-(a.rank??-1e9)),B=R.filter(j=>j.round===1).sort((a,b)=>b.rank-a.rank);
  m.append(el("h2",{},t),...key(),el("p.note",{},"Best result first. "+(t.includes("other time limits")?"Each bar is one run.":"Each bar is one run over its 2 hours.")+" Pick any part of it to open the log there. Claude wrote the summaries from the logs; numbers in them are the agents’ own tests."+(R.some(j=>j.about)?" GPT and Gemini times are approximate.":"")),...A.map(row));
- if(B.length)m.append(...(A.length?[el("h2",{style:"margin-top:34px"},"First round, older setup")]:[]),...B.map(row));m.append(axis(T));two.append(nav,el("div",{},pick,m));V.replaceChildren(two)};
+ if(B.length)m.append(...(A.length?[el("h2",{style:"margin-top:34px"},"First round, older setup")]:[]),...B.map(row));m.append(axis(T));V.replaceChildren(el("div.two.all",{},el("div",{},picks,m)));if(had==="pg"||had==="pt")$(had).focus()};
 // ---- filters and moment lines, used by the search
 const select=(label,all,vals,v,f)=>el("select",{"aria-label":label,on:{change:e=>f(e.target.value)}},el("option",{value:""},all),vals.map(x=>el("option",{value:x,...(x===v?{selected:""}:{})},x)));
 const filters=redo=>[select("Game","All games",["Go","Chess","Catan","Sheng Ji"],fg,v=>{fg=v;redo()}),select("Model","All models",[...new Set(D.jobs.map(j=>j.model))].sort(),fm,v=>{fm=v;redo()})];
@@ -162,7 +163,9 @@ const route=()=>{const h=location.hash.slice(1);tip.hidden=true;
  const r=/^run-(.+)-(\d+)$/.exec(h),j=r&&D.jobs.find(x=>x.id===r[1]);
  if(j){last="runs-"+slug(j.title);viewRun(j,+r[2]);return}
  token++;last=h;if(again){$("q").value=again;again="";search();scrollTo(0,0);return}$("q").value="";viewTest((TESTS.find(x=>"runs-"+x.slug===h)||TESTS.find(x=>x.t==="Go 19×19 from scratch")||TESTS[0]).t);scrollTo(0,0)};
-addEventListener("hashchange",route);let tm;$("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>D&&search(),200)};$("sf").onsubmit=e=>{e.preventDefault();D&&search()};
+addEventListener("hashchange",route);
+// a search result can point at the step already in the address, which fires no hashchange
+addEventListener("click",e=>{const a=e.target.closest?.("a[href^='#run']");if(a&&a.getAttribute("href")===location.hash&&!e.button&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.defaultPrevented){e.preventDefault();route()}});let tm;$("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>D&&search(),200)};$("sf").onsubmit=e=>{e.preventDefault();D&&search()};
 route();
 get("runs").then(d=>{D=d;
  // scorecard tests show the scorecard's number; an earlier try by the same model is marked as a trial

@@ -212,6 +212,24 @@ describe("ladder replay", () => {
     expect(answer).toHaveBeenCalledTimes(3);
   });
 
+  it("stops waiting when the awaited round is listed without a replay, but not when a read fails", async () => {
+    vi.useFakeTimers();
+    let done = 1, down = false;
+    const answer = vi.fn(async (url: string) => down ? new Response("", { status: 502 })
+      : url.endsWith("/rounds") ? Response.json(listing(done, true)) : new Response("", { status: 404 }));
+    vi.stubGlobal("fetch", answer);
+    await act(async () => root.render(<LadderGame game={game} initial={2} />));
+    down = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS); });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Round 2 in play");
+    down = false;
+    done = 2;
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS * 4); });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Couldn't open a table");
+    // two on opening, one while the server was down, then three for the listed round
+    expect(answer).toHaveBeenCalledTimes(6);
+  });
+
   it("returns to the list when no round followed", async () => {
     history.replaceState(null, "", `${path}/2`);
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/rounds")

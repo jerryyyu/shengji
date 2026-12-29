@@ -22,8 +22,9 @@ interface Listing {
   rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string; trump_rank: string }[];
 }
 
-/** `next` is the round in play that the page waits to open. */
-type Page = { list: Listing; next?: number } | { replay: Loaded } | "loading" | "failed" | "disabled";
+/** `next` is the round in play that the page waits to open. "failed" may pass, so a followed game keeps
+ *  its page and reads again; "missing" is the server's own answer and ends the wait. */
+type Page = { list: Listing; next?: number } | { replay: Loaded } | "loading" | "failed" | "missing" | "disabled";
 
 const ask = (game: string, round: number, signal: AbortSignal) =>
   fetch(`/api/ladder/games/${game}/rounds${round ? `/${round}` : ""}`, { signal });
@@ -48,7 +49,7 @@ async function read(game: string, round: number, signal: AbortSignal): Promise<P
 }
 
 async function opened(response: Response, game: string, round: number): Promise<Page> {
-  if (!response.ok) return "failed";
+  if (!response.ok) return response.status === 404 ? "missing" : "failed";
   if (!round) return { list: await response.json() };
   const doc: WatchDoc = await response.json();
   if (doc.table !== game || doc.round !== round || !doc.finished || !doc.rerun) return "failed";

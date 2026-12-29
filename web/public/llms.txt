@@ -25,7 +25,7 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 - [Build a bot](https://playshengji.com/ladder/start): write a Sheng Ji bot in Python, test it offline, then join the ladder (needs JavaScript)
 - [Sheng Ji AI Tech Report](https://playshengji.com/report): how our bot works and was built, how it was tested and what the numbers do not show
 - [升级 AI 技术报告](https://playshengji.com/zh/report): the same report in Chinese
-- [RL Game Bench](https://playshengji.com/bench): a paper on AI agents given two hours to build a bot for Go, chess, Catan or Sheng Ji
+- [RL Game Bench](https://playshengji.com/bench): a paper on AI agents given two hours to build a bot for Go, chess, 4-player (4p) Catan or Sheng Ji
 - [RL Game Bench runs](https://playshengji.com/bench-results): what each agent did, with its full log (needs JavaScript)
 - [open-shengji README](https://github.com/jerryyyu/open-shengji#readme): the same steps as text, with the bot SDK, the rules engine and the API spec
 

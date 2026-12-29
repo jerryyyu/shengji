@@ -45,7 +45,7 @@ from fastapi.responses import JSONResponse
 
 from ..api import chat_filter
 from ..api.accounts import RateLimiter, client_ip
-from . import keys, ratings
+from . import exposure, keys, ratings
 from .config import LadderSettings, load
 from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, house_id, table_config
 from .store import Bot, GameRow, LadderStore, NameTaken
@@ -595,7 +595,7 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
         result = row.result or {}
         gone = [names[seat] for seat in result.get("forfeited", [])]
-        return {"players": names, "winner_team": result.get("winner_team"),
+        return {"players": names, "winner_team": exposure.winner(result),
                 "rounds": round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone}
 
     return await ladder.db(listing)

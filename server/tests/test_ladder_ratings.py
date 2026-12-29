@@ -164,6 +164,21 @@ def test_record_counts_rated_games_with_a_winner_on_one_side(tmp_path):
     assert store.record("nobody") == {"wins": 0, "losses": 0}
 
 
+def test_forfeited_game_with_a_stored_winner_has_none(tmp_path):
+    """Play once went on after a forfeit, so a stored result can name a winner too."""
+    store = LadderStore(tmp_path / "ladder.db")
+    seats = ["a", "b", "c", "d"]
+    store.create_game(game_id="g", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    store.append_action(ActionRow("g", 0, 3, 2, 1, "pass", (), auto=1), StrikeRow("g", "c", 2, 1, "timeout"))
+    for n in range(1, 5):
+        store.record_round(RoundRow("g", n, 0, True, "S", 40, 0, 0, 1))
+    store.finish_game("g", status="finished", rated=True, result={"forfeited": [2], "winner_team": 0, "rounds": 4})
+    assert [store.record(b) for b in seats] == [{"wins": 0, "losses": 0}] * 4
+    card, = store.recent_games()
+    assert card["winner_team"] is None and card["rated"] and card["rated_rounds"] == 2
+    assert [store.rated_exposure(b) for b in seats] == [(2, 1)] * 4
+
+
 def test_first_forfeit_limits_all_seats_and_corrupt_game_is_skipped(tmp_path, caplog):
     store = LadderStore(tmp_path / "ladder.db")
     seats = ["a", "b", "c", "d"]

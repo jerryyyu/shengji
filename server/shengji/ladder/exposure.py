@@ -91,6 +91,13 @@ def rated_games(conn: sqlite3.Connection, bot_id: str | None = None) -> Games:
         yield gid, seats, stop
 
 
+def winner(result: dict[str, Any]) -> int | None:
+    """The team that won the game. A forfeited game has none, though some
+    stored results name one because play went on after the forfeit."""
+    team = result.get("winner_team")
+    return team if team in (0, 1) and not result.get("forfeited") else None
+
+
 def record(conn: sqlite3.Connection, bot_id: str) -> dict[str, int]:
     """Rated games won and lost. A forfeited game has no winner, and a bot
     seated on both sides neither won nor lost."""
@@ -100,10 +107,10 @@ def record(conn: sqlite3.Connection, bot_id: str) -> dict[str, int]:
         WHERE status = 'finished' AND rated = 1
           AND EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?)
     """, (bot_id,)):
-        winner = (finished_result(game) or {}).get("winner_team")
+        won = winner(finished_result(game) or {})
         teams = {seat % 2 for seat, bot in enumerate(json.loads(game["seats_json"])) if bot == bot_id}
-        if winner in (0, 1) and len(teams) == 1:
-            out["wins" if winner in teams else "losses"] += 1
+        if won is not None and len(teams) == 1:
+            out["wins" if won in teams else "losses"] += 1
     return out
 
 

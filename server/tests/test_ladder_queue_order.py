@@ -8,6 +8,7 @@ import asyncio
 import json
 import random
 from dataclasses import replace
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -469,12 +470,16 @@ def test_listed_bots_play_a_rated_game_and_the_ladder_names_them(tmp_path):
             mm, ids = env.ladder.mm, sorted(env.ids.values())
             env.ladder.settings = mm.settings = replace(mm.settings, research=frozenset(ids))
             assert (await env.call("GET", "/info")).json()["research"] == ids
-            # the cap on live bots per network still counts them
+            # the cap on live bots per network counts them for an unlisted bot, but not for one another
             env.clock.t += 600
             assert (await env.register("Bot3", "198.51.100.4")).status_code == 201
             for i in range(3):
                 await env.queued(f"Bot{i}", f"198.51.100.{i + 1}")
-            assert (await env.call("POST", "/queue", bot="Bot3", ip="198.51.100.4")).status_code == 429
+            join = partial(env.call, "POST", "/queue", bot="Bot3", ip="198.51.100.4")
+            assert (await join()).status_code == 429
+            env.ladder.settings = mm.settings = replace(mm.settings, research=frozenset(env.ids.values()))
+            assert (await join()).status_code == 200
+            assert (await env.call("DELETE", "/queue", bot="Bot3", ip="198.51.100.4")).status_code == 200
             [table] = await mm.tick()
             assert sorted(s.bot_id for s in table.seats if not s.house) == ids
             row = env.store.game(table.game_id)

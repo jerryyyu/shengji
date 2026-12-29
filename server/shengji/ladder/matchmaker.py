@@ -734,17 +734,18 @@ class Matchmaker:
 
     def refusal(self, plan: Plan) -> str | None:
         """Why a planned table may no longer start, judged now: the ladder
-        paused, a bot left the queue, or two of its bots came to share a
-        network while the row was written (an exhibition's two opponents
-        may). None when it may start."""
+        paused, a bot left the queue, a ban voided the games that placed an
+        exhibition's bot, or two bots of any other table came to share a
+        network while the row was written. None when it may start."""
         if self.paused:
             return "paused"
-        entries = [self.queue.get(b) for b in plan.remote]
-        if any(e is None for e in entries):
+        entries = [self.queue[b] for b in plan.remote if b in self.queue]
+        if len(entries) < len(plan.remote):
             return "left"
+        if plan.exhibition:
+            return None if all(e.may_exhibit for e in entries) else "placement"
         today = self._today()
-        tags = [e.tags(today) for e in entries if e is not None]
-        if not plan.exhibition and any(a & b for a, b in itertools.combinations(tags, 2)):
+        if any(a & b for a, b in itertools.combinations([e.tags(today) for e in entries], 2)):
             return "network"
         return None
 

@@ -306,9 +306,9 @@ def _finish(store: LadderStore, gid: str, seats: list[str], *, exhibition: bool 
     before = store.live_exposure()
     store.create_pending_game(GameSpec(gid, b"s" * 32, config, seats, "test"))
     store.admit_game(gid)
-    if rounds:
-        store.record_round(RoundRow(game_id=gid, round_no=1, banker=0, banker_declared=True, trump="S", attacker_points=0,
-                                    kitty_points=0, winner_team=0, level_change=1))
+    for round_no in range(1, rounds + 1):
+        store.record_round(RoundRow(game_id=gid, round_no=round_no, banker=0, banker_declared=True, trump="S",
+                                    attacker_points=0, kitty_points=0, winner_team=0, level_change=1))
     if exhibition:
         assert store.live_exposure() == before       # nor while it runs
     result = {"winner_team": 0, "rounds": 1, "forfeited": [], "house_fallbacks": fallbacks}
@@ -409,6 +409,33 @@ def test_a_failed_placement_read_allows_no_exhibition_until_one_succeeds(tmp_pat
             assert all(e.stale and not e.may_exhibit for e in mm.queue.values())
             await mm._refresh_placement()
             assert not any(e.stale for e in mm.queue.values())
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_a_ban_that_undoes_a_placement_stops_an_exhibition_already_planned(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            for i, name in enumerate(("Ann", "Bob")):
+                await env.queued(name, f"198.51.100.{i + 1}")
+            assert (await env.register("Cyd", "203.0.113.1")).status_code == 201
+            mm, (ann, bob, cy) = env.ladder.mm, (env.ids[n] for n in ("Ann", "Bob", "Cyd"))
+            for gid, seats in (("g1", [ann, bob, cy, "h1"]), ("g2", [ann, cy, bob, "h1"])):
+                _finish(env.store, gid, seats, rounds=50)
+            await mm._refresh_placement()
+            assert all(e.may_exhibit for e in mm.queue.values())
+            [plan] = mm.plan()
+            assert plan.exhibition and set(plan.remote) == {ann, bob}
+            await mm.ban(cy, "abuse")
+            assert await mm._form(plan) is None
+            assert not mm.tables and not mm._reserved and not mm._forming and not env.store.active_game_ids()
+            # the next tick reads again, and each plays a rated game of its own
+            tables = await mm.tick()
+            assert [sum(not s.house for s in t.seats) for t in tables] == [1, 1]
+            assert [(e.rounds, e.partners) for e in mm.queue.values()] == [(0, 0), (0, 0)]
         finally:
             await env.close()
 

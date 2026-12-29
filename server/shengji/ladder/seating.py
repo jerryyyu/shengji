@@ -58,6 +58,11 @@ class Entry:
             out.add(self.reg_tag)
         return out
 
+    def shares(self, other: Entry, today: int, research: frozenset[str]) -> bool:
+        """Whether the two share a network, and so may not meet in a rated
+        game. The bots in ``research`` may meet each other."""
+        return not {self.bot_id, other.bot_id} <= research and bool(self.tags(today) & other.tags(today))
+
     def expire(self, today: int) -> None:
         self.req_tags = {t: d for t, d in self.req_tags.items() if d >= today - REQ_META_DAYS}
 

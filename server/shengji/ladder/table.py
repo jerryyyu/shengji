@@ -149,6 +149,7 @@ class LadderTable:
         self.engine = row.engine_digest
         self.seats = tuple(seats)
         self.config = TableConfig.from_json(row.config)
+        self.exhibition = row.config.get("exhibition") is True
         self.status: Status = "active"
         self.rev = 0
         self.lock = asyncio.Lock()

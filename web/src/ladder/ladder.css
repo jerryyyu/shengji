@@ -19,6 +19,7 @@
 }
 .ladder .tag.live { border-color: var(--positive); background: none; color: var(--positive); font-weight: 600; }
 
+.ladder a.tag.live { text-decoration: none; }
 .ladder .tag.won { border-color: var(--positive); background: none; color: var(--positive); }
 .ladder .winner { font-weight: 700; color: var(--text-strong); }
 .ladder .outcome { font-weight: 600; color: var(--negative); }

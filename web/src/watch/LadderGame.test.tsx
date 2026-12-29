@@ -139,4 +139,104 @@ describe("ladder replay", () => {
     expect(joined).toEqual([]);
     expect(beacons).toEqual([]);
   });
+
+  const row = (round: number) => ({ round, winner_team: 1, level_change: 2, banker: 0, trump: "H", trump_rank: "2" });
+  const listing = (rounds: number, live: boolean) => ({ players: feed.players, winner_team: null, forfeited: [], live,
+    rounds: Array.from({ length: rounds }, (_, i) => row(i + 1)) });
+
+  it("follows a live game's list and links to its latest finished round", async () => {
+    vi.useFakeTimers();
+    let done = 0;
+    const answer = vi.fn(async () => Response.json(listing(done, true)));
+    vi.stubGlobal("fetch", answer);
+    await act(async () => root.render(<LadderGame game={game} initial={0} />));
+    expect(host.querySelector(".ladder-game-label .tag.live")?.textContent).toBe("Live");
+    expect(document.title).toContain("· Live ·");
+    expect(host.querySelector(".in-play")?.textContent).toContain("Round 1 in play");
+    expect(host.querySelector(".in-play a")?.getAttribute("href")).toBe(`${path}/1`);
+    done = 2;
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS); });
+    expect(host.querySelector(".in-play")?.textContent).toContain("Round 3 in play");
+    expect(host.querySelector(".in-play a")?.getAttribute("href")).toBe(`${path}/2`);
+    answer.mockImplementation(async () => new Response("", { status: 502 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS); });
+    expect(host.querySelectorAll("ol li")).toHaveLength(2);
+    answer.mockImplementation(async () => Response.json(listing(3, false)));
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS); });
+    expect(host.querySelector(".in-play")).toBeNull();
+    const reads = answer.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS * 3); });
+    expect(answer).toHaveBeenCalledTimes(reads);
+  });
+
+  it("waits for the round in play, then opens it", async () => {
+    vi.useFakeTimers();
+    let done = 1;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/rounds")) return Response.json(listing(done, true));
+      const round = Number(url.split("/").at(-1));
+      return round > done ? new Response("", { status: 404 })
+        : Response.json({ ...feed, table: game, rerun: true, round, last: false });
+    }));
+    await act(async () => root.render(<LadderGame game={game} initial={2} />));
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Round 2 in play");
+    expect(host.querySelector(".in-play a")).toBeNull();
+    expect(tabs()).toHaveLength(0);
+    done = 2;
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS); });
+    expect(tabs()).toHaveLength(4);
+    expect(host.querySelector(".in-play")).toBeNull();
+  });
+
+  it.each([[true], [false]])("opens a round that finishes between the two reads (game still live: %s)", async (live) => {
+    let asked = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/rounds")) return Response.json(listing(2, live));
+      asked += 1;
+      return asked === 1 ? new Response("", { status: 404 })
+        : Response.json({ ...feed, table: game, rerun: true, round: 2, last: !live });
+    }));
+    await act(async () => root.render(<LadderGame game={game} initial={2} />));
+    expect(tabs()).toHaveLength(4);
+    expect(asked).toBe(2);
+  });
+
+  it("asks only once more for a listed round that has no replay", async () => {
+    vi.useFakeTimers();
+    const answer = vi.fn(async (url: string) => url.endsWith("/rounds")
+      ? Response.json(listing(2, true)) : new Response("", { status: 404 }));
+    vi.stubGlobal("fetch", answer);
+    await act(async () => root.render(<LadderGame game={game} initial={2} />));
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS * 3); });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Couldn't open a table");
+    expect(answer).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops waiting when the awaited round is listed without a replay, but not when a read fails", async () => {
+    vi.useFakeTimers();
+    let done = 1, down = false;
+    const answer = vi.fn(async (url: string) => down ? new Response("", { status: 502 })
+      : url.endsWith("/rounds") ? Response.json(listing(done, true)) : new Response("", { status: 404 }));
+    vi.stubGlobal("fetch", answer);
+    await act(async () => root.render(<LadderGame game={game} initial={2} />));
+    down = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS); });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Round 2 in play");
+    down = false;
+    done = 2;
+    await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS * 4); });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Couldn't open a table");
+    // two on opening, one while the server was down, then three for the listed round
+    expect(answer).toHaveBeenCalledTimes(6);
+  });
+
+  it("returns to the list when no round followed", async () => {
+    history.replaceState(null, "", `${path}/2`);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/rounds")
+      ? Response.json(listing(1, false)) : new Response("", { status: 404 })));
+    await act(async () => root.render(<LadderGame game={game} initial={2} />));
+    expect(location.pathname).toBe(path);
+    expect(host.querySelectorAll("ol li")).toHaveLength(1);
+    expect(host.querySelector(".in-play")).toBeNull();
+  });
 });

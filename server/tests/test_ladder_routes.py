@@ -59,7 +59,7 @@ def test_off_by_default_every_route_answers_503_and_nothing_starts(tmp_path, mon
     routes.register_ladder(app)
 
     paths = [(m, r.path) for r in routes.router.routes for m in r.methods]
-    assert len(paths) == 19
+    assert len(paths) == 20
     with TestClient(app) as c:
         for method, path in paths:
             r = c.request(method, path.replace("{bot_id}", "b_1").replace("{game_id}", "g_1"),
@@ -408,7 +408,8 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
         assert (await env.call("GET", "/bots/h_random?current_engine=true")).json()["games"] == []
         profile = (await env.call("GET", f"/bots/{bid}")).json()
         assert set(profile) == {"bot", "standing", "games", "rank", "rounds", "partners",
-                                "placement_needed", "placement_target", "page_url", "playing_now", "history", "record"}
+                                "placement_needed", "placement_target", "page_url", "playing_now", "live_game", "history",
+                                "record"}
         assert profile["history"] == []
         env.store.create_game(game_id="g_00000000000000ff", seed_secret=b"x" * 32, config={}, engine_digest="e",
                               seats=[bid, "h_random", "h_random", "h_random"])
@@ -441,10 +442,11 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         assert (await env.call("GET", "/games/recent")).json() == {"games": []}
         bot_path = f"/bots/{env.ids['Ann']}"
         live = await env.call("GET", bot_path)
-        assert live.json()["playing_now"] is True and gid not in live.text
+        assert live.json()["playing_now"] is True and live.json()["live_game"] == gid
         assert live.json()["rounds"] == 0 and not live.json()["games"]
         path = f"/games/{gid}/rounds"
-        assert (await env.call("GET", path)).status_code == 404
+        listing = (await env.call("GET", path)).json()
+        assert listing["live"] is True and listing["rounds"] == [] and listing["winner_team"] is None
         assert (await env.call("GET", f"{path}/1")).status_code == 404
         assert (await env.call("GET", f"{path}/0")).status_code == 400
         r = await env.call("GET", f"/games/{gid}/replay")
@@ -478,7 +480,7 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         assert [s["name"] for s in doc["game"]["seats"]].count("Ann") == 1
         listing = (await env.call("GET", path)).json()
         ranks = [r.pop("trump_rank") for r in listing["rounds"]]
-        assert listing == {"players": [s["name"] for s in doc["game"]["seats"]], "forfeited": [],
+        assert listing == {"players": [s["name"] for s in doc["game"]["seats"]], "forfeited": [], "live": False,
                            "winner_team": doc["game"]["result"]["winner_team"],
                            "rounds": [{"round": r["round_no"], "winner_team": r["winner_team"],
                                        "level_change": r["level_change"], "trump": r["trump"], "banker": r["banker"]}

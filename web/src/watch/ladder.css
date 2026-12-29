@@ -6,6 +6,10 @@
 .ladder-game h1 > span { display: block; }
 .ladder-game h1 .tag { vertical-align: middle; }
 .ladder-game h1 small { display: block; margin: 4px 0; font-weight: 400; font-size: var(--fs-14); color: var(--text-dim); }
+/* A game being played: what is in play, over the button that follows it. */
+.ladder-game .in-play { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.ladder-game .in-play .ladder-note { margin: 0; }
+.ladder-game .in-play strong { color: var(--text-strong); }
 .ladder-game ol { list-style: none; margin: 0; padding: 0; }
 .ladder-game-heads, .ladder-game ol a {
   display: grid;

@@ -37,6 +37,7 @@ export const watch = defineMessages({
   "watch.rank": { en: "Rank", zh: "排名", hant: "排名" },
   "watch.ratedRounds": { en: "Rounds counted: {n}", zh: "计分局数：{n}", hant: "計分局數：{n}" },
   "watch.houseFallback": { en: "Excluded · House bot fallback", zh: "不计分 · 系统机器人使用了备用策略", hant: "不計分 · 系統機器人使用了備用策略" },
+  "watch.exhibition": { en: "Exhibition · Not counted", zh: "表演赛 · 不计分", hant: "表演賽 · 不計分" },
   "watch.excluded": { en: "Excluded from ratings", zh: "不计分", hant: "不計分" },
   "watch.boardFailed": { en: "Couldn’t load the ladder.", zh: "无法加载排行。", hant: "無法載入排行。" },
   "watch.rankedBy": {

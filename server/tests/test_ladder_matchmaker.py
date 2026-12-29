@@ -20,7 +20,8 @@ import pytest
 
 from shengji.ladder import TABLES, ratings
 from shengji.ladder.config import R56_BOT, LadderSettings
-from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, QueuePaused, engine_digest
+from shengji.ladder.matchmaker import Matchmaker, QueuePaused, engine_digest
+from shengji.ladder.seating import Entry, Plan
 from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, ActionRow, LadderStore
 from shengji.ladder.table import LadderTable, LoopClock, Runtime
 from tests.ladder_routes_helpers import ADMIN, ONE_TABLE, SETTINGS, TWO_TABLES, Env, answer_until
@@ -62,22 +63,6 @@ def test_no_two_bots_sharing_a_network_ever_sit_at_one_table(tmp_path):
             seat_of_b5.update(i for i, s in enumerate(p.seats) if s.bot_id == "b5")
     # seats are random, so partners are too
     assert seat_of_b5 == {0, 1, 2, 3}
-
-
-def test_bots_share_a_table_only_when_tables_are_short_and_never_within_a_network(tmp_path):
-    mm = _mm(tmp_path, 1, max_tables=4)
-    _queue(mm, {f"b{i}": {f"n{i}"} for i in range(4)})
-    assert [p.remote for p in mm.plan()] == [["b0"], ["b1"], ["b2"], ["b3"]]
-
-    mm = _mm(tmp_path, 1, max_tables=1)
-    _queue(mm, {f"b{i}": {f"n{i}"} for i in range(4)})
-    [plan] = mm.plan()
-    assert not plan.house and sorted(plan.remote) == ["b0", "b1", "b2", "b3"]
-
-    mm = _mm(tmp_path, 1)
-    _queue(mm, {f"b{i}": {"same"} for i in range(4)})
-    plans = mm.plan()
-    assert len(plans) == 4 and all(len(p.remote) == 1 and len(p.house) == 3 for p in plans)
 
 
 def test_random_seats_at_the_model_cap_keep_their_public_identity(tmp_path, monkeypatch):

@@ -1,4 +1,8 @@
-"""Rebuild one finished ladder round for the room replay player."""
+"""Rebuild one finished ladder round for the room replay player.
+
+A game still being played shows the rounds already recorded and no more.
+Each round is a new deal from a seed of its own (``table.round_seed``), so a
+finished one says nothing of the cards in play."""
 from __future__ import annotations
 
 import random
@@ -11,6 +15,10 @@ from ..engine.round import Round, actual_play_after
 from .store import ActionRow, GameRow, LadderStore, RoundRow
 from .table import HOUSE_FALLBACK, TableConfig, round_seed
 from .view import DEAL_CARDS
+
+
+# the games whose finished rounds anyone may watch
+WATCHED = ("finished", "active")
 
 
 class InvalidReplay(ValueError):
@@ -81,10 +89,10 @@ def _apply(rnd: Round, action: ActionRow, events: list[dict[str, Any]]) -> None:
 
 
 def watch_round(store: LadderStore, game_id: str, number: int) -> dict[str, Any] | None:
-    """A round of a finished game, whichever engine it was played on: it is
+    """A finished round of a game, whichever engine it was played on: it is
     shown only if playing its log again gives the recorded result."""
     row = store.game(game_id)
-    if row is None or row.status != "finished":
+    if row is None or row.status not in WATCHED:
         return None
     rounds = store.rounds(game_id)
     if not 1 <= number <= len(rounds) or any(r.round_no != i for i, r in enumerate(rounds, 1)):
@@ -126,5 +134,5 @@ def replay_round(row: GameRow, rounds: list[RoundRow], actions: list[ActionRow],
     end["kitty"] = end.pop("kitty_cards")
     events.append({"e": "round_end", **end})
     return {"table": game_id, "watcher": "", "mode": "ranked", "live_round": None, "code": None,
-            "rerun": True, "waiting": False, "finished": True, "last": last, "round": number, "seat": rnd.banker,
-            "players": names, "events": events}
+            "rerun": True, "waiting": False, "finished": True, "last": last and row.status == "finished",
+            "round": number, "seat": rnd.banker, "players": names, "events": events}

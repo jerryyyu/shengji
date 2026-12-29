@@ -23,7 +23,9 @@ from shengji.engine.cards import Ordering
 from shengji.ladder import pages, ratings, routes
 from shengji.ladder.config import LadderSettings
 from shengji.ladder.store import LadderStore
+from tests.ladder_routes_helpers import Env, answer_until
 from tests.ladder_table_helpers import inline_db
+from tests.test_ladder_routes import run
 
 WEB = Path(__file__).resolve().parents[2] / "web"
 BOARD = json.loads((Path(__file__).parent / "fixtures" / "ladder_board_rows.json").read_text(encoding="utf-8"))
@@ -273,3 +275,34 @@ def test_the_guides_numbers_are_the_ladders():
         [legal] = re.findall(r"cards: (.*)\ntrump: C\nrank: 2", text)
         assert all(Ordering("C", "2").is_trump(card) for card in legal.split(" | "))
     assert ratings.RANK_SE == 2.0 and "two standard errors" in GUIDES["en"]
+
+
+def test_a_live_game_shows_its_finished_rounds_and_nothing_of_the_one_in_play(tmp_path):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, seat = env.table_of("Ann")
+        gid = table.game_id
+        await answer_until(env, table, lambda: table.rounds_done == 1 and table.game.round_no == 2
+                           and table.game.round is not None and table.game.round.phase == "play")
+        [live] = (await env.call("GET", "/games/live")).json()["games"]
+        assert set(live) == {"id", "round", "levels", "seats"}
+        assert (live["id"], live["round"], live["levels"]) == (gid, 2, list(table.game.levels))
+        assert live["seats"][seat] == {"seat": seat, "bot_id": env.ids["Ann"], "name": "Ann"}
+        listing = (await env.call("GET", f"/games/{gid}/rounds")).json()
+        assert listing["live"] is True and [r["round"] for r in listing["rounds"]] == [1]
+        doc = (await env.call("GET", f"/games/{gid}/rounds/1")).json()
+        assert doc["events"][-1]["e"] == "round_end" and doc["last"] is False
+        assert (await env.call("GET", f"/games/{gid}/rounds/2")).status_code == 404
+        assert (await env.call("GET", f"/games/{gid}/replay")).status_code == 404
+        secret = env.store.game(gid)
+        assert secret is not None and secret.seed_secret.hex() not in json.dumps([live, listing, doc])
+        await env.call("DELETE", "/queue", bot="Ann")
+        await answer_until(env, table, lambda: table.status != "active")
+        assert (await env.call("GET", "/games/live")).json() == {"games": []}
+        listing = (await env.call("GET", f"/games/{gid}/rounds")).json()
+        assert listing["live"] is False
+        final = (await env.call("GET", f"/games/{gid}/rounds/{len(listing['rounds'])}")).json()
+        assert final["last"] is True
+
+    run(tmp_path, body)

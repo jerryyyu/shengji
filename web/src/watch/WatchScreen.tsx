@@ -23,6 +23,7 @@ import {
   backTrick, beatMs, beatsOf, forwardTrick, handAt, liftedIds, nextSpeed, saveSpeed, savedSpeed, tabOrder,
 } from "./playback";
 import type { Beat, Speed } from "./playback";
+import { FOLLOW_MS } from "./follow";
 import { watch } from "./store";
 import { watchUsage } from "./usage";
 import type { WatchBy } from "../telemetry";
@@ -34,8 +35,7 @@ import { PopLayer, usePopLayer } from "../popLayer";
 import "./watch.css";
 
 
-/** How often a caught-up watcher asks whether the round in play finished. */
-export const FOLLOW_MS = 15000;
+export { FOLLOW_MS };
 /** The round-end card stays at least this long before the next round plays. */
 export const CARD_HOLD_MS = 5000;
 /** How long the table takes to turn to another player. */

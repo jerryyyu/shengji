@@ -15,12 +15,13 @@ const game = { id: "g_0000000000000001", seats: ["A", "B", "C", "D"].map(name =>
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function draw(status = 200, empty = false) {
+async function draw(status = 200, empty = false, live: object[] = []) {
   const host = document.createElement("div");
   const root = createRoot(host);
   const board = empty ? { bots: [], fit: null } : { bots: [anchor, fresh], fit: { at: 1200 } };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("leaderboard")
-    ? Response.json(board) : Response.json({ games: empty ? [] : [game] }, { status })));
+    ? Response.json(board) : url.endsWith("live") ? Response.json({ games: live })
+    : Response.json({ games: empty ? [] : [game] }, { status })));
   await act(async () => root.render(<Board />));
   const result = host.cloneNode(true);
   act(() => root.unmount());
@@ -117,7 +118,7 @@ async function profile(body: object, status = 200) {
   return result;
 }
 
-it("separates live placement progress from published estimates and never links active games", async () => {
+it("separates live placement progress from published estimates", async () => {
   const data = { bot: fresh, standing: null, games: [], rounds: 31, partners: 1,
     playing_now: true, placement_target: { rounds: 30, partners: 2 }, placement_needed: { rounds: 0, partners: 1 } };
   const page = await profile(data);
@@ -216,4 +217,25 @@ it("draws the standings the server writes into that page (test_ladder_pages.py r
   expect([...host.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent))).toEqual(rows);
   expect(settled).toHaveBeenCalledTimes(1);
   act(() => root.unmount());
+});
+
+it("lists the games being played above the replays, each linked to its page", async () => {
+  const seats = ["A", "B", "C", "D"].map((name, seat) => ({ seat, bot_id: name, name }));
+  const board = await draw(200, false, [{ id: "g_live", seats, round: 7, levels: ["8", "5"] },
+    { id: "g_show", seats, round: 1, levels: ["2", "2"], exhibition: true }]);
+  expect([...board.querySelectorAll(".rail h2")].map(h => h.textContent)).toEqual(["Live now", "Recent replays"]);
+  const rows = [...board.querySelectorAll(".live-games a")];
+  expect(rows.map(a => a.getAttribute("href"))).toEqual(["/ladder/games/g_live", "/ladder/games/g_show"]);
+  expect(rows[0].textContent).toBe("A & C vs B & DRound 7 in play · Levels 8–5Live");
+  expect(rows[1].textContent).toContain("Exhibition · Not counted");
+  expect((await draw()).textContent).not.toContain("Live now");
+});
+
+it("links a bot's one live game from its page, and only tags a house bot at several tables", async () => {
+  const data = { bot: fresh, standing: null, games: [], playing_now: true };
+  expect((await profile({ ...data, live_game: "g_live" })).querySelector("h1 a.tag.live")?.getAttribute("href"))
+    .toBe("/ladder/games/g_live");
+  const house = await profile({ ...data, live_game: null });
+  expect(house.querySelector("h1 a")).toBeNull();
+  expect(house.querySelector("h1 .tag.live")?.textContent).toBe("Playing now");
 });

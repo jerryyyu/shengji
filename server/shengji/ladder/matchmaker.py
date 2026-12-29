@@ -9,15 +9,26 @@ within ``seen_window_s`` and are not already at a table, at most
 ``max_tables`` matches in all:
 
 - bots are taken in waiting order (``waiting``): those that have not played
-  yet first, then by how long they have waited. Each opens a table while one
-  is free; the rest join the emptiest forming table holding no bot that
-  shares a network with them, so bots meet only when tables are short. Two
-  bots share a network when any of their owner tags match: the /24 (/48)
+  yet first, then by how long they have waited. Each joins the emptiest
+  forming table that holds no bot sharing a network with it, and opens a
+  table when there is none. While tables are free one holds at most
+  ``MEET_SEATS`` remote bots, so a house bot still ties it to the anchors;
+- a bot that would sit with house bots only waits up to ``MEET_WAIT_S`` after
+  its last game while a bot it could meet is playing (``_waits``). A bot that
+  has not played yet never waits;
+- bots whose last game was the same one end it together, so they would meet
+  for ever: for that same while they look for someone else first, if anyone
+  else is there (``_just_met``);
+- two bots share a network when any of their owner tags match: the /24 (/48)
   they registered from, or one they sent a request from within the last
   ``REQ_META_DAYS`` days (stored and seen live; both expire on that window,
   and the stored rows are pruned hourly). Registration is anonymous, so
   this is what keeps one owner's bots from partnering or feeding each
-  other;
+  other in a rated game;
+- two bots that share a network may meet in an exhibition: as opponents,
+  never partners, in a game stored as never rated. Each must have a full
+  placement and a rated game since its last exhibition, so exhibitions
+  never hold up a rank and take at most every second game;
 - each table's remote bots take random seats, so partners are random too;
   the empty seats go to house bots;
 - a bot sits at one table at a time.
@@ -45,7 +56,10 @@ House seats are drawn from ``SHENGJI_LADDER_HOUSE``. Standard and R56
 decide in one ``ModelWorker`` child, spawned on their first decision, and at
 most ``max_model_tables`` running tables hold such a seat; a table planned
 past that cap gets only the configured policies without a model (Random,
-Heuristic), or Random when none is configured.
+Heuristic), or Random when none is configured. While a queued bot that still
+needs partners is at no such table, the others leave one place under the cap
+free for it (``_model_places``): the policies without a model may be a single
+partner, too few for a rank.
 
 The same loop refits the ratings (``ratings.refit``) hourly, or sooner
 once ``FIT_AFTER_GAMES`` matches have finished, off the loop like every
@@ -70,7 +84,7 @@ import secrets
 import time
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Coroutine
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -79,7 +93,8 @@ from . import TABLES, ratings
 from .config import MODEL_POLICIES, LadderSettings
 from .house import HOUSE_POLICIES, NAMES, Bot, house_bot
 from .model_worker import ModelWorker
-from .store import DAY_SECONDS, REQ_META_DAYS, GameRow, GameSpec
+from .seating import Entry, Plan
+from .store import DAY_SECONDS, GameRow, GameSpec
 from .store import Bot as BotRow
 from .table import LadderTable, Runtime, TableConfig
 from .view import LadderSeat
@@ -90,6 +105,11 @@ log = logging.getLogger(__name__)
 RECENT_TABLES = 64
 # how often stored request tags past their window are deleted
 PRUNE_EVERY_S = 3600.0
+# remote bots at one table while other tables are free
+MEET_SEATS = 3
+# how long after its last game a bot waits for another bot to meet: longer
+# than the gap between two games, and short beside a game of many minutes
+MEET_WAIT_S = 90.0
 # the source files whose bytes decide what a seat sees and may do
 _ENGINE_FILES = ("engine/cards.py", "engine/combos.py", "engine/legal.py", "engine/round.py", "engine/game.py",
                  "harvest/legal.py", "api/table_view.py", "ladder/view.py", "ladder/actions.py",
@@ -117,49 +137,6 @@ def house_id(policy: str) -> str:
     return f"h_{policy}"
 
 
-@dataclass
-class Entry:
-    """A queued remote bot: when it was last heard from, the network it
-    registered from, and each network it sent a request from with the last
-    day seen. A request tag counts for ``REQ_META_DAYS`` days, the store's
-    own window; the registration tag always counts."""
-    bot_id: str
-    name: str
-    seen: float
-    reg_tag: str | None = None
-    req_tags: dict[str, int] = field(default_factory=dict)
-    cooldown_until: int = 0
-    # its place in line: whether it has finished a round, and since when it waits
-    played: bool = False
-    since: float = 0.0
-
-    def back(self, now: float) -> None:
-        """Heard from again: a bot away for long joins the end of the line."""
-        if now - self.seen > KEEP_PLACE_S:
-            self.since = now
-        self.seen = now
-
-    def tags(self, today: int) -> set[str]:
-        out = {t for t, day in self.req_tags.items() if day >= today - REQ_META_DAYS}
-        if self.reg_tag is not None:
-            out.add(self.reg_tag)
-        return out
-
-    def expire(self, today: int) -> None:
-        self.req_tags = {t: d for t, d in self.req_tags.items() if d >= today - REQ_META_DAYS}
-
-
-@dataclass(frozen=True)
-class Plan:
-    """A table chosen by ``plan``: the bot at each seat, remote or house."""
-    seats: tuple[LadderSeat, ...]
-    house: tuple[tuple[int, str], ...]
-
-    @property
-    def remote(self) -> list[str]:
-        return [s.bot_id for s in self.seats if not s.house]
-
-
 class QueuePaused(Exception):
     """Admission closed while the join was waiting for its turn."""
 
@@ -169,8 +146,6 @@ class NetworkFull(Exception):
 
 
 NETWORK_SLOTS = 3
-# a bot silent for no longer than this, a server restart included, keeps its place in line
-KEEP_PLACE_S = 300.0
 
 
 class Matchmaker:
@@ -436,7 +411,7 @@ class Matchmaker:
             # A void game can remove a peer's decisive forfeit. Admission
             # rechecks the stored strikes before any table starts.
             for entry in self.queue.values():
-                entry.cooldown_until = 0
+                entry.cooldown_until, entry.stale = 0, True
             for gid, table in list(self.recent.items()):
                 if any(seat.bot_id == bot_id for seat in table.seats):
                     del self.recent[gid]
@@ -547,25 +522,75 @@ class Matchmaker:
         tags = {e.bot_id: e.tags(today) for e in ready}
         groups: list[list[Entry]] = []
         for entry in ready:
-            if len(groups) < free:
-                groups.append([entry])
-                continue
-            homes = [g for g in groups if len(g) < 4 and not any(tags[entry.bot_id] & tags[o.bot_id] for o in g)]
+            homes = [g for g in groups if len(g) < 4 and not any(
+                tags[entry.bot_id] & tags[o.bot_id] or self._just_met(entry, o, today) for o in g)]
+            open_table = len(groups) < free
+            if open_table:
+                homes = [g for g in homes if len(g) < MEET_SEATS]
             if homes:
                 fewest = min(map(len, homes))
                 self.rng.choice([g for g in homes if len(g) == fewest]).append(entry)
+            elif open_table:
+                groups.append([entry])
+        groups, shared = self._exhibitions(groups)
+        groups = [g for g in groups if len(g) > 1 or not self._waits(g[0], tags[g[0].bot_id], today)]
+        groups.sort(key=lambda g: not any(e.needs_partners for e in g))      # stable: the line decides the rest
         models = self._model_tables()
         plans = []
-        for group in groups:
-            plan = self._seat(group, model_ok=models < self.settings.max_model_tables)
+        for group in [*groups, *shared]:
+            plan = self._seat(group, model_ok=models < self._model_places(group), exhibition=group in shared)
             models += any(p in MODEL_POLICIES for _, p in plan.house)
             self._reserved.update(plan.remote)
             plans.append(plan)
         self._forming += len(plans)
         return plans
 
-    def _seat(self, group: list[Entry], *, model_ok: bool) -> Plan:
+    def _exhibitions(self, groups: list[list[Entry]]) -> tuple[list[list[Entry]], list[list[Entry]]]:
+        """The groups for rated tables, and pairs of the bots left alone that
+        may meet in an exhibition: two that share a network."""
+        today = self._today()
+        alone = [g[0] for g in groups if len(g) == 1 and g[0].may_exhibit]
+        pairs: list[list[Entry]] = []
+        while alone:
+            a = alone.pop(0)
+            b = next((o for o in alone if a.tags(today) & o.tags(today)), None)
+            if b is not None:
+                alone.remove(b)
+                pairs.append([a, b])
+        paired = {e.bot_id for pair in pairs for e in pair}
+        return [g for g in groups if g[0].bot_id not in paired], pairs
+
+    def _just_met(self, a: Entry, b: Entry, today: int) -> bool:
+        """Whether two bots should look past each other for now."""
+        if not a.last or a.last != b.last or self.now() - a.since >= MEET_WAIT_S:
+            return False
+        return any(o.last != a.last and self._live(o) and not a.tags(today) & o.tags(today) for o in self.queue.values())
+
+    def _waits(self, entry: Entry, tags: set[str], today: int) -> bool:
+        """Whether a bot alone at its table waits a little longer: its last
+        game ended within ``MEET_WAIT_S``, and a bot it could meet plays now."""
+        if not entry.played or self.now() - entry.since >= MEET_WAIT_S:
+            return False
+        return any(self._live(o) and self.seated(o.bot_id)
+                   and (not tags & o.tags(today) or (entry.may_exhibit and o.may_exhibit))
+                   for o in self.queue.values() if o.bot_id != entry.bot_id)
+
+    def _model_places(self, group: list[Entry]) -> int:
+        """How many model tables there may be when ``group`` is seated: one
+        fewer than the cap while a bot outside it needs partners and sits at
+        no model table."""
+        cap = self.settings.max_model_tables
+        if any(e.needs_partners for e in group):
+            return cap
+        kept = any(e.needs_partners and self._live(e) and e.cooldown_until <= self.now()
+                   and not any(_is_model(t) for t, _ in self.seated(e.bot_id)) for e in self.queue.values())
+        return cap - 1 if kept else cap
+
+    def _seat(self, group: list[Entry], *, model_ok: bool, exhibition: bool = False) -> Plan:
         places = self.rng.sample(range(4), 4)
+        if exhibition:
+            first = self.rng.randrange(4)
+            places = [first, (first + self.rng.choice((1, 3))) % 4]      # opponents, never partners
         policies = [p for p in self.house_policies() if model_ok or p not in MODEL_POLICIES] or ["random"]
         seats: list[LadderSeat | None] = [None] * 4
         for entry, seat in zip(group, places, strict=False):
@@ -577,7 +602,18 @@ class Matchmaker:
                 house.append((seat, policy))
                 seats[seat] = LadderSeat(bot_id=house_id(policy), name=self._house_names.get(policy, NAMES[policy]),
                                          house=True)
-        return Plan(seats=tuple(s for s in seats if s is not None), house=tuple(house))
+        return Plan(seats=tuple(s for s in seats if s is not None), house=tuple(house), exhibition=exhibition)
+
+    async def _refresh_placement(self) -> None:
+        """Read again how far each bot whose games changed has come."""
+        for entry in [e for e in self.queue.values() if e.stale]:
+            entry.stale = False      # first: a game that ends during the read marks it again
+            try:
+                read = await self.runtime.db()(partial(self.store.placement, entry.bot_id))
+                entry.rounds, entry.partners, entry.exhibited = read
+            except Exception:
+                entry.stale = True
+                log.exception("ladder placement not read bot=%s", entry.bot_id)
 
     async def _release_ended(self) -> None:
         """A failed write may have committed. Release only the games known to
@@ -597,6 +633,7 @@ class Matchmaker:
         if self._failed:
             await self._release_ended()
         started = await self._settle()
+        await self._refresh_placement()
         for plan in self.plan():
             table = await self._form(plan)
             if table is not None:
@@ -605,7 +642,8 @@ class Matchmaker:
 
     async def _form(self, plan: Plan) -> LadderTable | None:
         db = self.runtime.db()
-        spec = GameSpec("g_" + secrets.token_hex(8), secrets.token_bytes(32), asdict(table_config(self.settings)),
+        config = asdict(table_config(self.settings)) | ({"exhibition": True} if plan.exhibition else {})
+        spec = GameSpec("g_" + secrets.token_hex(8), secrets.token_bytes(32), config,
                         [s.bot_id for s in plan.seats], self.engine)
         try:
             row = await db(partial(self.store.create_pending_game, spec))
@@ -697,7 +735,8 @@ class Matchmaker:
     def refusal(self, plan: Plan) -> str | None:
         """Why a planned table may no longer start, judged now: the ladder
         paused, a bot left the queue, or two of its bots came to share a
-        network while the row was written. None when it may start."""
+        network while the row was written (an exhibition's two opponents
+        may). None when it may start."""
         if self.paused:
             return "paused"
         entries = [self.queue.get(b) for b in plan.remote]
@@ -705,7 +744,7 @@ class Matchmaker:
             return "left"
         today = self._today()
         tags = [e.tags(today) for e in entries if e is not None]
-        if any(a & b for a, b in itertools.combinations(tags, 2)):
+        if not plan.exhibition and any(a & b for a, b in itertools.combinations(tags, 2)):
             return "network"
         return None
 
@@ -737,7 +776,9 @@ class Matchmaker:
         for seat, info in enumerate(table.seats):
             entry = None if info.house else self.queue.get(info.bot_id)
             if entry is not None and (table.rounds_done or seat in table.forfeited):
-                entry.played, entry.since = True, self.now()
+                entry.played, entry.since, entry.last = True, self.now(), table.game_id
+            if entry is not None:
+                entry.stale = True
 
     # ----------------------------------------------------------- health
     def health(self) -> dict[str, object]:

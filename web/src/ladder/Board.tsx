@@ -27,6 +27,8 @@ interface Game {
   rated: boolean;
   rated_rounds?: number;
   house_fallbacks?: number;
+  /** Two opponents came from one network, so the game never counts. */
+  exhibition?: boolean;
 }
 interface Data {
   bots: Standing[];
@@ -159,7 +161,7 @@ function Replays({ games, botId }: { games: Game[]; botId?: string }) {
               ? t("me.games.rounds", { n: game.rounds })
               : t("watch.ratedRounds", { n: game.rated_rounds })}
             {!game.rated && <>{" · "}<span className="excluded">
-              {game.house_fallbacks ? t("watch.houseFallback") : t("watch.excluded")}
+              {t(game.exhibition ? "watch.exhibition" : game.house_fallbacks ? "watch.houseFallback" : "watch.excluded")}
             </span></>}
           </small>
         </span>

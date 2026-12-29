@@ -1,9 +1,24 @@
 """The line for a ladder table: who is seated first, what sends a bot to the
-end, and what lets it keep its place."""
+end, and what lets it keep its place. Then which bots meet: a short wait for
+one another, exhibitions between bots of one network, and the model places
+kept for bots that need partners."""
 from __future__ import annotations
 
-from shengji.ladder.matchmaker import KEEP_PLACE_S
-from tests.ladder_routes_helpers import ONE_TABLE, TWO_TABLES, Env, answer_until
+import asyncio
+import json
+import random
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from shengji.ladder import TABLES, exposure
+from shengji.ladder.config import R56_BOT
+from shengji.ladder.matchmaker import MEET_WAIT_S
+from shengji.ladder.seating import KEEP_PLACE_S, Plan
+from shengji.ladder.store import GameRow, GameSpec, LadderStore, RoundRow
+from tests.ladder_routes_helpers import ONE_TABLE, SETTINGS, TWO_TABLES, Env, answer_until
 from tests.ladder_table_helpers import settle
 from tests.test_ladder_matchmaker import _mm, _queue
 from tests.test_ladder_routes import run
@@ -119,10 +134,287 @@ def test_a_failed_table_still_counts_as_taken(tmp_path, monkeypatch):
         assert await _line(env) == {"Ann": None, "Bob": 1, "Cat": 2, "Dan": 3}
         [table] = await mm.tick()
         assert sorted(s.name for s in table.seats if not s.house) == ["Bob", "Cat", "Dan"]
-        # the stored game turns out to have ended: Ann is seated again
+        # the stored game turns out to have ended: Ann waits a little for the others, then is seated again
         env.store.finish_game(failed.game_id, status="void", result=None, rated=False)
+        assert await mm.tick() == [] and not mm._failed
+        env.clock.t += MEET_WAIT_S
         await env.call("GET", "/games/active", bot="Ann", ip=IPS["Ann"])
         [again] = await mm.tick()
         assert "Ann" in {s.name for s in again.seats} and not mm._failed
 
     run(tmp_path, body, TWO_TABLES)
+
+
+# ------------------------------------------------- which bots meet
+NOW = 1000.0
+
+
+def _ranked(mm, *names: str) -> None:
+    for name in names:
+        entry = mm.queue[name]
+        entry.played, entry.rounds, entry.partners, entry.since = True, 100, 2, NOW - MEET_WAIT_S
+
+
+def _sit(mm, bot_id: str, house: str = "random") -> None:
+    """A running table with the bot at seat 0."""
+    seats = [SimpleNamespace(bot_id=bot_id, house=False)] + [SimpleNamespace(bot_id=f"h_{house}", house=True)] * 3
+    TABLES[f"g_{bot_id}"] = cast(Any, SimpleNamespace(seats=seats))
+
+
+@pytest.fixture
+def no_tables():
+    TABLES.clear()
+    yield
+    TABLES.clear()
+
+
+def test_waiting_bots_meet_first_and_never_within_a_network(tmp_path):
+    # two to three strangers share a table though more are free, and a house bot keeps a seat
+    for n, sizes in ((2, [2]), (3, [3]), (4, [1, 3]), (6, [3, 3])):
+        mm = _mm(tmp_path, n)
+        _queue(mm, {f"b{i}": {f"n{i}"} for i in range(n)})
+        plans = mm.plan()
+        assert sorted(len(p.remote) for p in plans) == sizes and not any(p.exhibition for p in plans)
+
+    # with no table left, the fourth takes the last seat
+    mm = _mm(tmp_path, 1, max_tables=1)
+    _queue(mm, {f"b{i}": {f"n{i}"} for i in range(4)})
+    [plan] = mm.plan()
+    assert not plan.house and sorted(plan.remote) == ["b0", "b1", "b2", "b3"]
+
+    mm = _mm(tmp_path, 1)
+    _queue(mm, {f"b{i}": {"same"} for i in range(4)})
+    plans = mm.plan()
+    assert len(plans) == 4 and all(len(p.remote) == 1 and len(p.house) == 3 for p in plans)
+
+
+# ----------------------------------------------------------- the wait
+@pytest.mark.usefixtures("no_tables")
+def test_a_bot_waits_a_little_for_one_it_could_meet(tmp_path):
+    mm = _mm(tmp_path, 1)
+    _queue(mm, {"a": {"n1"}, "b": {"n2"}})
+    a = mm.queue["a"]
+    a.played, a.since = True, NOW - MEET_WAIT_S + 1
+    _sit(mm, "b")
+    assert mm.plan() == [] and not mm._reserved and mm.position("a") == 1
+    # the other bot is free: they meet at once
+    TABLES.clear()
+    [plan] = mm.plan()
+    assert sorted(plan.remote) == ["a", "b"] and not plan.exhibition
+
+
+@pytest.mark.usefixtures("no_tables")
+@pytest.mark.parametrize("case", ["waited", "new", "nobody", "silent", "own network"])
+def test_a_bot_does_not_wait_when_waiting_could_not_help(tmp_path, case):
+    mm = _mm(tmp_path, 1)
+    _queue(mm, {"a": {"n1"}, "b": {"n1" if case == "own network" else "n2"}})
+    a = mm.queue["a"]
+    a.played, a.since = case != "new", NOW - (MEET_WAIT_S if case == "waited" else 1)
+    _sit(mm, "b")
+    if case == "nobody":
+        del mm.queue["b"]
+    if case == "silent":
+        mm.queue["b"].seen = NOW - 61
+    [plan] = mm.plan()
+    assert plan.remote == ["a"]
+
+
+@pytest.mark.usefixtures("no_tables")
+def test_bots_that_just_met_look_for_someone_else_first(tmp_path):
+    mm = _mm(tmp_path, 1)
+    _queue(mm, {b: {f"n{b}"} for b in "abc"})
+    for name in "ab":
+        entry = mm.queue[name]
+        entry.played, entry.last, entry.since = True, "g1", NOW - 1
+    # c is free: one of the two meets it, and the other gets a table of its own
+    plans = mm.plan()
+    assert sorted(len(p.remote) for p in plans) == [1, 2] and not any({"a", "b"} <= set(p.remote) for p in plans)
+    # c plays: both wait, then meet again
+    mm._reserved.clear()
+    mm._forming = 0
+    _sit(mm, "c")
+    assert mm.plan() == []
+    for name in "ab":
+        mm.queue[name].since = NOW - MEET_WAIT_S
+    [plan] = mm.plan()
+    assert sorted(plan.remote) == ["a", "b"]
+
+
+@pytest.mark.usefixtures("no_tables")
+def test_the_only_two_bots_there_meet_again_at_once(tmp_path):
+    mm = _mm(tmp_path, 1)
+    _queue(mm, {b: {f"n{b}"} for b in "ab"})
+    for entry in mm.queue.values():
+        entry.played, entry.last, entry.since = True, "g1", NOW - 1
+    [plan] = mm.plan()
+    assert sorted(plan.remote) == ["a", "b"]
+
+
+# ------------------------------------------------------- exhibitions
+@pytest.mark.usefixtures("no_tables")
+def test_ranked_bots_of_one_network_meet_as_opponents_only(tmp_path):
+    seats = set()
+    for seed in range(60):
+        mm = _mm(tmp_path, seed)
+        _queue(mm, {"a": {"n1"}, "b": {"n1"}, "c": {"n1"}})
+        _ranked(mm, "a", "b", "c")
+        plans = mm.plan()
+        [shown] = [p for p in plans if p.exhibition]
+        assert len(shown.remote) == 2 and len(shown.house) == 2
+        x, y = (i for i, s in enumerate(shown.seats) if not s.house)
+        assert (y - x) % 2 == 1
+        seats |= {x, y}
+        # the third plays a rated game of its own
+        assert sorted(len(p.remote) for p in plans) == [1, 2]
+        assert mm.refusal(shown) is None
+        assert mm.refusal(replace(shown, exhibition=False)) == "network"
+    assert seats == {0, 1, 2, 3}
+
+
+@pytest.mark.usefixtures("no_tables")
+@pytest.mark.parametrize("change", [{"rounds": 99}, {"partners": 1}, {"exhibited": True}])
+def test_an_exhibition_needs_both_placements_and_a_rated_game_since_the_last(tmp_path, change):
+    mm = _mm(tmp_path, 1)
+    _queue(mm, {"a": {"n1"}, "b": {"n1"}})
+    _ranked(mm, "a", "b")
+    for k, v in change.items():
+        setattr(mm.queue["b"], k, v)
+    plans = mm.plan()
+    assert [len(p.remote) for p in plans] == [1, 1] and not any(p.exhibition for p in plans)
+
+
+@pytest.mark.usefixtures("no_tables")
+def test_a_rated_table_comes_before_an_exhibition(tmp_path):
+    mm = _mm(tmp_path, 1)
+    _queue(mm, {"a": {"n1"}, "b": {"n1"}, "x": {"n2"}, "y": {"n3"}})
+    _ranked(mm, "a", "b")
+    plans = mm.plan()
+    assert not any(p.exhibition for p in plans)
+    assert all(not {"a", "b"} <= set(p.remote) for p in plans)
+
+
+def _game(store: LadderStore, gid: str) -> GameRow:
+    row = store.game(gid)
+    assert row is not None
+    return row
+
+
+def _finish(store: LadderStore, gid: str, seats: list[str], *, exhibition: bool) -> None:
+    config = {"exhibition": True} if exhibition else {}
+    store.create_pending_game(GameSpec(gid, b"s" * 32, config, seats, "test"))
+    store.admit_game(gid)
+    store.record_round(RoundRow(game_id=gid, round_no=1, banker=0, banker_declared=True, trump="S", attacker_points=0,
+                                kitty_points=0, winner_team=0, level_change=1))
+    if exhibition:
+        assert not store.live_exposure().keys() & set(seats)       # nor while it runs
+    result = {"winner_team": 0, "rounds": 1, "forfeited": [], "house_fallbacks": 0}
+    for _ in range(2):      # a repeated write is the same result, not a conflict
+        store.finish_game(gid, status="finished", result=result, rated=True)
+
+
+@pytest.mark.usefixtures("no_tables")
+def test_an_exhibition_is_never_rated_and_is_named_on_its_card(tmp_path):
+    clock = SimpleNamespace(t=1000)
+    store = LadderStore(tmp_path / "ladder.db", clock=lambda: clock.t)
+    seats = ["a", "b", "h1", "h2"]
+    _finish(store, "g1", seats, exhibition=True)
+    assert _game(store, "g1").rated is False and not store.rated_rounds() and not store.live_exposure()
+    assert store.placement("a") == (0, 0, True) and store.record("a") == {"wins": 0, "losses": 0}
+    [card] = store.recent_games("a")
+    assert card["exhibition"] is True and card["rated"] is False
+    clock.t += 1
+    _finish(store, "g2", seats, exhibition=False)
+    assert store.placement("a") == (1, 1, False) and _game(store, "g2").rated is True
+    assert "exhibition" not in store.recent_games("a")[0]
+
+
+@pytest.mark.usefixtures("no_tables")
+def test_a_malformed_configuration_is_not_an_exhibition(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    with store._open() as conn:
+        for text, mark in (("{", 0), ("[1]", 0), ('{"exhibition": "1"}', 0), ('{"exhibition": false}', 0),
+                           (json.dumps({"exhibition": True}), 1)):
+            row = conn.execute(f"SELECT {exposure.EXHIBITION} FROM (SELECT ? AS config_json)", (text,)).fetchone()
+            assert row[0] == mark, text
+
+
+@pytest.mark.usefixtures("no_tables")
+def test_an_exhibition_survives_a_restart_and_the_next_game_is_rated(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            await env.queued("Bob", "198.51.100.2")
+            mm = env.ladder.mm
+            mm.rng = random.Random(3)
+            for entry in mm.queue.values():
+                entry.rounds, entry.partners, entry.stale = 100, 2, False
+            [table] = await mm.tick()
+            assert {env.ids["Ann"], env.ids["Bob"]} <= {s.bot_id for s in table.seats}
+            await env.stop()
+            await env.start()
+            [table] = TABLES.values()
+            await answer_until(env, table, lambda: table.status != "active")
+            game = _game(env.store, table.game_id)
+            assert table.status == "finished" and game.rated is False and game.config["exhibition"] is True
+            mm = env.ladder.mm
+            for name in ("Ann", "Bob"):
+                await env.queued(name, "198.51.100.1")
+            await mm._refresh_placement()
+            assert all(e.exhibited and not e.may_exhibit for e in mm.queue.values())
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+# ---------------------------------------------- places at model tables
+def _model_mm(tmp_path, monkeypatch, cap: int):
+    monkeypatch.setenv("SHENGJI_BOT", R56_BOT)
+    mm = _mm(tmp_path, 1)
+    mm.settings = replace(SETTINGS, house=("heuristic", "r56"), max_model_tables=cap)
+    mm.worker = cast(Any, SimpleNamespace(offers=lambda _p: True))
+    # seats in order, and a model wherever one is allowed
+    mm.rng = cast(Any, SimpleNamespace(sample=lambda _p, _n: [0, 1, 2, 3], choice=lambda xs: xs[-1]))
+    return mm
+
+
+def _models(plan: Plan) -> bool:
+    return any(p == "r56" for _, p in plan.house)
+
+
+@pytest.mark.usefixtures("no_tables")
+def test_a_model_place_is_kept_for_a_bot_that_needs_partners(tmp_path, monkeypatch):
+    mm = _model_mm(tmp_path, monkeypatch, cap=2)
+    _queue(mm, {b: {"n1"} for b in ("needs", "p", "q")})
+    _ranked(mm, "p", "q")
+    mm.queue["p"].exhibited = True
+    # "needs" sits with Heuristic only, so p and q share one place between them
+    _sit(mm, "needs", "heuristic")
+    assert sorted(_models(p) for p in mm.plan()) == [False, True]
+
+
+@pytest.mark.usefixtures("no_tables")
+def test_a_model_place_is_not_kept_for_a_bot_that_has_one_or_left(tmp_path, monkeypatch):
+    for case in ("has one", "silent", "cooling down"):
+        TABLES.clear()
+        mm = _model_mm(tmp_path, monkeypatch, cap=2)
+        _queue(mm, {b: {"n1"} for b in ("needs", "p")})
+        _ranked(mm, "p")
+        if case == "has one":
+            _sit(mm, "needs", "r56")
+        elif case == "silent":
+            mm.queue["needs"].seen = NOW - 61
+        else:
+            mm.queue["needs"].cooldown_until = int(NOW) + 60
+        [plan] = mm.plan()
+        assert plan.remote == ["p"] and _models(plan), case
+
+
+@pytest.mark.usefixtures("no_tables")
+def test_a_bot_that_needs_partners_is_first_to_the_last_model_place(tmp_path, monkeypatch):
+    mm = _model_mm(tmp_path, monkeypatch, cap=1)
+    _queue(mm, {b: {"n1"} for b in ("p", "needs")})
+    _ranked(mm, "p")
+    mm.queue["needs"].played, mm.queue["needs"].since = True, NOW - MEET_WAIT_S + 1
+    assert {p.remote[0]: _models(p) for p in mm.plan()} == {"needs": True, "p": False}

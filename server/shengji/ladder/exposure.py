@@ -124,6 +124,24 @@ def count(conn: sqlite3.Connection, gid: str, stop: int | None) -> int:
     return int(row[0])
 
 
+def exhibited(conn: sqlite3.Connection, bot_id: str) -> bool:
+    """Whether the bot has played no counted round since its last exhibition.
+    A game left unrated, or cut by a forfeit in its first round, does not
+    make room for another."""
+    last = conn.execute(f"""
+        SELECT ended_at, rowid AS row FROM ladder_games
+        WHERE status = 'finished' AND {EXHIBITION}
+          AND EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?)
+        ORDER BY ended_at DESC, rowid DESC LIMIT 1
+    """, (bot_id,)).fetchone()
+    if last is None:
+        return False
+    since = {row["id"] for row in conn.execute("""
+        SELECT id FROM ladder_games WHERE status = 'finished' AND rated = 1 AND (ended_at, rowid) > (?, ?)
+    """, (last["ended_at"], last["row"]))}
+    return not any(gid in since and count(conn, gid, stop) for gid, _, stop in rated_games(conn, bot_id))
+
+
 def tally(conn: sqlite3.Connection, games: Games) -> Tally:
     """Each bot's rounds and partners over ``games``. A bot seated twice
     counts a round once, as a fit does, and is not its own partner."""

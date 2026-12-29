@@ -153,6 +153,7 @@ def _ranked(mm, *names: str) -> None:
     for name in names:
         entry = mm.queue[name]
         entry.played, entry.rounds, entry.partners, entry.since = True, 100, 2, NOW - MEET_WAIT_S
+        entry.stale = False
 
 
 def _sit(mm, bot_id: str, house: str = "random") -> None:
@@ -272,7 +273,7 @@ def test_ranked_bots_of_one_network_meet_as_opponents_only(tmp_path):
 
 
 @pytest.mark.usefixtures("no_tables")
-@pytest.mark.parametrize("change", [{"rounds": 99}, {"partners": 1}, {"exhibited": True}])
+@pytest.mark.parametrize("change", [{"rounds": 99}, {"partners": 1}, {"exhibited": True}, {"stale": True}])
 def test_an_exhibition_needs_both_placements_and_a_rated_game_since_the_last(tmp_path, change):
     mm = _mm(tmp_path, 1)
     _queue(mm, {"a": {"n1"}, "b": {"n1"}})
@@ -299,17 +300,20 @@ def _game(store: LadderStore, gid: str) -> GameRow:
     return row
 
 
-def _finish(store: LadderStore, gid: str, seats: list[str], *, exhibition: bool) -> None:
+def _finish(store: LadderStore, gid: str, seats: list[str], *, exhibition: bool = False, fallbacks: int = 0,
+            rounds: int = 1) -> None:
     config = {"exhibition": True} if exhibition else {}
+    before = store.live_exposure()
     store.create_pending_game(GameSpec(gid, b"s" * 32, config, seats, "test"))
     store.admit_game(gid)
-    store.record_round(RoundRow(game_id=gid, round_no=1, banker=0, banker_declared=True, trump="S", attacker_points=0,
-                                kitty_points=0, winner_team=0, level_change=1))
+    if rounds:
+        store.record_round(RoundRow(game_id=gid, round_no=1, banker=0, banker_declared=True, trump="S", attacker_points=0,
+                                    kitty_points=0, winner_team=0, level_change=1))
     if exhibition:
-        assert not store.live_exposure().keys() & set(seats)       # nor while it runs
-    result = {"winner_team": 0, "rounds": 1, "forfeited": [], "house_fallbacks": 0}
+        assert store.live_exposure() == before       # nor while it runs
+    result = {"winner_team": 0, "rounds": 1, "forfeited": [], "house_fallbacks": fallbacks}
     for _ in range(2):      # a repeated write is the same result, not a conflict
-        store.finish_game(gid, status="finished", result=result, rated=True)
+        store.finish_game(gid, status="finished", result=result, rated=not fallbacks)
 
 
 @pytest.mark.usefixtures("no_tables")
@@ -362,6 +366,49 @@ def test_an_exhibition_survives_a_restart_and_the_next_game_is_rated(tmp_path):
                 await env.queued(name, "198.51.100.1")
             await mm._refresh_placement()
             assert all(e.exhibited and not e.may_exhibit for e in mm.queue.values())
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_only_a_counted_round_makes_room_for_the_next_exhibition(tmp_path):
+    clock = SimpleNamespace(t=1000)
+    store = LadderStore(tmp_path / "ladder.db", clock=lambda: clock.t)
+    seats = ["a", "b", "h1", "h2"]
+    games: list[tuple[str, dict[str, Any], bool]] = [
+        ("g1", {}, False), ("g2", {"exhibition": True}, True), ("g3", {"fallbacks": 1}, True),
+        ("g4", {"rounds": 0}, True), ("g5", {}, False), ("g6", {"exhibition": True}, True)]
+    for gid, options, exhibited in games:
+        _finish(store, gid, seats, **options)
+        assert store.placement("a")[2] is exhibited, gid
+        clock.t += gid != "g4"      # g5 ends in the same second as g4
+
+
+def test_a_failed_placement_read_allows_no_exhibition_until_one_succeeds(tmp_path, monkeypatch):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            for i, name in enumerate(("Ann", "Bob")):
+                await env.queued(name, f"198.51.100.{i + 1}")
+            mm = env.ladder.mm
+            for entry in mm.queue.values():
+                entry.rounds, entry.partners, entry.stale = 100, 2, False
+            assert all(e.may_exhibit for e in mm.queue.values())
+
+            def broken(_bot_id: str) -> tuple[int, int, bool]:
+                raise OSError("injected")
+
+            for entry in mm.queue.values():
+                entry.stale = True
+            with monkeypatch.context() as patch:
+                patch.setattr(env.store, "placement", broken)
+                tables = await mm.tick()
+            # both still play, each a rated game of its own
+            assert [sum(not s.house for s in t.seats) for t in tables] == [1, 1]
+            assert all(e.stale and not e.may_exhibit for e in mm.queue.values())
+            await mm._refresh_placement()
+            assert not any(e.stale for e in mm.queue.values())
         finally:
             await env.close()
 

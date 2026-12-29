@@ -27,7 +27,7 @@ within ``seen_window_s`` and are not already at a table, at most
   other in a rated game;
 - two bots that share a network may meet in an exhibition: as opponents,
   never partners, in a game stored as never rated. Each must have a full
-  placement and a rated game since its last exhibition, so exhibitions
+  placement and a counted round since its last exhibition, so exhibitions
   never hold up a rank and take at most every second game;
 - each table's remote bots take random seats, so partners are random too;
   the empty seats go to house bots;

@@ -32,7 +32,7 @@ class Entry:
     rounds: int = 0
     partners: int = 0
     stale: bool = True
-    # its last game was an exhibition
+    # it has played no counted round since its last exhibition
     exhibited: bool = False
 
     @property
@@ -41,7 +41,10 @@ class Entry:
 
     @property
     def may_exhibit(self) -> bool:
-        return self.rounds >= ratings.PROVISIONAL_ROUNDS and not self.needs_partners and not self.exhibited
+        """Never on an old reading: the game that made it stale may be an
+        exhibition."""
+        return (not self.stale and not self.exhibited and self.rounds >= ratings.PROVISIONAL_ROUNDS
+                and not self.needs_partners)
 
     def back(self, now: float) -> None:
         """Heard from again: a bot away for long joins the end of the line."""

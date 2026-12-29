@@ -718,15 +718,10 @@ class LadderStore:
         return rounds, len(partners)
 
     def placement(self, bot_id: str) -> tuple[int, int, bool]:
-        """``rated_exposure``, and whether the bot's last finished game was an
-        exhibition."""
+        """``rated_exposure`` and ``exposure.exhibited``."""
         with closing(self._open()) as conn:
-            last = conn.execute(f"""
-                SELECT {exposure.EXHIBITION} AS exhibition FROM ladder_games
-                WHERE status = 'finished' AND EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?)
-                ORDER BY ended_at DESC, rowid DESC LIMIT 1
-            """, (bot_id,)).fetchone()
-        return (*self.rated_exposure(bot_id), last is not None and bool(last["exhibition"]))
+            exhibited = exposure.exhibited(conn, bot_id)
+        return (*self.rated_exposure(bot_id), exhibited)
 
     def live_exposure(self) -> dict[str, tuple[int, int]]:
         """``rated_exposure`` of every bot, plus the rounds of running games."""

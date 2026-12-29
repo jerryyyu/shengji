@@ -47,7 +47,7 @@ describe.each([
         return [id, el];
       }));
       vi.spyOn(window, "getComputedStyle").mockImplementation((el) => ({ opacity: bright[(el as HTMLElement).dataset.id ?? ""] ?? "1" }) as CSSStyleDeclaration);
-      const runner = new WidgetRunner(lights(art), [...els.keys()], { part: (id) => els.get(id) ?? null, place: () => ({ felt: [0, 0, 844, 390], centre: [0, 0] }), middleOf: () => [0, 0], spark: () => {} });
+      const runner = new WidgetRunner(lights(art), [...els.keys()], { part: (id) => els.get(id) ?? null, place: () => ({ felt: [0, 0, 844, 390], centre: [0, 0], window: () => [0, 0] }), middleOf: () => [0, 0], spark: () => {} });
       return { runner, moves, bright, look: (id: string) => els.get(id)?.style.opacity };
     };
 
@@ -60,10 +60,11 @@ describe.each([
       Object.assign(bright, Object.fromEntries(LIT_IDS.map((id, n) => [id, ["1", "0.4", "0", "0"][n]])));
       const before = moves.length;
       expect(runner.tap()).toBe(true);
-      expect(moves.slice(0, before).every((m) => m.stopped)).toBe(true);
+      // only a breath of steam already off the bowl drifts on
+      expect(moves.slice(0, before).every((m) => m.stopped || m.id === "puff")).toBe(true);
       expect(LIT_IDS.map((id) => moves.slice(before).find((m) => m.id === id)?.from)).toEqual([1, 0.4, 0, 0]);
       vi.advanceTimersByTime(10_000);
-      expect([LIT_IDS.map(look), moves.every((m) => m.stopped)]).toEqual([["0", "0", "0", "0"], true]);
+      expect([LIT_IDS.map(look), moves.every((m) => m.stopped || m.id === "puff")]).toEqual([["0", "0", "0", "0"], true]);
     });
 
     it("the props light on behind the next move, and a board put away stops them lit", () => {
@@ -71,10 +72,11 @@ describe.each([
       runner.tap();
       vi.advanceTimersByTime(middle);
       const lighting = moves.filter((m) => !m.stopped).map((m) => m.id);
-      expect(lighting).toEqual(LIT_IDS.filter((id) => span(acts.light.rows[id])[1]! > middle));
+      expect(lighting.filter((id) => LIT_IDS.includes(id))).toEqual(LIT_IDS.filter((id) => span(acts.light.rows[id])[1]! > middle));
+      const before = moves.length;
       runner.cue("sparked");
       vi.advanceTimersByTime(100);
-      expect(moves.filter((m) => LIT_IDS.includes(m.id) && !m.stopped).map((m) => m.id)).toEqual(lighting);
+      expect(moves.slice(0, before).filter((m) => !m.stopped).map((m) => m.id)).toEqual(lighting);
       runner.settle();
       expect([moves.every((m) => m.stopped), LIT_IDS.map(look)]).toEqual([true, ["", "", "", ""]]);
     });

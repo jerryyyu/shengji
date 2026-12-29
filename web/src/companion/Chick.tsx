@@ -5,7 +5,7 @@
 // is the flutter: a high hop on beating wings and a burst of feathers at the top.
 import { CHICK_COLOURS } from "./storePalette";
 import type { ChickColour, ChickColourId } from "./storePalette";
-import { ball, confetti, dataUrl, eye, glow, groundShadow, part, portraitSvg, sharedDefs } from "./rig";
+import { ball, confetti, dataUrl, eye, fluff, glow, groundShadow, part, portraitSvg, ramp, sharedDefs } from "./rig";
 import type { CharOpts, CharPose, EyeMode } from "./rig";
 
 /** A colour by id, or a palette given whole (the CSS-variable master passes one). */
@@ -40,18 +40,22 @@ export function chickMarkup(colour: ChickColourId | ChickColour, id: string, { p
   const u = (name: string) => `url(#${name}-${id})`;
 
   const defs = `<defs>${sharedDefs(id)}${ball("down", id, p.down, [0.38, 0.28, 0.8])}`
-    + glow("blush", id, p.blush, 0.8, 0.25) + `</defs>`;
+    + glow("blush", id, p.blush, 0.95, 0.3) + glow("tum", id, p.down[0], 0.8, 0.1) + ramp("wing", id, [p.down[1], p.wing, p.down[3]], [0.1, 0, 0.8, 1]) + `</defs>`;
 
-  const feet = `<path d="M160 336v12M148 350h26M220 336v12M208 350h26" stroke="${p.leg}" stroke-width="9" stroke-linecap="round" fill="none"/>`;
+  const foot = (x: number) => `<path d="M${x} 334V346M${x - 17} 353Q${x - 10} 345 ${x} 346Q${x + 10} 345 ${x + 17} 353M${x} 346V355" stroke="${p.leg}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+  const feet = foot(156) + foot(224);
+  // the down is one closed outline, so no seam runs down the face
+  const down = fluff({ cx: 190, cy: 236, rx: 108, up: 128, down: 106, tufts: 7, amp: 6 });
   const beak = face.open
     ? `<path d="M174 236Q190 226 206 236Q200 244 190 245Q180 244 174 236Z" fill="${p.beak}"/><path d="M178 246Q190 242 202 246Q198 260 190 261Q182 260 178 246Z" fill="${p.beak}"/><path d="M181 244q9 4 18 0" stroke="#8a3038" stroke-width="5" stroke-linecap="round"/>`
     : `<path d="M174 238Q190 227 206 238Q199 253 190 255Q181 253 174 238Z" fill="${p.beak}"/>` + (detail ? `<path d="M178 241q12 5 24 0" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" opacity=".25"/>` : "");
-  const big = { k: 1.08, detail };
-  const head = `<path d="M176 118C166 96 174 78 190 70C186 88 196 100 204 116Z" fill="${p.wing}"/><path d="M190 118C192 100 206 90 220 90C212 102 214 110 212 122Z" fill="${p.wing}"/>`
-    + `<path d="M190 108C256 108 298 168 298 238C298 306 252 350 190 350C128 350 82 306 82 238C82 168 124 108 190 108Z" fill="${u("down")}"/>`
+  const big = { k: 1.2, detail };
+  const head = `<path d="M176 118C166 96 174 78 190 70C186 88 196 100 204 116Z" fill="${u("wing")}"/><path d="M190 118C192 100 206 90 220 90C212 102 214 110 212 122Z" fill="${u("wing")}"/>`
+    + `<path d="${down}" fill="${u("down")}"/>`
+    + `<ellipse cx="190" cy="300" rx="66" ry="44" fill="${u("tum")}"/>`
     + `<ellipse cx="124" cy="250" rx="22" ry="14" fill="${u("blush")}"/><ellipse cx="256" cy="250" rx="22" ry="14" fill="${u("blush")}"/>`
     + eye(150, 212, face.eyes, id, big) + eye(230, 212, face.eyes, id, big) + beak;
-  const wing = (cx: number, s: number) => `<ellipse cx="${cx}" cy="256" rx="22" ry="40" fill="${p.wing}" transform="rotate(${16 * s} ${cx} 256)"/>`;
+  const wing = (cx: number, s: number) => `<g transform="rotate(${16 * s} ${cx} 256)"><path d="M${cx} 214C${cx + 24 * s} 224 ${cx + 24 * s} 268 ${cx + 13 * s} 290L${cx + 3 * s} 283L${cx - 5 * s} 298L${cx - 12 * s} 284L${cx - 21 * s} 288C${cx - 28 * s} 254 ${cx - 20 * s} 220 ${cx} 214Z" fill="${u("wing")}" stroke="${p.down[3]}" stroke-opacity=".35" stroke-width="3" stroke-linejoin="round"/></g>`;
 
   // a feather on a spoke round the top of the hop; its keyframes slide it out along the spoke
   const feather = (a: number, i: number) => `<g transform="translate(190 150) rotate(${a})">`
@@ -59,7 +63,7 @@ export function chickMarkup(colour: ChickColourId | ChickColour, id: string, { p
   const feathers = pose === "react" ? [-165, -128, -90, -52, -15].map(feather).join("") : "";
   const body = part("cmp-body", part("cmp-torso", feet) + part("cmp-head", head, at.head)
     + part("cmp-arm-l", wing(86, 1), at.armL) + part("cmp-arm-r", wing(294, -1), at.armR), at.body);
-  return defs + (shadow ? groundShadow(id, 190, 112) : "") + body + feathers + (pose === "cheer" ? confetti(190, 190) : "");
+  return defs + (shadow ? groundShadow(id, 190, 112) : "") + feathers + body + (pose === "cheer" ? confetti(190, 190) : "");
 }
 
 const portraits = new Map<string, string>();

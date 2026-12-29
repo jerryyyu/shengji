@@ -146,6 +146,47 @@ describe("the Collection's boards", () => {
     expect(host.querySelector<HTMLButtonElement>(".coll-use")!.disabled).toBe(true);
   });
 
+  it("a tile's tap is seen before the page goes up to the stage, once for two quick ones, and not at all on the tile selected", async () => {
+    await draw(user());
+    await openBoards();
+    const page = host.querySelector<HTMLElement>(".coll-page")!;
+    let ups = 0;
+    page.scrollTo = () => { ups++; page.scrollTop = 0; };
+    const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+    page.scrollTop = 300;
+    await press("Koi Garden");
+    await press("Night Market");
+    await wait(200);
+    expect(ups).toBe(0);
+    await wait(400);
+    expect(ups).toBe(1);
+    // the player scrolls it back down
+    page.dispatchEvent(new Event("wheel"));
+    page.scrollTop = 300;
+    await press("Night Market");
+    await wait(600);
+    expect([ups, page.scrollTop]).toEqual([1, 300]);
+    // nor when the second tap comes before the page has left for the first
+    await press("Koi Garden");
+    await press("Koi Garden");
+    await wait(600);
+    expect([ups, page.scrollTop]).toEqual([1, 300]);
+  });
+
+  it.each(["touchstart", "wheel"])("a player's own %s after picking a tile keeps the page where they have it", async (move) => {
+    await draw(user());
+    await openBoards();
+    const page = host.querySelector<HTMLElement>(".coll-page")!;
+    const ups = vi.fn();
+    page.scrollTo = ups;
+    page.scrollTop = 300;
+    await press("Koi Garden");
+    // the page's own pull to refresh reads the finger
+    page.dispatchEvent(Object.assign(new Event(move, { bubbles: true }), { touches: [{ clientX: 100, clientY: 300 }] }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
+    expect([ups.mock.calls.length, page.scrollTop]).toEqual([0, 300]);
+  });
+
   it("Use with no connection says so, and the board in use stays", async () => {
     await draw(user({ products: [NEWYEAR] }));
     await openBoards();

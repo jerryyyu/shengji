@@ -119,7 +119,7 @@ it("a card played does not draw the board again", async () => {
   }
 });
 
-it("twenty changes of board leave no listener, timer or picture behind", async () => {
+it("changing board, four times round them all, leaves no listener, timer or picture behind", async () => {
   // by what it is on, its name, which way it hears and its own function: taking off another is not taking it off
   const held = new Map<string, Set<EventListenerOrEventListenerObject>>();
   const at = (on: string, name: string, how?: boolean | EventListenerOptions) => {
@@ -154,10 +154,12 @@ describe("what a board loads", () => {
     }
     return seen;
   }
-  const MODULES = { classic: "classic", parlour: "winter", newyear: "newyear", market: "market", koi: "koi", moon: "moon" } as const;
+  const MODULES = { classic: "classic", parlour: "winter", newyear: "newyear", market: "market", koi: "koi", teahouse: "teahouse", moon: "moon", inkwash: "inkwash" } as const;
   /** The most each board's own files may take, compressed, in kB: its code as written and its pictures.
-   *  Classic Felt, which everyone loads, is 3 of its 10 in the felt's weave. */
-  const MOST: Record<keyof typeof MODULES, number> = { classic: 10, parlour: 225, newyear: 16, market: 14, koi: 24, moon: 100 };
+   *  Classic Felt, which everyone loads, is 3 of its 10 in the felt's weave.
+   *  Night Market is painted: wet ground, glass and light are pictures no drawing of its size could be.
+   *  Koi Garden's are mostly painted: the lotus at rest and lit is 44, the net of light on the water 21, the pool 14. */
+  const MOST: Record<keyof typeof MODULES, number> = { classic: 10, parlour: 225, newyear: 16, market: 110, koi: 152, teahouse: 95, moon: 100, inkwash: 140 };
   /** What every table with a board loads, whichever it is. */
   const shared = loads(join(HERE, "TableBoard.tsx"));
   const own = (name: string) => [...loads(join(HERE, "art", `${name}.ts`))].filter((f) => !shared.has(f));

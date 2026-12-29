@@ -81,7 +81,7 @@ const tellsTable: Live = ({ part }) => ({
 /** A round won: it rises, and a gust follows, so one frame does not start it all; the light stays as it is. */
 const won = (to: string): Step => ({ act: "rise", to, sparks: [{ to: "E", at: 250 }, { to: "fixture-far", at: 630 }, { to: "fixture-lantern", at: 1150 }] });
 const rabbit: Widget = {
-  slot: "R", names: { en: "Rabbit", zh: "玉兔", hant: "玉兔" }, plays: ["centre"], hero: "lit", heroCentre: true,
+  slot: "R", names: { en: "Rabbit", zh: "玉兔", hant: "玉兔" }, plays: ["centre"], heroCentre: true,
   parts: [
     { id: "glow", at: "centre", ...glow },
     // the moon is drawn clear; what covers it is cut to its disc

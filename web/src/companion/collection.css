@@ -110,6 +110,10 @@
    full width, or what a figure needs. */
 .coll-stage-space { box-sizing: border-box; width: 100%; aspect-ratio: 844 / 390; min-height: 196px; }
 @media (max-height: 700px) { .coll-stage-space { min-height: 160px; } }
+/* a companion's on a short phone held upright: two rows of colours and the button stand above the tab bar (`useStageSize`) */
+@media (max-height: 700px) and (orientation: portrait) {
+  .coll-companions .coll-stage-space { aspect-ratio: auto; min-height: 0; height: 114px; }
+}
 @media (min-width: 700px) and (min-height: 501px) { .coll-stage-space { min-height: 260px; } }
 /* one line of chips whatever the fonts: a narrow phone gives up the chips' own padding first */
 .char-poses { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; margin: 54px 0 0; }
@@ -157,7 +161,9 @@
 /* the figure's move box: the table's moves turn and scale it about its feet */
 .char-box { display: flow-root; line-height: 0; transform-origin: 50% 100%; }
 /* the figure's walk across the stage and the way it faces: transforms of their own boxes, as at the table */
-.char-walk { display: block; line-height: 0; will-change: transform; }
+.char-walk { position: relative; display: block; line-height: 0; will-change: transform; }
+/* a tap on the shadow is the felt's */
+.char-walk .tc-shade { pointer-events: none; }
 .char-face { display: block; line-height: 0; transform-origin: 50% 100%; will-change: transform; }
 /* a store character's pieces: one canvas under the figure (its trail, its mark) and one over it */
 .char-flair { position: absolute; left: 0; top: 0; pointer-events: none; }

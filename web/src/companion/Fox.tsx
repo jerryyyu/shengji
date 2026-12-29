@@ -8,7 +8,7 @@
 // scatter with a glint as the leaf drifts back down to its paw.
 import { FOX_COLOURS } from "./storePalette";
 import type { FoxColour, FoxColourId } from "./storePalette";
-import { ball, confetti, spark, dataUrl, eye, glow, groundShadow, part, portraitSvg, ramp, sharedDefs } from "./rig";
+import { ball, confetti, spark, dataUrl, edge, eye, glow, groundShadow, part, portraitSvg, ramp, sharedDefs } from "./rig";
 import type { CharOpts, CharPose, EyeMode } from "./rig";
 
 const colourOf = (c: FoxColourId | FoxColour): FoxColour => (typeof c === "string" ? FOX_COLOURS[c] ?? FOX_COLOURS.orange : c);
@@ -93,11 +93,11 @@ export function foxMarkup(colour: FoxColourId | FoxColour, id: string, { pose = 
   const look = { detail, ink: p.lid, fill: p.eye ?? "", pupil: p.pupil ?? "" };
   const mouth = face.mouth === "open"
     ? `<path d="M175 216q11 5 22 0q-2 15-11 15q-9 0-11-15z" fill="#8a3038"/><path d="M180 226q6-4 12 0q-3 5-6 5q-3 0-6-5z" fill="#f08a8a"/>`
-    : face.mouth === "rest" ? `<path d="M180 218q6 4 12 0" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round"/>`
-      : `<path d="M186 211v6M173 218q7 8 13-1q6 9 13 1" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    : face.mouth === "rest" ? `<path d="M180 218q6 4 12 0" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round"/>`
+      : `<path d="M186 211v6M173 218q7 8 13-1q6 9 13 1" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>`;
   const head = part("cmp-ear-l", ear(1), at.earL) + part("cmp-ear-r", ear(-1), at.earR)
     + ruff(1) + ruff(-1)
-    + `<path d="M82 154C82 102 132 74 186 74C240 74 290 102 290 154C290 196 254 228 186 240C118 228 82 196 82 154Z" fill="${u("fur")}"/>`
+    + `<path d="M82 154C82 102 132 74 186 74C240 74 290 102 290 154C290 196 254 228 186 240C118 228 82 196 82 154Z" fill="${u("fur")}"/>` + edge("M82 154C82 102 132 74 186 74C240 74 290 102 290 154C290 196 254 228 186 240C118 228 82 196 82 154Z", id, 4)
     + `<path d="M86 176C124 160 158 192 186 200C214 192 248 160 286 176C274 212 238 230 186 239C134 230 98 212 86 176Z" fill="${p.cream}"/>`
     // the flower mark on its brow: a flame petal and two leaves
     + `<path d="M186 94C193 105 193 116 186 124C179 116 179 105 186 94Z" fill="${p.mark}"/>`

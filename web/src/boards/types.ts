@@ -42,6 +42,22 @@ export interface BoardTokens {
 /** x, y, width, height. */
 export type Box = readonly [number, number, number, number];
 
+/** A picture mirrored across and down where it is -1: one drawing for four corners. */
+export type Flip = readonly [1 | -1, 1 | -1];
+type CornerId = "tl" | "tr" | "bl" | "br";
+
+/** Light lying on the whole mat, under all else: a see-through picture repeated both ways. A board's own CSS (`.board-floor`)
+ *  says where a table keeps it bare. */
+export interface Floor {
+  src: string;
+  /** Its width and height, in board units. */
+  tile: readonly [number, number];
+  /** The point of it that lies on the middle of the trick cross. */
+  from: readonly [number, number];
+  /** How much of the picture's own light shows, 0 to 1. */
+  strength: number;
+}
+
 /** A free window beside the trick cross, by its corner of the table. */
 export type WindowId = "window-tl" | "window-tr" | "window-bl" | "window-br";
 
@@ -57,6 +73,7 @@ export interface Still {
   at: "ground" | "centre" | "top" | "tl" | "tr" | "bl" | "br" | "zone" | WindowId;
   box: Box;
   src: string;
+  flip?: Flip;
   opacity?: number;
   hop?: Hop;
 }
@@ -114,22 +131,31 @@ export interface Place {
   felt: Box;
   /** The middle of the trick cross. */
   centre: readonly [number, number];
+  /** The middle of a free window, which stands lower on a phone. */
+  window: (id: WindowId) => readonly [number, number];
 }
 
 /** One moving part. `box` is in its slot's px, or px from the middle of the
- *  trick cross or of the window it is `at`. A part inside another moves with it, its
+ *  trick cross, of the window or from the corner of the centre art zone it is `at`; one at the `zone`
+ *  itself, in px of the phone's 518 x 218, goes with that zone's own size. A part inside another moves with it, its
  *  box still measured from the same corner. */
 export interface Part {
   id: string;
   box: Box;
   /** The point it turns and scales about, in the box's own frame; its middle by default. */
   origin?: readonly [number, number];
-  at?: "centre" | WindowId;
+  at?: "centre" | "zone" | CornerId | WindowId;
   /** The small thing it lies on, where a table that stands that elsewhere must take this along (boards.css). */
   on?: PropId;
+  /** The play that lies beside it on a table larger than a phone's, yours or the top seat's, or only a `wide` one of three
+   *  cards or more: its picture burns low while that is down (newyear.css). */
+  beside?: `${"yours" | "top"}${"" | " wide"}`;
   /** The parts inside it show only within its box, or within the circle in it. */
   clip?: "box" | "round";
   src?: string;
+  flip?: Flip;
+  /** What it is drawn as in place of that on a table larger than a phone's, for one at the `zone`. */
+  large?: { box: Box; src: string };
   /** Words painted in the box in the player's own script, one line about its middle and as tall as the box; `only`, one
    *  character of them, where it stands among the rest whatever the font's widths. */
   words?: { text: Names; ink: string; glow?: string; only?: number };
@@ -183,7 +209,11 @@ export interface Spark {
    *  stands, in board units from this widget's slot box. */
   at: number | ((middle: readonly [number, number], place: Place) => number);
 }
-export interface Step extends Answer { sparks?: readonly Spark[] }
+export interface Step extends Answer {
+  sparks?: readonly Spark[];
+  /** A flourish of the moment though it leaves something changed: come while another act plays, it is let go. */
+  passing?: true;
+}
 
 /** A still state and what it answers each cue with. */
 export interface WidgetState {
@@ -197,10 +227,10 @@ export interface Widget {
   spot?: Spot;
   /** Spoken in the Collection; never drawn. */
   names: Names;
-  /** Its state in the picture on its board's tile, where that is not its first. */
-  hero?: string;
-  /** And the centre art in that picture is as that state has it, with whatever else has a state of its name. */
+  /** It lights the centre art, and its board's Collection tile with it (`tile.ts`): from how it starts, by what a tap there plays. */
   heroCentre?: true;
+  /** For one whose act ends as it began: how many ms into it that tile rests. */
+  heroFrom?: number;
   /** What else it sets going: a tap on the centre art plays it. */
   plays?: readonly ["centre"];
   still?: string;
@@ -254,6 +284,10 @@ export interface BoardArt {
   /** Drawn over the still art and under every widget. */
   fixtures?: readonly Fixture[];
   widgets: readonly Widget[];
+  floor?: Floor;
+  /** What crosses the middle of its Collection tile as that lights, and is on nothing else: parts at the `centre`, and their
+   *  rows, over by `TILE_MS`. `under`, beneath the parts of the widget that lights it. */
+  passes?: { parts: readonly Part[]; rows: Readonly<Record<string, readonly Row[]>>; under?: true };
 }
 
 /** How a board is drawn: `table`, the table's own colours and layout, with

@@ -31,6 +31,9 @@
   /* the upper lilies clear the side seats' cards over them */
   .tablet-table [data-board="koi"] .board-corner.tl { translate: 0 -22px; }
   .tablet-table [data-board="koi"] [data-fixture="fixture-upper-right"] { translate: 0 -10px; }
+  /* the side seats' names stand in the centre art zone: the lattice of light begins under them. The middle of the cross is
+     106 of the zone's 218 down it (slots.ts), and half a side seat above that is the top of its name */
+  .tablet-table .table-screen [data-zone="shine"] { translate: 0 calc(100% * 106 / 218 - var(--l1-side-h) / 2 + var(--l1-tag-h)); }
   /* the snowman and the snow on it clear the left seat's card under them */
   .tablet-table [data-board="parlour"] :is([data-hop="prop-snowman"], [data-on="prop-snowman"]) { translate: 0 -14px; }
 }
@@ -90,7 +93,26 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-corner.bl, .board-corner.br { top: 100%; }
 /* a window's middle; a phone's upper two are lower, under where the top seat's companion stands beside its card */
 .board-window { position: absolute; width: 0; height: 0; }
+.phone-landscape .table-screen[data-board="moon"] :is([data-fixture="fixture-lantern"], [data-fixture="fixture-far"]),
 .phone-landscape .table-screen .board-window[data-at^="window-t"] { translate: 0 16px; }
+/* On a shallow tablet the lower left prop needs room above even a full-width name tag. */
+@media (max-height: 800px) {
+  .tablet-table .table-screen[data-board="moon"] [data-fixture="fixture-tea"],
+  .tablet-table .table-screen[data-board="koi"] [data-fixture="fixture-lower-left"],
+  .tablet-table .table-screen:is([data-board="teahouse"], [data-board="inkwash"]) .board-window[data-at="window-bl"] { translate: 0 -12px; }
+}
+/* and a large screen's upper left lilies, of the larger cards beside them */
+@media (orientation: landscape) and (min-height: 1000px) {
+  .tablet-table .table-screen[data-board="koi"] .board-corner.tl { translate: 0 -8px; }
+}
+/* a phone's lower right lily stands clear of the tag under the right play */
+.phone-landscape .table-screen[data-board="koi"] [data-fixture="fixture-lower-right"] { translate: 0 6px; }
+/* Taller phones leave room above the top props to clear the widest plays. */
+@media (min-width: 410px) and (min-height: 410px) {
+  .phone-landscape .table-screen[data-board="moon"] :is([data-fixture="fixture-lantern"], [data-fixture="fixture-far"]),
+  .phone-landscape .table-screen:is([data-board="teahouse"], [data-board="inkwash"]) .board-window[data-at^="window-t"] { translate: 0 12px; }
+  .phone-landscape .table-screen[data-board="koi"] [data-fixture="fixture-lower-right"] { translate: 0 14px; }
+}
 .board-slot, .board-part, .board-spot, .board-hop, .board-over { position: absolute; }
 .board-part { display: block; }
 .board-part > img { width: 100%; height: 100%; }
@@ -108,6 +130,11 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 @media (prefers-reduced-motion: reduce) {
   .board-press[data-pressed] { scale: none; translate: none; }
   .board-press { transition: none; }
+}
+
+/* Reduce Motion: Teahouse's tea and its light cross-fade in place, and its bird from the cage to the cup */
+@media (prefers-reduced-motion: reduce) {
+  [data-board="teahouse"] .board-part { transition: opacity var(--dur-resize) ease, visibility var(--dur-resize); }
 }
 
 @media (prefers-contrast: more) {
@@ -133,14 +160,25 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
   transform-origin: 0 0;
   --board-mid: 150px;
 }
-.board-strip { position: absolute; left: 40%; top: 0; width: 0; height: 92px; }
-/* the corner widget at its tile's lower right */
-.board-hero { position: absolute; right: 8px; bottom: 6px; width: 52px; height: 52px; transform: scale(0.8); transform-origin: 100% 100%; pointer-events: none; --safe-l: 0px; clip-path: inset(-10px -24px -12px); }
+.board-strip { position: absolute; left: 50%; top: 0; width: 0; height: 92px; }
+/* the table's upper right widget at its tile's lower left */
+.board-toy { position: absolute; left: 6px; bottom: 5px; width: 52px; height: 52px; transform: scale(0.8); transform-origin: 0 100%; pointer-events: none; --safe-l: 0px; clip-path: inset(-10px -24px -12px); }
+/* the board's own card back at its tile's lower right, three cards drawn 60 by 84 at half that, their foot under the tile's name */
+.board-deck { position: absolute; right: 8px; bottom: -3px; width: 60px; height: 84px; transform: scale(0.5) rotate(8deg); transform-origin: 100% 100%; pointer-events: none; }
+.board-deck [data-card] { position: absolute; inset: 0; transform-origin: 50% 100%; }
+.board-deck .card { width: 60px; height: 84px; margin: 0; border: 3px solid var(--card-back-edge); border-radius: var(--r-s); box-shadow: var(--elev-1); }
+.board-deck .card:nth-child(1) { translate: 5px 5px; filter: brightness(0.82); }
+.board-deck .card:nth-child(2) { translate: 2.5px 2.5px; filter: brightness(0.9); }
+.coll-tile.dim.selected .coll-tile-stage { opacity: 1; }
 .board-strip > .board-frame { top: 46px; }
-/* the tile's picture is the centre art and the one widget, in the mat's own shade */
+/* the tile's middle is the centre art alone, in the mat's own shade */
 .board-strip :is(.board-slot, .board-window) { display: none; }
 .coll-tile-stage:has(.board-strip)::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 30px rgba(var(--black-rgb), 0.45); pointer-events: none; }
 .board-strip ~ .coll-tick { z-index: 1; }
+/* Reduce Motion: a tile's lights only fade up */
+@media (prefers-reduced-motion: reduce) {
+  .board-strip .board-part { transition: opacity var(--dur-enter) linear, visibility var(--dur-enter); }
+}
 .board-stage {
   padding: 0;
   overflow: hidden;

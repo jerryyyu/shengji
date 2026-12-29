@@ -35,6 +35,19 @@ describe("the board registry", () => {
     expect(BOARDS.filter((b) => productOf(b)).every(playable)).toBe(true);
   });
 
+  it("writes on every mat in a colour that reads on all of it", () => {
+    const shine = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, n) => sum + c * [0.2126, 0.7152, 0.0722][n], 0);
+    for (const { id, drawn } of BOARDS) {
+      if (drawn.kind !== "art") continue;
+      const { mat, textDim } = drawn.tokens;
+      for (const ground of mat) {
+        const [dark, light] = [shine(textDim ?? "#b8bfca"), shine(ground)].toSorted((a, b) => a - b);
+        expect([id, ground, (light + 0.05) / (dark + 0.05) >= 4]).toEqual([id, ground, true]);
+      }
+    }
+  });
+
   it("draws lines on every card back that can be told from it", () => {
     const light = (hex: string) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0) / 3;
     for (const { drawn } of BOARDS) {

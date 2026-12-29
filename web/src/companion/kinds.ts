@@ -30,6 +30,9 @@ export interface Drawing {
   portraitUrl(colour: DrawnColour, small: boolean): string;
   /** Where the sleeping z rises from, in the 400 box. */
   z: readonly [number, number];
+  /** The ground shadow under it, as its drawing has it: its middle across and its half width, in the 400 box. The
+   *  table draws the shadow itself, on the felt, so a jump leaves it there. */
+  stand: readonly [number, number];
   /** How long the signature reaction (`react`) runs, as its CSS does: its
    *  longest part, that part's delay included. */
   reactMs: number;
@@ -42,7 +45,7 @@ export interface Drawing {
 
 /** A drawn character from its builders and its palette; a colour it does
  *  not have is drawn as its first. */
-function drawn<T extends Record<string, { name: Name }>>(table: T, z: readonly [number, number], reactMs: number,
+function drawn<T extends Record<string, { name: Name }>>(table: T, z: readonly [number, number], stand: readonly [number, number], reactMs: number,
   markup: (colour: keyof T & string, id: string, o: CharOpts) => string,
   portraitUrl: (colour: keyof T & string, small: boolean) => string): Drawing {
   const first = Object.keys(table)[0] as keyof T & string;
@@ -51,6 +54,7 @@ function drawn<T extends Record<string, { name: Name }>>(table: T, z: readonly [
     markup: (colour, id, o) => markup(own(colour), id, o),
     portraitUrl: (colour, small) => portraitUrl(own(colour), small),
     z,
+    stand,
     reactMs,
     colourName: (colour) => table[own(colour)].name,
     char: true,
@@ -62,6 +66,7 @@ const TRACTOR: Drawing = {
     { ...o, eyes: o.pose === "sleep" ? "sleep" : "open", rider: true }),
   portraitUrl: (colour, small) => tractorPortraitUrl(colour as TractorColourId, small),
   z: [300, 80],
+  stand: [204, 142],
   reactMs: 1600,
   colourName: (colour) => (TRACTOR_COLOURS[colour as TractorColourId] ?? TRACTOR_COLOURS.red).name,
   char: false,
@@ -69,15 +74,15 @@ const TRACTOR: Drawing = {
 
 export const DRAWINGS: Record<DrawnKind, Drawing> = {
   tractor: TRACTOR,
-  bun: drawn(BUN_COLOURS, BUN_Z, 1600, bunMarkup, bunPortraitUrl),
-  chick: drawn(CHICK_COLOURS, CHICK_Z, 1500, chickMarkup, chickPortraitUrl),
-  sparrow: drawn(SPARROW_COLOURS, SPARROW_Z, 1800, sparrowMarkup, sparrowPortraitUrl),
-  lamb: drawn(LAMB_COLOURS, LAMB_Z, 1500, lambMarkup, lambPortraitUrl),
-  panda: drawn(PANDA_COLOURS, PANDA_Z, 1900, pandaMarkup, pandaPortraitUrl),
-  rabbit: drawn(RABBIT_COLOURS, RABBIT_Z, 2400, rabbitMarkup, rabbitPortraitUrl),
-  cat: drawn(CAT_COLOURS, CAT_Z, 2200, catMarkup, catPortraitUrl),
-  fox: drawn(FOX_COLOURS, FOX_Z, 2000, foxMarkup, foxPortraitUrl),
-  lion: drawn(LION_COLOURS, LION_Z, 2500, lionMarkup, lionPortraitUrl),
-  dragon: drawn(DRAGON_COLOURS, DRAGON_Z, 2400, dragonMarkup, dragonPortraitUrl),
+  bun: drawn(BUN_COLOURS, BUN_Z, [190, 128], 1600, bunMarkup, bunPortraitUrl),
+  chick: drawn(CHICK_COLOURS, CHICK_Z, [190, 112], 1500, chickMarkup, chickPortraitUrl),
+  sparrow: drawn(SPARROW_COLOURS, SPARROW_Z, [196, 112], 1800, sparrowMarkup, sparrowPortraitUrl),
+  lamb: drawn(LAMB_COLOURS, LAMB_Z, [186, 128], 1500, lambMarkup, lambPortraitUrl),
+  panda: drawn(PANDA_COLOURS, PANDA_Z, [184, 132], 1900, pandaMarkup, pandaPortraitUrl),
+  rabbit: drawn(RABBIT_COLOURS, RABBIT_Z, [188, 112], 2400, rabbitMarkup, rabbitPortraitUrl),
+  cat: drawn(CAT_COLOURS, CAT_Z, [186, 124], 2200, catMarkup, catPortraitUrl),
+  fox: drawn(FOX_COLOURS, FOX_Z, [176, 126], 2000, foxMarkup, foxPortraitUrl),
+  lion: drawn(LION_COLOURS, LION_Z, [190, 128], 2500, lionMarkup, lionPortraitUrl),
+  dragon: drawn(DRAGON_COLOURS, DRAGON_Z, [180, 126], 2400, dragonMarkup, dragonPortraitUrl),
 };
 

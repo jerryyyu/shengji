@@ -23,7 +23,7 @@ import { reloadShopPrices, useShop } from "../store/shop";
 import { useBuyLine } from "../store/useBuyLine";
 import { showToast } from "../toast";
 import { telemetry, useScreen } from "../telemetry";
-import CharacterPage, { SHORT_SCREEN, Stage, StatusLine, Tick, ViewSwitch, kindName, stageSize, useStageView } from "./CharacterPage";
+import CharacterPage, { Stage, StatusLine, Tick, ViewSwitch, kindName, useStageSize, useStageView } from "./CharacterPage";
 import { ProfileCircle } from "./ProfileCircle";
 import { BuyFoot, RestoreRow } from "./StoreFoot";
 import { materialOf } from "../companion/flair";
@@ -90,7 +90,7 @@ export default function CollectionPage() {
   const account = useAuth();
   const user = account.status === "in" ? account.user : null;
   const phone = !useMediaQuery(WIDE);
-  const short = useMediaQuery(SHORT_SCREEN);
+  const size = useStageSize(phone);
   const scroller = useTabScroll("collection", true);
   useScreen("collection");
   const inUse = lookId(parseLook(ownLook(user)));
@@ -309,7 +309,7 @@ export default function CollectionPage() {
     const colour = COMPANIONS[selected][0];
     stage = (
       <div className="char-page">
-        <Stage key={selected} kind={selected} colour={colour} size={stageSize(phone, short)} label={kindName(t, selected)} moves arrives={taps} view={view} />
+        <Stage key={selected} kind={selected} colour={colour} size={size} label={kindName(t, selected)} moves arrives={taps} view={view} />
         <ProfileCircle look={`${selected}/${colour}`} />
         <StatusLine name={kindName(t, selected)} how={t("home.comingSoon")} />
       </div>
@@ -322,7 +322,7 @@ export default function CollectionPage() {
                onOwned={() => { setArrived(kind); setCheer((n) => n + 1); }} />
     ) : undefined;
     stage = (
-      <CharacterPage key={kind} kind={kind} shown={shown} entries={entriesOf(kind)} inUse={inUse} user={user} phone={phone} short={short}
+      <CharacterPage key={kind} kind={kind} shown={shown} entries={entriesOf(kind)} inUse={inUse} user={user} size={size}
                      fresh={fresh} onShow={show} onUse={use} price={price}
                      status={buyLine.text} cheer={cheer} arrives={taps} view={view} />
     );

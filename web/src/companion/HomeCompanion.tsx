@@ -16,6 +16,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../auth";
 import { Companion } from "./Companion";
+import { Shade } from "./Shade";
 import { useCompanions } from "./feature";
 import { sessionTier } from "./flairLayer";
 import { bothSides, freeArea, nearest, room, route } from "./homeArea";
@@ -86,6 +87,8 @@ function Figure({ look, away }: { look: string; away: (felt: HTMLElement) => Gro
   const walk = useRef<HTMLSpanElement>(null);
   const face = useRef<HTMLSpanElement>(null);
   const move = useRef<HTMLSpanElement>(null);
+  const shade = useRef<HTMLSpanElement>(null);
+  const shadeSide = useRef<HTMLSpanElement>(null);
   const back = useRef<HTMLCanvasElement>(null);
   const front = useRef<HTMLCanvasElement>(null);
   const [area, setArea] = useState<Area | null>(null);
@@ -113,7 +116,7 @@ function Figure({ look, away }: { look: string; away: (felt: HTMLElement) => Gro
   const live = useLivePose(kind, HOME_CYCLE, felt);
   const size = area?.size ?? 0;
   const flair = useStageFlair(kind, colour, size, live.pose, live.key, live.paused,
-    { felt, walk, face, move, back, front }, 0, () => {},
+    { felt, walk, face, move, shade, shadeSide, back, front }, 0, () => {},
     { moments: HOME_MOMENTS, roam, sampler: sessionTier });
   // a store character's tap is its special, as on the stage; any other hops
   const tapped = () => {
@@ -128,10 +131,11 @@ function Figure({ look, away }: { look: string; away: (felt: HTMLElement) => Gro
       {area ? (
         <div className="home-cmp-row" style={{ height: size, bottom: footOf(area.h) }}>
           <span className="char-walk" ref={walk}>
+            <Shade kind={kind} size={size} dir={flair.dir} hidden={live.pose === "react"} side={shadeSide} box={shade} pose={live.pose} run={live.key} />
             <span className="char-face" ref={face}>
               <span className="coll-figure" onClick={tapped}>
                 <span className="char-box" ref={move}>
-                  <Companion key={live.key} kind={kind} colour={colour} size={size} state={live.pose} idle="rest"
+                  <Companion key={live.key} kind={kind} colour={colour} size={size} state={live.pose} idle="rest" grounded blink={flair.blink}
                              onPoseEnd={live.onPoseEnd} />
                 </span>
               </span>

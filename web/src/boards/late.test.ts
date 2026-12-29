@@ -23,7 +23,7 @@ function tapped(art: BoardArt, slot: SlotId, taps = 1) {
     return [id, el];
   }));
   const runner = new WidgetRunner(widget, [...els.keys()], {
-    part: (id) => els.get(id) ?? null, place: () => ({ felt: [-715, -46, 844, 390], centre: [-293, 104] }), spark: () => {}, middleOf: () => [0, 0],
+    part: (id) => els.get(id) ?? null, place: () => ({ felt: [-715, -46, 844, 390], centre: [-293, 104], window: () => [-165, 20] }), spark: () => {}, middleOf: () => [0, 0],
   });
   for (let n = 0; n < taps; n++) { vi.advanceTimersByTime(n && 20_000); from = Date.now(); starts.length = 0; runner.tap(); }
   return { runner, late: () => [...new Set(starts)].filter((ms) => ms > 0), look: () => [...els.values()].map((el) => `${el.style.transform}|${el.style.opacity}`).join() };
@@ -81,7 +81,7 @@ describe("New Year's firecrackers going off as the lanterns wait to change", () 
         parts.set(`${w.slot}/${id}`, el);
       }
       runners.set(w.slot, new WidgetRunner(w, idsOf(w.parts), {
-        part: (id) => parts.get(`${w.slot}/${id}`) ?? null, place: () => ({ felt: [-715, -46, 844, 390], centre: [-293, 104] }),
+        part: (id) => parts.get(`${w.slot}/${id}`) ?? null, place: () => ({ felt: [-715, -46, 844, 390], centre: [-293, 104], window: () => [-165, 20] }),
         spark: ({ to, how = "sparked" }) => runners.get(to)?.cue(how), middleOf: () => [0, 0],
       }));
     }

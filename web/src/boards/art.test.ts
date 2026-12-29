@@ -2,21 +2,24 @@
 // art module is held to all of this as soon as the registry names it.
 import { describe, expect, it } from "vitest";
 import classic from "./art/classic";
+import inkwash from "./art/inkwash";
 import koi from "./art/koi";
 import market from "./art/market";
 import moon from "./art/moon";
 import newyear from "./art/newyear";
 import standIn from "./art/standIn";
+import teahouse from "./art/teahouse";
 import winter from "./art/winter";
 import { hopping, hopsOf } from "./props";
 import { BOARDS } from "./registry";
 import type { Moves } from "./runner";
 import { WINDOW_BOX, ZONE, spotOf } from "./slots";
-import type { BoardArt, Part, Row, SetOff, Step, Widget } from "./types";
+import type { BoardArt, Part, Place, Row, SetOff, Step, Widget } from "./types";
 
-const PLACE = { felt: [-715, -46, 844, 390], centre: [-293, 104] } as const;
-/** The most parts one widget may move, and the most bytes all of a board's inline drawings may take. */
-const MAX_PARTS = 40;
+const PLACE: Place = { felt: [-715, -46, 844, 390], centre: [-293, 104], window: () => [-165, 20] };
+/** The most parts one widget may move, and the most bytes all of a board's inline drawings may take.
+ *  Night Market's lights come near it: sixteen lamps, eight sides of the sign, and what of them lies in the puddles. */
+const MAX_PARTS = 48;
 const MAX_BYTES = 150_000;
 /** The longest act: a lap of the table. */
 const MAX_MS = 7200;
@@ -24,6 +27,9 @@ const MAX_MS = 7200;
 const MAX_TRAIL = 1200;
 const MAX_HOP_MS = 400;
 const TRANSFORM = /^(none|((translate[XY]?|scale[XY]?|skew[XY]|rotate)\([^()]*\)\s*)+)$/;
+
+/** Water on Night Market's street: flat on the ground, it may lie under a hand or beside a widget, so it has a wider zone. */
+const PUDDLE = /market\/wet_/;
 
 const flat = (parts: readonly Part[]): Part[] => parts.flatMap((p) => [p, ...flat(p.parts ?? [])]);
 const sources = (a: BoardArt) => [...a.still.flatMap((s) => [s.src, s.hop?.shadow]),
@@ -70,7 +76,8 @@ const takes = (states: Widget["states"] = {}, how: SetOff = "sparked") => Object
 
 it.each([[winter, ["prop-snowman", "window-tl", "window-tr", "window-br", "window-bl"]], [newyear, ["window-tl", "window-tr", "window-bl", "window-br"]],
   [market, ["window-tl", "window-tr", "window-bl", "window-br"]], [koi, ["prop-lowerRight", "prop-lowerLeft", "prop-upperLeft", "prop-upperRight"]], 
-  [moon, ["prop-lantern", "prop-far", "prop-tea", "prop-cakes"]], [classic, []]] as const)(
+  [moon, ["prop-lantern", "prop-far", "prop-tea", "prop-cakes"]], [teahouse, ["window-tr", "window-br", "window-bl", "window-tl"]],
+  [inkwash, ["window-tr", "window-br", "window-bl", "window-tl"]], [classic, []]] as const)(
   "every small still thing on a board hops: %#", (art, ids) => expect(hopsOf(art).map((h) => h.id)).toEqual(ids));
 
 /** Every drawn board, and the one the tests draw, which has a part of every kind. */
@@ -110,12 +117,20 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
   });
 
   it("a lean widget's parts end each act as its next state has them", async () => {
-    const steps = (await load()).widgets.filter((w) => w.lean).flatMap((w) => Object.values(w.states).flatMap((s): Step[] => Object.values(s.on)).map((step) => ({ w, step })));
+    const { widgets } = await load();
+    /** How bright `id` stands: as `state` of its own widget has it, or as every state of the other it belongs to does. */
+    const bright = (w: Widget, state: string, id: string) => {
+      const [slot, part] = id.split("/");
+      const poses = part ? Object.values(widgets.find((o) => o.slot === slot)?.states ?? {}).map((s) => s.pose[part]) : [w.states[state].pose[id]];
+      const all = new Set(poses.map((p) => p?.opacity ?? 1));
+      return all.size === 1 ? [...all][0] : [...all];
+    };
+    const steps = widgets.filter((w) => w.lean).flatMap((w) => Object.values(w.states).flatMap((s): Step[] => Object.values(s.on)).map((step) => ({ w, step })));
     for (const { w, step: { act, to } } of steps) {
       const { ms, rows } = w.acts[act];
       const ends = Object.entries(rows).map(([id, r]) => { const list = typeof r === "function" ? r(PLACE) : r; return { id, last: list[list.length - 1] }; });
       // one whose rows last the whole act may be put aside as it ends
-      for (const { id, last: [at, , opacity] } of ends) if (typeof opacity === "number" && at < ms) expect([act, id, opacity]).toEqual([act, id, w.states[to].pose[id]?.opacity ?? 1]);
+      for (const { id, last: [at, , opacity] } of ends) if (typeof opacity === "number" && at < ms) expect([act, id, opacity]).toEqual([act, id, bright(w, to, id)]);
     }
   });
 
@@ -181,6 +196,7 @@ describe.each(DRAWN)("$id's art", ({ drawn }) => {
     const EDGE = 1; // half an outline
     for (const s of (await load()).still.filter((p) => p.at === "centre")) {
       const [x, y, w, h] = s.box;
+      if (PUDDLE.test(s.src)) { expect(x >= -270 && x + w <= 270 && y >= -ZONE.up && y + h <= 150).toBe(true); continue; }
       expect(x >= -ZONE.w / 2 && x + w <= ZONE.w / 2 && y >= -ZONE.up - EDGE && y + h <= ZONE.down).toBe(true);
     }
   });

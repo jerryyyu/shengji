@@ -1,0 +1,55 @@
+/* Where the net of light on Koi Garden's water shows (`floor` in koi.ts): in the open water, from about the lotus out to the
+   fish. It is masked away from everything the table puts down to be read, by the sizes that table lays itself out with: the
+   column of the top play and yours, the band across the table the side plays and names stand in, the header or the top seat, and
+   the hand with what stands over it. `--unit` is a board unit. */
+.board-floor {
+  /* a window too short or narrow for the tables below: half the band across the middle, then how far over the bottom and
+     under the top the light is out */
+  --bare: 74px;
+  --hand: 192px;
+  --top: 126px;
+  --soft: 24px;
+  --head: linear-gradient(to bottom, transparent var(--top), #000 calc(var(--top) + var(--soft)));
+  --half: calc(88 * var(--unit));      /* half of four cards, the top seat's or yours */
+  --plays: linear-gradient(to right, #000 calc(50% - var(--half) - var(--soft)), transparent calc(50% - var(--half)),
+    transparent calc(50% + var(--half)), #000 calc(50% + var(--half) + var(--soft)));
+  --net: var(--head), var(--plays),
+    linear-gradient(to bottom, #000 calc(var(--board-mid) - var(--bare) - var(--soft)), transparent calc(var(--board-mid) - var(--bare)),
+      transparent calc(var(--board-mid) + var(--bare)), #000 calc(var(--board-mid) + var(--bare) + var(--soft))),
+    linear-gradient(to top, transparent var(--hand), #000 calc(var(--hand) + 2 * var(--soft))),
+    linear-gradient(to right, rgba(0, 0, 0, 0.2) 4%, #000 24%),
+    radial-gradient(ellipse 22% 40% at 100% 78%, rgba(0, 0, 0, 0.2) 30%, #000);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  -webkit-mask-image: var(--net);
+  mask-image: var(--net);
+  -webkit-mask-composite: source-in;
+}
+.board-floor > div { position: absolute; left: 0; right: 0; bottom: 0; }
+@supports (mask-composite: intersect) {
+  .board-floor { mask-composite: intersect; }
+}
+/* the Collection's own small table */
+.board-frame .board-floor { --bare: 46px; --hand: 108px; --top: 44px; }
+.phone-landscape .table-screen .board-floor {
+  --bare: calc(var(--board-cw) * 0.7 + 5px);
+  --half: calc(var(--board-cw) * 1.4 + 8px);
+  --hand: calc(var(--hand-h) + 6px);
+  --top: var(--header-bottom);
+}
+.tablet-table .table-screen .board-floor {
+  --bare: calc(var(--tcw) * 1.1);
+  --half: max(calc(88 * var(--unit)), calc(var(--tcw) * 1.4 + 8px));
+  --hand: calc(var(--you-h) + 28px);
+  --soft: 40px;
+  --head: radial-gradient(ellipse 340px calc(var(--seat-b) * 1.5) at 50% 0, transparent 85%, #000);
+}
+/* TABLET_UPRIGHT (phoneLayout.ts): the side plays stand under their names, the top seat is a tag */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 744px) and (min-height: 900px) {
+  .tablet-table .table-screen .board-floor {
+    --bare: calc(var(--l1-side-h) / 2);
+    --top: calc(var(--l1-top-t) - 12px);
+    --head: linear-gradient(to bottom, transparent var(--top), #000 calc(var(--top) + var(--soft)));
+  }
+}

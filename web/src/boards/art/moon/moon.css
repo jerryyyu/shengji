@@ -3,8 +3,6 @@
 [data-board="moon"] { --moon-ring: #dc9d22; }
 .board-host[data-moon="lit"] ~ .trick-area .trick-play.winning .trick-cards .card { box-shadow: 0 0 0 2px var(--moon-ring), var(--elev-1); }
 .board-host[data-moon="lit"] ~ .trick-area .trick-play.winner .trick-cards .card { box-shadow: 0 0 0 2px var(--moon-ring), 0 0 18px rgba(var(--gold-rgb), 0.65); }
-/* a phone's upper two hang lower, under where the top seat's companion stands beside its card (as `.board-window` does) */
-.phone-landscape .table-screen[data-board="moon"] :is([data-fixture="fixture-lantern"], [data-fixture="fixture-far"]) { translate: 0 16px; }
 /* the card's back: the moon and a sprig, inside a fine gold line */
 [data-board="moon"] .card.back {
   background:

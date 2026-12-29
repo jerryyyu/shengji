@@ -21,6 +21,7 @@ vi.mock("../auth", async (importOriginal) => {
 
 import TableCompanions from "./TableCompanions";
 import { Companion } from "./Companion";
+import { BIG, TURN_FIRST_MS } from "./beats";
 import { FlairLayer, sessionTier } from "./flairLayer";
 import type { Piece } from "./flair";
 import type { Rect } from "./seatZones";
@@ -39,7 +40,7 @@ const state = (over: Partial<GameState> = {}): GameState => ({
   trick: { leader: 1, plays: [] }, last_trick: null, round_result: null, ...over,
 } as unknown as GameState);
 
-interface Rec { seat: string | null; box: string; frames: Keyframe[]; ms: number; iters: number; at: number; done: boolean; cancelled: boolean }
+interface Rec { seat: string | null; box: string; frames: Keyframe[]; ms: number; delay: number; iters: number; at: number; done: boolean; cancelled: boolean }
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let anims: Rec[];
@@ -68,9 +69,9 @@ beforeEach(() => {
   had = proto.animate;
   proto.animate = function (this: Element, frames: Keyframe[], opts: KeyframeAnimationOptions) {
     let timer = 0;
-    const rec: Rec = { seat: this.closest(".tc-seat")?.getAttribute("data-seat") ?? null, box: this.className.toString().split(" ")[0],
-      frames, ms: Number(opts?.duration ?? 0), iters: Number(opts?.iterations ?? 1), at: Date.now(), done: false, cancelled: false };
-    const finished = new Promise<void>((r) => { timer = window.setTimeout(() => { rec.done = true; r(); }, rec.ms * rec.iters); });
+    const rec: Rec = { seat: this.closest(".tc-seat")?.getAttribute("data-seat") ?? null, box: (this.getAttribute("class") ?? "").split(" ")[0],
+      frames, ms: Number(opts?.duration ?? 0), delay: Number(opts?.delay ?? 0), iters: Number(opts?.iterations ?? 1), at: Date.now(), done: false, cancelled: false };
+    const finished = new Promise<void>((r) => { timer = window.setTimeout(() => { rec.done = true; r(); }, rec.delay + rec.ms * rec.iters); });
     anims.push(rec);
     return { finished, cancel: () => { window.clearTimeout(timer); if (!rec.done) rec.cancelled = true; rec.done = true; } };
   };
@@ -270,7 +271,7 @@ describe("big plays", () => {
     expect(anims.filter(isBig).every((a) => a.ms === 1500)).toBe(true);
     expect(anims.filter(isDroop).map((a) => a.seat).sort()).toEqual(["1", "3"]);
     // the winners are drawn cheering through the jump
-    expect(host.querySelector('.tc-seat[data-seat="0"] svg')!.getAttribute("data-pose")).toBe("cheer");
+    expect(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.getAttribute("data-pose")).toBe("cheer");
     await advance(1800);
     expect([0, 1, 2, 3].map((s) => el(s, "move").getAttribute("data-move"))).toEqual(["idle", "idle", "idle", "idle"]);
   });
@@ -417,8 +418,8 @@ describe("under Reduce Motion each is a held pose, and nothing animates", () => 
   it("a big play is the cheer drawn still for the winners and the droop held for a second for the others", async () => {
     await render(state());
     await render(state({ last_trick: taken(0, 20) }));
-    expect(host.querySelector('.tc-seat[data-seat="0"] svg')!.classList.contains("cmp-still")).toBe(true);
-    expect(host.querySelector('.tc-seat[data-seat="0"] svg')!.getAttribute("data-pose")).toBe("cheer");
+    expect(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.classList.contains("cmp-still")).toBe(true);
+    expect(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.getAttribute("data-pose")).toBe("cheer");
     expect(el(1, "move").style.transform).toMatch(/^rotate\([246]deg\) scale\(1\.07, 0\.84\)$/);
     await advance(1100);
     expect(el(1, "move").style.transform).toBe("");
@@ -592,7 +593,7 @@ describe("character and material at the table", () => {
     await render(paid({ phase: "deal" } as Partial<GameState>));
     await render(paid());
     await advance(3000);
-    expect(anims.filter(isArrive)).toHaveLength(1);
+    expect(anims.filter((a) => a.box === "tc-move" && isArrive(a))).toHaveLength(1);
     expect(calls("entrance")).toHaveLength(1);
   });
 
@@ -752,6 +753,44 @@ describe("character and material at the table", () => {
     for (const p of last.pieces) expect((p.keys[p.keys.length - 1].x - (xs[xs.length - 1] + 22)) * dir).toBeLessThan(0);
   });
 
+  it("a walk the other way turns first, and its trail starts as long after: no piece leads the figure", async () => {
+    const goes = async (x: number) => {
+      const from = anims.length, was = calls("trail", "0").length, t0 = Date.now();
+      click(x, 200);
+      const turn = on(0, "face", from).find((a) => a.ms === TURN_FIRST_MS), walk = on(0, "walk", from)[0], gait = on(0, "face", from).at(-1)!;
+      const at: number[] = [];
+      for (let t = 0; t < walk.delay + walk.ms + 40; t += 20) {
+        await advance(20);
+        while (calls("trail", "0").length - was > at.length) at.push(Date.now() - t0);
+      }
+      return { turn, walk, gait, at };
+    };
+    await render(paid());
+    await advance(1000);
+    // yours stands at the left, facing right
+    const out = await goes(420);
+    expect(out.turn).toBeUndefined();
+    expect(out.walk.delay).toBe(0);
+    await advance(600);
+    const back = await goes(150);
+    expect(back.turn).toBeDefined();
+    expect([back.walk.delay, back.gait.delay]).toEqual([TURN_FIRST_MS, TURN_FIRST_MS]);
+    for (const w of [out, back]) {
+      const step = w.walk.ms / w.at.length;
+      for (const [k, t] of w.at.entries()) expect(Math.abs(t - (w.walk.delay + (k + 1) * step)), `piece ${k}`).toBeLessThanOrEqual(20);
+    }
+  });
+
+  it("a big play's mark and burst come as its jump rises, before the top", async () => {
+    await render(paid());
+    await render(paid({ last_trick: { winner: 0, points: 25, plays: [] } } as unknown as Partial<GameState>));
+    const burst = calls("burst", "0")[0].pieces;
+    const first = Math.min(...burst.map((p) => p.delay));
+    const [, crouch, top] = BIG.frames;
+    expect(first).toBeGreaterThan(crouch.offset! * BIG.ms);
+    expect(first).toBeLessThan(top.offset! * BIG.ms);
+  });
+
   /** Tap the felt, and the trail calls yours makes on that walk. */
   const tapWalk = async () => {
     await render(paid());
@@ -905,7 +944,7 @@ describe("character and material at the table", () => {
     await render(paid({ last_trick: taken(0, 25, 1) }));
     const mark = calls("burst").slice(before).find((c) => c.owner === "0")!.pieces.find((p) => p.shape === "blossom")!;
     // the ring opens round its middle: 300 ms into an eased walk it has barely left
-    const px = Number(host.querySelector('.tc-seat[data-seat="0"] svg')!.getAttribute("width"));
+    const px = Number(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.getAttribute("width"));
     const middle = mark.keys[0].x - px / 2;
     expect(Math.abs(middle - start)).toBeLessThan(Math.abs(goal - start) * 0.3);
     expect(Math.abs(middle - goal)).toBeGreaterThan(Math.abs(goal - start) * 0.7);
@@ -999,7 +1038,12 @@ describe("the table draws each companion as its preview does", () => {
         const [kind, colour] = look.split("/");
         await act(async () => { other.render(<Companion kind={kind as never} colour={colour as never} size={Number(drawn.getAttribute("width"))} still idle="rest" />); });
         const preview = side.querySelector("svg.cmp")!;
-        expect(shapes(drawn), look).toEqual(shapes(preview));
+        // the preview's shadow is in its drawing; the table's is the same two shapes, on the felt outside the boxes that move
+        const plain = (all: string[]) => all.filter((x) => !/^g class=cmp-shadow|url\(#(shadow|contact)-/.test(x));
+        expect(shapes(drawn), look).toEqual(plain(shapes(preview)));
+        const under = host.querySelector(`.tc-seat[data-seat="${seat}"] .tc-shade svg`)!;
+        expect(shapes(under).filter((x) => x.startsWith("ellipse")).map((x) => x.replace(/ cx=\d+/, "")), look)
+          .toEqual(shapes(preview).filter((x) => /url\(#(shadow|contact)-/.test(x)).map((x) => x.replace(/ cx=\d+/, "")));
         expect(drawn.getAttribute("class"), look).not.toMatch(/cmp-(us|them)/);
         expect(drawn.innerHTML, look).not.toMatch(/cmp-team|#5b9dff|#ff9d4d/);
       }

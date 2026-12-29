@@ -926,7 +926,7 @@ keeps the table on screen.
       snow lies deeper with each shake and is thrown out on the fifth. Its lights bring frost over the glass and light the
       crystal on it.
     - New Year Courtyard is a carved lacquer tray on red silk (Jerry 2026-12-23: "New year yes"). A window's lattice of light
-      lies across the table, faint, and full while the lanterns are lit; the firecrackers' paper lands and stays until the next
+      lies across the table while the lanterns are lit, and not before (Jerry 2026-12-29); the firecrackers' paper lands and stays until the next
       string or the next deal.
     - Winter Pines is a gift to every account made before one moment, and sold like the others after it (Jerry 2026-12-23:
       "gifts can be given out to players who have accounts made before the day we have the gift go out", "otherwise it can be
@@ -939,8 +939,9 @@ keeps the table on screen.
     - More tables lists what is on sale, then what is coming, dimmed with Coming soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A guest has Classic Felt.
     - A tile shows the board's centre art, unlit, and in its lower right corner its own card back, as three cards (Jerry
-      2026-12-23: "i like the table tiles"; before, its corner widget). A tap selects it as before and plays the board's
-      own lights once on the tile, in 1.25 s, and the cards lift: the wreath's bulbs catch as a little snow falls, the lanterns'
+      2026-12-23: "i like the table tiles"), and in its lower left one the widget at the table's upper right (Jerry
+      2026-12-29: "show the main animation and card back together"), but for Classic Felt, whose widget there is its deck. A tap selects it as before and plays the board's
+      own lights and that widget once on the tile, in 1.25 s, and the cards lift (the koi there only ripple): the wreath's bulbs catch as a little snow falls, the lanterns'
       light crosses the courtyard, the neon runs round, a koi swims under the lotus as it opens, the cloud leaves the moon, the
       tea is poured, a brush crosses and the ink follows. It stays lit while it is the one on the stage. Classic Felt's is always lit: its lamp catches
       again and its cards fan. The page goes up to the stage 0.45 s after the tap, once for several quick ones; a tap on the

@@ -47,9 +47,6 @@ const ink = (color: string, width: number, opacity: number) =>
   `fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"`;
 const gold = (width: number, opacity = 0.55) => ink(GOLD, width, opacity);
 
-/** How bright the lattice lies with the lanterns out, as a share of how bright it is with them lit. */
-export const LIGHT_AT_REST = 0.45;
-
 // the centre: every picture of it is painted, about its own middle
 
 const WHEEL: Box = round(112);
@@ -143,8 +140,8 @@ const centreLights: Part[] = [
   ] },
   on("roundel", heartLitSrc, BOSS),
 ];
-const LIGHTS = ["rim", "floor", ...EIGHT.map((n) => `petal${n}`), ...EIGHT.map((n) => `ring${n}`), "roundel", "lit", "left", "right", ...LIT_IDS, ...LIT_GILT];
-const DARK: Pose = { ...Object.fromEntries(LIGHTS.map((id) => [id, { opacity: 0 }])), shine: { opacity: LIGHT_AT_REST } };
+const LIGHTS = ["shine", "rim", "floor", ...EIGHT.map((n) => `petal${n}`), ...EIGHT.map((n) => `ring${n}`), "roundel", "lit", "left", "right", ...LIT_IDS, ...LIT_GILT];
+const DARK: Pose = Object.fromEntries(LIGHTS.map((id) => [id, { opacity: 0 }]));
 const GILDED: Pose = Object.fromEntries(GILT.map(([at, , more]) => [`gilt-${at}`, { opacity: more }]));
 const swing: Row[] = [[0, turn(0)], [200, turn(5)], [480, turn(-3)], [800, turn(0)]];
 const light: Act = { ms: 1700, rows: {
@@ -153,14 +150,14 @@ const light: Act = { ms: 1700, rows: {
   ...Object.fromEntries(EIGHT.map((n) => [`petal${n}`, fade(1200 + 40 * n, 160)])),
   roundel: fade(1040, 160), floor: fade(1150, 350), rim: fade(1400, 250),
   // the lattice falls across the table as the big lantern comes on
-  shine: fade(150, 900, LIGHT_AT_REST, 1),
+  shine: fade(150, 900),
   // the props light behind whatever comes next, and each corner's gilding after its prop
   ...lightUp(1750, 210, 300), ...Object.fromEntries(GILT.map(([at, , more], n) => [`gilt-${at}`, fade(1840 + 210 * n, 320, 0, more)])) } };
 const douse: Act = { ms: 1500, rows: {
   lantern: swing, right: fadeOut(1050, 150), left: fadeOut(1150, 150), lit: fadeOut(1250, 250),
   ...Object.fromEntries(EIGHT.map((n) => [`ring${n}`, fadeOut(600 + 55 * n, 130)])),
   ...Object.fromEntries(EIGHT.map((n) => [`petal${n}`, fadeOut(100 + 35 * n, 140)])),
-  rim: fadeOut(0, 200), floor: fadeOut(100, 300), roundel: fadeOut(520, 140), shine: fade(1000, 450, 1, LIGHT_AT_REST),
+  rim: fadeOut(0, 200), floor: fadeOut(100, 300), roundel: fadeOut(520, 140), shine: fadeOut(1000, 450),
   ...goDark(50, 160), ...Object.fromEntries(GILT.map(([at, , more], n) => [`gilt-${at}`, fade(60 * n, 220, more, 0)])) } };
 /** Two whole turns, fast first with a long ease out, a little past and back: it rests as it was. */
 const spin: Act = { ms: 2600, ease: "cubic-bezier(0.12, 0.7, 0.2, 1)", rows: { wheel: [[0, turn(0)], [2150, turn(732)], [2600, turn(720)]] } };

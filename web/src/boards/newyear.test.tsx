@@ -3,7 +3,7 @@
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import art, { LIGHT_AT_REST } from "./art/newyear";
+import art from "./art/newyear";
 import koi from "./art/koi";
 import { BoardArt } from "./BoardArt";
 import type { BoardHandle } from "./BoardArt";
@@ -74,18 +74,17 @@ it("the light lost on one table is seen once the picture for another size arrive
 const table = () => [litter(), lit(), running()];
 const reduce = () => vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} }));
 
-it("the lattice lies as faint as its one number says before the lanterns, comes up with them and goes back to it", () => {
+it("no lattice lies on the table before the lanterns; it comes up with them and goes out with them", () => {
   const board = draw();
-  expect(LIGHT_AT_REST > 0 && LIGHT_AT_REST < 1).toBe(true);
-  expect(shine().style.opacity).toBe(String(LIGHT_AT_REST));
+  expect(shine().style.opacity).toBe("0");
   board.tap("R");
   wait(LONG);
   expect(lit()).toBe(true);
   board.tap("R");
   wait(LONG);
-  expect(shine().style.opacity).toBe(String(LIGHT_AT_REST));
+  expect(shine().style.opacity).toBe("0");
   const { light, douse } = LANTERNS.acts;
-  expect([light, douse].map(({ rows }) => { const r = rows["shine"]; return typeof r === "function" ? [] : [r[0][2], r[r.length - 1][2]]; })).toEqual([[LIGHT_AT_REST, 1], [1, LIGHT_AT_REST]]);
+  expect([light, douse].map(({ rows }) => { const r = rows["shine"]; return typeof r === "function" ? [] : [r[0][2], r[r.length - 1][2]]; })).toEqual([[0, 1], [1, 0]]);
 });
 
 it("a phone's table has its own lattice and a larger one its own, as tall as the centre art zone, and only the one shown is loaded", () => {

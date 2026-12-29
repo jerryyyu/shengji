@@ -513,8 +513,9 @@ class LadderStore:
         """Public game cards. Filter before limiting, including each game
         once even when a house bot filled more than one seat."""
         with closing(self._open()) as conn:
-            rows = conn.execute("""
-                SELECT id, ended_at, rated, seats_json, result_json FROM ladder_games
+            rows = conn.execute(f"""
+                SELECT id, ended_at, rated, seats_json, result_json, {exposure.EXHIBITION} AS exhibition
+                FROM ladder_games
                 WHERE status = 'finished'
                   AND (? IS NULL OR engine_digest = ?)
                   AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?))
@@ -527,7 +528,7 @@ class LadderStore:
                     continue
                 seats = json.loads(row["seats_json"])
                 rated = bool(row["rated"])
-                counts: dict[str, int] = {}
+                counts: dict[str, int | bool] = {"exhibition": True} if row["exhibition"] else {}
                 fallbacks = result.get("house_fallbacks")
                 if not rated and type(fallbacks) is int and fallbacks > 0:
                     counts["house_fallbacks"] = fallbacks
@@ -601,22 +602,24 @@ class LadderStore:
     def finish_game(self, game_id: str, *, status: str, result: Mapping[str, Any] | None, rated: bool) -> None:
         """Move an ``active`` game to a terminal status. Repeating the same
         terminal facts (a resumed game finishing again) is a no-op; any
-        other change to an ended game raises ``RecordConflict``."""
+        other change to an ended game raises ``RecordConflict``. An
+        exhibition is never rated, whatever the caller found."""
         if status == "active":
             raise ValueError("finish_game takes a terminal status")
         result_json = json.dumps(dict(result), sort_keys=True) if result is not None else None
 
         def write(conn: sqlite3.Connection) -> None:
-            row = conn.execute("SELECT status, result_json, rated FROM ladder_games WHERE id = ?",
-                               (game_id,)).fetchone()
+            row = conn.execute(f"SELECT status, result_json, rated, {exposure.EXHIBITION} AS exhibition "
+                               "FROM ladder_games WHERE id = ?", (game_id,)).fetchone()
             if row is None:
                 raise KeyError("no such game")
+            counts = rated and not row["exhibition"]
             if row["status"] != "active":
-                if (row["status"], row["result_json"], bool(row["rated"])) == (status, result_json, rated):
+                if (row["status"], row["result_json"], bool(row["rated"])) == (status, result_json, counts):
                     return
                 raise RecordConflict("the game has already ended with other facts")
             conn.execute("UPDATE ladder_games SET status = ?, result_json = ?, rated = ?, ended_at = ? WHERE id = ?",
-                         (status, result_json, int(rated), self._now(), game_id))
+                         (status, result_json, int(counts), self._now(), game_id))
 
         self._write(write)
 
@@ -713,6 +716,12 @@ class LadderStore:
         with closing(self._open()) as conn:
             rounds, partners = exposure.tally(conn, exposure.rated_games(conn, bot_id)).get(bot_id, exposure.NONE)
         return rounds, len(partners)
+
+    def placement(self, bot_id: str) -> tuple[int, int, bool]:
+        """``rated_exposure`` and ``exposure.exhibited``."""
+        with closing(self._open()) as conn:
+            exhibited = exposure.exhibited(conn, bot_id)
+        return (*self.rated_exposure(bot_id), exhibited)
 
     def live_exposure(self) -> dict[str, tuple[int, int]]:
         """``rated_exposure`` of every bot, plus the rounds of running games."""

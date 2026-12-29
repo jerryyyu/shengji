@@ -11,6 +11,9 @@ from . import moderation
 type Tally = dict[str, tuple[int, frozenset[str]]]
 type Games = Iterable[tuple[str, list[str], int | None]]
 NONE: tuple[int, frozenset[str]] = (0, frozenset())
+# SQL: 1 for a game of two opponents from one network, which is never rated.
+# The matchmaker writes the mark in the game's configuration before it starts.
+EXHIBITION = "(CASE WHEN json_valid(config_json) THEN json_extract(config_json, '$.exhibition') END IS 1)"
 
 
 def forfeit_round(conn: sqlite3.Connection, gid: str, seats: list[int]) -> int | None:
@@ -36,10 +39,11 @@ def _running(conn: sqlite3.Connection) -> Games:
     will be once finished. A seat is known to have struck out from its first
     move autoplayed for a forfeit (``auto`` 3, table.AUTO_FORFEIT). A house
     substitution (``auto`` 4, table.AUTO_HOUSE) excludes the entire game,
-    including rounds before the substitution and mid-deal refusals."""
-    for g in conn.execute("""
+    including rounds before the substitution and mid-deal refusals. An
+    exhibition never counts."""
+    for g in conn.execute(f"""
         SELECT g.id, g.seats_json FROM ladder_games g
-        WHERE g.status = 'active' AND NOT EXISTS (
+        WHERE g.status = 'active' AND NOT {EXHIBITION} AND NOT EXISTS (
             SELECT 1 FROM ladder_actions a WHERE a.game_id = g.id AND a.auto = 4
         )
     """):
@@ -118,6 +122,24 @@ def count(conn: sqlite3.Connection, gid: str, stop: int | None) -> int:
     row = conn.execute("SELECT count(*) FROM ladder_rounds WHERE game_id = ? "
                        "AND (? IS NULL OR round_no < ?)", (gid, stop, stop)).fetchone()
     return int(row[0])
+
+
+def exhibited(conn: sqlite3.Connection, bot_id: str) -> bool:
+    """Whether the bot has played no counted round since its last exhibition.
+    A game left unrated, or cut by a forfeit in its first round, does not
+    make room for another."""
+    last = conn.execute(f"""
+        SELECT ended_at, rowid AS row FROM ladder_games
+        WHERE status = 'finished' AND {EXHIBITION}
+          AND EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?)
+        ORDER BY ended_at DESC, rowid DESC LIMIT 1
+    """, (bot_id,)).fetchone()
+    if last is None:
+        return False
+    since = {row["id"] for row in conn.execute("""
+        SELECT id FROM ladder_games WHERE status = 'finished' AND rated = 1 AND (ended_at, rowid) > (?, ?)
+    """, (last["ended_at"], last["row"]))}
+    return not any(gid in since and count(conn, gid, stop) for gid, _, stop in rated_games(conn, bot_id))
 
 
 def tally(conn: sqlite3.Connection, games: Games) -> Tally:

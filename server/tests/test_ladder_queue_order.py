@@ -8,7 +8,6 @@ import asyncio
 import json
 import random
 from dataclasses import replace
-from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -470,16 +469,6 @@ def test_listed_bots_play_a_rated_game_and_the_ladder_names_them(tmp_path):
             mm, ids = env.ladder.mm, sorted(env.ids.values())
             env.ladder.settings = mm.settings = replace(mm.settings, research=frozenset(ids))
             assert (await env.call("GET", "/info")).json()["research"] == ids
-            # the cap on live bots per network counts them for an unlisted bot, but not for one another
-            env.clock.t += 600
-            assert (await env.register("Bot3", "198.51.100.4")).status_code == 201
-            for i in range(3):
-                await env.queued(f"Bot{i}", f"198.51.100.{i + 1}")
-            join = partial(env.call, "POST", "/queue", bot="Bot3", ip="198.51.100.4")
-            assert (await join()).status_code == 429
-            env.ladder.settings = mm.settings = replace(mm.settings, research=frozenset(env.ids.values()))
-            assert (await join()).status_code == 200
-            assert (await env.call("DELETE", "/queue", bot="Bot3", ip="198.51.100.4")).status_code == 200
             [table] = await mm.tick()
             assert sorted(s.bot_id for s in table.seats if not s.house) == ids
             row = env.store.game(table.game_id)
@@ -488,6 +477,28 @@ def test_listed_bots_play_a_rated_game_and_the_ladder_names_them(tmp_path):
             await env.close()
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize("listed_first", [True, False])
+def test_listed_bots_are_outside_the_network_cap_and_a_restart_keeps_everyone(tmp_path, listed_first):
+    async def body(env: Env) -> None:
+        listed, others = [f"Listed{i}" for i in range(4)], [f"Other{i}" for i in range(4)]
+        names = listed + others if listed_first else others + listed
+        ips = {n: f"198.51.100.{i + 1}" for i, n in enumerate(names)}
+        for n in names:
+            assert (await env.register(n, f"10.0.{ips[n].split('.')[-1]}.1")).status_code == 201
+        research = frozenset(env.ids[n] for n in listed)
+        env.settings = env.ladder.settings = env.ladder.mm.settings = replace(env.settings, research=research)
+        # joined in the opposite order to registration, which is the order a restart reads them back in
+        codes = {n: (await env.call("POST", "/queue", bot=n, ip=ips[n])).status_code for n in reversed(names)}
+        assert [codes[n] for n in listed] == [200] * 4
+        assert sorted(codes[n] for n in others) == [200, 200, 200, 429]
+        queued = {env.ids[n] for n, c in codes.items() if c == 200}
+        await env.stop()
+        await env.start()
+        assert set(env.ladder.mm.queue) == {b.id for b in env.store.queued_bots()} == queued
+
+    run(tmp_path, body)
 
 
 # ---------------------------------------------- places at model tables

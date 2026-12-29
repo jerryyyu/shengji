@@ -311,12 +311,12 @@ class Matchmaker:
         return self.now() - entry.seen <= self.settings.seen_window_s
 
     def _full(self, candidate: Entry) -> bool:
-        """Count a live queue member once per network, including seated bots, but not one research bot for another."""
+        """Count a live queue member once per network, including seated bots. Research bots are outside it."""
         today, research = self._today(), self.settings.research
         tags = candidate.tags(today)
         counts: Counter[str] = Counter()
         for other in self.queue.values():
-            if other.bot_id == candidate.bot_id or not self._live(other) or {other.bot_id, candidate.bot_id} <= research:
+            if other.bot_id == candidate.bot_id or not self._live(other) or research & {other.bot_id, candidate.bot_id}:
                 continue
             for tag in tags.intersection(other.tags(today)):
                 counts[tag] += 1

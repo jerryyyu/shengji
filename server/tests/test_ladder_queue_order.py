@@ -467,7 +467,7 @@ def test_listed_bots_play_a_rated_game_and_the_ladder_names_them(tmp_path):
             for i in range(3):
                 await env.queued(f"Bot{i}", f"198.51.100.{i + 1}")
             mm, ids = env.ladder.mm, sorted(env.ids.values())
-            mm.settings = replace(mm.settings, research=frozenset(ids))
+            env.ladder.settings = mm.settings = replace(mm.settings, research=frozenset(ids))
             assert (await env.call("GET", "/info")).json()["research"] == ids
             # the cap on live bots per network still counts them
             env.clock.t += 600

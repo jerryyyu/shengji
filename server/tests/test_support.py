@@ -237,12 +237,43 @@ def _public_client(tmp_path):
     ("/report/", "text/html", "<!doctype html>"),
     ("/zh/report", "text/html", "<!doctype html>"),
     ("/zh/report/", "text/html", "<!doctype html>"),
+    ("/bench", "text/html", "<!doctype html>"),
+    ("/bench/", "text/html", "<!doctype html>"),
+    ("/bench-results", "text/html", "<!doctype html>"),
+    ("/bench-results/", "text/html", "<!doctype html>"),
 ])
 def test_crawler_files_and_rules_pages_are_served(tmp_path, path, content_type, first):
     r = _public_client(tmp_path).get(path, follow_redirects=False)
     assert r.status_code == 200, path
     assert content_type in r.headers["content-type"]
     assert r.text.startswith(first)
+
+
+@pytest.mark.parametrize("page, other", [("bench", "/bench-results"), ("bench-results", "/bench")])
+def test_the_bench_pages_link_each_other_and_ship_every_file_they_name(page, other):
+    """Each address is absolute, since the page answers without a trailing
+    slash, and carries its file's hash, so a changed file is fetched anew."""
+    import gzip
+    import hashlib
+
+    html = (PUBLIC / page / "index.html").read_text(encoding="utf-8")
+    assert f'<a href="{other}">' in html
+    named = re.findall(rf"/({page}/[\w./-]+)\?v=([0-9a-f]{{8}})", html)
+    if page == "bench-results":
+        table = json.loads(re.search(r",VER=(\{.*?\});", html)[1])
+        named += [(f"{page}/{name}.json.gz", version) for name, version in table.items()]
+    named += re.findall(r"/(report/fonts/[\w.-]+)\?v=([0-9a-f]{8})", html)
+    assert len(named) >= 20
+    for file, version in named:
+        assert hashlib.sha256((PUBLIC / file).read_bytes()).hexdigest()[:8] == version, file
+    shipped = {str(f.relative_to(PUBLIC)) for f in (PUBLIC / page).rglob("*") if f.is_file()}
+    if page == "bench-results":  # the videos are named by run, in the run list
+        runs = json.loads(gzip.decompress((PUBLIC / page / "runs.json.gz").read_bytes()))
+        films = {f"{page}/video/{name}" for name in ["stills.json", *(f"{run}.mp4" for run in runs["videos"])]}
+        assert runs["videos"] and films <= shipped
+        shipped -= films
+    assert shipped - {f"{page}/index.html"} == {file for file, _ in named if file.startswith(page + "/")}
+    assert not re.search(r'(?:src=|url\()"?https?://', html)
 
 
 def test_the_app_is_still_served_at_the_root(tmp_path):
@@ -265,7 +296,7 @@ def test_the_sitemap_lists_every_public_page(tmp_path):
     root = ET.fromstring(_public_client(tmp_path).get("/sitemap.xml").content)
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [e.text for e in root.findall("s:url/s:loc", ns)]
-    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "rules/zh-hant", "privacy", "terms", "ladder", "report", "zh/report")]
+    base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "rules/zh-hant", "privacy", "terms", "ladder", "report", "zh/report", "bench", "bench-results")]
     guides = [f"https://playshengji.com{path}" for path in _guide_routes()]
     assert locs[:len(base)] == base
     assert sorted(locs[len(base):]) == sorted(guides)
@@ -467,7 +498,7 @@ def _html_pages():
     yield "/?code=ABCD", "/"
     for name in ("privacy", "terms", "support"):
         yield f"/{name}", f"/{name}"
-    for path in ("/rules", "/rules/zh", "/rules/zh-hant", "/report", "/zh/report", *_guide_routes()):
+    for path in ("/rules", "/rules/zh", "/rules/zh-hant", "/report", "/zh/report", "/bench", "/bench-results", *_guide_routes()):
         yield path, path
 
 

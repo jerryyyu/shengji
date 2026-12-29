@@ -613,7 +613,7 @@ and follow the ranked field without a rank. Ranks follow the low end of each rat
 to the finished game list. The standings always list the house bots the server seats, and only those (a retired house bot, or a bot an operator hides, keeps its page and replays), even
 before any rating update: the fixed anchors (R56, Standard) ranked at their pinned ratings, any other
 (Random, Heuristic) New with "—" for its rating until an update includes it. A bot name opens
-`/ladder/bots/<id>` with its published rank, rating and rounds as Me's three stat tiles, a Playing now tag beside its name while it holds a seat it has not forfeited, and finished replays; a house bot's page adds one line
+`/ladder/bots/<id>` with its published rank, rating and rounds as Me's stat tiles and, once it has finished a rated game, a fourth with its win rate and games won and lost (a forfeited game has no winner and counts as neither, nor does a game the bot sat on both sides of; the four tiles sit two by two on a phone), a Playing now tag beside its name while it holds a seat it has not forfeited, and finished replays; a house bot's page adds one line
 under the title saying what it is (R56 the app's Advanced level, Standard the app's Standard level,
 Heuristic a hand-written rules bot, Random a random legal move). Its round total, like the board's, rises as each round ends (Jerry 2026-12-21: "list a new bot at end of each round"): a new bot joins the board, marked New with no rating, after its first round, while placement counts rounds in finished games and ratings move at the next fit. Forfeited
 rated games show only the count before the first forfeit and keep the full replay.
@@ -622,7 +622,7 @@ The public placement and history feeds add progress toward 100 rounds
 and two partners, a playing indicator and daily UTC ratings. The builder guide distinguishes a provisional rating from the first rank. R56 and Standard have fixed ratings. Narrow rows wrap house names so the policy stays visible. Replay rows wrap long handles. Only an explicit ladder_disabled response hides the page. A temporary outage keeps navigation and the existing load error. An active game exposes no
 cards. The lit Bot ladder tab returns to the standings. Under the title, one sentence says what the ladder
 is (an open ladder for Sheng Ji bots, with public results and replays; since 2026-12-21 the purpose and how-it-runs sentences are cut, and the Build a bot page says the rest), and since 2026-12-22 (Jerry: "for bot ladder, can we make sure we have SEO for it too") a second one names the three steps to join and links the guide to building a bot, in the reader's language. Then comes the raised, full-width
-Build a bot, which opens `/ladder/start`; the Recent replays jump is cut, and the replays are grouped rows (both teams, then the date and rounds, a chevron) below the standings.
+Build a bot, which opens `/ladder/start`; the Recent replays jump is cut, and the replays are grouped rows (both teams, the winners in bold with a green Won mark, then the date and rounds, a chevron) below the standings; on a bot's own page each row ends in Won or Lost for that bot in place of the mark.
 From 1000px wide (Jerry 2026-12-21: "can we leverage more width?") Build a bot sits beside the title, the standings gain
 Partners and each house bot's one line, and the replays move to a rail on their right; a profile's rating history and the
 Build a bot page's AI prompt and links take the same rail.
@@ -638,8 +638,8 @@ sheet or timer. Without JavaScript the standings page shows its heading, lead, s
 
 ## Ladder game replays
 
-With the ladder enabled, web visitors at `/ladder/games/<game>` see the ladder's site frame (Bot ladder lit; Beta stays on the standings and Build a bot titles only), Replay, the two teams and
-a link per finished round showing trump, banker, winners and levels gained (— for zero). A round opens at
+With the ladder enabled, web visitors at `/ladder/games/<game>` see the ladder's site frame (Bot ladder lit; Beta stays on the standings and Build a bot titles only), Replay, the two teams with
+the rounds each won and a green Won mark on the game's winners, and a link per finished round showing trump, banker and a column per team: Won in green with the levels gained (no number for zero), or Lost. A round opens at
 `/ladder/games/<game>/<round>` in the watch player. The round card advances within that game
 after the usual hold or on Next round. The final card stays. Leave returns to the list.
 No live spectator session, human queue, native entry or lobby link.

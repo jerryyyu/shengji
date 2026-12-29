@@ -19,6 +19,13 @@
 }
 .ladder .tag.live { border-color: var(--positive); background: none; color: var(--positive); font-weight: 600; }
 
+.ladder .tag.won { border-color: var(--positive); background: none; color: var(--positive); }
+.ladder .winner { font-weight: 700; color: var(--text-strong); }
+.ladder .outcome { font-weight: 600; color: var(--negative); }
+.ladder .outcome.won { color: var(--positive); }
+.ladder .me-tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 600px) { .ladder .me-tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
 /* Standings and rating history: the Leaderboard's rows, in a table so each
    number keeps its column header. */
 .ladder-table { width: 100%; border-collapse: separate; border-spacing: 0; border-radius: var(--r-m); overflow: hidden; background: var(--raised); }

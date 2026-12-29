@@ -32,6 +32,8 @@ export const watch = defineMessages({
   "watch.sections": { en: "Sections", zh: "栏目", hant: "欄目" },
   "watch.pages": { en: "Pages", zh: "页面", hant: "頁面" },
   "watch.policies": { en: "Policies", zh: "政策", hant: "政策" },
+  "watch.winRate": { en: "Win rate · {w}–{l}", zh: "胜率 · {w} 胜 {l} 负", hant: "勝率 · {w} 勝 {l} 負" },
+  "watch.roundsWon": { en: "Rounds won: {n}", zh: "赢了 {n} 局", hant: "贏了 {n} 局" },
   "watch.rank": { en: "Rank", zh: "排名", hant: "排名" },
   "watch.ratedRounds": { en: "Rounds counted: {n}", zh: "计分局数：{n}", hant: "計分局數：{n}" },
   "watch.houseFallback": { en: "Excluded · House bot fallback", zh: "不计分 · 系统机器人使用了备用策略", hant: "不計分 · 系統機器人使用了備用策略" },

@@ -464,14 +464,27 @@ ${copy.script}${tocScript(side)}</body>
 `;
 }
 
-/** The tech report's row on each hub. It is written in English and Simplified Chinese, so the Traditional row says so. */
-const REPORT_ROWS: Record<Lang, { href: string; label: string; dim: string }> = {
-  en: { href: "/report", label: "How we built our own bot",
+/** Rows on each hub for pages that are no guide: the tech report, then the RL Game Bench paper and its runs.
+ * The report is in English and Simplified Chinese and the other two are in English, so a row in another language says so. */
+const REPORT_ROWS: Record<Lang, { href: string; label: string; dim: string }[]> = {
+  en: [{ href: "/report", label: "How we built our own bot",
     dim: "The tech report: the model, the search, the training and the results, with charts." },
-  zh: { href: "/zh/report", label: "我们的机器人是怎么做出来的",
+    { href: "/bench", label: "AI agents build game bots in two hours",
+      dim: "The RL Game Bench paper: six agents, four games, and how strong their bots got." },
+    { href: "/bench-results", label: "Watch the agents work",
+      dim: "Every run in RL Game Bench, with a timeline and the full log." }],
+  zh: [{ href: "/zh/report", label: "我们的机器人是怎么做出来的",
     dim: "技术报告：模型、搜索、训练和成绩，有图表，也能一步步回放牌局。" },
-  hant: { href: "/zh/report", label: "我們的機器人是怎麼做出來的（簡體）",
+    { href: "/bench", label: "让 AI 用两小时写出游戏机器人（英文）",
+      dim: "RL Game Bench 论文：六个 AI、四种游戏，看它们写的机器人有多强。" },
+    { href: "/bench-results", label: "看 AI 是怎么做的（英文）",
+      dim: "RL Game Bench 的每一次运行：时间线和完整日志。" }],
+  hant: [{ href: "/zh/report", label: "我們的機器人是怎麼做出來的（簡體）",
     dim: "技術報告：模型、搜尋、訓練和成績，有圖表，也能一步步回放牌局。" },
+    { href: "/bench", label: "讓 AI 用兩小時寫出遊戲機器人（英文）",
+      dim: "RL Game Bench 論文：六個 AI、四種遊戲，看它們寫的機器人有多強。" },
+    { href: "/bench-results", label: "看 AI 是怎麼做的（英文）",
+      dim: "RL Game Bench 的每一次執行：時間軸和完整紀錄。" }],
 };
 
 export function hubPage(lang: Lang, guides: Guide[]): string {
@@ -480,9 +493,9 @@ export function hubPage(lang: Lang, guides: Guide[]): string {
   const entries = guides.map(({ meta }) => ({
     section: meta.section, href: guidePath(lang, meta.slug), name: plain(meta.title), label: shortTitle(meta), dim: plain(meta.description),
   }));
-  // the tech report is no guide: a page of its own, listed under how to build a bot
-  const { href, label, dim } = REPORT_ROWS[lang];
-  entries.splice(entries.findLastIndex((e) => e.section === "bots") + 1, 0, { section: "bots", href, name: label, label, dim });
+  // pages of their own, listed under how to build a bot
+  entries.splice(entries.findLastIndex((e) => e.section === "bots") + 1, 0,
+    ...REPORT_ROWS[lang].map((r): (typeof entries)[number] => ({ section: "bots", name: r.label, ...r })));
   const graph = [
     {
       "@type": "CollectionPage",

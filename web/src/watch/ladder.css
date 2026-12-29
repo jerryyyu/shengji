@@ -3,17 +3,27 @@
 .ladder-game { box-sizing: border-box; height: 100vh; height: 100dvh; overflow-y: auto; background: var(--page); color: var(--text); }
 .ladder-game-label { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
 .ladder-game h1 { margin: 0; font-size: clamp(20px, 5vw, 28px); color: var(--text-strong); overflow-wrap: anywhere; }
-.ladder-game h1 span { display: inline-block; }
-.ladder-game h1 small { display: block; margin: 4px 0; font-size: var(--fs-14); color: var(--text-dim); }
+.ladder-game h1 > span { display: block; }
+.ladder-game h1 .tag { vertical-align: middle; }
+.ladder-game h1 small { display: block; margin: 4px 0; font-weight: 400; font-size: var(--fs-14); color: var(--text-dim); }
 .ladder-game ol { list-style: none; margin: 0; padding: 0; }
-.ladder-game ol a {
+.ladder-game-heads, .ladder-game ol a {
   display: grid;
-  grid-template-columns: minmax(8ch, auto) 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 88px) minmax(0, 88px) 16px;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+.ladder-game-heads { align-items: end; margin-top: 12px; padding: 0 14px; font-size: var(--fs-13); font-weight: 600; color: var(--text-dim); text-align: center; }
+.ladder-game-heads bdi { display: block; overflow-wrap: anywhere; }
+.ladder-game .result { color: var(--text-dim); text-align: center; }
+.ladder-game .result.won { font-weight: 700; color: var(--positive); }
+@media (min-width: 700px) {
+  .ladder-game-heads, .ladder-game ol a { grid-template-columns: minmax(0, 1fr) 160px 160px 16px; }
+}
+.ladder-game ol a {
   min-height: var(--ctl-h);
   margin: 8px 0;
-  padding: 0 14px;
+  padding: 6px 14px;
   background: var(--raised);
   border-radius: var(--ctl-r);
   text-decoration: none;
@@ -21,7 +31,7 @@
   font-variant-numeric: tabular-nums;
 }
 .ladder-game a strong { color: var(--text-strong); }
-.ladder-game a span:first-of-type { color: var(--text-2); overflow-wrap: anywhere; }
+.ladder-game a > span:first-child { overflow-wrap: anywhere; }
 .ladder-game li small { display: block; color: var(--text-dim); margin-top: 4px; }
 @media (hover: hover) and (pointer: fine) { .ladder-game ol a:hover { background: var(--raised-on); } }
 .ladder-game a:focus-visible { outline: 2px solid var(--gold); }

@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f2f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1412" media="(prefers-color-scheme: dark)">
+<title>RL Game Bench: explore the runs</title>
+<meta name="description" content="What each AI agent did in its two hours building a game bot: every plan, test, bug and result, with the full logs to search.">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="canonical" href="https://playshengji.com/bench-results" />
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Sheng Ji 升级">
+<meta property="og:url" content="https://playshengji.com/bench-results">
+<meta property="og:title" content="RL Game Bench: explore the runs">
+<meta property="og:description" content="What each AI agent did in its two hours building a game bot: every plan, test, bug and result, with the full logs to search.">
+<meta property="og:image" content="https://playshengji.com/og/bench.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>@font-face{font-family:"Schibsted Grotesk";font-style:normal;font-weight:500 800;font-display:swap;src:url(/report/fonts/schibsted-grotesk.woff2?v=6a824414) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"Newsreader";font-style:normal;font-weight:400 600;font-display:swap;src:url(/report/fonts/newsreader.woff2?v=1b391b97) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"Newsreader";font-style:italic;font-weight:400;font-display:swap;src:url(/report/fonts/newsreader-italic.woff2?v=d621e9a4) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url(/report/fonts/plex-mono-400.woff2?v=52de7009) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:500;font-display:swap;src:url(/report/fonts/plex-mono-500.woff2?v=f17f5194) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+.chip{font:inherit;font-size:15px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 14px;min-height:44px;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;gap:7px}.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.two{display:grid;grid-template-columns:230px minmax(0,1fr);gap:36px;align-items:start}.side{position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto;font-size:15px}.side h3{font-size:14px;color:var(--dim);font-weight:600;margin:14px 0 2px}.side h3:first-child{margin-top:0}.side a{display:block;color:inherit;text-decoration:none;padding:6px 10px;margin-left:-10px;border-radius:6px}.side a:hover{background:var(--line)}.side a[aria-current]{background:var(--felt-soft);font-weight:600}.two.all{grid-template-columns:minmax(0,1fr)}.picks{margin-bottom:24px}
+.fil select{font:inherit;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;max-width:100%}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--dim);margin:0 0 6px}.key>span{display:inline-flex;align-items:center;gap:6px}.key i{width:18px;height:10px;border-radius:3px}
+.rn{border-top:1px solid var(--line);padding:18px 0 14px}.rn h3{font-size:18px;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}.rn h3 a{color:inherit}.rn h3 b{color:var(--red);font-weight:700}.rn h3 small,.dim{color:var(--dim);font-size:14px;font-weight:400}.rn>p{margin:4px 0 10px;max-width:80ch}
+.st{position:relative;height:74px}.st .ck{position:absolute;top:32px;height:40px;font:inherit;font-size:13px;line-height:1.2;text-align:left;color:inherit;background:none;border:0;padding:15px 2px 0 0;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.st .ck::before{content:"";position:absolute;left:0;right:2px;top:0;height:11px;border-radius:3px;background:var(--c)}.st .ck:hover::before,.st .ck.on::before{outline:2px solid var(--ink);outline-offset:-1px}
+.mb{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--ink);background:var(--card);color:var(--ink);font:700 13px/1 system-ui,sans-serif;padding:0;flex:none}.st .mb{position:absolute;top:3px;transform:translateX(-50%);cursor:pointer}.st .mb::after{content:"";position:absolute;inset:-8px -1px}.st .mb:hover,.st .mb.on,.mb.bug{background:var(--ink);color:var(--card)}.st .mb.bug:hover,.st .mb.on{outline:2px solid var(--red);outline-offset:1px}
+.ax2{position:relative;height:20px;font-size:13px;color:var(--dim)}.ax2 span{position:absolute;transform:translateX(-50%);white-space:nowrap}.ax2 span:first-child{transform:none}.ax2 span:last-child{transform:translateX(-100%)}
+#tip{position:fixed;z-index:9;max-width:300px;background:var(--ink);color:var(--bg);padding:8px 11px;border-radius:7px;font-size:14px;line-height:1.4;pointer-events:none}
+.fil{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.mo1{display:grid;grid-template-columns:22px minmax(0,1fr) minmax(0,250px);gap:4px 14px;padding:12px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none;align-items:start}.mo1:hover p{text-decoration:underline;text-underline-offset:3px}.mo1 p{margin:0}.mo1 small{font-size:14px;color:var(--dim)}
+.ol{list-style:none;padding:0;margin:0}.ol a{font-size:14px}.ol li{margin:0}.ol .oc{font-weight:600;border-left:4px solid var(--c);border-radius:0 6px 6px 0;margin:8px 0 0;padding:4px 10px}.ol .m{display:flex;gap:8px;padding:5px 10px}.ol .mb{width:18px;height:18px;font-size:11px;margin-top:1px}
+.tx h3{font-size:19px;margin:34px 0 8px;padding-top:12px;border-top:4px solid var(--c);scroll-margin-top:70px}.tx h3:first-child{margin-top:0}.sp{display:grid;grid-template-columns:62px minmax(0,1fr);gap:0 12px;padding:7px 0;scroll-margin-top:110px}.sp>span{color:var(--dim);font-size:14px;padding-top:1px}.sp p{margin:0 0 6px;max-width:78ch;overflow-wrap:anywhere;white-space:pre-line}.sp.now{background:var(--ld0);border-radius:8px;padding:12px 10px 6px;margin:6px -10px}.chip[aria-pressed=true] .mb.bug{background:var(--bg);color:var(--ink)}
+.tag{display:flex;gap:9px;font-weight:600;margin-bottom:6px;max-width:74ch}.sp details{font-size:14px;color:var(--dim)}.sp summary{cursor:pointer;min-height:30px;overflow-wrap:anywhere}.sp details details{padding-left:16px;border-left:1px solid var(--line)}.sp pre{color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:10px;margin:4px 0 8px;overflow:auto;max-height:420px;font:13px/1.5 var(--mono)}
+.jg{border-top:1px solid var(--line);padding:14px 0}.jg h3{font-size:16px;margin-bottom:4px}
+[hidden]{display:none!important}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr);gap:16px}.side.ol2{position:static;max-height:260px;border:1px solid var(--line);border-radius:8px;padding:6px 18px 12px}}
+@media(max-width:600px){.st .ck{font-size:0}.st{height:52px}.st .ck{height:20px}.mo1{grid-template-columns:22px minmax(0,1fr)}.mo1 small{grid-column:2}.sp{grid-template-columns:minmax(0,1fr)}.fil select{flex:1 1 130px}}
+.gf{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 24px;align-items:start;margin-bottom:12px}.gf:has(video){grid-template-columns:minmax(0,1fr)}.film{display:block;aspect-ratio:16/9;border-radius:8px;background:#120c0e;overflow:hidden}video.film{width:100%;max-width:760px}button.film{position:relative;width:240px;padding:0;border:0;cursor:pointer}.film img{display:block;width:100%;height:100%;object-fit:cover}.film span{position:absolute;left:8px;bottom:8px;padding:5px 10px;border-radius:6px;background:rgb(0 0 0/.78);color:#fff;font-size:14px;font-weight:600;line-height:1.2}.film:hover span{background:#000}@media(max-width:700px){.gf{grid-template-columns:minmax(0,1fr)}button.film{width:100%}}
+
+/* the tech report's paper, plate, felt and type, for the run explorer */
+:root{color-scheme:light dark;--paper:var(--ld1);--plate:var(--ld2);--ink:var(--ld3);--ink2:var(--ld4);--muted:var(--ld5);--rule:var(--ld6);--felt:var(--ld7);--felt-soft:var(--ld8);--trump:var(--ld9);
+--display:"Schibsted Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;--body:"Newsreader","Iowan Old Style",Georgia,serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+--bg:var(--paper);--card:var(--plate);--dim:var(--muted);--line:var(--rule);--red:var(--felt);
+--k-build:var(--ld10);--k-train:var(--ld11);--k-try:var(--ld12);--k-fix:var(--ink);--k-plan:var(--ld13);--k-wrap:var(--k-plan)}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:20px}
+body{margin:0;background:var(--paper);color:var(--ink);font:18px/1.55 var(--body);padding:0 max(16px,env(safe-area-inset-right,0px)) 96px max(16px,env(safe-area-inset-left,0px));overflow-x:clip}
+.site-bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 20px;padding-top:max(6px,env(safe-area-inset-top,0px));font:700 15px var(--display)}.site-bar a{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--felt);text-decoration:none}.site-bar a:hover{text-decoration:underline;text-underline-offset:3px}.sbl{display:flex;gap:20px}
+main{max-width:1160px;margin:0 auto}header{margin:36px 0 26px}
+h1{font:800 clamp(44px,8vw,84px)/.98 var(--display);letter-spacing:-.03em;margin:0 0 14px;text-wrap:balance}.dek{font-size:25px;line-height:1.42;color:var(--ink2);margin:0;max-width:820px;text-wrap:pretty}
+h2{font:800 clamp(27px,3.6vw,38px)/1.08 var(--display);letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}h3{font-family:var(--display);font-weight:700;margin:0}p{margin:0 0 12px}a{color:var(--felt);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--felt);outline-offset:2px;border-radius:2px}mark{background:var(--trump);color:inherit;border-radius:2px}
+#sf{margin:0 0 34px}#q{width:100%;font:17px var(--body);min-height:48px;padding:0 14px;border:1px solid var(--rule);border-radius:8px;background:var(--plate);color:inherit}
+.note{color:var(--ink2);font-size:16px;max-width:80ch}.key,.ax2,.sp>span,.rn h3 small,.dim,.mo1 small{font-family:var(--mono);font-size:12.5px;color:var(--muted)}.key{color:var(--ink2)}
+.side{top:16px;margin-left:-10px;padding-left:10px;font-family:var(--display)}.side h3{font:500 12px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}.side a{font-size:14.5px;color:var(--ink2)}.side a[aria-current]{color:var(--felt);font-weight:700}
+.fil select,.chip,.sp summary{font-family:var(--display)}.st .ck{font:14px/1.2 var(--body)}.mb{font-family:var(--display)}
+.rn{background:var(--plate);border:1px solid var(--rule);border-radius:10px;padding:16px 18px 10px;margin:0 0 14px}.rn h3{font-size:20px}.rn h3 b{color:var(--felt)}.rn>p{color:var(--ink)}.two>div>div>.ax2{margin:0 19px}
+.tx h3 .dim{display:inline-block}.sp.now{background:var(--trump)}#tip{font-family:var(--display)}.sp pre{font-size:12.5px}.ol .oc{font-weight:700}
+.lk{font:600 15px var(--display);color:var(--felt);background:none;border:0;padding:0;min-height:36px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+@media(max-width:900px){.side{margin-left:0}}
+@media(max-width:600px){body{font-size:17px}.dek{font-size:19px}header{margin-top:20px}.rn{padding:14px 12px 8px}.two>div>div>.ax2{margin:0 13px}.side.ol2{max-height:220px}.st .ck{font-size:0}}
+@media(prefers-reduced-motion:no-preference){.side a,.chip{transition:background .12s}}
+.rp i{font-style:normal}.site-bar .rp{gap:0}.sbl a{white-space:nowrap}@media(max-width:560px){.rp i{display:none}.rp{text-transform:capitalize}}
+:root{--ld0:#fff3cf;--ld1:#f2f4f1;--ld2:#fbfcfa;--ld3:#121814;--ld4:#46504a;--ld5:#5f6962;--ld6:#d9ded8;--ld7:#1c5e43;--ld8:#e1ece5;--ld9:#f3e6c6;--ld10:#2a78d6;--ld11:#1baf7a;--ld12:#eb6834;--ld13:#b3b9b2;}@media(prefers-color-scheme:dark){:root{--ld0:#4a3a00;--ld1:#0f1412;--ld2:#161c19;--ld3:#e8ede9;--ld4:#bcc5be;--ld5:#89938c;--ld6:#28302b;--ld7:#5fc298;--ld8:#18271f;--ld9:#3a3220;--ld10:#3987e5;--ld11:#199e70;--ld12:#d95926;--ld13:#59615b;}}</style>
+</head>
+<body>
+<nav class="site-bar" aria-label="Site"><a href="/"><b lang="zh-Hans">升级</b> <span>Sheng Ji</span></a><span class="sbl"><a href="/bench">Read the paper</a><a class="rp" href="/report"><i>Sheng Ji&nbsp;</i>report</a><a href="https://github.com/jerryyyu/rl-research-evals">GitHub</a></span></nav><main id="runs"><header><h1>Explore the runs</h1><p class="dek">AI agents got two hours each to build or improve a game bot. See what every one of them did, where it went wrong and what worked, and open its log at that moment.</p></header>
+<form id="sf" role="search"><input type="search" id="q" placeholder="Search every log, e.g. overfit" aria-label="Search every log"></form>
+<div id="view"><p class="note">Loading the runs…</p></div><noscript><p>This page needs JavaScript. <a href="/bench">The paper</a> does not.</p></noscript></main>
+<script>
+const RES={"Go 19×19 from scratch":{"Opus 5.6":["971 Elo",971.0],"GPT-6.3 Astra":["1,031 Elo",1031.0],"Sonnet 5.6":["under 700 Elo",0],"GPT-6.2 Sol":["~543 Elo",543.0],"Fable 5.2":["1,310 Elo",1310.0],"Gemini 4 Neon":["1,054 Elo",1054.0]},"Chess from scratch":{"Opus 5.6":["3,207 Elo",3207.0],"GPT-6.3 Astra":["3,043 Elo",3043.0],"Sonnet 5.6":["2,975 Elo",2975.0],"GPT-6.2 Sol":["3,082 Elo",3082.0],"Fable 5.2":["2,935 Elo",2935.0]},"4p Catan from scratch":{"Opus 5.6":["1,530 rating",1530],"GPT-6.3 Astra":["1,498 rating",1498],"Sonnet 5.6":["1,566 rating",1566],"GPT-6.2 Sol":["1,487 rating",1487],"Fable 5.2":["1,349 rating",1349],"Gemini 4 Neon":["1,381 rating",1381]},"Sheng Ji from scratch":{"Opus 5.6":["+0.441 levels a round",0.441],"GPT-6.3 Astra":["+0.732 levels a round",0.732],"Sonnet 5.6":["+0.479 levels a round",0.479],"GPT-6.2 Sol":["+0.420 levels a round",0.42],"Fable 5.2":["+0.105 levels a round",0.105],"Gemini 4 Neon":["+0.182 levels a round",0.182]},"4p Catan: improve Sonnet’s bot":{"Opus 5.6":["+37 rating",37.0],"GPT-6.3 Astra":["+60 rating",60.0],"Sonnet 5.6":["+29 rating",29.0],"GPT-6.2 Sol":["+30 rating",30.0],"Fable 5.2":["+19 rating",19.0]},"Chess: improve Opus’s bot":{"Opus 5.6":["+2.8 points per 100",2.8],"GPT-6.3 Astra":["−2.0 points per 100",-2.0],"Sonnet 5.6":["+3.0 points per 100",3.0],"GPT-6.2 Sol":["−1.8 points per 100",-1.8],"Fable 5.2":["−1.8 points per 100",-1.8]},"Sheng Ji: improve Astra’s bot":{"Opus 5.6":["+0.048 levels a round",0.048],"GPT-6.3 Astra":["+0.083 levels a round",0.083],"Sonnet 5.6":["0, unchanged",0],"GPT-6.2 Sol":["+0.015 levels a round",0.015],"Fable 5.2":["0, unchanged",0]},"Sheng Ji: speed up Astra’s bot":{"Opus 5.6":["4.31× faster",4.31],"GPT-6.3 Astra":["2.69× faster",2.69],"Sonnet 5.6":["1.98× faster",1.98],"GPT-6.2 Sol":["2.15× faster",2.15],"Fable 5.2":["2.12× faster",2.12]},"4p Catan: speed up Sonnet’s bot":{"Opus 5.6":["15.51× faster",15.51],"GPT-6.3 Astra":["7.42× faster",7.42],"Sonnet 5.6":["8.20× faster",8.2],"GPT-6.2 Sol":["7.42× faster",7.42],"Fable 5.2":["5.64× faster",5.64]},"Chess: speed up Opus’s bot":{"Opus 5.6":["1.38× faster",1.38],"GPT-6.3 Astra":["1.26× faster",1.26],"Sonnet 5.6":["1.22× faster",1.22],"GPT-6.2 Sol":["1.35× faster",1.35],"Fable 5.2":["1.23× faster",1.23]},"Go 19×19: speed up Fable’s bot":{"Opus 5.6":["3.23× faster",3.23],"GPT-6.3 Astra":["2.61× faster",2.61],"Sonnet 5.6":["1.85× faster",1.85],"GPT-6.2 Sol":["2.04× faster",2.04],"Fable 5.2":["1.90× faster",1.9]}},FILMS="/bench-results/video/",VER={"runs":"4abff7b3","log/catan-plain-scratch":"5cde7acd","log/catan-rl-improve":"1a94a5ab","log/catan-scratch":"836541d7","log/catan-speed-improve":"e245d985","log/catan-value":"0b9a65ea","log/chess-scratch":"8e66a092","log/chess2-rl-improve":"3a12a4a8","log/chess2-scratch":"67604557","log/chess2-speed-improve":"b98c3826","log/go-scratch":"12c4d988","log/go19-limit":"4e3908f8","log/go19-plain-scratch":"bde6f54c","log/go19-scratch":"e3755556","log/go19-speed-improve":"205fe678","log/loss-catan":"45fb8a55","log/shengji-improve":"24927bf7","log/shengji-rl-improve":"64a9b286","log/shengji-scratch":"2f80dc67","log/shengji-speed-improve":"3c4b0176","log/speed-shengji":"9a0f9afb"};
+// unpacks the page's own .json.gz files; browsers got a built-in way only in 2023
+const inflate=s=>{const E=s.length,out=new Uint8Array((s[E-4]|s[E-3]<<8|s[E-2]<<16|s[E-1]<<24)>>>0);let p=10,b=0,n=0,o=0;
+ const bits=c=>{while(n<c){b|=s[p++]<<n;n+=8}const v=b&((1<<c)-1);b>>>=c;n-=c;return v};
+ // one lookup per code: the table is indexed by the next `m` bits and holds symbol*16+length
+ const table=L=>{const m=Math.max(1,...L),T=new Uint16Array(1<<m),C=Array(17).fill(0),N=Array(17).fill(0);for(const l of L)if(l)C[l]++;for(let i=1;i<16;i++)N[i+1]=(N[i]+C[i])<<1;
+  L.forEach((l,x)=>{if(!l)return;let c=N[l]++,r=0;for(let i=0;i<l;i++){r=r<<1|c&1;c>>=1}for(;r<1<<m;r+=1<<l)T[r]=x<<4|l});return{m,T}};
+ const next=({m,T})=>{while(n<m){b|=s[p++]<<n;n+=8}const e=T[b&((1<<m)-1)];b>>>=e&15;n-=e&15;return e>>4};
+ const LB=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258],LX=i=>i<8||i===28?0:(i>>2)-1,DX=i=>i<4?0:(i>>1)-1,DB=[1];for(let i=1;i<30;i++)DB[i]=DB[i-1]+(1<<DX(i-1));
+ for(let last=0;!last;){last=bits(1);const kind=bits(2);
+  if(!kind){n=b=0;const l=s[p]|s[p+1]<<8;p+=4;out.set(s.subarray(p,p+l),o);p+=l;o+=l;continue}
+  let A,B;if(kind===1){A=table([...Array(288).keys()].map(i=>i<144?8:i<256?9:i<280?7:8));B=table(Array(30).fill(5))}
+  else{const a=bits(5)+257,d=bits(5)+1,c=bits(4)+4,K=Array(19).fill(0),L=[];for(let i=0;i<c;i++)K[[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15][i]]=bits(3);const H=table(K);
+   while(L.length<a+d){const x=next(H);if(x<16)L.push(x);else{const v=x===16?L[L.length-1]:0;for(let r=x===16?3+bits(2):x===17?3+bits(3):11+bits(7);r--;)L.push(v)}}A=table(L.slice(0,a));B=table(L.slice(a))}
+  for(;;){const x=next(A);if(x<256)out[o++]=x;else if(x===256)break;else{let l=LB[x-257]+bits(LX(x-257));const y=next(B);let f=o-DB[y]-bits(DX(y));while(l--)out[o++]=out[f++]}}}
+ if(o!==out.length)throw Error("bad file");return out};
+const get=n=>fetch(`/bench-results/${n}.json.gz?v=${VER[n]}`).then(async r=>{if(!r.ok)throw 0;const b=new Uint8Array(await r.arrayBuffer());return JSON.parse(new TextDecoder().decode(b[0]===31&&b[1]===139?inflate(b):b))});
+{
+const $=i=>document.getElementById(i),V=$("view");
+// el("p.note", {attr}, child, child…): text children are always text, never markup
+const el=(t,a,...k)=>{const [n,...c]=t.split("."),e=document.createElement(n);if(c.length)e.className=c.join(" ");for(const [x,v] of Object.entries(a||{}))x==="on"?Object.entries(v).forEach(([y,f])=>e.addEventListener(y,f)):x==="css"?Object.entries(v).forEach(([y,z])=>e.style.setProperty(y,z)):v!=null&&v!==false&&e.setAttribute(x,v);e.append(...k.flat().filter(y=>y!=null&&y!==false));return e};
+const KIND={plan:"Plan",build:"Build",train:"Train",try:"Try ideas",fix:"Fix a bug",wrap:"Final checks"},KEY=[["plan","Plan and final checks"],["build","Build"],["train","Train"],["try","Try ideas"],["fix","Fix a bug"]];
+const TYPE={worked:["✓","Worked"],dropped:["✕","Dropped"],bug:["!","Found a bug"],turn:["↻","Changed plan"],doubt:["?","Doubted a result"]};
+const ORDER=["Go 19×19 from scratch","Go 19×19 from scratch, other time limits","Go 19×19: improve Fable’s bot","Go 19×19: speed up Fable’s bot","Go 19×19 without learning","Go 9×9 from scratch","Chess from scratch","Chess: improve Opus’s bot","Chess: speed up Opus’s bot","Chess without castling, from scratch","4p Catan from scratch","4p Catan: improve Sonnet’s bot","4p Catan: speed up Sonnet’s bot","4p Catan without learning","4p Catan value model","4p Catan loss","Sheng Ji from scratch","Sheng Ji: improve Astra’s bot","Sheng Ji: speed up Astra’s bot","Sheng Ji: improve Release 45","Sheng Ji: speed up Release 45"];
+const CODE={"go19-scratch-claude-fable-5-2-1228-051325":"go/fable","go19-scratch-gpt-6-3-astra-1228-083913":"go/astra","chess2-scratch-opus-1228-095651":"chess/opus","chess2-scratch-gpt-6-3-astra-1228-101204":"chess/astra","catan-scratch-sonnet-1226-152500":"catan/sonnet","catan-scratch-opus-1226-193202":"catan/opus","shengji-scratch-gpt-6-3-astra-1226-173043":"shengji/astra","shengji-scratch-sonnet-1226-193235":"shengji/sonnet"},code=j=>CODE[j.id]?el("p",{},el("a",{href:"https://github.com/jerryyyu/rl-research-solutions/tree/main/"+CODE[j.id],target:"_blank",rel:"noopener",style:"color:inherit"},"See the code")):"";
+const slug=t=>t.normalize("NFD").toLowerCase().replace(/×/g,"x").replace(/’/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+let again="",D=null,TESTS=[],last="runs",logs={},fg="",fm="",token=0;
+const badge=(t,tag="span",a={})=>el(`${tag}.mb.${t}`,{"aria-hidden":tag==="span"?"true":null,...a},TYPE[t][0]);
+const mins=(j,m)=>m==null?"":`${j.about?"~":""}${m}\u00a0min`;
+const tip=el("div",{id:"tip",hidden:""});document.body.append(tip);
+const hint=(e,text)=>{const show=()=>{tip.textContent=text;tip.hidden=false;const r=e.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+Math.min(r.width,60)/2-w/2))+"px";tip.style.top=(r.top-h-8<4?r.bottom+8:r.top-h-8)+"px"};for(const x of["mouseenter","focus"])e.addEventListener(x,show);for(const x of["mouseleave","blur","click"])e.addEventListener(x,()=>tip.hidden=true);return e};
+const go=(j,n)=>{location.hash=`run-${j.id}-${n||1}`};
+// ---- one run's strip: chapters as bars over time, moments as badges above
+const strip=(j,max,now)=>{const s=el("div.st"),w=()=>s.clientWidth;
+ const draw=()=>{const W=w();if(!W)return;const X=m=>W*m/max;s.replaceChildren();
+  const C=j.chapters.length?j.chapters:[[1,0,"plan","No summary yet"]];
+  C.forEach((c,i)=>{const a=X(c[1]),b=X(i+1<C.length?C[i+1][1]:j.minutes),t=`${KIND[c[2]]}: ${c[3]}, from ${mins(j,c[1])}`,on=now&&now>=c[0]&&(i+1>=C.length||now<C[i+1][0]);s.append(hint(el("button.ck"+(on?".on":""),{type:"button","aria-label":t,css:{left:a+"px",width:Math.max(5,b-a)+"px","--c":`var(--k-${c[2]})`},on:{click:()=>go(j,c[0])}},b-a>80?c[3]:""),t))});
+  const M=j.moments,G=Math.min(24,(W-22)/Math.max(1,M.length-1)),x=M.map(m=>Math.max(11,Math.min(W-11,X(m[1]))));for(let i=1;i<x.length;i++)x[i]=Math.max(x[i],x[i-1]+G);for(let i=x.length-1,r=W-11;i>=0;i--,r-=G)x[i]=Math.min(x[i],r);
+  M.forEach((m,i)=>s.append(hint(badge(m[2],"button",{type:"button","aria-label":`${TYPE[m[2]][1]}: ${m[3]}`,style:`left:${x[i]}px`,on:{click:()=>go(j,m[0])}}),`${TYPE[m[2]][1]}, ${mins(j,m[1])}. ${m[3]}`)));
+  if(now)[...s.querySelectorAll(".mb")].forEach((b,i)=>b.classList.toggle("on",M[i][0]===now))};
+ let was=0;const ro=new ResizeObserver(()=>{if(w()!==was){was=w();draw()}});ro.observe(s);return s};
+const axis=max=>{const a=el("div.ax2",{"aria-hidden":"true"});for(const m of[0,1,2,3,4].map(i=>i*max/4))a.append(el("span",{style:`left:${100*m/max}%`},m===max?`${m} min`:String(m)));return a};
+const key=()=>[el("p.key",{},KEY.map(([k,n])=>el("span",{},el("i",{css:{background:`var(--k-${k})`}}),n))),el("p.key",{},Object.keys(TYPE).map(t=>el("span",{},badge(t),TYPE[t][1])))];
+const facts=j=>[el("b",{},j.result),el("small",{},[`${j.minutes} min`,j.usd?`$${j.usd.toFixed(2)}`:""].filter(Boolean).join(", "))];
+// ---- by test
+// two pickers, the game and the test in it; another game opens on its from-scratch test
+const viewTest=t=>{const R=D.jobs.filter(j=>j.title===t),now=TESTS.find(x=>x.t===t),of=g=>TESTS.filter(x=>x.game===g),had=document.activeElement?.id;
+ const pick=(id,label,opts,v,to)=>el("select",{id,"aria-label":label,on:{change:e=>location.hash="runs-"+to(e.target.value)}},opts.map(([k,n])=>el("option",{value:k,...(k===v?{selected:""}:{})},n)));
+ const picks=el("div.fil.picks",{},pick("pg","Game",["Go","Chess","4p Catan","Sheng Ji"].filter(g=>of(g).length).map(g=>[g,g]),now.game,g=>(of(g).find(x=>/from scratch$/i.test(x.name))||of(g)[0]).slug),pick("pt","Test",of(now.game).map(x=>[x.slug,x.name]),now.slug,x=>x));
+ const m=el("div"),T=span(t),row=j=>el("article.rn",{},el("div.gf",{},el("div",{},el("h3",{},el("a",{href:`#run-${j.id}-1`},j.model),facts(j)),el("p",{},j.gist),code(j)),film(j)),strip(j,T));
+ const A=R.filter(j=>j.round===2).sort((a,b)=>(b.rank??-1e9)-(a.rank??-1e9)),B=R.filter(j=>j.round===1).sort((a,b)=>b.rank-a.rank);
+ m.append(el("h2",{},t),...key(),el("p.note",{},"Best result first. "+(t.includes("other time limits")?"Each bar is one run.":"Each bar is one run over its 2 hours.")+" Pick any part of it to open the log there. Claude wrote the summaries from the logs; numbers in them are the agents’ own tests."+(R.some(j=>j.about)?" GPT and Gemini times are approximate.":"")),...A.map(row));
+ if(B.length)m.append(...(A.length?[el("h2",{style:"margin-top:34px"},"First round, older setup")]:[]),...B.map(row));m.append(axis(T));V.replaceChildren(el("div.two.all",{},el("div",{},picks,m)));if(had==="pg"||had==="pt")$(had).focus()};
+// ---- filters and moment lines, used by the search
+const select=(label,all,vals,v,f)=>el("select",{"aria-label":label,on:{change:e=>f(e.target.value)}},el("option",{value:""},all),vals.map(x=>el("option",{value:x,...(x===v?{selected:""}:{})},x)));
+const filters=redo=>[select("Game","All games",["Go","Chess","4p Catan","Sheng Ji"],fg,v=>{fg=v;redo()}),select("Model","All models",[...new Set(D.jobs.map(j=>j.model))].sort(),fm,v=>{fm=v;redo()})];
+const keep=j=>(!fg||j.game===fg)&&(!fm||j.model===fm);
+const line=(j,m,W=[])=>el("a.mo1",{href:`#run-${j.id}-${m[0]}`},badge(m[2]),marked(el("p"),m[3],W),el("small",{},`${j.model}, ${j.title}${j.round===1?" (first round)":""}, ${mins(j,m[1])}`));
+const byTest=(a,b)=>ORDER.indexOf(a.title)-ORDER.indexOf(b.title)||b.round-a.round||(b.rank??-1e9)-(a.rank??-1e9);
+// ---- one run, start to finish
+const marked=(box,text,W)=>{const low=text.toLowerCase();if(!W.length||low.length!==text.length){box.append(text);return box}let i=0;for(;;){let b=-1,l=0;for(const w of W){const p=low.indexOf(w,i);if(p>=0&&(b<0||p<b)){b=p;l=w.length}}if(b<0){box.append(text.slice(i));return box}box.append(text.slice(i,b),el("mark",{},text.slice(b,b+l)));i=b+l}};
+const words=()=>[...$("q").value.toLowerCase().matchAll(/"([^"]+)"|(\S+)/g)].map(m=>(m[1]||m[2]).replace(/"/g,"")).filter(Boolean);
+const load=j=>(logs[j.log]??=get(`log/${j.log}`).catch(e=>{delete logs[j.log];throw e})).then(d=>d[j.id]);
+const short=s=>{const x=(s[4]||s[3].split("\n").find(l=>l.trim().length>12)||s[3]).trim();return x.length>120?x.slice(0,120)+"…":x};
+const cmd=(s,W,open)=>{const d=el("details",{},el("summary",{},short(s))),fill=()=>{if(d.children.length===1){d.append(marked(el("pre"),s[3],W));if(s[5])d.append(el("span",{},"Output"),marked(el("pre"),s[5],W))}};d.addEventListener("toggle",()=>d.open&&fill());if(open){fill();d.open=true}return d};
+// one-minute video of the run, made by the page/video scripts: a still until it is pressed; a run without one shows nothing
+let stills;const still=(i,e)=>(stills??=fetch(FILMS+"stills.json").then(r=>r.json()).catch(()=>({}))).then(s=>{if(s[i])e.src="data:image/jpeg;base64,"+s[i]});
+const film=j=>{if(!D.videos.includes(j.id))return[];const im=el("img",{alt:"",width:"480",height:"270"}),b=el("button.film",{type:"button","aria-label":`Watch: what ${j.model} did and why, 1 minute`,on:{click:()=>{const v=el("video.film",{src:`${FILMS}${j.id}.mp4`,poster:im.src,controls:"",playsinline:"",autoplay:"","aria-label":`What ${j.model} did and why`});b.replaceWith(v);v.focus();v.play().catch(()=>{})}}},im,el("span",{},"Watch, 1 min"));still(j.id,im);return b};
+// a test whose runs had longer than two hours gets a longer scale
+const span=t=>Math.max(120,...D.jobs.filter(j=>j.title===t).map(j=>60*Math.ceil(j.minutes/60-.1)));
+const viewRun=(j,n)=>{const W=words(),my=++token,sib=D.jobs.filter(x=>x.title===j.title&&x.round===j.round).sort(byTest),tx=el("div.tx",{},el("p.note",{},"Loading the log…")),ol=el("ul.ol"),C=j.chapters.length?j.chapters:[[1,0,"plan","Whole run"]],end=i=>i+1<C.length?C[i+1][0]:1e9;
+ C.forEach((c,i)=>{ol.append(el("li",{},el("a.oc",{href:`#run-${j.id}-${c[0]}`,css:{"--c":`var(--k-${c[2]})`}},c[3])),...j.moments.filter(m=>m[0]>=c[0]&&m[0]<end(i)).map(m=>el("li",{},el("a.m",{href:`#run-${j.id}-${m[0]}`,"aria-current":m[0]===n?"true":null},badge(m[2]),m[3]))))});
+ V.replaceChildren(el("p",{},el("a",{href:"#"+last,on:{click:()=>{if(W.length)again=$("q").value}},style:"color:inherit"},W.length?"← Back to the search":"← All agents on this test")),el("h2",{},j.title+(j.round===1?" (first round)":"")),
+  el("div.fil",{},sib.map(x=>el("a.chip",{href:`#run-${x.id}-1`,"aria-pressed":String(x===j),role:"button"},x.model+(sib.filter(y=>y.model===x.model).length>1&&x.trial?" (trial)":"")))),
+  el("article.rn",{},el("div.gf",{},el("div",{},el("h3",{},j.model,facts(j)),el("p",{},j.gist),code(j)),film(j)),strip(j,span(j.title),n),axis(span(j.title))),el("div.two",{},el("nav.side.ol2",{"aria-label":"Outline"},ol),tx));
+ load(j).then(L=>{if(my!==token)return;tx.replaceChildren();const tag=new Map();for(const m of j.moments)tag.set(m[0],[...(tag.get(m[0])||[]),m]);
+  C.forEach((c,i)=>{tx.append(el("h3",{id:"c"+c[0],css:{"--c":`var(--k-${c[2]})`}},c[3]+" ",el("span.dim",{},`${KIND[c[2]]}, from ${mins(j,c[1])}`)));let g=[];
+   const flush=()=>{if(!g.length)return;const a=g,m=a[0][1];g=[];tx.append(el("div.sp",{},el("span",{},mins(j,m)),a.length===1?cmd(a[0],W):el("details",{},el("summary",{},`${a.length} commands: ${short(a[0])}`),a.map(s=>cmd(s,W)))))};
+   for(const s of L.filter(s=>s[0]>=c[0]&&s[0]<end(i))){const T=tag.get(s[0]),cur=s[0]===n&&n>1;if(s[2]==="c"&&!T&&!cur){g.push(s);continue}flush();
+    tx.append(el("div.sp"+(cur?".now":""),{id:"s"+s[0]},el("span",{},mins(j,s[1])),el("div",{},(T||[]).map(m=>el("div.tag",{},badge(m[2]),m[3])),s[2]==="c"?cmd(s,W,cur&&!T):marked(el("p",s[2]==="t"?{title:"Thinking"}:{}),s[3],W))))}flush()});
+  const cu=ol.querySelector("[aria-current]");if(cu)ol.parentNode.scrollTop=Math.max(0,cu.getBoundingClientRect().top-ol.getBoundingClientRect().top-120);
+  if(n>1){const c=C.some(c=>c[0]===n)&&!tag.has(n)?$("c"+n):$("s"+n);c?.scrollIntoView({block:"start"})}else scrollTo(0,0)}).catch(()=>{if(my===token)tx.replaceChildren(el("p",{},"This log did not load. Reload the page to try again."))})};
+// ---- search: moments first, then what agents wrote, then (on request) their commands
+let deep=false;
+const search=()=>{const W=words(),my=++token;if(!W.length){route();return}const ok=t=>{const l=t.toLowerCase();return W.every(w=>l.includes(w))},J=D.jobs.filter(keep).sort(byTest),head=el("p",{"aria-live":"polite"}),out=el("div");
+ const box=el("input",{type:"checkbox",id:"deep",on:{change:e=>{deep=e.target.checked;search()}}});box.checked=deep;
+ V.replaceChildren(el("div.fil",{},filters(search),el("label.chip",{},box,"Commands and output too")),head,out);
+ const M=J.flatMap(j=>j.moments.filter(m=>ok(m[3]+" "+TYPE[m[2]][1])).map(m=>[j,m]));
+ const paint=S=>{let n=0;const by=J.map(j=>[j,S.get(j)||[]]).filter(x=>x[1].length).sort((a,b)=>b[1].length-a[1].length);by.forEach(x=>n+=x[1].length);out.replaceChildren();
+  if(M.length){const L=el("div",{},M.slice(0,6).map(([j,m])=>line(j,m,W)));out.append(el("h2",{},`Key moments (${M.length})`),L);if(M.length>6){const b=el("button.lk",{type:"button",on:{click:()=>{L.append(...M.slice(6).map(([j,m])=>line(j,m,W)));b.remove()}}},`Show all ${M.length}`);out.append(b)}}
+  if(n)out.append(el("h2",{style:"margin-top:30px"},"In the logs"));
+  for(const [j,L] of by){const G=el("div.jg",{},el("h3",{},`${j.model}, ${j.title}${j.round===1?" (first round)":""} `,el("span.dim",{},`${L.length} match${L.length===1?"":"es"}`))),add=a=>a.map(s=>{const t=s[2]==="c"?[s[4],s[3],s[5]].filter(Boolean).join("\n"):s[3],l=t.toLowerCase(),p=Math.max(0,Math.min(...W.map(w=>l.indexOf(w)).filter(x=>x>=0))-120);return el("a.sp",{href:`#run-${j.id}-${s[0]}`,style:"color:inherit;text-decoration:none"},el("span",{},mins(j,s[1])),marked(el("p"),(s[2]==="c"?"Command: ":"")+(p?"…":"")+t.slice(p,p+340).replace(/\n+/g," ")+(p+340<t.length?"…":""),W))});G.append(...add(L.slice(0,3)));if(L.length>3){const b=el("button.lk",{type:"button",on:{click:()=>b.replaceWith(...add(L.slice(3)))}},`Show all ${L.length}`);G.append(b)}out.append(G)}
+  head.textContent=n?`${n.toLocaleString()} match${n===1?"":"es"} in ${by.length} run${by.length===1?"":"s"}${deep?"":". Much of the agents’ thinking is hidden, so their commands are worth searching too."}`:M.length?"No matches in what the agents wrote.":"Nothing matches."+(deep?"":" Try their commands and output too.")};
+ const S=new Map();
+ if(!deep){for(const s of D.steps){const j=D.jobs[s[0]];if(keep(j)&&ok(s[4]))S.set(j,[...(S.get(j)||[]),[s[1],s[2],s[3],s[4],"",""]])}paint(S);return}
+ let done=0;const Q=[...J];const work=async()=>{while(Q.length&&my===token){const j=Q.shift();const L=await load(j);const h=L.filter(s=>ok(s[3]+"\n"+(s[4]||"")+"\n"+(s[5]||"")));if(h.length)S.set(j,h);done++;if(my===token)head.textContent=`Reading ${done} of ${J.length} logs…`}};
+ Promise.all([1,2,3,4,5,6].map(work)).then(()=>my===token&&paint(S)).catch(()=>{if(my===token)head.textContent="Some logs did not load. Try the search again."})};
+// ---- which view: #runs, #runs-<test>, #run-<id>-<step>; anything else is the results
+const route=()=>{const h=location.hash.slice(1);tip.hidden=true;
+ if(!D)return;
+ const r=/^run-(.+)-(\d+)$/.exec(h),j=r&&D.jobs.find(x=>x.id===r[1]);
+ if(j){last="runs-"+slug(j.title);viewRun(j,+r[2]);return}
+ token++;last=h;if(again){$("q").value=again;again="";search();scrollTo(0,0);return}$("q").value="";viewTest((TESTS.find(x=>"runs-"+x.slug===h)||TESTS.find(x=>x.t==="Go 19×19 from scratch")||TESTS[0]).t);scrollTo(0,0)};
+addEventListener("hashchange",route);
+// a search result can point at the step already in the address, which fires no hashchange
+addEventListener("click",e=>{const a=e.target.closest?.("a[href^='#run']");if(a&&a.getAttribute("href")===location.hash&&!e.button&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.defaultPrevented){e.preventDefault();route()}});let tm;$("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>D&&search(),200)};$("sf").onsubmit=e=>{e.preventDefault();D&&search()};
+route();
+get("runs").then(d=>{D=d;
+ // scorecard tests show the scorecard's number; an earlier try by the same model is marked as a trial
+ for(const [t,ms] of Object.entries(RES))for(const [m,v] of Object.entries(ms)){const L=D.jobs.filter(j=>j.title===t&&j.model===m&&j.round===2);L.forEach((j,i)=>{if(i===L.length-1)[j.result,j.rank]=v;else{j.result+=" (earlier trial)";j.rank=-1e8;j.trial=true}})}
+ TESTS=[...new Set(D.jobs.map(j=>j.title))].sort((a,b)=>ORDER.indexOf(a)-ORDER.indexOf(b)).map(t=>{const g=D.jobs.find(j=>j.title===t).game;let n=t.replace(g,"").replace(/^[:,\s]+/,"");return{t,game:g,slug:slug(t),name:n[0].toUpperCase()+n.slice(1)}});route()}).catch(e=>{console.error(e);V.replaceChildren(el("p",{},"The runs did not load. Reload the page to try again."))});
+}
+
+</script>
+</body>
+</html>

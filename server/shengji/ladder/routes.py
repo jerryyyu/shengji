@@ -45,7 +45,7 @@ from fastapi.responses import JSONResponse
 
 from ..api import chat_filter
 from ..api.accounts import RateLimiter, client_ip
-from . import keys, ratings
+from . import exposure, keys, ratings
 from .config import LadderSettings, load
 from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, house_id, table_config
 from .store import Bot, GameRow, LadderStore, NameTaken
@@ -483,6 +483,7 @@ def _profile(store: LadderStore, bot_id: str, engine: str | None, *, house: Sequ
         raise ApiError(404, "not_found", "no public bot with that id")
     return {"bot": {"id": bot.id, "name": bot.name, "house": bot.kind == "house"},
             **_placement(store, bot_id, house), "games": store.recent_games(bot_id, engine=engine),
+            "record": store.record(bot_id),
             "history": store.rating_history(bot_id)}
 
 
@@ -592,8 +593,10 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
         if row is None or row.status != "finished":
             raise ApiError(404, "not_found", "no replayable finished game with that id")
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
-        gone = [names[seat] for seat in (row.result or {}).get("forfeited", [])]
-        return {"players": names, "rounds": round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone}
+        result = row.result or {}
+        gone = [names[seat] for seat in result.get("forfeited", [])]
+        return {"players": names, "winner_team": exposure.winner(result),
+                "rounds": round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone}
 
     return await ladder.db(listing)
 

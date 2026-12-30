@@ -371,10 +371,11 @@ def test_a_banned_or_unseated_bot_stays_off_the_board_while_its_game_runs(tmp_pa
     store.create_game(game_id="g_1", seed_secret=b"s" * 32, config={},
                       seats=["b_x", "h_standard", "h_random", "h_standard"], engine_digest="e")
     store.record_round(RoundRow("g_1", 1, 0, True, "S", 40, 0, 0, 1))
-    assert [b["id"] for b in ratings.leaderboard(store)["bots"]] == ["b_x"]
+    # an unseated anchor stays, since its rating sets the scale; an unseated Random does not
+    assert [(b["id"], b["rating"]) for b in ratings.leaderboard(store)["bots"]] == [("h_standard", 1000.0), ("b_x", None)]
     with closing(store._open()) as conn, conn:
         conn.execute("UPDATE ladder_bots SET status = 'banned' WHERE id = 'b_x'")
-    assert ratings.leaderboard(store)["bots"] == []
+    assert [b["id"] for b in ratings.leaderboard(store)["bots"]] == ["h_standard"]
 
 
 def test_a_fit_that_left_out_a_seated_house_bot_lists_it_new_after_the_fitted_rows(tmp_path):

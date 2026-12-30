@@ -16,6 +16,7 @@ import pytest
 
 from shengji.engine.round import Round
 from shengji.ladder.house import RandomBot, View
+from shengji.ladder.store import RoundRow
 from shengji.ladder.table import (AUTO_ILLEGAL, AUTO_NONE, AUTO_TIMEOUT, DEAL_CARD_ENV, LadderError,
                                   LadderTable, TableConfig, round_seed)
 from shengji.ladder.view import DEAL_CARDS
@@ -257,6 +258,17 @@ def test_active_turn_matches_every_remote_view_through_a_game(tmp_path, monkeypa
     asyncio.run(_play_out(table, clock))
     assert {("deal", False), ("deal", True), ("declare", True), ("bury", True), ("play", True)} <= observed
     assert not any(table.remote_to_act(seat) for seat in range(4))
+
+
+def test_levels_restart_between_the_games_of_a_match_and_stay_after_its_last(tmp_path):
+    table, _ = _new(tmp_path, config=TableConfig(start_level="K", games_to_win=2))
+    row = table._rt.store.game(GAME_ID)
+    assert row is not None
+    # team 0 defends every round: up to A, then a game won, twice
+    rounds = [RoundRow(GAME_ID, n, banker=2 * (n % 2), banker_declared=False, trump="S", attacker_points=40,
+                       kitty_points=0, winner_team=0, level_change=1) for n in (1, 2, 3, 4)]
+    assert [round_listing(row, rounds[:n])["levels"] for n in range(5)] == [
+        ["K", "K"], ["A", "K"], ["K", "K"], ["A", "K"], ["A", "K"]]
 
 
 def test_a_forfeit_ends_the_game_where_it_stands(tmp_path):

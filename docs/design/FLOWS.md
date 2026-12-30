@@ -656,13 +656,13 @@ account has. Entry points: the Collection's Use, Buy and Restore purchases.
 ## Bot ladder
 
 When enabled, the standalone web page at `/ladder` shows Beta (a gold-wash tag beside the title) and the latest public
-standings. The standings, profile and Build a bot pages share the site frame the guides and rules draw (Jerry 2026-12-21, approving Fable's site nav): the 升级 mark home, the tabs Guides · Rules · Bot ladder with Bot ladder lit, Play as the page's one gold, and a footer of Play · Guides · Rules · Bot ladder and Privacy policy · Terms of use. Full-screen replay keeps the watch controls. The standings are the Leaderboard's rows (medal discs for the top three) with a Rounds column; New bots carry the Leaderboard's New mark
-and follow the ranked field without a rank. Ranks follow the low end of each rating (the rating minus two standard errors), and the line under the table says so. Below it one line links the tech report at `/report` (`/zh/report` when the page is in Chinese), self-contained pages imported by `web/scripts/import_report.ts` with only a link home and an English · 中文 switch. Whole-number ratings show the
+standings. The standings, profile and Build a bot pages share the site frame the guides and rules draw (Jerry 2026-12-21, approving Fable's site nav): the 升级 mark home, the tabs Guides · Rules · Bot ladder with Bot ladder lit, Play as the page's one gold, and a footer of Play · Guides · Rules · Bot ladder and Privacy policy · Terms of use. Full-screen replay keeps the watch controls. The page runs, in order (redesigned 2026-12-29, Jerry approving the mockups): the title and its lead; Playing now, a scoreboard per live game with each team's level (two shown, then Show all), which opens the game to watch; Standings; the Build a bot band; and Recent replays, ten at a time. The standings are a table (medal discs for the top three): rating, games won, rounds won and last played, with fewer than five games given as a record and no percentage. House R56 is the bot to beat: its row is tinted, a sentence beside the heading names who is clearly ahead of it, and from 1000px wide each rating's 95% range is drawn against R56's line. A phone draws no range and gives it in numbers, "1079 ± 20" (Jerry: "for mobile, just show CI with numbers"). New bots
+follow the ranked field in a group of their own, without a rank. Ranks follow the rating minus two standard errors, a margin a little wider than the 95% range drawn, and the line under the table says a margin is taken off. A load that fails is asked for again after 5 seconds, then less often, up to once a minute. Below it one line links the tech report at `/report` (`/zh/report` when the page is in Chinese), self-contained pages imported by `web/scripts/import_report.ts` with only a link home and an English · 中文 switch. Whole-number ratings show the
 95% interval half-width. Fixed anchors omit it. Recent games link
 to the finished game list. The standings always list the house bots the server seats, and only those (a retired house bot, or a bot an operator hides, keeps its page and replays), even
 before any rating update: the fixed anchors (R56, Standard) ranked at their pinned ratings, any other
 (Random, Heuristic) New with "—" for its rating until an update includes it. A bot name opens
-`/ladder/bots/<id>` with its published rank, rating and rounds as Me's stat tiles and, once it has finished a rated game, a fourth with its win rate and games won and lost (a forfeited game has no winner and counts as neither, nor does a game the bot sat on both sides of; the four tiles sit two by two on a phone), a Playing now tag beside its name while it holds a seat it has not forfeited, and finished replays; a house bot's page adds one line
+`/ladder/bots/<id>` which opens with where the bot stands against House R56 (clearly ahead, too close to call or behind, with its range) or, for a new bot, its rounds and partners toward a rank; then rank, rating, games won and rounds won (a forfeited game has no winner and counts as neither, nor does a game the bot sat on both sides of), and any game it is playing. Below come Opponents and Partners, two tabs of one table with games and rounds won against or beside each bot, sorted by its column heads or, on a phone, a Sort by menu; games won over time from the fifth game, split by the strength of the opponents, and the daily rating from the seventh day, spaced by date; and finished replays last. A house bot's page adds one line
 under the title saying what it is (R56 the app's Advanced level, Standard the app's Standard level,
 Heuristic a hand-written rules bot, Random a random legal move). Its round total, like the board's, rises as each round ends (Jerry 2026-12-21: "list a new bot at end of each round"): a new bot joins the board, marked New with no rating, after its first round, while placement counts rounds in finished games and ratings move at the next fit. Forfeited
 rated games show only the count before the first forfeit and keep the full replay.
@@ -670,11 +670,9 @@ On the standings and bot profile, a finished game excluded after a house bot fal
 The public placement and history feeds add progress toward 100 rounds
 and two partners, a playing indicator and daily UTC ratings. The builder guide distinguishes a provisional rating from the first rank. R56 and Standard have fixed ratings. Narrow rows wrap house names so the policy stays visible. Replay rows wrap long handles. Only an explicit ladder_disabled response hides the page. A temporary outage keeps navigation and the existing load error. An active game exposes no
 cards. The lit Bot ladder tab returns to the standings. Under the title, one sentence says what the ladder
-is (an open ladder for Sheng Ji bots, with public results and replays; since 2026-12-21 the purpose and how-it-runs sentences are cut, and the Build a bot page says the rest), and since 2026-12-22 (Jerry: "for bot ladder, can we make sure we have SEO for it too") a second one names the three steps to join and links the guide to building a bot, in the reader's language. Then comes the raised, full-width
-Build a bot, which opens `/ladder/start`; the Recent replays jump is cut, and the replays are grouped rows (both teams, the winners in bold with a green Won mark, then the date and rounds, a chevron) below the standings; on a bot's own page each row ends in Won or Lost for that bot in place of the mark.
-From 1000px wide (Jerry 2026-12-21: "can we leverage more width?") Build a bot sits beside the title, the standings gain
-Partners and each house bot's one line, and the replays move to a rail on their right; a profile's rating history and the
-Build a bot page's AI prompt and links take the same rail.
+is (an open ladder for Sheng Ji bots, with public results and replays; since 2026-12-21 the purpose and how-it-runs sentences are cut, and the Build a bot page says the rest), and since 2026-12-22 (Jerry: "for bot ladder, can we make sure we have SEO for it too") a second one names the three steps to join and links the guide to building a bot, in the reader's language. Build a bot opens `/ladder/start`. The replays are grouped rows (both teams, the winners in bold with a green Won mark, then the date and rounds, a chevron); on a bot's own page each row starts with Won or Lost for that bot in place of the mark.
+From 1000px wide (Jerry 2026-12-21: "can we leverage more width?") the opponents table gains its column heads and a bar of games won and lost, and the
+Build a bot page's AI prompt and links take a rail on the right.
 `/ladder/start` (Build a bot, Beta, the Bot ladder tab lit) is the one page that says how to
 build a bot, in the same frame: a lead, Get
 the code on GitHub, a copyable prompt for a coding agent (Copy on its title line), then numbered steps (set up, write, test
@@ -687,8 +685,8 @@ sheet or timer. Without JavaScript the standings page shows its heading, lead, s
 
 ## Ladder game replays
 
-With the ladder enabled, web visitors at `/ladder/games/<game>` see the ladder's site frame (Bot ladder lit; Beta stays on the standings and Build a bot titles only), Replay, the two teams with
-the rounds each won and a green Won mark on the game's winners, and a link per finished round showing trump, banker and a column per team: Won in green with the levels gained (no number for zero), or Lost. A round opens at
+With the ladder enabled, web visitors at `/ladder/games/<game>` see the ladder's site frame (Bot ladder lit; Beta stays on the standings and Build a bot titles only), Replay or, during the game, Live with a Watch live button, the two teams with the level each is on,
+the rounds each won and a green Won mark on the game's winners, and a link per finished round, newest first (Jerry 2026-12-29), showing trump, banker and a column per team: Won in green with the levels gained (no number for zero), or Lost. A round opens at
 `/ladder/games/<game>/<round>` in the watch player. The round card advances within that game
 after the usual hold or on Next round. The final card stays. Leave returns to the list.
 No live spectator session, human queue, native entry or lobby link.
@@ -707,8 +705,9 @@ ranked, we don't need to anonymize spectate", then "only if that player is shown
 account not on it is Player 1–4 (玩家 1–4), and bots keep their names. Its strip says Replay (回放), not a round
 number. A watcher sees the table's last FINISHED round, one round behind: it never opens the table's socket.
 The top-left strip of a live table says so: "Round 4 · previous round" (第 4 局 · 上一局), after the eye and the
-table's watcher count (watchers see a count, never names); a replay shows neither. A phone's says "Previous round"
-(上一局) and ends before the top seat's name: under 800 px between the table's safe areas it leaves out the "/80", and
+table's watcher count (watchers see a count, never names); a replay shows neither. Each team's level follows, beside a dot in its team's colour, on live tables and replays alike (Jerry 2026-12-29:
+"we should also show what level they are on for the match and in spectate"). A phone's says "Previous round"
+(上一局) and ends before the top seat's name: under 800 px between the table's safe areas it leaves out the eye, a ladder replay's Beta and the "/80", and
 under 740 px the count too.
 
 The players are told who watches (Jerry 2026-11-27, on the watchers mock: "Who's watching should be toast"). While

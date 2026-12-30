@@ -204,11 +204,17 @@ def test_a_failing_store_leaves_the_page_up(client, monkeypatch):
 
     monkeypatch.setattr(ratings, "leaderboard", broken)
     page = client.get("/ladder")
-    assert page.status_code == 200 and "<h1" in page.text and "<table" not in page.text
+    assert page.status_code == 200 and "<h1" in page.text and "<table" not in page.text and "No ratings yet" not in page.text
     bot = _Page(client.get("/ladder/bots/h_r56").text)
     assert bot.texts["title"] == ["House R56 · Bot ladder · Sheng Ji"] and "not on the board" not in bot.metas["description"][0]
     monkeypatch.setattr(LadderStore, "bot", broken)
     assert _Page(client.get(f"/ladder/bots/{BOT}").text).texts["title"] == ["Bot · Sheng Ji"]
+
+
+def test_an_empty_board_says_so(client, monkeypatch):
+    monkeypatch.setattr(ratings, "leaderboard", lambda _store, _house: {"bots": [], "fit": None})
+    text = client.get("/ladder").text
+    assert "No ratings yet." in text and "<table" not in text
 
 
 def test_a_hostile_name_stays_text(client, ladder):

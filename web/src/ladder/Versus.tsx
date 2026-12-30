@@ -13,7 +13,7 @@ const share = (won: number, of: number) => of ? won / of : -1;
 /** Bots met in too few games for a percentage sort after every one that has it. */
 const winShare = (m: Met) => decided(m) >= FEW ? m.wins / decided(m) : decided(m) / FEW - 1;
 const VALUE: Record<Column, (m: Met) => number> = {
-  games: decided, wins: winShare, rounds: m => share(m.rounds_won, m.rounds), rating: m => m.rating ?? -1,
+  games: m => m.games, wins: winShare, rounds: m => share(m.rounds_won, m.rounds), rating: m => m.rating ?? -1,
 };
 
 /** With this many opponents or partners, the notable ones are named above the table. */
@@ -70,7 +70,7 @@ function Table({ met, beside }: { met: Met[]; beside: boolean }) {
   const head = (column: Column, name: string) => <th scope="col" className={name} aria-sort={sort === column ? "descending" : undefined}>
     <button type="button" onClick={() => setSort(column)}>{t(column === "games" ? "watch.games" : COLUMNS[column])}</button></th>;
   return <>
-    {met.length > 3 && <label className="sorter">{t("watch.sortBy")}{" "}
+    {met.length > 1 && <label className="sorter">{t("watch.sortBy")}{" "}
       <select value={sort} onChange={event => setSort(COLUMN_ORDER.find(c => c === event.target.value) ?? "games")}>
         {COLUMN_ORDER.map(column => <option key={column} value={column}>{t(COLUMNS[column])}</option>)}
       </select></label>}

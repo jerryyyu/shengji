@@ -213,7 +213,12 @@ it("shows results against opponents and beside partners, sorted as asked", async
   expect(names()).toEqual(["Easy", "Often", "h_r56", "Hard", "Once"]);
   await press(host, "Partners");
   expect(names()).toEqual(["Mate"]);
+  expect(host.querySelector(".sorter")).toBeNull();
   expect(host.querySelector(".hl")).toBeNull();
+  // a forfeited game was still a game together, and two rows are enough to sort
+  const few = await profile({ opponents: [met("Two", 2, 0), { ...met("Four", 1, 0), games: 4 }] });
+  expect(texts(few, ".vs tbody .name")).toEqual(["Four", "Two"]);
+  expect(few.querySelector(".sorter select")).not.toBeNull();
 });
 
 it("draws games won over time from fifteen games, their marks from five, and the rating from its seventh day", async () => {
@@ -229,6 +234,13 @@ it("draws games won over time from fifteen games, their marks from five, and the
   expect(await titles({ form: form(5) })).toEqual([["Games won and lost"], 5, false]);
   expect(await titles({ form: form(15) })).toEqual([["Games won over time"], 15, true]);
   expect(await titles({ history })).toEqual([["Rating by day"], 0, true]);
+  // nothing is said of the strength of a bot without a rating
+  const early = await profile({ form: form(5).map(g => ({ ...g, opponents_rating: null })) });
+  expect(texts(early, ".split span")).toEqual(["Games vs bots with no rating yet 3–2"]);
+  // days apart are drawn apart
+  const gap = history.map((day, i) => i === 6 ? { ...day, at: 86400 * 21 } : day);
+  const line = (await profile({ history: gap })).querySelector(".rate polyline")?.getAttribute("points")?.split(" ");
+  expect(line?.map(p => Number(p.split(",")[0]))).toEqual([0, 5, 10, 15, 20, 25, 100]);
   const host = await profile({ form: form(15), history });
   expect(texts(host, ".split span")).toEqual(["Games vs stronger bots (1000+) 7–7", "Games vs weaker bots (under 1000) 1–0"]);
   expect(host.querySelector(".plot")?.getAttribute("aria-label")).toBe("Games won, average of 10: from 50% to 50%");

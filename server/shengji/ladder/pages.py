@@ -105,6 +105,8 @@ def _row(bot: dict[str, Any], now: float) -> str:
 def standings_html(bots: list[dict[str, Any]], now: float) -> str:
     """The standings table as the page's script draws it (``Standings.tsx``),
     with the ranges and the live games left for the script."""
+    if not bots:
+        return '<p class="ladder-note">No ratings yet.</p>'
     ranked = "".join(_row(bot, now) for bot in bots if not bot["provisional"])
     fresh = "".join(_row(bot, now) for bot in bots if bot["provisional"])
     group = (f'<tbody><tr class="grp-tr"><th colspan="7" scope="rowgroup">{NEW_GROUP}</th></tr>{fresh}</tbody>' if fresh else "")
@@ -238,7 +240,7 @@ async def ladder_page(ladder: Ladder, shell: Path, path: str) -> Response:
     path = path.rstrip("/")
     if path == "ladder":
         bots = await ladder.standings()
-        table = standings_html(bots, ladder.now()) if bots else ""
+        table = "" if bots is None else standings_html(bots, ladder.now())      # None: they could not be read
         return HTMLResponse(page.replace(_STANDINGS, table, 1), headers={"Cache-Control": "no-store"})
     return HTMLResponse(retagged(page, await _own_words(ladder, path), path),
                         headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})

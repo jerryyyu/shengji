@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shengji.ladder import keys
+from shengji.ladder import keys, versus
 from shengji.ladder.store import (DAY_SECONDS, REQ_META_DAYS, SCHEMA, ActionRow, LadderStore, NameTaken,
                                   RatingRow, RecordConflict, RoundRow, StrikeRow)
 
@@ -488,3 +488,29 @@ def test_the_board_counts_wins_and_the_last_finished_game(met_store):
     assert (results["a"]["rounds_won"], results["a"]["rounds_lost"]) == (0, 1)
     assert {bot: (line["wins"], line["losses"]) for bot, line in results.items()} == {
         bot: (met_store.record(bot)["wins"], met_store.record(bot)["losses"]) for bot in results}
+
+
+def test_a_boards_reader_returns_what_it_matched_or_counted(met_store):
+    """Another request may replace the kept counts between any two steps."""
+    _play(met_store, 1, ["me", "a", "b", "house"], [0])
+    fresh = met_store.results()
+
+    class Raced(versus.Board):
+        seen = iter(())
+
+        @property
+        def _read(self):
+            return next(self.seen)
+
+        @_read.setter
+        def _read(self, _value):
+            pass
+
+    with closing(sqlite3.connect(met_store.path)) as conn:
+        conn.row_factory = sqlite3.Row
+        key = (1, versus.moderation.generation(conn))
+        for kept, expected in ((None, fresh), ((key, {"mine": {}}), {"mine": {}})):
+            board = Raced()
+            board.seen = iter([kept, ((9, 9), {"theirs": {}}), ((9, 9), {"theirs": {}})])
+            assert board.read(conn) == expected
+            conn.rollback()

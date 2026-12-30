@@ -25,9 +25,10 @@ class Board:
         conn.execute("BEGIN")      # one snapshot: the key and the games it stands for
         games = conn.execute("SELECT count(*) FROM ladder_games WHERE status = 'finished'").fetchone()[0]
         key = (int(games), moderation.generation(conn))
-        if self._read is None or self._read[0] != key:
-            self._read = (key, _results(conn))
-        return self._read[1]
+        read = self._read          # kept: another request may replace it before this one returns
+        if read is None or read[0] != key:
+            read = self._read = (key, _results(conn))
+        return read[1]
 
 
 def _results(conn: sqlite3.Connection) -> Results:

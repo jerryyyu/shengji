@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocale, useT } from "../i18n";
+import { useLocale, useT, type MessageKey } from "../i18n";
 import { BENCHMARK_NAME, FEW, whole, type Day, type Decided } from "./data";
 
 /** The line averages this many games, and is drawn once there are enough of them to have a shape. */
@@ -9,16 +9,26 @@ const DAYS = 7;
 /** House Standard's fixed rating: opponents averaging less are drawn pale. */
 const WEAKER = 1000;
 
-const easy = (game: Decided) => (game.opponents_rating ?? WEAKER) < WEAKER;
+/** Which bots a game was against. One not rated yet leaves the pair without a mean. */
+type Against = "stronger" | "weaker" | "new";
+const AGAINST: Record<Against, { label: MessageKey; mark: string }> = {
+  stronger: { label: "watch.vsStronger", mark: "" }, weaker: { label: "watch.vsWeaker", mark: "easy" },
+  new: { label: "watch.vsNew", mark: "new" },
+};
+const GROUPS: Against[] = ["stronger", "weaker", "new"];
+function against({ opponents_rating: rating }: Decided): Against {
+  if (rating === null) return "new";
+  return rating < WEAKER ? "weaker" : "stronger";
+}
 const points = (xy: [number, number][]) => xy.map(([x, y]) => `${x},${100 - y}`).join(" ");
 
 function Split({ form }: { form: Decided[] }) {
   const t = useT();
-  return <p className="split">{[false, true].map(weaker => {
-    const games = form.filter(game => easy(game) === weaker);
+  return <p className="split">{GROUPS.map(group => {
+    const games = form.filter(game => against(game) === group);
     const won = games.filter(game => game.won).length;
-    return games.length > 0 && <span key={String(weaker)}><i className={weaker ? "easy" : undefined} />
-      {t(weaker ? "watch.vsWeaker" : "watch.vsStronger")} <b>{won}–{games.length - won}</b></span>;
+    return games.length > 0 && <span key={group}><i className={AGAINST[group].mark} />
+      {t(AGAINST[group].label)} <b>{won}–{games.length - won}</b></span>;
   })}</p>;
 }
 
@@ -45,7 +55,7 @@ function Wins({ form }: { form: Decided[] }) {
     <Split form={form} />
     {lined && <WinLine form={form} />}
     <div className={"marks" + alone} aria-hidden="true">{form.map(game =>
-      <span key={game.id}><i className={(game.won ? "w" : "l") + (easy(game) ? " easy" : "")} /></span>)}</div>
+      <span key={game.id}><i className={`${game.won ? "w" : "l"} ${AGAINST[against(game)].mark}`} /></span>)}</div>
     <p className={"cap" + alone} style={lined ? undefined : { maxWidth: `${34 * form.length}px` }}>
       <span>{t(lined ? "watch.lastGamesLine" : "watch.lastGames", { n: form.length })}</span><span>{t("watch.newest")}</span></p>
   </>;
@@ -58,6 +68,7 @@ function Ratings({ history, benchmark }: { history: Day[]; benchmark: number }) 
   const [low, high] = [Math.min(benchmark, ...ratings), Math.max(benchmark, ...ratings)];
   const y = (rating: number) => 100 * (rating - low) / (high - low || 1);
   const [first, last] = [history[0], history[history.length - 1]];
+  const x = (at: number) => 100 * (at - first.at) / (last.at - first.at || 1);
   const day = (at: number) => new Date(at * 1000).toLocaleDateString(locale, { month: "short", day: "numeric", timeZone: "UTC" });
   const top = (rating: number) => ({ top: `${100 - y(rating)}%` });
   return <>
@@ -65,7 +76,7 @@ function Ratings({ history, benchmark }: { history: Day[]; benchmark: number }) 
     <div className="plot rate" role="img" aria-label={`${whole(first.rating)} → ${whole(last.rating)}`}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none">
         <line className="r" x1="0" x2="100" y1={100 - y(benchmark)} y2={100 - y(benchmark)} />
-        <polyline className="p" points={points(history.map((d, i) => [100 * i / (history.length - 1), y(d.rating)]))} />
+        <polyline className="p" points={points(history.map(d => [x(d.at), y(d.rating)]))} />
       </svg>
       <span className="y" style={top(high)}>{whole(high)}</span><span className="y" style={top(low)}>{whole(low)}</span>
       <span className="ref" style={top(benchmark)}>{BENCHMARK_NAME}</span>

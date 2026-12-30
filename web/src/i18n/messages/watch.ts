@@ -167,7 +167,7 @@ export const watch = defineMessages({
   "watch.ofRounds": { en: "of {n}", zh: "共 {n} 局", hant: "共 {n} 局" },
   "watch.lastPlayed": { en: "Last played", zh: "最近对局", hant: "最近對局" },
   "watch.ratedAt": { en: "{bot}, {n}", zh: "{bot}：{n}", hant: "{bot}：{n}" },
-  "watch.lowEnd": { en: "Low end, sets the rank", zh: "下限，决定排名", hant: "下限，決定排名" },
+  "watch.lowEnd": { en: "Low end of the range", zh: "区间下限", hant: "區間下限" },
   "watch.newGroup": {
     en: "New · ranked after 100 rounds and 2 partners",
     zh: "新 · 打满 100 局并有 2 位搭档后进入排名",
@@ -179,9 +179,9 @@ export const watch = defineMessages({
     hant: "一場有很多局，單局的小優勢會變成整場的大優勢。",
   },
   "watch.rankNote": {
-    en: "Bots rank by the low end of their range, so a steady bot can be above one with a higher rating.",
-    zh: "排名看评分区间的下限，所以稳定的机器人可能排在评分更高的前面。",
-    hant: "排名看評分區間的下限，所以穩定的機器人可能排在評分更高的前面。",
+    en: "Rank takes off a margin for how uncertain a rating is, so a steady bot can be above one with a higher rating.",
+    zh: "排名会按评分的不确定程度扣减，所以稳定的机器人可能排在评分更高的前面。",
+    hant: "排名會按評分的不確定程度扣減，所以穩定的機器人可能排在評分更高的前面。",
   },
   "watch.noneAhead": {
     en: "No bot is clearly better than {bot} yet.",
@@ -239,6 +239,7 @@ export const watch = defineMessages({
   "watch.wonAndLost": { en: "Games won and lost", zh: "整场胜负记录", hant: "整場勝負紀錄" },
   "watch.ratingByDay": { en: "Rating by day", zh: "每日评分", hant: "每日評分" },
   "watch.vsStronger": { en: "Games vs stronger bots (1000+)", zh: "整场：对较强对手（1000 以上）", hant: "整場：對較強對手（1000 以上）" },
+  "watch.vsNew": { en: "Games vs bots with no rating yet", zh: "整场：对暂无评分的对手", hant: "整場：對暫無評分的對手" },
   "watch.vsWeaker": { en: "Games vs weaker bots (under 1000)", zh: "整场：对较弱对手（低于 1000）", hant: "整場：對較弱對手（低於 1000）" },
   "watch.winLine": {
     en: "Games won, average of 10: from {a}% to {b}%",

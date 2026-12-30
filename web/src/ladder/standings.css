@@ -184,7 +184,7 @@
 .time { padding: 14px 16px; border-radius: var(--r-m); background: var(--raised); }
 .split { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; font-size: var(--fs-15); color: var(--text-2); }
 .split span { display: inline-flex; align-items: center; gap: 8px; } .split b { white-space: nowrap; color: var(--text-strong); font-weight: 600; }
-.split i { width: 8px; height: 16px; border-radius: 3px; background: var(--positive); } .split i.easy { opacity: 0.4; }
+.split i { width: 8px; height: 16px; border-radius: 3px; background: var(--positive); } .split i.easy { opacity: 0.4; } .split i.new { background: none; border: 2px solid var(--positive); }
 .plot { position: relative; height: 130px; margin: 18px 0 14px 40px; }
 .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .plot .p { fill: none; stroke: var(--text-strong); stroke-width: 2; stroke-linejoin: round; } .plot .g { stroke: var(--grp-line); } .plot .e { stroke: var(--text-dim); stroke-dasharray: 5 4; } .plot .r { stroke: var(--gold); stroke-dasharray: 5 4; } .plot line, .plot polyline { vector-effect: non-scaling-stroke; }
@@ -193,5 +193,5 @@
 .plot .end { left: calc(100% + 8px); transform: translateY(-50%); font-weight: 700; font-size: var(--fs-14); color: var(--text-strong); } .plot .ref { left: 0; color: var(--gold); transform: translateY(-100%); }
 .marks { display: flex; align-items: flex-end; height: 24px; margin: 0 0 6px 40px; } .marks.alone { margin: 16px 0 6px; justify-content: flex-start; }
 .marks span { flex: 1 1 0; display: flex; justify-content: center; align-items: flex-end; height: 100%; } .marks.alone span { max-width: 34px; }
-.marks i { box-sizing: border-box; width: 62%; max-width: 12px; border-radius: 3px; } .marks .w { height: 24px; background: var(--positive); } .marks .l { height: 9px; background: var(--negative); } .marks .easy { opacity: 0.4; }
+.marks i { box-sizing: border-box; width: 62%; max-width: 12px; border-radius: 3px; } .marks .w { height: 24px; background: var(--positive); } .marks .l { height: 9px; background: var(--negative); } .marks .easy { opacity: 0.4; } .marks .new { background: none; border: 2px solid var(--positive); } .marks .l.new { border-color: var(--negative); }
 .cap { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 0 40px; font-size: var(--fs-13); color: var(--text-dim); } .cap.alone { margin-left: 0; }

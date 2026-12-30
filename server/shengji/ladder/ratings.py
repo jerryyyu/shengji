@@ -353,13 +353,15 @@ def _order(entry: Listed) -> tuple[object, ...]:
 
 def _board(store: LadderStore, latest: FitRow | None, house: Iterable[str]) -> tuple[list[dict[str, Any]], list[Listed]]:
     """The board's entries, and the bots it leaves off: a house bot the
-    server no longer seats, and one an operator hid."""
+    server no longer seats, unless it is an anchor that has played, and one an
+    operator hid."""
     seated, hidden = frozenset(house), store.hidden_bots()
     on: list[Listed] = []
     off: list[Listed] = []
     for entry in _listed(store, latest, seated):
-        bot = entry[1]
-        (off if bot.id in hidden or (bot.kind == "house" and bot.id not in seated) else on).append(entry)
+        _, bot, (rounds, _) = entry
+        listed = bot.kind != "house" or bot.id in seated or (bot.id in ANCHORS and rounds > 0)
+        (on if listed and bot.id not in hidden else off).append(entry)
     on.sort(key=_order)
     ranked = sum(1 for row, _, _ in on if row is not None and not row.provisional)
     return [_entry(i + 1 if i < ranked else None, r, b, exposure=e) for i, (r, b, e) in enumerate(on)], off
@@ -370,9 +372,10 @@ def leaderboard(store: LadderStore, house: Iterable[str] = ()) -> dict[str, Any]
     the provisional ones unranked. A bot no fit includes yet is listed as
     provisional with no rating once it has finished a round. The house bots
     in ``house`` (the ones the server seats) are listed even before that, an
-    anchor at its pinned rating, ranked; other house bots and hidden bots are
-    left off, though the fit still counts them. ``rounds`` counts eligible
-    rounds, including running games. Placement counts finished games. Ratings
+    anchor at its pinned rating, ranked. An anchor that has played stays when
+    it is no longer seated; other house bots and hidden bots are left off,
+    though the fit still counts them. ``rounds`` counts eligible rounds,
+    including running games. Placement counts finished games. Ratings
     and ranks move with a fit. Names and numbers only; a bot's tags and keys
     never leave the store."""
     latest = store.latest_fit()

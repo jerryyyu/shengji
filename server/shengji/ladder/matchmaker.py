@@ -54,12 +54,11 @@ fails changes neither, after the store is read back in case it committed.
 
 House seats are drawn from ``SHENGJI_LADDER_HOUSE``. Standard and R56
 decide in one ``ModelWorker`` child, spawned on their first decision, and at
-most ``max_model_tables`` running tables hold such a seat; a table planned
-past that cap gets only the configured policies without a model (Random,
-Heuristic), or Random when none is configured. While a queued bot that still
-needs partners is at no such table, the others leave one place under the cap
-free for it (``_model_places``): the policies without a model may be a single
-partner, too few for a rank.
+most ``max_model_tables`` running tables hold such a seat, and all their house
+seats are models: beating Heuristic says little. A table past the cap gets
+the configured policies without a model, or Random. A bot that still needs
+partners may get either kind, since one kind may be a single partner, too few
+to rank; the others leave it a model table under the cap (``_model_places``).
 
 The same loop refits the ratings (``ratings.refit``) hourly, or sooner
 once ``FIT_AFTER_GAMES`` matches have finished, off the loop like every
@@ -576,9 +575,8 @@ class Matchmaker:
             entry.may_exhibit and o.may_exhibit)) for o in self.queue.values() if o.bot_id != entry.bot_id)
 
     def _model_places(self, group: list[Entry]) -> int:
-        """How many model tables there may be when ``group`` is seated: one
-        fewer than the cap while a bot outside it needs partners and sits at
-        no model table."""
+        """The model tables allowed when ``group`` is seated: one under the cap
+        while a bot outside it needs partners and sits at no model table."""
         cap = self.settings.max_model_tables
         if any(e.needs_partners for e in group):
             return cap
@@ -592,6 +590,8 @@ class Matchmaker:
             first = self.rng.randrange(4)
             places = [first, (first + self.rng.choice((1, 3))) % 4]      # opponents, never partners
         policies = [p for p in self.house_policies() if model_ok or p not in MODEL_POLICIES] or ["random"]
+        if not any(e.needs_partners for e in group):
+            policies = [p for p in policies if p in MODEL_POLICIES] or policies
         seats: list[LadderSeat | None] = [None] * 4
         for entry, seat in zip(group, places, strict=False):
             seats[seat] = LadderSeat(bot_id=entry.bot_id, name=entry.name, house=False)

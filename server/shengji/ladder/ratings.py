@@ -64,6 +64,7 @@ from .store import Bot, FitRow, LadderStore, RatingRow, RoundRow
 log = logging.getLogger(__name__)
 
 ANCHORS: Mapping[str, float] = {"h_standard": STANDARD_BOT_RATING, "h_r56": ADVANCED_BOT_RATING}
+BENCHMARK = "h_r56"      # the bot the web pages compare every other one with
 PRIOR_MEAN = STANDARD_BOT_RATING
 PRIOR_GAMES = 2.0
 BANKER_PRIOR = (BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET)

@@ -1,0 +1,154 @@
+import type { MessageKey } from "../i18n";
+import { ladderDisabled } from "./disabled";
+
+/** What a bot has won in the games that count, with it on one side. */
+interface Results { wins: number; losses: number; rounds_won: number; rounds_lost: number }
+export interface Standing extends Results {
+  id: string;
+  name: string;
+  rank: number | null;
+  provisional: boolean;
+  pinned: boolean;
+  rounds: number;
+  partners: number;
+  // null: a house bot no rating update has included yet
+  rating: number | null;
+  ci95: [number, number] | null;
+  last_played: number | null;
+}
+export interface Seat { name: string; bot_id?: string }
+export interface Game {
+  id: string;
+  seats: Seat[];
+  /** The team that won, seats 0 and 2 or seats 1 and 3; null when a forfeit ended the game. */
+  winner_team?: number | null;
+  rounds: number;
+  ended_at: number;
+  rated: boolean;
+  rated_rounds?: number;
+  house_fallbacks?: number;
+  /** Two opponents came from one network, so the game never counts. */
+  exhibition?: boolean;
+}
+/** A game being played: the round in play, and the levels it is played at. */
+export interface LiveGame {
+  id: string;
+  seats: Seat[];
+  round: number;
+  levels: [string, string];
+  exhibition?: boolean;
+}
+/** This bot's results in the games it shared with one other bot. */
+export interface Met {
+  id: string;
+  name: string;
+  rating: number | null;
+  games: number;
+  wins: number;
+  losses: number;
+  rounds: number;
+  rounds_won: number;
+}
+export interface Decided { id: string; at: number; won: boolean; opponents_rating: number | null }
+export interface Day { at: number; rating: number; rounds: number; provisional: boolean }
+
+export interface BoardData {
+  bots: Standing[];
+  fit: { at: number } | null;
+  /** House R56's fixed rating, which every other bot is compared with. */
+  benchmark: number;
+  games: Game[];
+  live: LiveGame[];
+}
+export interface Profile {
+  bot: { id: string; name: string };
+  standing: Standing | null;
+  benchmark: number;
+  games: Game[];
+  live: LiveGame[];
+  placement_target: { rounds: number; partners: number };
+  placement_needed: { rounds: number; partners: number };
+  rounds: number;
+  partners: number;
+  opponents: Met[];
+  partners_met: Met[];
+  /** Its newest games won or lost, oldest first. */
+  form: Decided[];
+  history: Day[];
+}
+
+/** No bot has this address, so asking again would not help. */
+export class NoBot extends Error {}
+
+export async function readLive(signal: AbortSignal): Promise<LiveGame[]> {
+  const response = await fetch("/api/ladder/games/live", { signal });
+  if (!response.ok) throw new Error("live games unavailable");
+  const { games } = await response.json();
+  return games;
+}
+
+/** The standings, or one bot's page, with the games being played; null when the ladder is off. */
+export async function readLadder(signal: AbortSignal, id?: string): Promise<BoardData | Profile | null> {
+  // The page stands without its live games, which are read again anyway.
+  const live = readLive(signal).catch((): LiveGame[] => []);
+  if (id) {
+    const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}`, { signal });
+    if (await ladderDisabled(response)) return null;
+    if (response.status === 404) throw new NoBot();
+    if (!response.ok) throw new Error("profile unavailable");
+    const profile = await response.json();
+    if (profile.bot.id !== id) throw new Error("wrong profile");
+    return { ...profile, live: await live };
+  }
+  const [board, recent] = await Promise.all(["leaderboard", "games/recent"]
+    .map(path => fetch("/api/ladder/" + path, { signal })));
+  if (await ladderDisabled(board) || await ladderDisabled(recent)) return null;
+  if (!board.ok || !recent.ok) throw new Error("ladder unavailable");
+  const { bots, fit, benchmark } = await board.json();
+  const { games } = await recent.json();
+  return { bots, fit, benchmark, games, live: await live };
+}
+
+export const BENCHMARK_ID = "h_r56";
+/** Fewer games than this are a record, not a percentage. */
+export const FEW = 5;
+const FEW_ROUNDS = 20;
+
+const HOUSE_NOTES = new Map<string, MessageKey>([
+  ["h_r56", "watch.houseR56"], ["h_standard", "watch.houseStandard"],
+  ["h_heuristic", "watch.houseHeuristic"], ["h_random", "watch.houseRandom"],
+]);
+export const houseNote = (id: string) => HOUSE_NOTES.get(id);
+
+export const whole = (n: number | null) => n === null ? "—" : String(Math.round(n));
+const percent = (won: number, of: number) => `${Math.round(100 * won / of)}%`;
+export const gamesWon = ({ wins, losses }: { wins: number; losses: number }) =>
+  wins + losses >= FEW ? percent(wins, wins + losses) : null;
+export const roundsWon = (won: number, of: number) => of >= FEW_ROUNDS ? percent(won, of) : "—";
+/** Half a rating's range, for the bots whose rating is an estimate. */
+export const halfWidth = (bot: Standing) =>
+  bot.pinned || !bot.ci95 ? null : whole((bot.ci95[1] - bot.ci95[0]) / 2);
+
+export type Verdict = "above" | "close" | "below";
+/** A bot is above or below House R56 only when its whole range is. */
+export function verdict(ci95: [number, number], benchmark: number): Verdict {
+  if (ci95[0] > benchmark) return "above";
+  return ci95[1] < benchmark ? "below" : "close";
+}
+
+/** The one side a bot sat on, or undefined. */
+export function sideOf(game: { seats: Seat[] }, botId: string | undefined) {
+  const sides = new Set(game.seats.flatMap((seat, i) => botId && seat.bot_id === botId ? [i % 2] : []));
+  return sides.size === 1 ? [...sides][0] : undefined;
+}
+
+export const isNew = (standing: Standing | null) => !standing || standing.provisional;
+
+/** "5m ago", as server/shengji/ladder/pages.py writes it in English. */
+export function ago(at: number, now: number, locale: string): string {
+  const format = new Intl.RelativeTimeFormat(locale, { style: "narrow" });
+  const minutes = (now - at) / 60;
+  if (minutes < 60) return format.format(-Math.max(1, Math.round(minutes)), "minute");
+  if (minutes < 1440) return format.format(-Math.round(minutes / 60), "hour");
+  return format.format(-Math.round(minutes / 1440), "day");
+}

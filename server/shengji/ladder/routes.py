@@ -484,13 +484,8 @@ def _profile(store: LadderStore, bot_id: str, engine: str | None, *, house: Sequ
     return {"bot": {"id": bot.id, "name": bot.name, "house": bot.kind == "house"},
             **_placement(store, bot_id, house), "games": store.recent_games(bot_id, engine=engine),
             "record": store.record(bot_id), **store.met(bot_id, ratings.newest(store)),
+            "benchmark": ratings.ANCHORS[ratings.BENCHMARK],
             "history": store.rating_history(bot_id)}
-
-
-def _seated(ladder: Ladder) -> list[tuple[str, str]]:
-    """Each running game's id with each bot still playing in it."""
-    return [(table.game_id, info.bot_id) for table in ladder.mm.tables.values() if table.status == "active"
-            for seat, info in enumerate(table.seats) if seat not in table.forfeited]
 
 
 @router.get("/bots/{bot_id}")
@@ -499,7 +494,8 @@ async def profile(bot_id: str, request: Request, *, current_engine: bool = False
     ladder.limit(ladder.limits.public, client_ip(request))
     engine = ladder.mm.engine if current_engine else None
     result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=ladder.house_ids()))
-    playing = [gid for gid, seated in _seated(ladder) if seated == bot_id]
+    playing = [table.game_id for table in ladder.mm.tables.values() for seat, info in enumerate(table.seats)
+               if table.status == "active" and info.bot_id == bot_id and seat not in table.forfeited]
     # a house bot can sit at several tables, and none of them is its page's one game
     result |= {"playing_now": bool(playing), "live_game": playing[0] if len(set(playing)) == 1 else None}
     return result
@@ -616,7 +612,7 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
         result = row.result or {}
         gone = [names[seat] for seat in result.get("forfeited", [])]
         return {"players": names, "winner_team": exposure.winner(result),
-                "rounds": round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone,
+                **round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone,
                 "live": row.status == "active"}
 
     return await ladder.db(listing)
@@ -678,8 +674,7 @@ async def leaderboard(request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     board = await ladder.db(partial(ratings.leaderboard, ladder.store, ladder.house_ids()))
-    listed = {bot["id"] for bot in board["bots"]}
-    return board | {"playing": sorted({bot for _, bot in _seated(ladder)} & listed)}
+    return board | {"benchmark": ratings.ANCHORS[ratings.BENCHMARK]}
 
 
 @router.post("/admin/bots/{bot_id}/ban")

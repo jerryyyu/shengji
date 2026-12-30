@@ -1,0 +1,93 @@
+import { useState } from "react";
+import { useLocale, useT } from "../i18n";
+import { FEW, whole, type Day, type Decided } from "./data";
+
+/** The line averages this many games, and is drawn once there are enough of them to have a shape. */
+const WINDOW = 10;
+const LINE_FROM = 15;
+const DAYS = 7;
+/** House Standard's fixed rating: opponents averaging less are drawn pale. */
+const WEAKER = 1000;
+
+const easy = (game: Decided) => (game.opponents_rating ?? WEAKER) < WEAKER;
+const points = (xy: [number, number][]) => xy.map(([x, y]) => `${x},${100 - y}`).join(" ");
+
+function Split({ form }: { form: Decided[] }) {
+  const t = useT();
+  return <p className="split">{[false, true].map(weaker => {
+    const games = form.filter(game => easy(game) === weaker);
+    const won = games.filter(game => game.won).length;
+    return games.length > 0 && <span key={String(weaker)}><i className={weaker ? "easy" : undefined} />
+      {t(weaker ? "watch.vsWeaker" : "watch.vsStronger")} <b>{won}–{games.length - won}</b></span>;
+  })}</p>;
+}
+
+function WinLine({ form }: { form: Decided[] }) {
+  const t = useT();
+  const line = form.flatMap((_, i): [number, number][] => i < WINDOW - 1 ? [] :
+    [[100 * (i + 0.5) / form.length, 100 * form.slice(i - WINDOW + 1, i + 1).filter(game => game.won).length / WINDOW]]);
+  const label = t("watch.winLine", { a: whole(line[0][1]), b: whole(line[line.length - 1][1]) });
+  return <div className="plot" role="img" aria-label={label}>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+      {[0, 50, 100].map(y => <line key={y} className={y === 50 ? "e" : "g"} x1="0" x2="100" y1={y} y2={y} />)}
+      <polyline className="p" points={points(line)} />
+    </svg>
+    {[100, 50, 0].map(y => <span key={y} className="y" style={{ top: `${100 - y}%` }}>{y}%</span>)}
+  </div>;
+}
+
+/** The newest games in order, a tall mark for each won. */
+function Wins({ form }: { form: Decided[] }) {
+  const t = useT();
+  const lined = form.length >= LINE_FROM;
+  const alone = lined ? "" : " alone";
+  return <>
+    <Split form={form} />
+    {lined && <WinLine form={form} />}
+    <div className={"marks" + alone} aria-hidden="true">{form.map(game =>
+      <span key={game.id}><i className={(game.won ? "w" : "l") + (easy(game) ? " easy" : "")} /></span>)}</div>
+    <p className={"cap" + alone} style={lined ? undefined : { maxWidth: `${34 * form.length}px` }}>
+      <span>{t(lined ? "watch.lastGamesLine" : "watch.lastGames", { n: form.length })}</span><span>{t("watch.newest")}</span></p>
+  </>;
+}
+
+function Ratings({ history, benchmark }: { history: Day[]; benchmark: number }) {
+  const t = useT();
+  const locale = useLocale();
+  const ratings = history.map(day => day.rating);
+  const [low, high] = [Math.min(benchmark, ...ratings), Math.max(benchmark, ...ratings)];
+  const y = (rating: number) => 100 * (rating - low) / (high - low || 1);
+  const [first, last] = [history[0], history[history.length - 1]];
+  const day = (at: number) => new Date(at * 1000).toLocaleDateString(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+  const top = (rating: number) => ({ top: `${100 - y(rating)}%` });
+  return <>
+    <p className="split">{t("watch.ratingAllows")}</p>
+    <div className="plot rate" role="img" aria-label={`${whole(first.rating)} → ${whole(last.rating)}`}>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+        <line className="r" x1="0" x2="100" y1={100 - y(benchmark)} y2={100 - y(benchmark)} />
+        <polyline className="p" points={points(history.map((d, i) => [100 * i / (history.length - 1), y(d.rating)]))} />
+      </svg>
+      <span className="y" style={top(high)}>{whole(high)}</span><span className="y" style={top(low)}>{whole(low)}</span>
+      <span className="ref" style={top(benchmark)}>{t("watch.r56")}</span>
+      <span className="end" style={top(last.rating)}>{whole(last.rating)}</span>
+    </div>
+    <p className="cap"><span>{day(first.at)}</span><span>{day(last.at)}</span></p>
+  </>;
+}
+
+/** Games won lately and, from the seventh day, the daily rating. */
+export default function OverTime({ form, history, benchmark }: { form: Decided[]; history: Day[]; benchmark: number }) {
+  const t = useT();
+  const [rating, setRating] = useState(false);
+  const hasWins = form.length >= FEW;
+  const hasDays = history.length >= DAYS;
+  if (!hasWins && !hasDays) return null;
+  const only = hasWins ? form.length >= LINE_FROM ? "watch.wonOverTime" : "watch.wonAndLost" : "watch.ratingByDay";
+  return <>
+    <h2 className="sect">{t(hasWins && hasDays ? "watch.overTime" : only)}</h2>
+    {hasWins && hasDays && <div className="seg" role="group">{[false, true].map(view =>
+      <button key={String(view)} type="button" aria-pressed={rating === view} onClick={() => setRating(view)}>
+        {t(view ? "watch.rating" : "watch.gamesWon")}</button>)}</div>}
+    <div className="time">{hasWins && !(rating && hasDays) ? <Wins form={form} /> : <Ratings history={history} benchmark={benchmark} />}</div>
+  </>;
+}

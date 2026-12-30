@@ -47,15 +47,20 @@ def _advance(game: Game, prior: RoundRow) -> None:
         game.level_idx[team] = min(A_INDEX, game.level_idx[team] + prior.level_change)
 
 
-def round_listing(row: GameRow, rounds: list[RoundRow]) -> list[dict[str, int | str]]:
-    """Recover trump ranks in a single pass with the replay's level rules."""
+def round_listing(row: GameRow, rounds: list[RoundRow]) -> dict[str, Any]:
+    """The rounds with their trump ranks, and the level each team is on after
+    them, in a single pass with the replay's level rules. The round that wins
+    the game leaves the levels it was played at, not the next game's."""
     game = _start(row, [], 1)
     result: list[dict[str, int | str]] = []
+    levels = game.levels
     for r in rounds:
         result.append({"round": r.round_no, "winner_team": r.winner_team, "level_change": r.level_change,
                        "trump": r.trump, "trump_rank": game.levels[r.banker % 2], "banker": r.banker})
         _advance(game, r)
-    return result
+        if not any(game.games_won):
+            levels = game.levels
+    return {"rounds": result, "levels": list(levels)}
 
 
 def _apply(rnd: Round, action: ActionRow, events: list[dict[str, Any]]) -> None:

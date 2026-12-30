@@ -48,6 +48,9 @@ _STANDINGS = "<!-- standings -->"
 # the same words as watch.ts gives the standings page
 HOUSE_NOTES = {"h_r56": "The app’s Advanced level · Fixed rating", "h_standard": "The app’s Standard level · Fixed rating",
                "h_heuristic": "A hand-written rules bot.", "h_random": "Plays a random legal move."}
+NEW_GROUP = "New · ranked after 100 rounds and 2 partners"
+# fewer than this are too few for a percentage (FEW and FEW_ROUNDS in data.ts)
+FEW_GAMES, FEW_ROUNDS = 5, 20
 
 
 @dataclass(frozen=True)
@@ -64,27 +67,51 @@ def _whole(x: float) -> str:
     return str(math.floor(x + 0.5))
 
 
-def standings_html(bots: list[dict[str, Any]]) -> str:
-    """The standings table as the page's script draws it (``Board.tsx``)."""
-    rows = []
-    for bot in bots:
-        house = HOUSE_NOTES.get(bot["id"])
-        new = bot["provisional"]
-        rank = None if new else bot["rank"]
-        medal = f" top medal-{rank}" if rank is not None and rank <= 3 else ""
-        half = "" if bot["pinned"] or bot["ci95"] is None else (
-            f'<span class="ci"> ± {_whole((bot["ci95"][1] - bot["ci95"][0]) / 2)}</span>')
-        rows.append(
-            f'<tr><td><span class="lb-rank{medal}">{"—" if rank is None else rank}</span></td>'
-            f'<th scope="row"><span class="bot-name{" house" if house else ""}">'
-            f'<a href="/ladder/bots/{escape(bot["id"])}"><bdi>{escape(bot["name"])}</bdi></a>'
-            f'{"<span class=\"lb-new\">New</span>" if new else ""}</span>'
-            f'{f"<small class=\"wide-only\">{house}</small>" if house else ""}</th>'
-            f'<td>{"—" if bot["rating"] is None else _whole(bot["rating"])}{half}</td>'
-            f'<td class="wide-only">{bot["partners"]}</td><td>{bot["rounds"]}</td></tr>')
-    return ('<table class="ladder-table standings"><thead><tr><th scope="col">#</th><th scope="col">Bot</th>'
-            '<th scope="col">Rating</th><th scope="col" class="wide-only">Partners</th><th scope="col">Rounds</th></tr></thead>'
-            f'<tbody>{"".join(rows)}</tbody></table>')
+def _ago(at: int | None, now: float) -> str:
+    """``at`` as the page's script writes it in English (``data.ts``)."""
+    if at is None:
+        return "—"
+    minutes = (now - at) / 60
+    if minutes < 60:
+        return f"{max(1, int(_whole(minutes)))}m ago"
+    if minutes < 1440:
+        return f"{_whole(minutes / 60)}h ago"
+    return f"{_whole(minutes / 1440)}d ago"
+
+
+def _share(won: int, of: int) -> str:
+    return f"{_whole(100 * won / of)}%"
+
+
+def _row(bot: dict[str, Any], now: float) -> str:
+    house = HOUSE_NOTES.get(bot["id"])
+    rank = None if bot["provisional"] else bot["rank"]
+    medal = f" top medal-{rank}" if rank is not None and rank <= 3 else ""
+    half = "" if bot["pinned"] or bot["ci95"] is None else f'<small> ± {_whole((bot["ci95"][1] - bot["ci95"][0]) / 2)}</small>'
+    wins, games = bot["wins"], bot["wins"] + bot["losses"]
+    won, rounds = bot["rounds_won"], bot["rounds_won"] + bot["rounds_lost"]
+    return (
+        f'<tr{" class=\"mark\"" if bot["pinned"] else ""}>'
+        f'<td class="rk"><span class="lb-rank{medal}">{"—" if rank is None else rank}</span></td>'
+        f'<th scope="row" class="name"><a href="/ladder/bots/{escape(bot["id"])}"><bdi>{escape(bot["name"])}</bdi></a>'
+        f'{f"<small>{house}</small>" if house else ""}</th><td class="chart"></td>'
+        f'<td class="rate"><b>{"—" if bot["rating"] is None else _whole(bot["rating"])}</b>{half}</td>'
+        f'<td class="win"><span class="lab">Games won </span>{f"<b>{_share(wins, games)} </b>" if games >= FEW_GAMES else ""}'
+        f'<small>{f"{wins}–{bot["losses"]}" if games else "—"}</small></td>'
+        f'<td class="rwon"><span class="lab">Rounds won </span><b>{_share(won, rounds) if rounds >= FEW_ROUNDS else "—"}</b>'
+        f'{f"<small> of {rounds}</small>" if rounds else ""}</td><td class="last">{_ago(bot["last_played"], now)}</td></tr>')
+
+
+def standings_html(bots: list[dict[str, Any]], now: float) -> str:
+    """The standings table as the page's script draws it (``Standings.tsx``),
+    with the ranges and the live games left for the script."""
+    ranked = "".join(_row(bot, now) for bot in bots if not bot["provisional"])
+    fresh = "".join(_row(bot, now) for bot in bots if bot["provisional"])
+    group = (f'<tbody><tr class="grp-tr"><th colspan="7" scope="rowgroup">{NEW_GROUP}</th></tr>{fresh}</tbody>' if fresh else "")
+    return ('<table class="st"><thead><tr><th scope="col" class="rk">#</th><th scope="col" class="name">Bot</th>'
+            '<th scope="col" class="chart"></th><th scope="col" class="rate">Rating</th><th scope="col" class="win">Games won</th>'
+            '<th scope="col" class="rwon">Rounds won</th><th scope="col" class="last">Last played</th></tr></thead>'
+            f'<tbody>{ranked}</tbody>{group}</table>')
 
 
 def _head(page: Page, path: str) -> str:
@@ -211,7 +238,7 @@ async def ladder_page(ladder: Ladder, shell: Path, path: str) -> Response:
     path = path.rstrip("/")
     if path == "ladder":
         bots = await ladder.standings()
-        table = standings_html(bots) if bots else ""
+        table = standings_html(bots, ladder.now()) if bots else ""
         return HTMLResponse(page.replace(_STANDINGS, table, 1), headers={"Cache-Control": "no-store"})
     return HTMLResponse(retagged(page, await _own_words(ladder, path), path),
                         headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})

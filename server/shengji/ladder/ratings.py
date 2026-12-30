@@ -353,14 +353,14 @@ def _order(entry: Listed) -> tuple[object, ...]:
 
 def _board(store: LadderStore, latest: FitRow | None, house: Iterable[str]) -> tuple[list[dict[str, Any]], list[Listed]]:
     """The board's entries, and the bots it leaves off: a house bot the
-    server no longer seats, unless its pinned rating sets the scale, and one
-    an operator hid."""
+    server no longer seats, unless it is an anchor that has played, and one an
+    operator hid."""
     seated, hidden = frozenset(house), store.hidden_bots()
     on: list[Listed] = []
     off: list[Listed] = []
     for entry in _listed(store, latest, seated):
-        bot = entry[1]
-        listed = bot.kind != "house" or bot.id in seated or bot.id in ANCHORS
+        _, bot, (rounds, _) = entry
+        listed = bot.kind != "house" or bot.id in seated or (bot.id in ANCHORS and rounds > 0)
         (on if listed and bot.id not in hidden else off).append(entry)
     on.sort(key=_order)
     ranked = sum(1 for row, _, _ in on if row is not None and not row.provisional)

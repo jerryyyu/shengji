@@ -364,6 +364,21 @@ def test_the_board_counts_a_game_that_ends_in_the_second_of_a_fit_and_unites_par
         assert exposure == store.rated_exposure(bot_id)
 
 
+def test_an_unseated_anchor_is_listed_only_once_it_has_played(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+
+    def play(game_id: str, seats: list[str]) -> list[str]:
+        store.create_game(game_id=game_id, seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+        store.record_round(RoundRow(game_id, 1, 0, True, "S", 40, 0, 0, 1))
+        store.finish_game(game_id, status="finished", rated=True, result={"winner_team": 0})
+        assert ratings.refit(store) is not None      # a fit rates every registered anchor
+        return [b["id"] for b in ratings.leaderboard(store, ["h_r56"])["bots"]]
+
+    assert play("g_1", ["h_r56", "h_random"] * 2) == ["h_r56"]
+    assert play("g_2", ["h_r56", "h_standard"] * 2) == ["h_r56", "h_standard"]
+
+
 def test_a_banned_or_unseated_bot_stays_off_the_board_while_its_game_runs(tmp_path):
     store = LadderStore(tmp_path / "ladder.db")
     _all_house(store)

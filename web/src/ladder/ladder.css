@@ -1,7 +1,6 @@
 /* The ladder's own parts, on top of the site frame (site/site.css) and the
-   app's recipes (site/chrome.css): the standings and history tables drawn as
-   grouped leaderboard rows, the title's tags, placement progress, and the
-   Build a bot page's steps and code blocks. Scoped to .ladder. */
+   app's recipes (site/chrome.css). ladder.css holds what every ladder page
+   shares and the Build a bot page; standings.css the standings and a bot's page. */
 
 .ladder { font-variant-numeric: tabular-nums; }
 .ladder .ladder-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; overflow-wrap: anywhere; }
@@ -12,63 +11,17 @@
 .ladder a.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ctl-h); text-decoration: none; }
 .ladder a.btn.wide { display: flex; width: 100%; font-size: var(--fs-17); }
 
-/* A mark inside a line: Beta on the gold wash, Playing now in the table's green. */
+/* A mark inside a line: Beta on the gold wash, Live and Won in the table's green. */
 .ladder .tag {
   flex: none; padding: 1px 6px; border: 1px solid var(--gold-wash-edge); border-radius: var(--r-xs);
   background: var(--gold-wash); color: var(--gold-ink); font-size: var(--fs-11); font-weight: 700; letter-spacing: 0; line-height: 1.5;
 }
-.ladder .tag.live { border-color: var(--positive); background: none; color: var(--positive); font-weight: 600; }
 
-.ladder a.tag.live { text-decoration: none; }
-.ladder .tag.won { border-color: var(--positive); background: none; color: var(--positive); }
-.ladder .winner { font-weight: 700; color: var(--text-strong); }
-.ladder .outcome { font-weight: 600; color: var(--negative); }
-.ladder .outcome.won { color: var(--positive); }
-.ladder .me-tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 600px) { .ladder .me-tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-
-/* Standings and rating history: the Leaderboard's rows, in a table so each
-   number keeps its column header. */
-.ladder-table { width: 100%; border-collapse: separate; border-spacing: 0; border-radius: var(--r-m); overflow: hidden; background: var(--raised); }
-.ladder-table :is(th, td) { height: 48px; padding: 0 8px; text-align: right; font-size: var(--fs-15); font-weight: 400; color: var(--text-dim); white-space: nowrap; }
-.ladder-table thead :is(th, td) { height: 32px; font-size: var(--fs-13); font-weight: 600; }
-.ladder-table tbody tr > * { border-top: 0.5px solid var(--grp-line); }
-.ladder-table tr > :first-child { padding-left: 16px; }
-.ladder-table tr > :last-child { padding-right: 16px; }
-.ladder-table.standings tr > :first-child { width: 26px; text-align: center; }
-.ladder-table.standings tbody th { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; font-size: var(--fs-17); }
-.ladder-table.standings thead th:nth-child(2) { text-align: left; }
-.ladder-table tbody th a { color: var(--text); text-decoration: none; }
-.ladder-table tbody th a::after { content: ""; position: absolute; inset: 0; }
-.ladder-table tbody tr { position: relative; }
-.ladder-table.standings tbody td:nth-child(3) { font-weight: 600; color: var(--text-strong); }
-.ladder-table .ci { font-size: var(--fs-13); font-weight: 400; color: var(--text-dim); }
-/* A long name shortens; its New mark never does. */
-.ladder-table .bot-name { display: flex; align-items: center; min-width: 0; }
-.ladder-table .bot-name a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ladder-table .bot-name .lb-new { flex: none; }
-@media (max-width: 414px) {
-  /* Keep the policy visible when every abbreviated name would read House. */
-  .ladder-table .bot-name.house { flex-wrap: wrap; gap: 2px 6px; padding-block: 5px; }
-  .ladder-table .bot-name.house a { white-space: normal; overflow-wrap: anywhere; }
-  .ladder-table .bot-name.house .lb-new { margin-left: 0; }
-}
-/* A phone sets the half-width under its rating, so the name keeps the room. */
-@media (max-width: 599px) {
-  .ladder-table.standings tbody :is(th, td) { height: 52px; }
-  .ladder-table.standings .ci { display: block; line-height: 1.2; }
-}
-.ladder-table.history tbody th { text-align: left; color: var(--text); }
-.ladder-table.history tbody td:nth-child(2) { font-weight: 600; color: var(--text-strong); }
 .ladder .lb-rank.top { color: var(--ground); }
 .ladder .grp-label { overflow-wrap: anywhere; }
-.ladder .grp-label small:has(.excluded) { -webkit-line-clamp: unset; }
-.ladder .grp-label small .excluded { color: var(--text-dim); font-style: italic; }
-
-.ladder .placement { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.ladder .placement label { min-width: 0; color: var(--text-2); font-size: var(--fs-14); }
-.ladder .placement strong { float: right; color: var(--text-strong); }
-.ladder progress { display: block; width: 100%; accent-color: var(--gold); }
+.ladder .tag:is(.live, .won) { border-color: var(--positive); background: none; color: var(--positive); }
+.ladder .tag.live { font-weight: 600; }
+.ladder .winner { font-weight: 700; color: var(--text-strong); }
 
 /* Build a bot: a section title, numbered steps whose Copy sits on the title
    line, and code in a well that scrolls sideways and never wraps. */
@@ -95,14 +48,9 @@
 
 /* The mark's wordmark: the brand as written, set in capitals like the static pages' header. */
 .site-top .site-mark span { text-transform: uppercase; }
-.ladder-table.history thead th:first-child { text-align: left; }
-
-/* An empty list's line starts where its heading does. */
-.ladder .grp-head + .ladder-note { padding-left: 16px; }
 
 /* Desktop: the title beside its button, the main list beside a narrower rail. */
 .ladder .ladder-head, .ladder .ladder-cols, .ladder .ladder-cols > div { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.ladder .wide-only { display: none; }
 @media (min-width: 1000px) {
   .ladder .ladder-head { flex-direction: row; align-items: center; justify-content: space-between; gap: 32px; margin-bottom: 10px; }
   .ladder .ladder-head > div { display: flex; flex-direction: column; gap: 10px; }
@@ -113,8 +61,4 @@
   .ladder .ladder-cols:has(> .links) { grid-template-rows: auto 1fr; }
   .ladder .ladder-cols > .steps-col { grid-column: 1; grid-row: 1 / span 2; }
   .ladder .ladder-cols > .links { grid-column: 2; grid-row: 2; gap: 0; }
-  .ladder td.wide-only, .ladder th.wide-only { display: table-cell; }
-  .ladder small.wide-only { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-14); color: var(--text-dim); }
-  .ladder-table.standings :is(th, td) { padding: 0 14px; }
-  .ladder-table.standings tbody :is(th, td) { height: 64px; }
 }

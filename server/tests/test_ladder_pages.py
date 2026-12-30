@@ -128,10 +128,10 @@ def test_the_standings_page_describes_itself_truthfully():
 
 
 def _table(text: str) -> list[list[str]]:
-    body = re.search(r"<tbody>(.*?)</tbody>", text, re.S)
+    body = "".join(re.findall(r"<tbody>(.*?)</tbody>", text, re.S))
     assert body
     return [[html.unescape(re.sub(r"<[^>]*>", "", cell)) for cell in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row)]
-            for row in re.findall(r"<tr>(.*?)</tr>", body.group(1))]
+            for row in re.findall(r"<tr[^>]*>(.*?)</tr>", body)]
 
 
 def test_the_standings_are_in_the_page_as_the_script_draws_them(client, monkeypatch):
@@ -204,11 +204,17 @@ def test_a_failing_store_leaves_the_page_up(client, monkeypatch):
 
     monkeypatch.setattr(ratings, "leaderboard", broken)
     page = client.get("/ladder")
-    assert page.status_code == 200 and "<h1" in page.text and "<table" not in page.text
+    assert page.status_code == 200 and "<h1" in page.text and "<table" not in page.text and "No ratings yet" not in page.text
     bot = _Page(client.get("/ladder/bots/h_r56").text)
     assert bot.texts["title"] == ["House R56 · Bot ladder · Sheng Ji"] and "not on the board" not in bot.metas["description"][0]
     monkeypatch.setattr(LadderStore, "bot", broken)
     assert _Page(client.get(f"/ladder/bots/{BOT}").text).texts["title"] == ["Bot · Sheng Ji"]
+
+
+def test_an_empty_board_says_so(client, monkeypatch):
+    monkeypatch.setattr(ratings, "leaderboard", lambda _store, _house: {"bots": [], "fit": None})
+    text = client.get("/ladder").text
+    assert "No ratings yet." in text and "<table" not in text
 
 
 def test_a_hostile_name_stays_text(client, ladder):
@@ -290,6 +296,7 @@ def test_a_live_game_shows_its_finished_rounds_and_nothing_of_the_one_in_play(tm
         assert (live["id"], live["round"], live["levels"]) == (gid, 2, list(table.game.levels))
         assert live["seats"][seat] == {"seat": seat, "bot_id": env.ids["Ann"], "name": "Ann"}
         listing = (await env.call("GET", f"/games/{gid}/rounds")).json()
+        assert listing["levels"] == live["levels"]
         assert listing["live"] is True and [r["round"] for r in listing["rounds"]] == [1]
         doc = (await env.call("GET", f"/games/{gid}/rounds/1")).json()
         assert doc["events"][-1]["e"] == "round_end" and doc["last"] is False

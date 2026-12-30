@@ -55,29 +55,29 @@ describe("ladder replay", () => {
   beforeEach(() => document.head.appendChild(canonical));
   afterEach(() => { canonical.remove(); history.replaceState(null, "", "/"); });
 
-  it("links directly to rounds and displays the winning partnership", async () => {
+  it("lists the newest round first, each linked and with its winning partnership", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      players: feed.players, winner_team: 1, forfeited: [], rounds: [
+      players: feed.players, levels: ["2", "4"], winner_team: 1, forfeited: [], rounds: [
         { round: 1, winner_team: 1, level_change: 2, banker: 0, trump: "H", trump_rank: "2" },
         { round: 2, winner_team: 0, level_change: 0, banker: 3, trump: "NT", trump_rank: "5" },
       ],
     })));
     await act(async () => root.render(<LadderGame game={game} initial={0} />));
-    const link = host.querySelector("ol a");
-    expect(link?.getAttribute("href")).toBe(`${path}/1`);
+    const link = host.querySelector("ol li:last-child a");
+    expect([...host.querySelectorAll("ol a")].map(a => a.getAttribute("href"))).toEqual([`${path}/2`, `${path}/1`]);
     expect(document.title).toBe("Mei & Alice vs Li & Lin · Replay · Sheng Ji");
     expect(canonical.href).toBe(`https://playshengji.com${path}`);
     const results = (n: number) => [...host.querySelectorAll(`li:nth-child(${n}) .result`)].map(r => [r.textContent, r.className]);
-    expect(results(1)).toEqual([["Mei & Alice Lost", "result"], ["Li & Lin Won +2", "result won"]]);
-    expect(results(2)).toEqual([["Mei & Alice Won", "result won"], ["Li & Lin Lost", "result"]]);
-    expect(host.querySelector("h1")?.textContent).toBe("Mei & AliceRounds won: 1vsLi & Lin WonRounds won: 1");
+    expect(results(2)).toEqual([["Mei & Alice Lost", "result"], ["Li & Lin Won +2", "result won"]]);
+    expect(results(1)).toEqual([["Mei & Alice Won", "result won"], ["Li & Lin Lost", "result"]]);
+    expect(host.querySelector("h1")?.textContent).toBe("Mei & AliceLevel 2 · Rounds won: 1vsLi & Lin WonLevel 4 · Rounds won: 1");
     expect(link?.textContent).toContain("Trump ♥ 2 · Banker Mei");
-    expect(host.querySelector("li:last-child small")?.textContent).toContain("Banker Lin");
+    expect(host.querySelector("ol li:first-child small")?.textContent).toContain("Banker Lin");
   });
 
   it("names who forfeited and marks no winner, keeping the rounds' results", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      players: feed.players, winner_team: null, forfeited: ["Lin"], rounds: [
+      players: feed.players, levels: ["2", "4"], winner_team: null, forfeited: ["Lin"], rounds: [
         { round: 1, winner_team: 1, level_change: 2, banker: 0, trump: "H", trump_rank: "2" },
       ],
     })));
@@ -141,7 +141,7 @@ describe("ladder replay", () => {
   });
 
   const row = (round: number) => ({ round, winner_team: 1, level_change: 2, banker: 0, trump: "H", trump_rank: "2" });
-  const listing = (rounds: number, live: boolean) => ({ players: feed.players, winner_team: null, forfeited: [], live,
+  const listing = (rounds: number, live: boolean) => ({ players: feed.players, levels: ["2", "4"], winner_team: null, forfeited: [], live,
     rounds: Array.from({ length: rounds }, (_, i) => row(i + 1)) });
 
   it("follows a live game's list and links to its latest finished round", async () => {

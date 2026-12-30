@@ -19,6 +19,8 @@ interface Listing {
   /** Null when a forfeit ended the game. */
   winner_team?: number | null;
   forfeited?: string[];
+  /** The level each team is on after the rounds listed. */
+  levels: [string, string];
   rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string; trump_rank: string }[];
 }
 
@@ -63,13 +65,13 @@ function Forfeits({ names }: { names: string[] }) {
   return names.map(name => <p key={name} className="ladder-note">{t("watch.forfeited", { name })}</p>);
 }
 
-/** Both teams with the rounds each won, the game's winner marked. */
+/** Both teams, each with its level and the rounds it won, the game's winner marked. */
 function Score({ list }: { list: Listing }) {
   const t = useT();
   const team = (n: number) => <span className={list.winner_team === n ? "winner" : undefined}>
     {t("watch.partnership", { a: list.players[n], b: list.players[n + 2] })}
     {list.winner_team === n && <> <span className="tag won">{t("me.games.won")}</span></>}
-    <small>{t("watch.roundsWon", { n: list.rounds.filter(r => r.winner_team === n).length })}</small>
+    <small>{t("watch.onLevel", { level: list.levels[n] })}{" · "}{t("watch.roundsWon", { n: list.rounds.filter(r => r.winner_team === n).length })}</small>
   </span>;
   return <h1>{team(0)}<small>{t("me.games.vs")}</small>{team(1)}</h1>;
 }
@@ -170,7 +172,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
         {[0, 1].map(n => <span key={n}><bdi>{page.list.players[n]}</bdi><bdi>{page.list.players[n + 2]}</bdi></span>)}
         <span />
       </div>
-      <ol>{page.list.rounds.map(({ round: n, winner_team: team, level_change: gain, banker, trump, trump_rank }) =>
+      <ol reversed>{page.list.rounds.slice().reverse().map(({ round: n, winner_team: team, level_change: gain, banker, trump, trump_rank }) =>
         <li key={n}><a href={`${base}/${n}`}>
           <span><strong>{t("me.games.round", { n })}</strong>
             <small>{t("me.replay.trump")} {trump === "NT" ? t("table.nt") : SUIT_SYMBOL[trump] ?? trump} {trump_rank}

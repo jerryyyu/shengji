@@ -24,6 +24,7 @@ import {
 } from "./playback";
 import type { Beat, Speed } from "./playback";
 import { FOLLOW_MS } from "./follow";
+import Levels from "./Levels";
 import { watch } from "./store";
 import { watchUsage } from "./usage";
 import type { WatchBy } from "../telemetry";
@@ -555,7 +556,9 @@ export default function WatchScreen({ mode, ladder }: {
   const buried = loaded.buried ?? setup.kitty ?? [];
   const kittyShown = beat.kind !== "bury" && beat.kind !== "buryLift" && buried.length > 0;
   const end = frame.result;
-  const roundLabel = doc.rerun ? t("watch.replay") : t("watch.previousRound", { n: doc.round ?? 0 });
+  // a phone's strip ends short of the top seat's name, so watch.css leaves the round's number off there
+  const roundLabel = doc.rerun ? t("watch.replay")
+    : <span><span className="watch-round-n">{t("me.games.round", { n: doc.round ?? 0 })} · </span><span className="watch-round-was">{t("watch.previousRound")}</span></span>;
   const caughtUp = live.round !== null && doc.round !== undefined && live.round > doc.round
     ? t("watch.inPlay", { n: live.round }) : null;
   const goTo = (i: number) => { setKitty(null); setJumped(true); setAt(i); };
@@ -583,6 +586,7 @@ export default function WatchScreen({ mode, ladder }: {
             <span className="chip watch-round"><Icon d={ICON.eye} />
               {!doc.rerun && live.watchers ? <span className="watch-count" aria-label={t("watch.watching", { n: live.watchers })}>{live.watchers}</span> : null}
               {ladder ? <><span className="ladder-beta">{t("watch.beta")}</span> {t("me.games.round", { n: doc.round ?? 0 })}</> : roundLabel}</span>
+            <Levels state={state} />
             <TrumpChip state={state} />
             <span className="chip points-chip">
               <span className="points-big">{frame.attackerPoints}</span>

@@ -57,12 +57,14 @@ import numpy.typing as npt
 
 from ..api.ratings import (ADVANCED_BOT_RATING, BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET,
                            STANDARD_BOT_RATING, round_score)
+from . import versus
 from .moderation import StaleFit
 from .store import Bot, FitRow, LadderStore, RatingRow, RoundRow
 
 log = logging.getLogger(__name__)
 
 ANCHORS: Mapping[str, float] = {"h_standard": STANDARD_BOT_RATING, "h_r56": ADVANCED_BOT_RATING}
+BENCHMARK = "h_r56"      # the bot the web pages compare every other one with
 PRIOR_MEAN = STANDARD_BOT_RATING
 PRIOR_GAMES = 2.0
 BANKER_PRIOR = (BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET)
@@ -367,6 +369,18 @@ def _board(store: LadderStore, latest: FitRow | None, house: Iterable[str]) -> t
     return [_entry(i + 1 if i < ranked else None, r, b, exposure=e) for i, (r, b, e) in enumerate(on)], off
 
 
+def _with_results(store: LadderStore, bots: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Board entries with each bot's games and rounds won and last finished game."""
+    results = store.results()
+    return [bot | (results.get(bot["id"]) or versus.UNPLAYED) for bot in bots]
+
+
+def newest(store: LadderStore) -> dict[str, float]:
+    """Each bot's rating in the newest fit."""
+    fitted = store.latest_fit()
+    return {row.bot_id: round(row.rating, 1) for row, _ in store.fit_ratings(fitted.id)} if fitted is not None else {}
+
+
 def leaderboard(store: LadderStore, house: Iterable[str] = ()) -> dict[str, Any]:
     """The newest fit as the public board: ranked bots by lower bound, then
     the provisional ones unranked. A bot no fit includes yet is listed as
@@ -379,7 +393,7 @@ def leaderboard(store: LadderStore, house: Iterable[str] = ()) -> dict[str, Any]
     and ranks move with a fit. Names and numbers only; a bot's tags and keys
     never leave the store."""
     latest = store.latest_fit()
-    bots, _ = _board(store, latest, house)
+    bots = _with_results(store, _board(store, latest, house)[0])
     if latest is None:
         return {"bots": bots, "fit": None}
     gauge = json.loads(latest.gauge)
@@ -393,4 +407,5 @@ def standing(store: LadderStore, bot_id: str, house: Iterable[str] = ()) -> dict
     board leaves it off; None before its first round."""
     bots, off = _board(store, store.latest_fit(), house)
     entry = next((b for b in bots if b["id"] == bot_id), None)
-    return entry or next((_entry(None, r, b, exposure=e) for r, b, e in off if b.id == bot_id), None)
+    entry = entry or next((_entry(None, r, b, exposure=e) for r, b, e in off if b.id == bot_id), None)
+    return _with_results(store, [entry])[0] if entry is not None else None

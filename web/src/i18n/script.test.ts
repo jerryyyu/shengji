@@ -26,8 +26,6 @@ const SAME_IN_EVERY_LANGUAGE = new Set<string>([
   "howto.throw.vs",
   // a brand name, written the same in every language
   "home.heardTiktok",
-  // a bot's name
-  "watch.r56", "watch.r56At",
 ]);
 
 const HAN = /\p{Script=Han}/u;

@@ -109,7 +109,9 @@ export async function readLadder(signal: AbortSignal, id?: string): Promise<Boar
   return { bots, fit, benchmark, games, live: await live };
 }
 
+/** The bot every other one is compared with. */
 export const BENCHMARK_ID = "h_r56";
+export const BENCHMARK_NAME = "House R56";
 /** Fewer games than this are a record, not a percentage. */
 export const FEW = 5;
 const FEW_ROUNDS = 20;

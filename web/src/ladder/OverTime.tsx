@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocale, useT } from "../i18n";
-import { FEW, whole, type Day, type Decided } from "./data";
+import { BENCHMARK_NAME, FEW, whole, type Day, type Decided } from "./data";
 
 /** The line averages this many games, and is drawn once there are enough of them to have a shape. */
 const WINDOW = 10;
@@ -68,26 +68,27 @@ function Ratings({ history, benchmark }: { history: Day[]; benchmark: number }) 
         <polyline className="p" points={points(history.map((d, i) => [100 * i / (history.length - 1), y(d.rating)]))} />
       </svg>
       <span className="y" style={top(high)}>{whole(high)}</span><span className="y" style={top(low)}>{whole(low)}</span>
-      <span className="ref" style={top(benchmark)}>{t("watch.r56")}</span>
+      <span className="ref" style={top(benchmark)}>{BENCHMARK_NAME}</span>
       <span className="end" style={top(last.rating)}>{whole(last.rating)}</span>
     </div>
     <p className="cap"><span>{day(first.at)}</span><span>{day(last.at)}</span></p>
   </>;
 }
 
-/** Games won lately and, from the seventh day, the daily rating. */
+/** Games won lately and, from the seventh day, the daily rating: a switch between them once there are both. */
 export default function OverTime({ form, history, benchmark }: { form: Decided[]; history: Day[]; benchmark: number }) {
   const t = useT();
   const [rating, setRating] = useState(false);
-  const hasWins = form.length >= FEW;
-  const hasDays = history.length >= DAYS;
-  if (!hasWins && !hasDays) return null;
-  const only = hasWins ? form.length >= LINE_FROM ? "watch.wonOverTime" : "watch.wonAndLost" : "watch.ratingByDay";
-  return <>
-    <h2 className="sect">{t(hasWins && hasDays ? "watch.overTime" : only)}</h2>
-    {hasWins && hasDays && <div className="seg" role="group">{[false, true].map(view =>
+  const wins = form.length >= FEW && <Wins form={form} />;
+  const days = history.length >= DAYS && <Ratings history={history} benchmark={benchmark} />;
+  const winsTitle = form.length >= LINE_FROM ? "watch.wonOverTime" : "watch.wonAndLost";
+  if (wins && days) return <>
+    <h2 className="sect">{t("watch.overTime")}</h2>
+    <div className="seg" role="group">{[false, true].map(view =>
       <button key={String(view)} type="button" aria-pressed={rating === view} onClick={() => setRating(view)}>
-        {t(view ? "watch.rating" : "watch.gamesWon")}</button>)}</div>}
-    <div className="time">{hasWins && !(rating && hasDays) ? <Wins form={form} /> : <Ratings history={history} benchmark={benchmark} />}</div>
+        {t(view ? "watch.rating" : "watch.gamesWon")}</button>)}</div>
+    <div className="time">{rating ? days : wins}</div>
   </>;
+  if (!wins && !days) return null;
+  return <><h2 className="sect">{t(wins ? winsTitle : "watch.ratingByDay")}</h2><div className="time">{wins || days}</div></>;
 }

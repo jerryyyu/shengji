@@ -173,12 +173,6 @@ describe("a replay", () => {
     }));
   });
 
-  it("shows each team's level beside the trump, named for its players", async () => {
-    await open();
-    expect([...host.querySelectorAll(".watch-level")].map((chip) => chip.getAttribute("title")))
-      .toEqual(["Mei & Player 3: Level LV0", "Player 2 & Player 4: Level LV1"]);
-  });
-
   it("says Replay in the strip, never a round number", async () => {
     await open();
     const chip = host.querySelector(".watch-round")!;

@@ -1,5 +1,5 @@
 import { useLocale, useT } from "../i18n";
-import { ago, gamesWon, halfWidth, houseNote, roundsWon, verdict, whole, type BoardData, type Standing } from "./data";
+import { ago, BENCHMARK_NAME, gamesWon, halfWidth, houseNote, roundsWon, verdict, whole, type BoardData, type Standing } from "./data";
 import Range, { at, type Scale } from "./Range";
 
 /** A rank as the Leaderboard draws it: the top three on medal discs. */
@@ -39,9 +39,10 @@ function Verdict({ bots, benchmark }: { bots: Standing[]; benchmark: number }) {
   const close = those("close").length;
   if (!placed.length) return null;
   const lead = () => {
-    if (!ahead.length) return t("watch.noneAhead");
-    if (ahead.length === 1) return t("watch.oneAhead", { a: ahead[0].name });
-    return ahead.length === 2 ? t("watch.twoAhead", { a: ahead[0].name, b: ahead[1].name }) : t("watch.manyAhead", { n: ahead.length });
+    if (!ahead.length) return t("watch.noneAhead", { bot: BENCHMARK_NAME });
+    if (ahead.length === 1) return t("watch.oneAhead", { a: ahead[0].name, bot: BENCHMARK_NAME });
+    return ahead.length === 2 ? t("watch.twoAhead", { a: ahead[0].name, b: ahead[1].name, bot: BENCHMARK_NAME })
+      : t("watch.manyAhead", { n: ahead.length, bot: BENCHMARK_NAME });
   };
   return <p>{lead()}{close > 0 && <> {t("watch.tooClose", { n: close })}</>}</p>;
 }
@@ -63,7 +64,7 @@ function Table({ data, playing }: { data: BoardData; playing: Set<string | undef
   return <table className="st">
     <thead><tr>
       <th scope="col" className="rk">#</th><th scope="col" className="name">{t("watch.bot")}</th>
-      <th scope="col" className="chart"><div><span style={{ left: `${at(data.benchmark, scale)}%` }}>{t("watch.r56")}</span></div></th>
+      <th scope="col" className="chart"><div><span style={{ left: `${at(data.benchmark, scale)}%` }}>{BENCHMARK_NAME}</span></div></th>
       <th scope="col" className="rate">{t("watch.rating")}</th><th scope="col" className="win">{t("watch.gamesWon")}</th>
       <th scope="col" className="rwon">{t("watch.roundShare")}</th><th scope="col" className="last">{t("watch.lastPlayed")}</th>
     </tr></thead>
@@ -86,7 +87,7 @@ export default function Standings({ data }: { data: BoardData }) {
     {!bots.length && <p className="ladder-note">{t("watch.noRatings")}</p>}
     {bots.length > 0 && <>
       <ul className="key">
-        <li><i className="k-r56" />{t("watch.r56At", { n: whole(benchmark) })}</li>
+        <li><i className="k-r56" />{t("watch.ratedAt", { bot: BENCHMARK_NAME, n: whole(benchmark) })}</li>
         <li><i className="k-low" />{t("watch.lowEnd")}</li>
         <li><i className="k-dot" />{t("watch.rating")}</li>
       </ul>

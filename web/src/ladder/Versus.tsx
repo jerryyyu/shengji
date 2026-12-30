@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useT, type MessageKey } from "../i18n";
-import { BENCHMARK_ID, FEW, gamesWon, roundsWon, whole, type Met } from "./data";
+import { BENCHMARK_ID, BENCHMARK_NAME, FEW, gamesWon, roundsWon, whole, type Met } from "./data";
 
 type Column = "games" | "wins" | "rounds" | "rating";
 const COLUMNS: Record<Column, MessageKey> = {
@@ -24,7 +24,7 @@ function notable(met: Met[], beside: boolean): [MessageKey, Met][] {
   if (met.length < MANY) return [];
   const r56 = met.find(m => m.id === BENCHMARK_ID);
   const rest = met.filter(m => m !== r56 && decided(m) >= FEW).sort((a, b) => winShare(a) - winShare(b));
-  const picks: [MessageKey, Met][] = r56 ? [[beside ? "watch.withR56" : "watch.againstR56", r56]] : [];
+  const picks: [MessageKey, Met][] = r56 ? [[beside ? "watch.withBot" : "watch.againstBot", r56]] : [];
   if (rest.length < 2 || winShare(rest[0]) === winShare(rest[rest.length - 1])) return picks;
   const [lowest, highest] = [rest[0], rest[rest.length - 1]];
   return [...picks, ...(beside
@@ -42,7 +42,7 @@ function Notable({ picks }: { picks: [MessageKey, Met][] }) {
   const t = useT();
   if (!picks.length) return null;
   return <ul className="hl">{picks.map(([label, m]) => <li key={label}><a href={`/ladder/bots/${m.id}`}>
-    <span>{t(label)}</span><b><bdi>{m.name}</bdi></b>
+    <span>{t(label, { bot: BENCHMARK_NAME })}</span><b><bdi>{m.name}</bdi></b>
     <em>{gamesWon(m) ?? `${m.wins}–${m.losses}`}<small>{t("watch.gamesWon")}{gamesWon(m) && ` ${m.wins}–${m.losses}`}</small></em>
   </a></li>)}</ul>;
 }

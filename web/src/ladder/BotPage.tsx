@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useT } from "../i18n";
-import { BENCHMARK_ID, gamesWon, halfWidth, houseNote, isNew, roundsWon, verdict, whole, type Profile, type Standing } from "./data";
+import { BENCHMARK_ID, BENCHMARK_NAME, gamesWon, halfWidth, houseNote, isNew, roundsWon, verdict, whole, type Profile, type Standing } from "./data";
 import Scores, { useLive } from "./Live";
 import OverTime from "./OverTime";
 import Range, { at, type Scale } from "./Range";
@@ -43,29 +43,40 @@ function Picture({ standing, ci95, benchmark }: { standing: Standing; ci95: [num
   const scale: Scale = { low: low - room, high: high + room, benchmark };
   return <div className="scale" aria-hidden="true">
     <span className="axis" /><Range bot={standing} scale={scale} />
-    <span className="lab ref" style={{ left: `clamp(56px, ${at(benchmark, scale)}%, 100% - 56px)` }}>{t("watch.r56At", { n: whole(benchmark) })}</span>
+    <span className="lab ref" style={{ left: `clamp(56px, ${at(benchmark, scale)}%, 100% - 56px)` }}>{t("watch.ratedAt", { bot: BENCHMARK_NAME, n: whole(benchmark) })}</span>
     {ci95.map((end, i) => <span key={i} className="lab end" style={{ left: `${at(end, scale)}%` }}>{whole(end)}</span>)}
   </div>;
 }
 
 const HEADLINE = { above: "watch.above", close: "watch.close", below: "watch.below" } as const;
 
-/** How good the bot is, against House R56: the page's first answer. */
+/** A new bot's progress to a rank, or where a ranked one stands against House R56. */
+function Headline({ profile }: { profile: Profile }) {
+  const t = useT();
+  const { standing, benchmark } = profile;
+  if (!standing || standing.provisional) return <><h2>{t("watch.unranked")}</h2><Goal profile={profile} /></>;
+  return standing.ci95 && <h2>{t(HEADLINE[verdict(standing.ci95, benchmark)], { bot: BENCHMARK_NAME })}</h2>;
+}
+
+/** An estimated rating's range; a fixed rating has none. */
+function Likely({ standing, benchmark }: { standing: Standing; benchmark: number }) {
+  const t = useT();
+  const { ci95, pinned } = standing;
+  if (pinned || !ci95) return null;
+  return <>
+    <p>{t("watch.between", { bot: BENCHMARK_NAME, a: whole(ci95[0]), b: whole(ci95[1]), n: whole(benchmark) })}</p>
+    <Picture standing={standing} ci95={ci95} benchmark={benchmark} />
+  </>;
+}
+
+/** How good the bot is: the page's first answer. */
 function Strength({ profile }: { profile: Profile }) {
   const t = useT();
   const { standing, benchmark, bot } = profile;
-  if (bot.id === BENCHMARK_ID) return <section className="strength">
-    <h2>{t("watch.toBeat")}</h2><p>{t("watch.toBeatNote")}</p>{standing && <Facts standing={standing} />}
-  </section>;
-  const range = standing?.pinned ? null : standing?.ci95;
-  const fresh = isNew(standing);
+  const best = bot.id === BENCHMARK_ID;
   return <section className="strength">
-    {fresh && <><h2>{t("watch.unranked")}</h2><Goal profile={profile} /></>}
-    {!fresh && standing?.ci95 && <h2>{t(HEADLINE[verdict(standing.ci95, benchmark)])}</h2>}
-    {standing && range && <>
-      <p>{t("watch.between", { a: whole(range[0]), b: whole(range[1]), n: whole(benchmark) })}</p>
-      <Picture standing={standing} ci95={range} benchmark={benchmark} />
-    </>}
+    {best ? <><h2>{t("watch.toBeat")}</h2><p>{t("watch.toBeatNote")}</p></> : <Headline profile={profile} />}
+    {standing && <Likely standing={standing} benchmark={benchmark} />}
     {standing && standing.rating !== null && <Facts standing={standing} />}
   </section>;
 }

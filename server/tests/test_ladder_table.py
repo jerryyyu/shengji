@@ -19,7 +19,7 @@ from shengji.ladder.house import RandomBot, View
 from shengji.ladder.table import (AUTO_ILLEGAL, AUTO_NONE, AUTO_TIMEOUT, DEAL_CARD_ENV, LadderError,
                                   LadderTable, TableConfig, round_seed)
 from shengji.ladder.view import DEAL_CARDS
-from shengji.ladder.watch import watch_round
+from shengji.ladder.watch import round_listing, watch_round
 from tests.ladder_table_helpers import (FAST, GAME_ID, SECRET, Remote, VirtualClock, _final_turn, _log, _new, _play_out, _state, drive, seeded_policy, settle)
 
 # ------------------------------------------------------------ full games
@@ -293,6 +293,8 @@ def test_a_forfeit_on_a_rounds_last_play(tmp_path, final):
     # the play was forced, so the round ended as it would have; only the match's last round decides a winner
     whole_row = whole._rt.store.game(GAME_ID)
     assert whole_row is not None and whole_row.result is not None
+    # a won game shows the levels its last round was played at, not the next game's
+    assert round_listing(whole_row, whole._rt.store.rounds(GAME_ID))["levels"][whole_row.result["winner_team"]] == "A"
     assert row.result["winner_team"] == (whole_row.result["winner_team"] if final else None)
     assert row.result["rounds"] == number == len(store.rounds(GAME_ID))
     assert len(store.rated_rounds()) == number - 1

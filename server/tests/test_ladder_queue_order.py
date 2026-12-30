@@ -528,6 +528,19 @@ def test_a_model_place_is_kept_for_a_bot_that_needs_partners(tmp_path, monkeypat
 
 
 @pytest.mark.usefixtures("no_tables")
+def test_a_model_table_seats_models_only_unless_a_bot_needs_partners(tmp_path, monkeypatch):
+    mm = _model_mm(tmp_path, monkeypatch, cap=2)
+    # the weakest policy wherever one is allowed
+    mm.rng = cast(Any, SimpleNamespace(sample=lambda _p, _n: [0, 1, 2, 3], choice=lambda xs: xs[0]))
+    _queue(mm, {b: {"n1"} for b in ("needs", "p")})
+    _ranked(mm, "p")
+    needs, ranked = mm.queue["needs"], mm.queue["p"]
+    seated = {name: {p for _, p in mm._seat(group, model_ok=ok).house} for name, group, ok in (
+        ("ranked", [ranked], True), ("past the cap", [ranked], False), ("needs partners", [ranked, needs], True))}
+    assert seated == {"ranked": {"r56"}, "past the cap": {"heuristic"}, "needs partners": {"heuristic"}}
+
+
+@pytest.mark.usefixtures("no_tables")
 def test_a_model_place_is_not_kept_for_a_bot_that_has_one_or_left(tmp_path, monkeypatch):
     for case in ("has one", "silent", "cooling down"):
         TABLES.clear()

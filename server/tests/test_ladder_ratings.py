@@ -388,7 +388,8 @@ def test_a_fit_that_left_out_a_seated_house_bot_lists_it_new_after_the_fitted_ro
     assert "h_heuristic" not in {b["id"] for b in fitted["bots"]}
     assert board["bots"][-1] == {"rank": None, "id": "h_heuristic", "name": "House Heuristic", "rating": None,
                                  "se": None, "ci95": None, "rounds": 0, "partners": 0, "provisional": True,
-                                 "house": True, "pinned": False}
+                                 "house": True, "pinned": False, "wins": 0, "losses": 0, "rounds_won": 0,
+                                 "rounds_lost": 0, "last_played": None}
 
 
 def test_the_ladder_board_and_house_pages_show_every_seated_house_bot_before_any_game(tmp_path, monkeypatch):
@@ -538,8 +539,9 @@ def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path, m
             body = r.json()
             assert set(body["fit"]) == {"at", "rounds", "anchors", "banker"} and body["fit"]["rounds"] == 1201
             bots = body["bots"]
-            assert {tuple(sorted(b)) for b in bots} == {("ci95", "house", "id", "name", "partners", "pinned",
-                                                        "provisional", "rank", "rating", "rounds", "se")}
+            assert {tuple(sorted(b)) for b in bots} == {("ci95", "house", "id", "last_played", "losses", "name",
+                                                        "partners", "pinned", "provisional", "rank", "rating",
+                                                        "rounds", "rounds_lost", "rounds_won", "se", "wins")}
             ranked = [b for b in bots if b["rank"] is not None]
             assert [b["rank"] for b in ranked] == list(range(1, len(ranked) + 1))
             low = [b["rating"] - 2 * b["se"] for b in ranked]

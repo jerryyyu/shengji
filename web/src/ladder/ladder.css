@@ -65,6 +65,35 @@
 .ladder .grp-label small:has(.excluded) { -webkit-line-clamp: unset; }
 .ladder .grp-label small .excluded { color: var(--text-dim); font-style: italic; }
 
+/* A bot's results against its opponents, or beside its partners. */
+.ladder .versus { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.ladder .versus-tabs { display: flex; align-self: flex-start; padding: 3px; border: 1px solid var(--edge); border-radius: var(--r-m); background: var(--well); }
+.ladder .versus-tabs button {
+  position: relative; min-height: 34px; padding: 0 18px; border: 0; border-radius: var(--r-s); background: none;
+  color: var(--text-dim); font: inherit; font-size: var(--fs-15); font-weight: 600; cursor: pointer;
+}
+.ladder .versus-tabs button::before { content: ""; position: absolute; inset: -5px 0; }
+.ladder .versus-tabs button[aria-pressed="true"] { background: var(--raised-on); color: var(--text-strong); }
+.ladder .versus button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ladder .versus-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 24px; margin: 0; padding: 0 16px; }
+.ladder .versus-picks dt { font-size: var(--fs-13); color: var(--text-dim); }
+.ladder .versus-picks dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.ladder .versus-picks b { font-size: var(--fs-17); color: var(--text-strong); }
+.ladder .versus-picks small { display: block; font-size: var(--fs-13); color: var(--text-dim); }
+.ladder-table.versus-table tbody th { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; font-size: var(--fs-15); }
+@media (max-width: 599px) {
+  /* House bots differ only in their last word, so a name wraps and never shortens. */
+  .ladder-table.versus-table tbody th { overflow: visible; padding-block: 6px; white-space: normal; overflow-wrap: anywhere; }
+  .ladder-table.versus-table :is(th, td) { padding-inline: 6px; }
+}
+.ladder-table.versus-table thead th:first-child { text-align: left; }
+.ladder-table.versus-table thead button { position: relative; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ladder-table.versus-table thead button::before { content: ""; position: absolute; inset: -8px -6px; }
+.ladder-table.versus-table [aria-sort] { color: var(--text-strong); }
+.ladder .versus-bar { display: flex; gap: 2px; width: 180px; height: 8px; }
+.ladder .versus-bar i { flex: 0 1 0; background: var(--negative); }
+.ladder .versus-bar i:first-child { background: var(--positive); }
+
 .ladder .placement { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .ladder .placement label { min-width: 0; color: var(--text-2); font-size: var(--fs-14); }
 .ladder .placement strong { float: right; color: var(--text-strong); }

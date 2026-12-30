@@ -239,3 +239,30 @@ it("links a bot's one live game from its page, and only tags a house bot at seve
   expect(house.querySelector("h1 a")).toBeNull();
   expect(house.querySelector("h1 .tag.live")?.textContent).toBe("Playing now");
 });
+
+it("shows results against opponents and beside partners, sorted as asked", async () => {
+  const met = (id: string, games: number, wins: number, losses: number) =>
+    ({ id, name: id, rating: id === "Easy" ? null : 1000, games, wins, losses, rounds: games * 10, rounds_won: wins * 10 });
+  const body = { bot: fresh, standing: fresh, games: [],
+    opponents: [met("Often", 9, 5, 4), met("Easy", 4, 4, 0), met("Hard", 3, 0, 3), met("Once", 1, 1, 0)],
+    partners_met: [met("Mate", 2, 1, 1)] };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(body)));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(<Board botId={fresh.id} />));
+  const names = () => [...host.querySelectorAll(".versus-table tbody th")].map(cell => cell.textContent);
+  const press = (label: string) => act(async () =>
+    [...host.querySelectorAll<HTMLButtonElement>(".versus button")].find(b => b.textContent?.startsWith(label))?.click());
+  const picks = () => [...host.querySelectorAll(".versus-picks > div")].map(pick => pick.textContent);
+  expect(names()).toEqual(["Often", "Easy", "Hard", "Once"]);
+  // one game is not enough to be the favorite
+  expect(picks()).toEqual(["Most playedOften9 games · 5–4", "Favorite opponentEasy4 games · 4–0", "Toughest opponentHard3 games · 0–3"]);
+  await press("Won–lost");
+  expect(names()).toEqual(["Easy", "Once", "Often", "Hard"]);
+  await press("Won–lost");
+  expect(names()[0]).toBe("Hard");
+  await press("Partners");
+  expect(names()).toEqual(["Mate"]);
+  expect(picks()).toEqual(["Most playedMate2 games · 1–1"]);
+  act(() => root.unmount());
+});

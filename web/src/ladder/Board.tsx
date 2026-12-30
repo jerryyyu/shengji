@@ -5,6 +5,7 @@ import { FOLLOW_MS } from "../watch/follow";
 
 import { ladderDisabled } from "./disabled";
 import SiteFrame from "./SiteFrame";
+import Versus, { type Met } from "./Versus";
 
 interface Standing {
   id: string;
@@ -64,6 +65,8 @@ interface Profile {
   rounds?: number;
   partners?: number;
   record?: { wins: number; losses: number };
+  opponents?: Met[];
+  partners_met?: Met[];
   history?: { at: number; rating: number; rounds: number; provisional: boolean }[];
 }
 
@@ -292,6 +295,7 @@ function BotPage({ profile }: { profile: Profile }) {
     {note && <p className="lead">{t(note)}</p>}
     <Tiles standing={standing} record={profile.record} />
     <Placement profile={profile} />
+    <Versus opponents={profile.opponents ?? []} partners={profile.partners_met ?? []} />
     <div className={history?.length ? "ladder-cols" : undefined}>
     <div><Replays games={profile.games} botId={bot.id} /></div>
     <History history={history} />

@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from ..api.accounts import data_dir
-from . import exposure, moderation
+from . import exposure, moderation, versus
 from .schema import DAY_SECONDS as DAY_SECONDS, SCHEMA as SCHEMA, apply_step, snapshot
 
 # request tags are kept this long, enough for the audit's lookback
@@ -207,6 +207,7 @@ class LadderStore:
         self._clock = clock
         self._ready = False
         self._exposure = exposure.Live()
+        self._board = versus.Board()
         self._lock = threading.Lock()
 
     def _now(self) -> int:
@@ -551,6 +552,14 @@ class LadderStore:
     def record(self, bot_id: str) -> dict[str, int]:
         with closing(self._open()) as conn:
             return exposure.record(conn, bot_id)
+
+    def met(self, bot_id: str, rated: dict[str, float]) -> dict[str, list[dict[str, Any]]]:
+        with closing(self._open()) as conn:
+            return versus.met(conn, bot_id, rated)
+
+    def results(self) -> versus.Results:
+        with closing(self._open()) as conn:
+            return self._board.read(conn)
 
     def last_played(self, bot_id: str) -> tuple[bool, float]:
         """Whether the bot has finished a round or missed a decision, and when

@@ -409,7 +409,7 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
         profile = (await env.call("GET", f"/bots/{bid}")).json()
         assert set(profile) == {"bot", "standing", "games", "rank", "rounds", "partners",
                                 "placement_needed", "placement_target", "page_url", "playing_now", "live_game", "history",
-                                "record"}
+                                "record", "benchmark", "opponents", "partners_met", "form"}
         assert profile["history"] == []
         env.store.create_game(game_id="g_00000000000000ff", seed_secret=b"x" * 32, config={}, engine_digest="e",
                               seats=[bid, "h_random", "h_random", "h_random"])
@@ -480,6 +480,7 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         assert [s["name"] for s in doc["game"]["seats"]].count("Ann") == 1
         listing = (await env.call("GET", path)).json()
         ranks = [r.pop("trump_rank") for r in listing["rounds"]]
+        assert listing.pop("levels")[doc["game"]["result"]["winner_team"]] == "A"
         assert listing == {"players": [s["name"] for s in doc["game"]["seats"]], "forfeited": [], "live": False,
                            "winner_team": doc["game"]["result"]["winner_team"],
                            "rounds": [{"round": r["round_no"], "winner_team": r["winner_team"],

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shengji.ladder import keys
+from shengji.ladder import keys, versus
 from shengji.ladder.store import (DAY_SECONDS, REQ_META_DAYS, SCHEMA, ActionRow, LadderStore, NameTaken,
                                   RatingRow, RecordConflict, RoundRow, StrikeRow)
 
@@ -409,3 +409,108 @@ def test_a_round_retry_must_match_and_an_ended_game_takes_no_new_round(tmp_path)
     with pytest.raises(RecordConflict):
         store.record_round(replace(row, round_no=2))
     assert store.rounds("g_a") == [row]
+
+
+def _play(store: LadderStore, n: int, seats: list[str], winners: list[int], *, rated: bool = True,
+          result: dict[str, object] | None = None) -> None:
+    gid = f"g_{n:016x}"
+    store.create_game(game_id=gid, seed_secret=b"x" * 32, config={}, engine_digest="e", seats=seats)
+    for i, team in enumerate(winners, 1):
+        store.record_round(RoundRow(game_id=gid, round_no=i, banker=0, banker_declared=True, trump="H", attacker_points=40,
+                                    kitty_points=0, winner_team=team, level_change=1))
+    store.finish_game(gid, status="finished", rated=rated, result=result or {"winner_team": winners[-1]})
+
+
+@pytest.fixture
+def met_store(tmp_path) -> LadderStore:
+    store = LadderStore(tmp_path / "ladder.db", clock=lambda: 1_800_000_000.0)
+    for name in ("me", "a", "b", "house"):
+        store.ensure_house_bot(bot_id=name, name=name.upper(), policy="random")
+    return store
+
+
+def _lines(store: LadderStore, side: str) -> dict[str, tuple[int, ...]]:
+    return {m["id"]: (m["games"], m["wins"], m["losses"], m["rounds"], m["rounds_won"]) for m in store.met("me", {})[side]}
+
+
+def test_each_side_counts_its_own_games(met_store):
+    _play(met_store, 1, ["me", "a", "b", "house"], [0, 1, 0])
+    _play(met_store, 2, ["a", "me", "house", "b"], [0, 0])
+    # one house bot in both opposing seats is one opponent
+    _play(met_store, 3, ["me", "house", "a", "house"], [1, 0])
+    assert _lines(met_store, "opponents") == {"house": (3, 2, 1, 7, 3), "a": (2, 1, 1, 5, 2)}
+    assert _lines(met_store, "partners_met") == {"b": (2, 1, 1, 5, 2), "a": (1, 1, 0, 2, 1)}
+    first = met_store.met("me", {"a": 1010.5})["opponents"][0]
+    assert first["name"] == "HOUSE" and first["rating"] is None
+    assert met_store.met("me", {"a": 1010.5})["opponents"][1]["rating"] == 1010.5
+
+
+def test_games_that_say_nothing_are_left_out(met_store):
+    _play(met_store, 1, ["me", "a", "b", "house"], [0], rated=False)
+    _play(met_store, 2, ["me", "me", "a", "b"], [0])
+    assert met_store.met("me", {"a": 1010.5}) == {"form": [], "opponents": [], "partners_met": []}
+    _play(met_store, 3, ["me", "a", "me", "b"], [0])
+    assert _lines(met_store, "partners_met") == {}
+    assert _lines(met_store, "opponents") == {"a": (1, 1, 0, 1, 1), "b": (1, 1, 0, 1, 1)}
+
+
+def test_a_forfeited_game_adds_the_rounds_before_it_and_no_result(met_store):
+    gid = "g_0000000000000001"
+    met_store.create_game(game_id=gid, seed_secret=b"x" * 32, config={}, engine_digest="e", seats=["me", "a", "b", "house"])
+    met_store.append_action(ActionRow(gid, 0, 3, 1, 1, "pass", (), auto=1), StrikeRow(gid, "a", 1, 1, "timeout"))
+    for n in range(1, 5):
+        met_store.record_round(RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1))
+    met_store.finish_game(gid, status="finished", rated=True, result={"forfeited": [1], "winner_team": 0, "rounds": 4})
+    assert _lines(met_store, "opponents") == {"a": (1, 0, 0, 2, 2), "house": (1, 0, 0, 2, 2)}
+    assert _lines(met_store, "partners_met") == {"b": (1, 0, 0, 2, 2)}
+
+
+def test_the_form_lists_decided_games_with_how_strong_the_opponents_were(met_store):
+    _play(met_store, 1, ["me", "a", "b", "house"], [0])
+    _play(met_store, 2, ["a", "me", "a", "b"], [0])
+    rated = {"a": 1000.0, "house": 1100.0}
+    assert met_store.met("me", rated)["form"] == [
+        {"id": "g_0000000000000001", "at": 1_800_000_000, "won": True, "opponents_rating": 1050.0},
+        {"id": "g_0000000000000002", "at": 1_800_000_000, "won": False, "opponents_rating": 1000.0}]
+
+
+def test_the_board_counts_wins_and_the_last_finished_game(met_store):
+    assert met_store.results() == {}
+    _play(met_store, 1, ["me", "a", "b", "house"], [0])
+    assert met_store.results()["me"] == {"wins": 1, "losses": 0, "rounds_won": 1, "rounds_lost": 0,
+                                         "last_played": 1_800_000_000}
+    # a game that does not count is still the last one played, and a finished game is seen at once
+    _play(met_store, 2, ["me", "a", "b", "house"], [1], rated=False)
+    _play(met_store, 3, ["a", "me", "b", "a"], [0])
+    results = met_store.results()
+    assert (results["me"]["wins"], results["me"]["losses"]) == (1, 1)
+    # "a" sat on both sides of the last game, so only the first one's round is its own
+    assert (results["a"]["rounds_won"], results["a"]["rounds_lost"]) == (0, 1)
+    assert {bot: (line["wins"], line["losses"]) for bot, line in results.items()} == {
+        bot: (met_store.record(bot)["wins"], met_store.record(bot)["losses"]) for bot in results}
+
+
+def test_a_boards_reader_returns_what_it_matched_or_counted(met_store):
+    """Another request may replace the kept counts between any two steps."""
+    _play(met_store, 1, ["me", "a", "b", "house"], [0])
+    fresh = met_store.results()
+
+    class Raced(versus.Board):
+        seen = iter(())
+
+        @property
+        def _read(self):
+            return next(self.seen)
+
+        @_read.setter
+        def _read(self, _value):
+            pass
+
+    with closing(sqlite3.connect(met_store.path)) as conn:
+        conn.row_factory = sqlite3.Row
+        key = (1, versus.moderation.generation(conn))
+        for kept, expected in ((None, fresh), ((key, {"mine": {}}), {"mine": {}})):
+            board = Raced()
+            board.seen = iter([kept, ((9, 9), {"theirs": {}}), ((9, 9), {"theirs": {}})])
+            assert board.read(conn) == expected
+            conn.rollback()

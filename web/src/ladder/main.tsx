@@ -7,6 +7,7 @@ import "../tokens.css";
 import "../site/chrome.css";
 import "../site/site.css";
 import "./ladder.css";
+import "./standings.css";
 
 const root = document.getElementById("board");
 // The iOS app shows no ladder: a /ladder link opened inside it goes home.

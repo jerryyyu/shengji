@@ -24,6 +24,7 @@ import {
 } from "./playback";
 import type { Beat, Speed } from "./playback";
 import { FOLLOW_MS } from "./follow";
+import Levels from "./Levels";
 import { watch } from "./store";
 import { watchUsage } from "./usage";
 import type { WatchBy } from "../telemetry";
@@ -585,6 +586,7 @@ export default function WatchScreen({ mode, ladder }: {
             <span className="chip watch-round"><Icon d={ICON.eye} />
               {!doc.rerun && live.watchers ? <span className="watch-count" aria-label={t("watch.watching", { n: live.watchers })}>{live.watchers}</span> : null}
               {ladder ? <><span className="ladder-beta">{t("watch.beta")}</span> {t("me.games.round", { n: doc.round ?? 0 })}</> : roundLabel}</span>
+            <Levels state={state} />
             <TrumpChip state={state} />
             <span className="chip points-chip">
               <span className="points-big">{frame.attackerPoints}</span>

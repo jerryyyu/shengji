@@ -69,6 +69,8 @@ BRAKE_POLL_S = 0.05
 POLL_S = 0.2
 # bots kept in the child, least recently used dropped first
 BOT_CACHE = 16
+# a game id that starts so names one attempt at replaying a round (``replays``)
+REPLAY_ID = "replay:"
 # rebuilds tried, each from its own seed, before a decision fails: a late,
 # tightly constrained view can miss every draw of one rebuild
 REBUILDS = 8
@@ -154,24 +156,30 @@ def decide_on_view(bot: SeatBot, kind: Kind, view: Mapping[str, Any], *, seed: i
 
 class _Bots:
     """The child's bots, one per game, seat and policy, built on first use
-    with the seed of that first decision; the least recently used go first."""
+    with the seed of that first decision; the least recently used go first.
+    A replay's bots are kept apart, all of them until the next replay begins:
+    live games cannot push them out, nor they a live game's."""
 
     def __init__(self, build: Callable[[str, int], SeatBot], identities: Mapping[str, str]) -> None:
         self.build = build
         self.identities = identities
         self.bots: OrderedDict[tuple[str, int, str], SeatBot] = OrderedDict()
+        self.replay: OrderedDict[tuple[str, int, str], SeatBot] = OrderedDict()
 
     def get(self, game_id: str, seat: int, policy: str, *, seed: int) -> SeatBot:
         key = (game_id, seat, policy)
-        bot = self.bots.get(key)
+        bots = self.replay if game_id.startswith(REPLAY_ID) else self.bots
+        if bots is self.replay and any(k[0] != game_id for k in bots):
+            bots.clear()
+        bot = bots.get(key)
         if bot is None:
             bot = self.build(policy, seed & 0x7FFFFFFF)
             if getattr(bot, "policy_name", None) != self.identities.get(policy):
                 raise _NotReference(policy)
-            self.bots[key] = bot
-            while len(self.bots) > BOT_CACHE:
-                self.bots.popitem(last=False)
-        self.bots.move_to_end(key)
+            bots[key] = bot
+            while len(bots) > BOT_CACHE:
+                bots.popitem(last=False)
+        bots.move_to_end(key)
         return bot
 
     def answer(self, request: Request) -> Reply:

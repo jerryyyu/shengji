@@ -328,9 +328,12 @@ async def shutdown() -> None:
     global LADDER
     ladder, LADDER = LADDER, None
     if ladder is not None:
+        # a replay's decision in the worker ends only once ``mm.stop`` kills it
         if ladder.replayer is not None:
-            await ladder.replayer.stop()
+            ladder.replayer.cancel()
         await ladder.mm.stop()
+        if ladder.replayer is not None:
+            await ladder.replayer.stopped()
 
 
 def health() -> dict[str, object]:

@@ -33,7 +33,7 @@ from ..engine.game import Game
 from ..engine.legal import IllegalPlay
 from ..engine.round import Round
 from . import exposure
-from .model_worker import HouseUnavailable, Kind, ModelWorker
+from .model_worker import REPLAY_ID, HouseUnavailable, Kind, ModelWorker
 from .runtime import Runtime
 from .store import GameRow, LadderStore, RoundRow
 from .table import round_seed
@@ -107,16 +107,21 @@ class Replayer:
         self.clock = runtime.clock
         self.worker = worker
         self.done = 0
+        self._attempts = 0
         self._failed: Counter[tuple[str, int]] = Counter()
         self._task: asyncio.Task[None] | None = None
 
     def start(self) -> None:
         self._task = asyncio.get_running_loop().create_task(self._loop(), name="ladder replays")
 
-    async def stop(self) -> None:
+    def cancel(self) -> None:
         """Before the worker closes, so a decision cut short is no failure."""
         if self._task is not None:
             self._task.cancel()
+
+    async def stopped(self) -> None:
+        """After the worker closes: a cancelled decision waits for its reply."""
+        if self._task is not None:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
             self._task = None
@@ -156,10 +161,12 @@ class Replayer:
         return True
 
     async def play(self, row: GameRow, rounds: list[RoundRow], *, number: int) -> Replay:
+        """One attempt, with bots of its own: its id names it in the worker."""
         game = game_before(row, rounds, number)
         rnd = game.start_round()
-        table = _Table(f"replay:{row.id}", game)
-        rng = random.Random(round_seed(row.seed_secret, table.game_id, number))
+        self._attempts += 1
+        table = _Table(f"{REPLAY_ID}{row.id}:{number}:{self._attempts}", game)
+        rng = random.Random(round_seed(row.seed_secret, f"{REPLAY_ID}{row.id}", number))
         await self._declare(table, rnd, rng)
         rnd.finalize_declare()
         assert rnd.banker is not None
@@ -171,21 +178,24 @@ class Replayer:
         return Replay(row.id, number, banker, result.winner_team, result.level_change)
 
     async def _declare(self, table: _Table, rnd: Round, rng: random.Random) -> None:
-        """Each seat may declare as its cards arrive, then in turn until four
-        pass in a row, as at a ladder table."""
-        for _ in range(DEAL_CARDS):
-            seat, _, _ = rnd.deal_next()
-            await self._offer(table, rnd, seat, rng=rng)
-        seat = passes = 0
-        while passes < 4:
-            passes = 0 if await self._offer(table, rnd, seat, rng=rng) else passes + 1
-            seat = (seat + 1) % 4
-
-    async def _offer(self, table: _Table, rnd: Round, seat: int, *, rng: random.Random) -> bool:
-        cards = await self._ask("declare", table, seat, rng=rng) if rnd.declare_options(seat) else None
-        if cards:
-            rnd.declare(seat, cards)
-        return bool(cards)
+        """As at a ladder table: after each card but the last, every seat
+        holding a declaration is asked, in seat order. Then seats take turns
+        from seat 0 until all four have passed."""
+        for _ in range(DEAL_CARDS - 1):
+            rnd.deal_next()
+            for seat in range(4):
+                if rnd.declare_options(seat) and (cards := await self._ask("declare", table, seat, rng=rng)):
+                    rnd.declare(seat, cards)
+        rnd.deal_next()
+        rnd.turn = 0
+        while rnd.turn is not None:
+            seat = rnd.turn
+            cards = await self._ask("declare", table, seat, rng=rng)
+            if cards:
+                rnd.declare(seat, cards)
+            else:
+                rnd.pass_declare(seat)
+            rnd.turn = next((s % 4 for s in range(seat + 1, seat + 5) if s % 4 not in rnd.passed), None)
 
     async def _cards(self, kind: Kind, table: _Table, seat: int, *, rng: random.Random) -> list[str]:
         cards = await self._ask(kind, table, seat, rng=rng)

@@ -1,4 +1,4 @@
-"""Fresh DEV bury positions and a shared-world value/MC diagnostic.
+"""Fresh DEV bury positions and the seeds and pick rule they share.
 
 Saved setup/deck are reconstruction evidence, never model features. The
 decision pipeline samples opponents anew from banker-visible information.
@@ -7,11 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import random
-import time
 
 import numpy as np
 
-from ..ai.cwv_policy import sample_worlds
 from ..ai.registry import make_bot
 from ..engine.cards import RANKS
 from ..engine.game import Game
@@ -145,49 +143,3 @@ def pick_mc(points, bot, eligible):
     return 0 if means[best] - means[0] < bot.MARGIN else best
 
 
-def diagnose(row: dict, evaluator, *, model_worlds=32, reference_worlds=256,
-             selection_worlds=32, alternatives=4) -> dict:
-    from .cwv_bury import bury_candidates, score_bury_candidates, rollout_bury_values
-    if min(model_worlds, selection_worlds, alternatives) < 1 or reference_worlds <= selection_worlds:
-        raise ValueError("diagnostic needs positive doses and an independent reference tail")
-    started = time.perf_counter()
-    rnd = reopen_state(row)
-    bot = make_bot("mc-s0-report-lcb", seed=derived_seed(f"{NAMESPACE}:model", row["index"]))
-    candidates = bury_candidates(rnd, bot)
-    model_draws, model_attempts = sample_worlds(bot, rnd, rnd.banker, model_worlds)
-    if len(model_draws) != model_worlds:
-        raise ValueError("model-world sample underfill")
-    model_matrix = score_bury_candidates(rnd, candidates, model_draws, evaluator,
-                                        first_trick_policy=bot.rollout_policy)
-    model_seconds = time.perf_counter() - started
-    reference_bot = make_bot("mc-s0-report-lcb", seed=derived_seed(f"{NAMESPACE}:reference", row["index"]))
-    reference_draws, reference_attempts = sample_worlds(reference_bot, rnd, rnd.banker, reference_worlds)
-    if len(reference_draws) != reference_worlds:
-        raise ValueError("reference-world sample underfill")
-    utility, points = rollout_bury_values(rnd, candidates, reference_draws, reference_bot)
-    means = np.mean(model_matrix, axis=0)
-    order = sorted(range(len(candidates)), key=lambda i: (-float(means[i]), i))
-    kept = [0] + [i for i in order if i != 0][:alternatives]
-    evaluation = np.mean(utility[selection_worlds:], axis=0)
-    mc_pick = pick_mc(points[:selection_worlds], reference_bot, range(len(candidates)))
-    hybrid_pick = pick_mc(points[:selection_worlds], reference_bot, kept)
-    return {
-        "schema": "cwv-bury-diagnostic-v1", "cluster": row["index"],
-        "state": row, "checkpoint_sha256": evaluator.checkpoint_sha256,
-        "candidates": candidates, "model_values": model_matrix.tolist(),
-        "reference_values": utility.tolist(), "reference_attacker_points": points.tolist(),
-        "model_worlds": model_worlds, "reference_worlds": reference_worlds,
-        "selection_worlds": selection_worlds, "model_attempts": model_attempts,
-        "reference_attempts": reference_attempts, "shortlist": kept,
-        "mc_objective": "negative bot._score(attacker_points), existing incumbent margin",
-        "mc_margin": reference_bot.MARGIN, "mc_level_objective": reference_bot.LEVEL_OBJECTIVE,
-        "model_seconds": model_seconds,
-        "model_leaf": "after one heuristic-continuation trick",
-        "immediate_post_bury": "unsupported: frozen encoder rejects zero played-card history",
-        "picks": {"heuristic": 0, "model": order[0], "mc": mc_pick, "hybrid": hybrid_pick},
-        "independent_reference_gain_vs_heuristic": {
-            name: float(evaluation[i] - evaluation[0])
-            for name, i in (("model", order[0]), ("mc", mc_pick), ("hybrid", hybrid_pick))},
-        "scope": "natural rank2 DEV bury roots; sampled opponents; heuristic-continuation reference, not optimal play",
-        "wall_seconds": time.perf_counter() - started,
-    }

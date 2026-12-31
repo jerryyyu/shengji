@@ -33,7 +33,6 @@ from .encode import N_CARDS
 from .encode_versions import ENC_VERSION, OBS_DIM_BY_VERSION, check_version
 
 
-MLP_INPUT_DIM = PUBLIC_DIM + WORLD_RECEIVERS * N_CARDS + PERSPECTIVE_DIM
 #: the two ADDITIVE config fields: absent from every archived payload, in
 #: which case they take the v1 defaults and the rebuilt net is byte-identical
 _WIDTH_FIELDS = ("public_dim", "enc_version")

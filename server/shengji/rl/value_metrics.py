@@ -28,49 +28,12 @@ def _probability(value: Sequence[float]) -> np.ndarray:
     return result
 
 
-def ranked_probability_score(probability: Sequence[float],
-                             target_category: int) -> float:
-    """Normalized ordered-category RPS (zero is perfect)."""
-    prediction = _probability(probability)
-    try:
-        category_signed_level(target_category)
-    except ValueAfterstateError as exc:
-        raise ValueMetricError("target category drift") from exc
-    cumulative = np.cumsum(prediction)[:-1]
-    truth = np.arange(OUTCOME_CLASSES - 1) >= target_category
-    return float(np.mean(np.square(cumulative - truth.astype(np.float64))))
-
-
 def expected_signed_level(probability: Sequence[float]) -> float:
     prediction = _probability(probability)
     support = np.asarray(
         [category_signed_level(index) for index in range(OUTCOME_CLASSES)],
         dtype=np.float64)
     return float(prediction @ support)
-
-
-def absolute_value_error(probability: Sequence[float],
-                         target_category: int) -> float:
-    try:
-        target = category_signed_level(target_category)
-    except ValueAfterstateError as exc:
-        raise ValueMetricError("target category drift") from exc
-    return abs(expected_signed_level(probability) - target)
-
-
-def paired_advantage_error(
-        candidate_probability: Sequence[float],
-        incumbent_probability: Sequence[float],
-        candidate_category: int, incumbent_category: int) -> float:
-    """Absolute error of predicted versus realized sibling-action advantage."""
-    predicted = (expected_signed_level(candidate_probability)
-                 - expected_signed_level(incumbent_probability))
-    try:
-        realized = (category_signed_level(candidate_category)
-                    - category_signed_level(incumbent_category))
-    except ValueAfterstateError as exc:
-        raise ValueMetricError("paired target category drift") from exc
-    return abs(predicted - realized)
 
 
 @dataclass(frozen=True)

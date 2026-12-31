@@ -25,11 +25,8 @@ from shengji.rl.value_checkpoint import (
 )
 from shengji.rl.value_inference import predict_round, predict_tensors, score_actions
 from shengji.rl.value_metrics import (
-    absolute_value_error,
     expected_signed_level,
     fit_stratified_prior,
-    paired_advantage_error,
-    ranked_probability_score,
 )
 from shengji.rl.value_model import ValueModelConfig, ValueNetwork, model_state_sha256
 from shengji.rl.value_training import (
@@ -143,16 +140,12 @@ def test_metrics_and_train_only_prior(examples):
     target = examples[0].target_category
     perfect = np.zeros(OUTCOME_CLASSES, dtype=np.float64)
     perfect[target] = 1.0
-    assert ranked_probability_score(perfect, target) == 0.0
-    assert absolute_value_error(perfect, target) == 0.0
     assert expected_signed_level(perfect) == category_signed_level(target)
-    assert paired_advantage_error(perfect, perfect, target, target) == 0.0
 
     prior = fit_stratified_prior(examples[:12])
     assert prior.training_examples == 12
     probability = prior.probability_for(examples[0].stratum)
     assert sum(probability) == pytest.approx(1.0)
-    assert ranked_probability_score(probability, target) >= 0.0
 
 
 def test_validation_loss_early_stop_and_checkpoint_round_trip(

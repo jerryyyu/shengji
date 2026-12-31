@@ -476,5 +476,4 @@ def load_cwv_numpy(path: str | os.PathLike[str]) -> CWVNumpyMLP:
     return _load_npz(path)
 
 
-load_cwv_numpy_package = load_cwv_numpy
 load_numpy_checkpoint = load_cwv_numpy

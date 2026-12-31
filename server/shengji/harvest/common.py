@@ -20,24 +20,8 @@ HOME = Path.home()
 PROJECTS = HOME / "Projects"
 REPO = PROJECTS / "shengji"
 
-#: Source data locations named by the spec (read-only).
-LUNA_ROOTS = tuple(
-    HOME / ".shengji-runs" / f"pt-luna-rpc-{name}-private"
-    for name in ("isolated-b0b1bd95-r1", "resilient-d92ffb99-r1",
-                 "pilot-cb6e9c99-r1", "pilot-d126ad01-r1", "pilot-300c4dae-r1"))
 ROOM_LOG_GLOBS = ("logs/*.jsonl", "logs/archive/*/*.jsonl", "logs/local/*.jsonl")
-PT1_ROOT = PROJECTS / "shengji-pt1-evidence-76508ec-r7"
-HIGHN_FILES = (
-    REPO / "server/rl_data/highn_corpus_all.jsonl",
-    REPO / "server/rl_data/highn_late_air.jsonl",
-    REPO / "server/rl_data/highn_late_mini.jsonl",
-    REPO / "server/rl_data/highn_corpus_mini_partial.jsonl",
-    REPO / "server/rl_data/highn_diag.jsonl",
-    REPO / "rl_data/highn_corpus.jsonl",
-)
 HUMAN_V8 = REPO / "server/rl_data/human_v8"
-SOL0_ROOT = PROJECTS / "shengji-ptsol0-e73f970-r1-private"
-LUNA0_ROOT = PROJECTS / "shengji-ptluna0-2394140-r1-private"
 
 
 def pseudonym(name: str) -> str:
@@ -136,5 +120,3 @@ def action_key(cards: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(cards))
 
 
-def trump_mode(trump_suit: str | None, trump_is_nt: bool) -> str:
-    return "NT" if trump_is_nt or trump_suit is None else str(trump_suit)

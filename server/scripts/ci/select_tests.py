@@ -60,7 +60,6 @@ import argparse
 import ast
 import fnmatch
 import json
-import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -182,13 +181,6 @@ class Graph:
                 self._add(path, {"server/tests/conftest.py"}, "import")
 
     # resolution -------------------------------------------------------
-    def resolve_dotted(self, name: str) -> set[str]:
-        """Every tracked module the dotted name (or a prefix of it) can denote."""
-        out: set[str] = set()
-        parts = name.split(".")
-        for k in range(len(parts), 0, -1):
-            out.update(self.modules.get(".".join(parts[:k]), ()))
-        return out
 
     def _add(self, path: str, targets, kind: str) -> None:
         self.deps.setdefault(path, set()).update(targets)
@@ -218,9 +210,6 @@ class Graph:
             parent = parent.parent
         return out
 
-    def resolve_path_text(self, text: str) -> set[str]:
-        spelled, by_name = self.resolve_path_text_split(text)
-        return spelled | by_name
 
     def resolve_path_text_split(self, text: str) -> tuple[set[str], set[str]]:
         """``(files a token names with a directory, files a bare file name matches)``."""

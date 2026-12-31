@@ -23,10 +23,6 @@ def pretty(code: str) -> str:
     return SYM.get(code[0], code[0]) + code[1:]
 
 
-def pretty_cards(cards) -> str:
-    return " ".join(pretty(c) for c in cards)
-
-
 def group_rounds(path: str) -> dict[int, list[dict]]:
     """Round number -> event list, in file order."""
     by_round: dict[int, list[dict]] = defaultdict(list)

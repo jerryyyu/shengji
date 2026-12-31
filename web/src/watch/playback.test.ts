@@ -6,7 +6,7 @@ import { buildReplay } from "../replay/reducer";
 import type { RoundReplayDoc } from "../replay/reducer";
 import { compareCards } from "../replay/cards";
 import {
-  LIFT_MS, PLAY_MS, backTrick, beatMs, beatsOf, forwardTrick, handAt, liftedIds, nextSpeed, tabOrder,
+  ALL_HANDS, LIFT_MS, PLAY_MS, TRICK_HOLD_MS, backTrick, beatMs, beatsOf, forwardTrick, handAt, liftedIds, nextSpeed, tabOrder,
 } from "./playback";
 
 const doc = fixture as unknown as RoundReplayDoc;
@@ -87,4 +87,12 @@ describe("back and forward step whole tricks and stop at the round end", () => {
     expect(backTrick(beats, firstOf(1))).toBe(0);
     expect(backTrick(beats, 0)).toBe(0);
   });
+});
+
+it("stays longer on each play with four hands to read", () => {
+  const lift = beats.find((b) => b.kind === "lift")!;
+  const won = beats.find((b) => b.kind === "play" && replay.frames[b.frame].winner !== null)!;
+  const times = (pace?: typeof ALL_HANDS) => [lift, won].map((b) => beatMs(b, replay.frames[b.frame], 1, pace));
+  expect(times()).toEqual([LIFT_MS, TRICK_HOLD_MS]);
+  expect(times(ALL_HANDS)).toEqual([ALL_HANDS.lift, ALL_HANDS.hold]);
 });

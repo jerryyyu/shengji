@@ -20,7 +20,7 @@ import { showToast } from "../toast";
 import { fetchWatch, followWatch, leaveWatch, nextWatchSession } from "./api";
 import type { WatchDoc, WatchFetch } from "./api";
 import {
-  backTrick, beatMs, beatsOf, forwardTrick, handAt, liftedIds, nextSpeed, savePanel, saveSpeed, savedPanel, savedSpeed, tabOrder,
+  ALL_HANDS, backTrick, beatMs, beatsOf, forwardTrick, handAt, liftedIds, nextSpeed, savePanel, saveSpeed, savedPanel, savedSpeed, tabOrder,
 } from "./playback";
 import type { Beat, Speed } from "./playback";
 import { FOLLOW_MS } from "./follow";
@@ -421,13 +421,14 @@ export default function WatchScreen({ mode, ladder }: {
   const [endClosed, setEndClosed] = useState(false);
   useEffect(() => { if (!atEnd) setEndClosed(false); }, [atEnd]);
 
+  const pace = panel ? ALL_HANDS : undefined;
   // the steady rhythm; nothing advances past the finished round's end
   useEffect(() => {
     if (!loaded || !beat || paused || atEnd) return;
     const timer = window.setTimeout(() => { setJumped(false); setAt((i) => Math.min(i + 1, beats.length - 1)); },
-                                    beatMs(beat, loaded.replay.frames[beat.frame], speed));
+                                    beatMs(beat, loaded.replay.frames[beat.frame], speed, pace));
     return () => window.clearTimeout(timer);
-  }, [loaded, beat, paused, atEnd, speed, beats.length]);
+  }, [loaded, beat, paused, atEnd, speed, beats.length, pace]);
 
   // While a live table's round plays back, the same read every FOLLOW_MS in
   // the foreground keeps this watcher counted at the table (the server's

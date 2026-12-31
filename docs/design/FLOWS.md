@@ -755,7 +755,7 @@ trick and hand read-only), turned landscape as a game is: four tabs (team dot, c
 selected one filled) in table order from the seat it lands behind, the banker; a tab turns the table to that
 player (cards and seats travel about 0.5 s, a fade under Reduce Motion) and docks their hand in the game's order.
 The round opens with the banker's bury (the eight cards rise and leave into the kitty); the next play's cards rise
-before they land, at a steady rhythm: at 1× 0.8 s for the rise, 0.8 s for the play and 2 s on a finished trick, about 7.5 s a trick (Jerry 2026-12-31: "the default pace for replay is a bit too fast"). The top-left strip is the game's own (round label, trump, points). At top right a live table keeps ⋯ with Next
+before they land, at a steady rhythm. The top-left strip is the game's own (round label, trump, points). At top right a live table keeps ⋯ with Next
 table and Leave; a replay, which has only Leave there, draws one ✕ in its place instead (named Leave, 离开 / 離開),
 and one tap leaves (Jerry 2026-11-27: "Spectate leave feels clunky"). Next table starts playback at another live table
 even when the old one was paused. It visits every
@@ -775,7 +775,8 @@ ends. On the iPad the row and the hand stack, centred, the hand no wider than th
 each player on the side they already sit, a name and the cards they played, the winning cards ringed; a box per hand by suit, trumps first and pairs on one tile, the next to play edged gold; and the tricks, each with its winner,
 winning cards and points, where a tap goes to that trick. A phone shows Hands or Tricks (手牌 / 逐轮), one at a time; a larger screen shows both, at the felt's right, or under it when held upright. Under the felt are the same transport and a
 timeline to drag, marked where points were won, and on a ladder replay Share, which copies the link to the trick on the table; a people's table has no public page, so no Share. ✕ or Escape closes it back to the one seat, and it stays as left on this device. No companions
-stand on the smaller felt. A small kitty stack
+stand on the smaller felt. Its pace is slower than the one seat's, with four hands to read: at 1× 0.8 s for the cards to rise,
+0.8 s for the play and 2 s on a finished trick, about 7.5 s a trick (Jerry 2026-12-31: "the default pace for replay is a bit too fast"). A small kitty stack
 beside the tabs, or in the smaller felt's corner, opens the kitty peek, the one surface added: the eight
 buried cards. Tab stays inside. Close, a backdrop tap or Escape returns focus to Kitty.
 Stepping to another trick or reaching the round end clears the peek. The round end is the game's own card (Details shows the kitty and the last

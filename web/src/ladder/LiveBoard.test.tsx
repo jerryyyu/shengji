@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fixture from "../replay/server-round-finished.fixture.json";
 import type { LiveGame } from "./data";
-import { LIFT_MS, PLAY_MS } from "../watch/playback";
+import { ALL_HANDS } from "../watch/playback";
 import LiveBoard, { RESULT_MS } from "./LiveBoard";
 import { linesOf, pairUp, readRound, tricksOf, watchable } from "./liveRound";
 
@@ -61,7 +61,7 @@ it("plays the newest finished round by itself, never the one in play", async () 
   expect(asked).toEqual(["g_a/6"]);
   expect(texts(".sect-head a")).toEqual(["Round 6"]);
   expect(at()).toBe(0);
-  await wait(LIFT_MS + PLAY_MS);
+  await wait(ALL_HANDS.lift + ALL_HANDS.play);
   expect(at()).toBe(1);
   await press("Pause");
   await wait(10_000);

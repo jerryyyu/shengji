@@ -89,7 +89,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Mapping
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any
+
+from ..engine.cards import RANKS
 
 SCHEMA = "shengji-decision-record-v1"
 SOURCES = ("luna-rpc", "room-log", "highn", "pt1", "human", "trajectory", "luna-quality")
@@ -132,40 +136,86 @@ def record_sha256(record: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical_json(body).encode("ascii")).hexdigest()
 
 
-def _is_card_list(value: Any) -> bool:
-    return (isinstance(value, list) and bool(value)
-            and all(isinstance(c, str) and c for c in value))
+def _require(ok: object, message: str) -> None:
+    if not ok:
+        raise SchemaError(message)
 
 
-def _is_action_list(value: Any) -> bool:
-    return isinstance(value, list) and all(_is_card_list(a) for a in value)
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value)
 
 
-def _quality_provenance_valid(value: Any) -> bool:
-    if not isinstance(value, dict) or set(value) != {
-            "config_sha256", "root_sha256", "coordinate", "mirror", "split",
-            "model", "effort", "tools", "continuation", "teacher_arm"}:
-        return False
-    for key in ("config_sha256", "root_sha256"):
-        digest = value[key]
-        if (not isinstance(digest, str) or len(digest) != 64
-                or any(c not in "0123456789abcdef" for c in digest)):
-            return False
-    coordinate = value["coordinate"]
-    if (not isinstance(coordinate, list) or len(coordinate) != 3
-            or coordinate[0] not in ("2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A")
-            or type(coordinate[1]) is not int or coordinate[1] not in (0, 1)
-            or type(coordinate[2]) is not int or coordinate[2] not in (0, 1)):
-        return False
-    return (type(value["mirror"]) is int and value["mirror"] in (0, 1)
-            and value["split"] in ("fit", "validation")
-            and value["teacher_arm"] in ("batch4", "compact1")
-            and all(isinstance(value[key], str) and value[key] for key in ("model", "effort"))
-            and value["tools"] == "disabled"
-            and value["continuation"] == "mixed-batch4-vs-compact1-play-only")
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _validate_provenance(value: Any) -> None:
+def _is_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _is_fraction(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
+
+
+def _is_digest(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
+
+
+def _is_card_list(value: object) -> bool:
+    return isinstance(value, list) and bool(value) and all(map(_is_text, value))
+
+
+def _is_action_list(value: object) -> bool:
+    return isinstance(value, list) and all(map(_is_card_list, value))
+
+
+def _is_play(value: object) -> bool:
+    return isinstance(value, dict) and isinstance(value.get("seat"), int) and _is_card_list(value.get("cards"))
+
+
+def _action_keys(actions: Iterable[Sequence[str]]) -> set[tuple[str, ...]]:
+    return {tuple(sorted(action)) for action in actions}
+
+
+def _is_bit(value: object) -> bool:
+    return type(value) is int and value in (0, 1)
+
+
+def _is_quality_coordinate(value: object) -> bool:
+    return (isinstance(value, list) and len(value) == 3 and value[0] in RANKS
+            and _is_bit(value[1]) and _is_bit(value[2]))
+
+
+#: ``luna-quality`` provenance: exactly these keys, each holding its test.
+_QUALITY_PROVENANCE: dict[str, Callable[[object], bool]] = {
+    "config_sha256": _is_digest, "root_sha256": _is_digest,
+    "coordinate": _is_quality_coordinate, "mirror": _is_bit,
+    "split": lambda v: v in ("fit", "validation"),
+    "model": _is_text, "effort": _is_text,
+    "tools": lambda v: v == "disabled",
+    "continuation": lambda v: v == "mixed-batch4-vs-compact1-play-only",
+    "teacher_arm": lambda v: v in ("batch4", "compact1"),
+}
+
+
+def _quality_provenance_valid(value: object) -> bool:
+    return (isinstance(value, dict) and set(value) == set(_QUALITY_PROVENANCE)
+            and all(test(value[key]) for key, test in _QUALITY_PROVENANCE.items()))
+
+
+# DERIVED from all 7,752 records of the 2026-09-06 gameplay tranches, not
+# invented.  The wider set (caller/panel/row digests, wave, run_root) is admitted
+# too because the collector emits them elsewhere; anything else is refused,
+# so a new emitter must widen this list deliberately rather than by accident.
+_PROVENANCE_DIGESTS = frozenset({"config_sha256", "caller_sha256", "panel_manifest_sha256",
+                                 "root_sha256", "row_sha256"})
+_PROVENANCE_INTS = frozenset({"wave", "mirror"})
+_PROVENANCE_TEXTS = frozenset({"run_root", "arm", "split", "continuation", "effort", "model",
+                               "teacher_arm", "tools"})
+_PROVENANCE_KEYS = _PROVENANCE_DIGESTS | _PROVENANCE_INTS | _PROVENANCE_TEXTS | {"coordinate"}
+
+
+def _validate_provenance(value: object) -> None:
     """``provenance`` is OPTIONAL and strictly shaped.
 
     It records which collector produced a row -- the config and caller hashes a
@@ -178,27 +228,16 @@ def _validate_provenance(value: Any) -> None:
     """
     if not isinstance(value, Mapping):
         raise SchemaError("provenance must be an object")
-    # DERIVED from all 7,752 records of the 2026-09-06 gameplay tranches, not
-    # invented: every key below is present in 7752/7752 with the type asserted
-    # here.  The wider set (caller/panel/row digests, wave, run_root) is admitted
-    # too because the collector emits them elsewhere; anything else is refused,
-    # so a new emitter must widen this list deliberately rather than by accident.
-    allowed = {"config_sha256", "caller_sha256", "panel_manifest_sha256",
-               "root_sha256", "row_sha256", "run_root", "wave", "coordinate",
-               "arm", "mirror", "split", "continuation",
-               "effort", "model", "teacher_arm", "tools"}
-    unknown = sorted(k for k in value if k not in allowed)
-    if unknown:
-        raise SchemaError(f"provenance has unknown keys: {unknown}")
+    unknown = sorted(k for k in value if k not in _PROVENANCE_KEYS)
+    _require(not unknown, f"provenance has unknown keys: {unknown}")
     for k, v in value.items():
-        if k.endswith("_sha256"):
-            if not (isinstance(v, str) and len(v) == 64
-                    and all(c in "0123456789abcdef" for c in v)):
-                raise SchemaError(f"provenance.{k} must be a 64-char lowercase hex digest")
-        elif k in ("wave", "mirror"):
-            if not isinstance(v, int) or isinstance(v, bool):
-                raise SchemaError(f"provenance.{k} must be an integer")
-        elif k == "coordinate":
+        if k in _PROVENANCE_DIGESTS:
+            _require(_is_digest(v), f"provenance.{k} must be a 64-char lowercase hex digest")
+        elif k in _PROVENANCE_INTS:
+            _require(_is_int(v), f"provenance.{k} must be an integer")
+        elif k in _PROVENANCE_TEXTS:
+            _require(v is None or isinstance(v, str), f"provenance.{k} must be a string or null")
+        else:
             # ELEMENTS, not just the outer length: a bare length check would let a
             # nested dict, a nested list or bool-as-int through finalize_record and
             # on into downstream wave grouping.  The contract
@@ -209,163 +248,143 @@ def _validate_provenance(value: Any) -> None:
             # triple would refuse a legitimate future coordinate shape, so only
             # the element TYPES are constrained.  Nested containers are refused
             # because they are what would break the grouping code.
-            if not (isinstance(v, list) and 1 <= len(v) <= 4):
-                raise SchemaError("provenance.coordinate must be a list of 1 to 4 elements")
-            for element in v:
-                if isinstance(element, bool) or not isinstance(element, (str, int)):
-                    raise SchemaError(
-                        "provenance.coordinate elements must be strings or "
-                        "non-boolean integers, not nested containers")
-        elif not (v is None or isinstance(v, str)):
-            raise SchemaError(f"provenance.{k} must be a string or null")
+            _require(isinstance(v, list) and 1 <= len(v) <= 4,
+                     "provenance.coordinate must be a list of 1 to 4 elements")
+            _require(all(isinstance(e, str) or _is_int(e) for e in v),
+                     "provenance.coordinate elements must be strings or "
+                     "non-boolean integers, not nested containers")
+
+
+def _validate_identity(record: Mapping[str, Any]) -> None:
+    missing = [k for k in REQUIRED if k not in record]
+    _require(not missing, f"missing fields: {missing}")
+    unknown = [k for k in record if k not in FIELDS and k not in PRIVATE_ONLY_FIELDS]
+    _require(not unknown, f"unknown fields: {unknown}")
+    _require(record["schema"] == SCHEMA, f"schema must be {SCHEMA!r}")
+    if record["source"] == "luna-quality":
+        _require(_quality_provenance_valid(record.get("provenance")),
+                 "luna-quality requires complete typed provenance")
+    elif "provenance" in record:
+        _validate_provenance(record["provenance"])
+    _require(record["source"] in SOURCES, f"unknown source {record['source']!r}")
+    for key in ("source_ref", "policy"):
+        _require(_is_text(record[key]), f"{key} must be a non-empty string")
+    _require(record["decision_kind"] in DECISION_KINDS, f"decision_kind must be one of {DECISION_KINDS}")
+
+
+def _validate_deal(record: Mapping[str, Any]) -> None:
+    seed, deck = record["round_seed"], record["deck"]
+    _require(seed is None or _is_int(seed), "round_seed must be an int or null")
+    _require(deck is None or (_is_card_list(deck) and len(deck) == 108),
+             "deck must be the 108-card deal order or null")
+    _require(seed is not None or deck is not None or record.get("state_private"),
+             "one of round_seed/deck is required unless state_private is set")
+    _require(isinstance(record["setup"], dict), "setup must be an object")
+    for key in ("trump_rank", "banker", "declarations", "trump_suit", "trump_is_nt"):
+        _require(key in record["setup"], f"setup.{key} missing")
+
+
+def _validate_position(record: Mapping[str, Any]) -> None:
+    prefix, seat, ply, trick = (record[k] for k in ("plays_prefix", "seat", "ply", "trick"))
+    _require(isinstance(prefix, list) and all(map(_is_play, prefix)),
+             "plays_prefix must be a list of {seat, cards}")
+    _require(_is_int(seat) and 0 <= seat < 4, "seat must be an int in [0, 3]")
+    if record["decision_kind"] == "play":
+        _require(_is_count(ply), "ply must be a non-negative int")
+        _require(_is_count(trick), "trick must be a non-negative int")
+        _require(trick == ply // 4, "trick must equal ply // 4")
+        _require(ply == len(prefix), "ply must equal len(plays_prefix)")
+    else:
+        _require(ply is None and trick is None, "bury records carry ply = trick = null")
+        _require(not prefix, "bury records have an empty plays_prefix")
+    _require(record["role"] in ROLES, f"role must be one of {ROLES}")
+
+
+def _validate_actions(record: Mapping[str, Any]) -> None:
+    legal, count = record["legal_actions"], record["legal_actions_count"]
+    _require(legal is None or _is_action_list(legal), "legal_actions must be a list of card lists or null")
+    _require(isinstance(record["legal_actions_complete"], bool), "legal_actions_complete must be a bool")
+    _require(count is None or _is_count(count), "legal_actions_count must be a non-negative int/null")
+    _require(legal is None or not record["legal_actions_complete"] or count == len(legal),
+             "a complete legal set must have count == len")
+    for key in ("ballot", "production_ballot"):
+        value = record.get(key)
+        _require(value is None or _is_action_list(value), f"{key} must be a list of card lists or null")
+    for key in ("allocation", "action_values", "outcome", "hidden_hands", "authority"):
+        value = record.get(key)
+        _require(value is None or isinstance(value, dict), f"{key} must be an object or null")
+    _require(_is_card_list(record["action"]), "action must be a non-empty card list")
+    _require("engine_play" not in record or _is_card_list(record["engine_play"]),
+             "engine_play must be a non-empty card list")
+    _require(record["decision_kind"] != "bury" or len(record["action"]) == 8, "a bury action has exactly 8 cards")
+
+
+def _is_exploration(value: object) -> bool:
+    return (isinstance(value, dict) and set(value) == {"rate", "added", "pool_count"}
+            and _is_fraction(value["rate"]) and _is_action_list(value["added"])
+            and (value["pool_count"] is None or _is_count(value["pool_count"])))
+
+
+def _is_widening(value: object) -> bool:
+    return (isinstance(value, dict) and set(value) == {"variants", "added"}
+            and _is_card_list(value["variants"]) and _is_action_list(value["added"]))
+
+
+#: the optional blocks that add candidates to the ballot: key, shape test, shape
+_ADDITIONS = (
+    ("exploration", _is_exploration,
+     "{rate in [0, 1], added: [card lists], pool_count: int >= 0 | null}"),
+    ("widening", _is_widening, "{variants: [non-empty names], added: [card lists]}"),
+)
+
+
+def _validate_additions(record: Mapping[str, Any]) -> None:
+    for key, shaped, shape in _ADDITIONS:
+        value = record.get(key)
+        if value is None:
+            continue
+        _require(shaped(value), f"{key} must be {shape} or null")
+        _require(record["ballot"] is None or _action_keys(value["added"]) <= _action_keys(record["ballot"]),
+                 f"{key}.added must be on the ballot")
+
+
+def _validate_preference(record: Mapping[str, Any]) -> None:
+    pref, ballot = record.get("preference"), record["ballot"]
+    if pref is None:
+        return
+    _require(isinstance(pref, dict) and {"softmax", "final"} <= set(pref),
+             "preference must carry softmax and final, or be null")
+    for key in ("softmax", "final"):
+        dist = pref[key]
+        _require(isinstance(dist, list) and dist and all(map(_is_fraction, dist))
+                 and abs(sum(dist) - 1.0) <= 1e-9
+                 and (ballot is None or len(dist) == len(ballot)),
+                 f"preference.{key} must be a distribution over the ballot (sum 1, aligned with ballot)")
+
+
+def _validate_results(record: Mapping[str, Any]) -> None:
+    legal, outcome, hidden = record["legal_actions"], record["outcome"], record["hidden_hands"]
+    if legal is not None and record["decision_kind"] == "play":
+        _require(tuple(sorted(record["action"])) in _action_keys(legal), "action must be a member of legal_actions")
+    if outcome is not None:
+        for key in ("attacker_points", "winner_team", "signed_level_utility"):
+            _require(key in outcome, f"outcome.{key} missing")
+    if hidden is not None:
+        hands = hidden.get("hands_by_seat")
+        _require(isinstance(hands, list) and len(hands) == 4 and isinstance(hidden.get("buried"), list),
+                 "hidden_hands must carry hands_by_seat[4] + buried")
 
 
 def validate_record(record: Mapping[str, Any]) -> None:
     """Fail closed on a malformed record (types and cross-field rules)."""
-    missing = [k for k in REQUIRED if k not in record]
-    if missing:
-        raise SchemaError(f"missing fields: {missing}")
-    unknown = [k for k in record
-               if k not in FIELDS and k not in PRIVATE_ONLY_FIELDS]
-    if unknown:
-        raise SchemaError(f"unknown fields: {unknown}")
-    if record["schema"] != SCHEMA:
-        raise SchemaError(f"schema must be {SCHEMA!r}")
-    if record["source"] == "luna-quality":
-        if not _quality_provenance_valid(record.get("provenance")):
-            raise SchemaError("luna-quality requires complete typed provenance")
-    elif "provenance" in record:
-        _validate_provenance(record["provenance"])
-    if record["source"] not in SOURCES:
-        raise SchemaError(f"unknown source {record['source']!r}")
-    if not isinstance(record["source_ref"], str) or not record["source_ref"]:
-        raise SchemaError("source_ref must be a non-empty string")
-    if not isinstance(record["policy"], str) or not record["policy"]:
-        raise SchemaError("policy must be a non-empty string")
-    if record["decision_kind"] not in DECISION_KINDS:
-        raise SchemaError(f"decision_kind must be one of {DECISION_KINDS}")
-    seed, deck = record["round_seed"], record["deck"]
-    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
-        raise SchemaError("round_seed must be an int or null")
-    if deck is not None and not (_is_card_list(deck) and len(deck) == 108):
-        raise SchemaError("deck must be the 108-card deal order or null")
-    if seed is None and deck is None and not record.get("state_private"):
-        raise SchemaError("one of round_seed/deck is required unless "
-                          "state_private is set")
-    if not isinstance(record["setup"], dict):
-        raise SchemaError("setup must be an object")
-    for key in ("trump_rank", "banker", "declarations", "trump_suit",
-                "trump_is_nt"):
-        if key not in record["setup"]:
-            raise SchemaError(f"setup.{key} missing")
-    prefix = record["plays_prefix"]
-    if not isinstance(prefix, list) or not all(
-            isinstance(p, dict) and isinstance(p.get("seat"), int)
-            and _is_card_list(p.get("cards")) for p in prefix):
-        raise SchemaError("plays_prefix must be a list of {seat, cards}")
-    seat = record["seat"]
-    if isinstance(seat, bool) or not isinstance(seat, int) or not 0 <= seat < 4:
-        raise SchemaError("seat must be an int in [0, 3]")
-    if record["decision_kind"] == "play":
-        for key in ("ply", "trick"):
-            v = record[key]
-            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-                raise SchemaError(f"{key} must be a non-negative int")
-        if record["trick"] != record["ply"] // 4:
-            raise SchemaError("trick must equal ply // 4")
-        if record["ply"] != len(prefix):
-            raise SchemaError("ply must equal len(plays_prefix)")
-    else:
-        if record["ply"] is not None or record["trick"] is not None:
-            raise SchemaError("bury records carry ply = trick = null")
-        if prefix:
-            raise SchemaError("bury records have an empty plays_prefix")
-    if record["role"] not in ROLES:
-        raise SchemaError(f"role must be one of {ROLES}")
-    la = record["legal_actions"]
-    if la is not None and not _is_action_list(la):
-        raise SchemaError("legal_actions must be a list of card lists or null")
-    if not isinstance(record["legal_actions_complete"], bool):
-        raise SchemaError("legal_actions_complete must be a bool")
-    cnt = record["legal_actions_count"]
-    if cnt is not None and (isinstance(cnt, bool) or not isinstance(cnt, int)
-                            or cnt < 0):
-        raise SchemaError("legal_actions_count must be a non-negative int/null")
-    if la is not None and record["legal_actions_complete"] and cnt != len(la):
-        raise SchemaError("a complete legal set must have count == len")
-    for key in ("ballot", "production_ballot"):
-        b = record.get(key)
-        if b is not None and not _is_action_list(b):
-            raise SchemaError(f"{key} must be a list of card lists or null")
-    for key in ("allocation", "action_values", "outcome", "hidden_hands",
-                "authority"):
-        v = record.get(key)
-        if v is not None and not isinstance(v, dict):
-            raise SchemaError(f"{key} must be an object or null")
-    if not _is_card_list(record["action"]):
-        raise SchemaError("action must be a non-empty card list")
-    if "engine_play" in record and not _is_card_list(record["engine_play"]):
-        raise SchemaError("engine_play must be a non-empty card list")
-    if record["decision_kind"] == "bury" and len(record["action"]) != 8:
-        raise SchemaError("a bury action has exactly 8 cards")
-    if "exploration" in record and record["exploration"] is not None:
-        ex = record["exploration"]
-        rate = ex.get("rate") if isinstance(ex, dict) else None
-        pool = ex.get("pool_count") if isinstance(ex, dict) else None
-        if (not isinstance(ex, dict) or set(ex) != {"rate", "added", "pool_count"}
-                or isinstance(rate, bool) or not isinstance(rate, (int, float))
-                or not 0 <= rate <= 1 or not _is_action_list(ex["added"])
-                or (pool is not None and (isinstance(pool, bool)
-                                          or not isinstance(pool, int) or pool < 0))):
-            raise SchemaError("exploration must be {rate in [0, 1], added: "
-                              "[card lists], pool_count: int >= 0 | null} or null")
-        if record["ballot"] is not None:
-            keys = {tuple(sorted(a)) for a in record["ballot"]}
-            if any(tuple(sorted(a)) not in keys for a in ex["added"]):
-                raise SchemaError("exploration.added must be on the ballot")
-    if "widening" in record and record["widening"] is not None:
-        wd = record["widening"]
-        variants = wd.get("variants") if isinstance(wd, dict) else None
-        if (not isinstance(wd, dict) or set(wd) != {"variants", "added"}
-                or not isinstance(variants, list) or not variants
-                or not all(isinstance(v, str) and v for v in variants)
-                or not _is_action_list(wd["added"])):
-            raise SchemaError("widening must be {variants: [non-empty names], "
-                              "added: [card lists]} or null")
-        if record["ballot"] is not None:
-            keys = {tuple(sorted(a)) for a in record["ballot"]}
-            if any(tuple(sorted(a)) not in keys for a in wd["added"]):
-                raise SchemaError("widening.added must be on the ballot")
-    if "preference" in record and record["preference"] is not None:
-        pref = record["preference"]
-        if not isinstance(pref, dict) or not {"softmax", "final"} <= set(pref):
-            raise SchemaError("preference must carry softmax and final, or be null")
-        width = None if record["ballot"] is None else len(record["ballot"])
-        for key in ("softmax", "final"):
-            dist = pref[key]
-            if (not isinstance(dist, list) or not dist
-                    or any(isinstance(p, bool) or not isinstance(p, (int, float))
-                           or not 0 <= p <= 1 for p in dist)
-                    or abs(sum(dist) - 1.0) > 1e-9
-                    or (width is not None and len(dist) != width)):
-                raise SchemaError(f"preference.{key} must be a distribution "
-                                  "over the ballot (sum 1, aligned with ballot)")
-    if la is not None and record["decision_kind"] == "play":
-        key = tuple(sorted(record["action"]))
-        if key not in {tuple(sorted(a)) for a in la}:
-            raise SchemaError("action must be a member of legal_actions")
-    if record["outcome"] is not None:
-        for key in ("attacker_points", "winner_team", "signed_level_utility"):
-            if key not in record["outcome"]:
-                raise SchemaError(f"outcome.{key} missing")
-    if record["hidden_hands"] is not None:
-        hh = record["hidden_hands"]
-        if (not isinstance(hh.get("hands_by_seat"), list)
-                or len(hh["hands_by_seat"]) != 4
-                or not isinstance(hh.get("buried"), list)):
-            raise SchemaError("hidden_hands must carry hands_by_seat[4] + buried")
-    if record_sha256(record) != record["record_sha256"]:
-        raise SchemaError("record_sha256 drift")
+    _validate_identity(record)
+    _validate_deal(record)
+    _validate_position(record)
+    _validate_actions(record)
+    _validate_additions(record)
+    _validate_preference(record)
+    _validate_results(record)
+    _require(record_sha256(record) == record["record_sha256"], "record_sha256 drift")
 
 
 def finalize_record(fields: Mapping[str, Any]) -> dict[str, Any]:

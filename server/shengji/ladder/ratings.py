@@ -18,6 +18,13 @@ the Hessian is always invertible. Newton's method with step halving runs
 for at most ``MAX_ITERATIONS``, and a fit that does not converge is never
 saved.
 
+**The luck of the cards** (``_without_luck``) is taken out of the scores once
+House R56 has replayed enough of the rounds (``replays``). A second fit then
+scores each round less what its cards brought House R56 beyond the usual,
+times the share of that luck the ladder's own results show. The luck averages
+zero for either kind of banker, so ratings keep their meaning and only their
+errors shrink.
+
 **The standard errors** (``_errors``) have two parts. The noise of the games
 is scaled by the dispersion they show (``_dispersion``): the Hessian alone
 assumes each round is won or lost, but a graded score varies about a third as
@@ -49,7 +56,7 @@ import json
 import logging
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -59,6 +66,7 @@ from ..api.ratings import (ADVANCED_BOT_RATING, BANKER_ADVANTAGE_DECLARED, BANKE
                            STANDARD_BOT_RATING, round_score)
 from . import versus
 from .moderation import StaleFit
+from .replays import Replay, saved
 from .store import Bot, FitRow, LadderStore, RatingRow, RoundRow
 
 log = logging.getLogger(__name__)
@@ -86,12 +94,17 @@ DISPERSION_PRIOR = 0.10
 DISPERSION_WEIGHT = 100.0
 # how far from PRIOR_MEAN one bot, and the field as a whole, may truly be
 PRIOR_SD = 100.0
+# replays count once they cover this share of the rounds, so one error scale
+# fits every round, and this many rounds of each kind of banker
+REPLAY_COVERAGE = 0.9
+REPLAY_ROUNDS = 100
 _C = math.log(10.0) / 400.0
 # a round's terms: at most four seats and one banker edge
 _TERMS = 5
 
 type Array = npt.NDArray[np.float64]
 type Rounds = Sequence[tuple[Sequence[str], RoundRow]]
+type Replays = Mapping[tuple[str, int], Replay]
 
 
 @dataclass(frozen=True)
@@ -102,6 +115,8 @@ class Fit:
     converged: bool
     n_rounds: int
     dispersion: float
+    # replayed rounds the scores were corrected with; 0 when too few
+    replayed: int = 0
 
 
 @dataclass(frozen=True)
@@ -229,6 +244,49 @@ def _dispersion(rounds: Rounds, obj: _Objective, theta: Array, *, inverse: Array
     return float((DISPERSION_PRIOR * DISPERSION_WEIGHT + residual @ residual) / (DISPERSION_WEIGHT + left.sum()))
 
 
+def _centre(rounds: Rounds, luck: Array, *, found: npt.NDArray[np.bool_]) -> None:
+    """Replay scores as the luck beyond the usual for their kind of banker, in
+    place; a kind with too few replays has none, and leaves ``found``."""
+    declared = np.array([row.banker_declared for _, row in rounds], dtype=bool)
+    for kind in (found & declared, found & ~declared):
+        if kind.sum() < REPLAY_ROUNDS:
+            found &= ~kind
+        else:
+            luck[kind] -= luck[kind].mean()
+    luck[~found] = 0.0
+
+
+def _without_luck(rounds: Rounds, obj: _Objective, theta: Array, *, replays: Replays) -> tuple[Array, int]:
+    """The banker teams' scores less the luck of their cards, and how many
+    rounds have a replay; the scores as they were when too few do."""
+    score = obj.d.score
+    luck, found = np.zeros(len(rounds)), np.zeros(len(rounds), dtype=bool)
+    for i, (_seats, row) in enumerate(rounds):
+        again = replays.get((row.game_id, row.round_no))
+        if again is not None:
+            # a first round's replay may give the deal to another seat
+            luck[i], found[i] = round_score(again.winner_team == row.banker % 2, again.level_change), True
+    if found.sum() < REPLAY_COVERAGE * len(rounds):
+        return score, 0
+    _centre(rounds, luck, found=found)
+    if not luck.any():
+        return score, 0
+    share = float(luck @ (score - _sigmoid(obj._x(theta)[0]))) / float(luck @ luck)
+    return score - share * luck, int(found.sum())
+
+
+def _solve(rounds: Rounds, obj: _Objective, start: Array, *,
+           replays: Replays) -> tuple[_Objective, tuple[Array, Array, int, bool], int]:
+    """The fit, made again without the cards' luck when enough rounds have a
+    replay: the objective solved, its solution and those rounds."""
+    solution = _newton(obj, start)
+    score, replayed = _without_luck(rounds, obj, solution[0], replays=replays)
+    if not replayed or not solution[3]:
+        return obj, solution, 0
+    obj = _Objective(replace(obj.d, score=score))
+    return obj, _newton(obj, solution[0]), replayed
+
+
 def _errors(rounds: Rounds, obj: _Objective, theta: Array, *, hess: Array) -> tuple[Array, float]:
     """The standard error of every parameter, and the dispersion."""
     inverse = np.linalg.inv(hess)
@@ -269,40 +327,45 @@ def _rows(rounds: Rounds, bots: Iterable[str], *, anchors: Mapping[str, float],
     return rows
 
 
-def fit(rounds: Rounds, *, anchors: Mapping[str, float] = ANCHORS, include: Iterable[str] = ()) -> Fit:
+def fit(rounds: Rounds, *, anchors: Mapping[str, float] = ANCHORS, include: Iterable[str] = (),
+        replays: Replays = {}) -> Fit:  # noqa: B006 - never written
     """Ratings for every bot in ``rounds`` and in ``include``."""
     bots = set(include).union(*(seats for seats, _ in rounds))
     free = sorted(b for b in bots if b not in anchors)
     obj = _Objective(_design(rounds, {b: i for i, b in enumerate(free)}, anchors))
     start = np.concatenate([np.full(len(free), PRIOR_MEAN), np.array(BANKER_PRIOR)])
-    theta, hess, iterations, converged = _newton(obj, start)
+    obj, (theta, hess, iterations, converged), replayed = _solve(rounds, obj, start, replays=replays)
     se, dispersion = _errors(rounds, obj, theta, hess=hess)
-    fitted = {b: (float(theta[i]), float(se[i])) for i, b in enumerate(free)}
+    fitted = dict(zip(free, zip(theta.tolist(), se.tolist(), strict=True), strict=False))
     return Fit(_rows(rounds, bots, anchors=anchors, fitted=fitted), (float(theta[-2]), float(theta[-1])), iterations, converged,
-               len(rounds), dispersion)
+               len(rounds), dispersion, replayed)
 
 
 def refit(store: LadderStore) -> int | None:
     """Fit every rated round and save it as the newest fit. Returns its id,
-    or None when no rated round has arrived since the last fit or the fit
-    did not converge; an unconverged fit is never saved, so the board keeps
-    the last good one and the next period fits the same rounds again."""
+    or None when no rated round or replay has arrived since the last fit or
+    the fit did not converge; an unconverged fit is never saved, so the board
+    keeps the last good one and the next period fits the same rounds again."""
     generation = store.moderation_generation()
     rounds = store.rated_rounds()
     last = store.latest_fit()
     if not rounds and last is None:
         return None
-    if last is not None and len(rounds) == last.n_rounds and "dispersion" in json.loads(last.gauge):
-        return None
-    result = fit(rounds, include=[b for b in ANCHORS if store.bot(b) is not None])
+    replays = store.using(saved)
+    if last is not None and len(rounds) == last.n_rounds:
+        gauge = json.loads(last.gauge)
+        if "dispersion" in gauge and gauge.get("replays", 0) == len(replays):
+            return None
+    result = fit(rounds, include=[b for b in ANCHORS if store.bot(b) is not None], replays=replays)
     if not result.converged:
         log.warning("ladder ratings fit did not converge rounds=%d iterations=%d", result.n_rounds, result.iterations)
         return None
-    gauge = json.dumps({"dispersion": result.dispersion, "anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
-                        "banker": {"declared": result.banker[0], "preset": result.banker[1]},
-                        "iterations": result.iterations, "converged": result.converged}, sort_keys=True)
+    written = json.dumps({"dispersion": result.dispersion, "anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
+                          "banker": {"declared": result.banker[0], "preset": result.banker[1]},
+                          "replays": len(replays), "replayed": result.replayed,
+                          "iterations": result.iterations, "converged": result.converged}, sort_keys=True)
     try:
-        return store.save_fit(n_rounds=result.n_rounds, gauge=gauge, rows=result.ratings, keep=KEEP_FITS,
+        return store.save_fit(n_rounds=result.n_rounds, gauge=written, rows=result.ratings, keep=KEEP_FITS,
                               generation=generation)
     except StaleFit:
         log.info("discarded ladder fit after moderation")

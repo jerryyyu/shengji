@@ -22,12 +22,13 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from ..api.accounts import data_dir
 from . import exposure, moderation, versus
-from .schema import DAY_SECONDS as DAY_SECONDS, SCHEMA as SCHEMA, apply_step, snapshot
+from .schema import DAY_SECONDS as DAY_SECONDS, SCHEMA as SCHEMA, apply_step, daily, snapshot
 
 # request tags are kept this long, enough for the audit's lookback
 REQ_META_DAYS = 30
@@ -275,11 +276,17 @@ class LadderStore:
             conn.execute("COMMIT")
             return out
 
+    def using[T](self, fn: Callable[[sqlite3.Connection], T], *, write: bool = False) -> T:
+        """``fn`` on a connection of its own, in one transaction to write."""
+        if write:
+            return self._write(fn)
+        with closing(self._open()) as conn:
+            return fn(conn)
+
     def paused(self) -> bool:
         """The last committed operator setting survives server restarts."""
-        with closing(self._open()) as conn:
-            row = conn.execute("SELECT paused FROM ladder_controls ORDER BY id DESC LIMIT 1").fetchone()
-            return bool(row and row[0])
+        row = self.using(lambda c: c.execute("SELECT paused FROM ladder_controls ORDER BY id DESC LIMIT 1").fetchone())
+        return bool(row and row[0])
 
     def set_paused(self, *, paused: bool) -> None:
         def write(conn: sqlite3.Connection) -> None:
@@ -555,7 +562,7 @@ class LadderStore:
 
     def met(self, bot_id: str, rated: dict[str, float], vs: str | None = None) -> dict[str, Any]:
         with closing(self._open()) as conn:
-            return versus.met(conn, bot_id, rated, vs)
+            return versus.met(conn, bot_id, rated, versus=vs)
 
     def results(self) -> versus.Results:
         with closing(self._open()) as conn:
@@ -772,14 +779,7 @@ class LadderStore:
         return self._write(write)
 
     def rating_history(self, bot_id: str) -> list[dict[str, Any]]:
-        """Public chart points in time order, with gaps on days without a fit."""
-        with closing(self._open()) as conn:
-            rows = conn.execute("SELECT at, rating, rounds, provisional FROM ladder_daily "
-                                "WHERE bot_id = ? AND NOT EXISTS (SELECT 1 FROM ladder_bans "
-                                "WHERE ladder_daily.at >= affected_since AND fit_id <= through_fit) "
-                                "ORDER BY day", (bot_id,))
-            return [{"at": r["at"], "rating": round(r["rating"], 1), "rounds": r["rounds"],
-                     "provisional": bool(r["provisional"])} for r in rows]
+        return self.using(partial(daily, bot_id=bot_id))
 
     def latest_fit(self) -> FitRow | None:
         with closing(self._open()) as conn:

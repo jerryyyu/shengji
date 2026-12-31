@@ -54,6 +54,8 @@ from pathlib import Path
 SCHEMA = "release45-bury-smoke-v2"
 #: the served recipe this gate binds
 EXPECTED_CHOOSER = "wide-value"
+#: single-card swaps: what a bot or record that names no swap count uses
+EXPECTED_SWAPS = 1
 EXPECTED_RECORD_SCHEMA = "cwv-bury-policy-v1"
 EXPECTED_KITTY = 8
 #: A first round has 100 engine play actions. Fixed-count runs may request
@@ -155,6 +157,7 @@ async def _one_round(srv, bot, deal_seed: int, plays: int, log_dir: Path,
                                               else "arm"),
         "candidates": wide.get("candidates"),
         "wide_k": wide.get("k"),
+        "wide_swaps": wide.get("swaps", EXPECTED_SWAPS) if wide else None,
         "ballot_count": wide.get("ballot_count"),
         "pre_bury_hand_size": len(pre_bury_hand),
         "pool_size": pool_size, "pool_size_exact": pool_exact,
@@ -238,10 +241,10 @@ def validate_receipt(bot_info: dict | None, rows: list[dict], expected: dict) ->
     ``first_seed`` and ``budget_seconds`` (finite, > 0).
 
     Recipe: the built bot is ``policy``; the env and the bot both say wide value
-    on with K = ``k``.  Coverage: exactly ``rounds`` rows,
+    on with K = ``k`` and single-card swaps.  Coverage: exactly ``rounds`` rows,
     deal seeds ``first_seed`` + i in order.  Each bury: chooser ``wide-value``
     with record schema ``cwv-bury-policy-v1``, no fallback reason, the record's
-    ``k`` the expected one, ``candidates == min(k, pool_size)`` with
+    ``k`` and swaps the expected ones, ``candidates == min(k, pool_size)`` with
     ``pool_size`` the legal widened pool recorded for the row (the tiny-pool
     rule: a banker hand whose ballot plus distinct single swaps number fewer
     than K legitimately scores them all, and no fewer; a missing pool size
@@ -282,9 +285,10 @@ def validate_receipt(bot_info: dict | None, rows: list[dict], expected: dict) ->
         if bot_info.get("env_bury_wide_value") != "1" or bot_info.get("env_bury_wide_k") != str(k):
             fail("recipe", f"env wide value {bot_info.get('env_bury_wide_value')!r} / "
                            f"K {bot_info.get('env_bury_wide_k')!r}, expected '1' / '{k}'")
-        if bot_info.get("bot_bury_wide_value") is not True or bot_info.get("bot_bury_wide_k") != k:
+        if (bot_info.get("bot_bury_wide_value") is not True or bot_info.get("bot_bury_wide_k") != k
+                or bot_info.get("bot_bury_wide_swaps") != EXPECTED_SWAPS):
             fail("recipe", f"bot wide value {bot_info.get('bot_bury_wide_value')!r} K "
-                           f"{bot_info.get('bot_bury_wide_k')!r}")
+                           f"{bot_info.get('bot_bury_wide_k')!r} swaps {bot_info.get('bot_bury_wide_swaps')!r}")
 
         if unified_sha:
             package = bot_info.get("files", {}).get("SHENGJI_PV_UNIFIED_CKPT", {})
@@ -303,8 +307,8 @@ def validate_receipt(bot_info: dict | None, rows: list[dict], expected: dict) ->
             fail("fallback", f"chooser {r.get('chooser')!r} fallback {r.get('fallback_reason')!r}", seed)
         if r.get("schema") != EXPECTED_RECORD_SCHEMA:
             fail("recipe", f"record schema {r.get('schema')!r}", seed)
-        if r.get("wide_k") != k:
-            fail("recipe", f"record k {r.get('wide_k')!r}", seed)
+        if r.get("wide_k") != k or r.get("wide_swaps") != EXPECTED_SWAPS:
+            fail("recipe", f"record k {r.get('wide_k')!r} swaps {r.get('wide_swaps')!r}", seed)
         if unified_sha:
             unified = r.get("unified_bury")
             positions = r.get("bury_model_positions")
@@ -453,6 +457,7 @@ def run(env: dict[str, str], *, rounds: int, plays: int, first_seed: int, receip
                         "env_bury_wide_k": env.get("SHENGJI_PV_BURY_WIDE_K"),
                         "bot_bury_wide_value": getattr(bot, "bury_wide_value", None),
                         "bot_bury_wide_k": getattr(bot, "bury_wide_k", None),
+                        "bot_bury_wide_swaps": getattr(bot, "bury_wide_swaps", EXPECTED_SWAPS),
                         "latency_switches": bot_latency_switches(bot),
                         "compiled_engine": bool(fast.HAVE_FAST and combos.decompose is fast.decompose),
                         "files": {k: {"path": v, "sha256": file_sha256(v)} for k, v in env.items()

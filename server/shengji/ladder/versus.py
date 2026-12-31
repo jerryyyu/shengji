@@ -129,7 +129,7 @@ def _meetings(games: list[_Game], bot_id: str, other: str, *, names: dict[str, s
              "partner": names.get((game.partners or [bot_id])[0], bot_id)} for game in both[:-MEETINGS - 1:-1]]
 
 
-def met(conn: sqlite3.Connection, bot_id: str, ratings: dict[str, float], versus: str | None = None) -> dict[str, Any]:
+def met(conn: sqlite3.Connection, bot_id: str, ratings: dict[str, float], *, versus: str | None = None) -> dict[str, Any]:
     """The other bots of the bot's rated games, most games first. A forfeited
     game adds its rounds without a win or a loss, a house bot in both opposing
     seats is one opponent, and the bot is never its own partner. ``form`` is

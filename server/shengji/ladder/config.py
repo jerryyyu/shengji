@@ -36,6 +36,7 @@ DEAL_CARD_ENV = "SHENGJI_LADDER_DEAL_CARD_S"
 ADMIN_TOKEN_ENV = "SHENGJI_LADDER_ADMIN_TOKEN"
 TAG_SECRET_ENV = "SHENGJI_LADDER_TAG_SECRET"
 RESEARCH_ENV = "SHENGJI_LADDER_RESEARCH"
+REPLAYS_ENV = "SHENGJI_LADDER_REPLAYS"
 
 # house policies that run a model and so count against max_model_tables
 MODEL_POLICIES = frozenset(("standard", "r56"))
@@ -94,6 +95,8 @@ class LadderSettings:
     tag_secret: bytes | None = None
     # bots of one declared owner, who may meet each other in rated games
     research: frozenset[str] = frozenset()
+    # House R56 plays every rated round again (``replays``)
+    replays: bool = False
 
 
 def load(env: Mapping[str, str] | None = None) -> LadderSettings:
@@ -110,4 +113,5 @@ def load(env: Mapping[str, str] | None = None) -> LadderSettings:
         admin_token=env.get(ADMIN_TOKEN_ENV) or None,
         tag_secret=secret.encode() if secret else None,
         research=frozenset(b.strip() for b in env.get(RESEARCH_ENV, "").split(",") if b.strip()),
+        replays=env.get(REPLAYS_ENV, "0").strip() == "1",
     )

@@ -74,14 +74,11 @@ lead, played through the engine's validation (a throw that world refuses plays
 its forced component), so the three responses are minimax moves instead of the
 heuristic's first-trick finish.  The tie rule then keeps the baseline lead unless
 the exact mean is strictly higher.  Same stage, deadline, node cap and fallback.
-Two DEV caps exist for a ceiling measurement that lifts those limits:
-``SHENGJI_PV_EXACT_LEAD_MAX_SECONDS`` (the stage deadline, default
-``EXACT_LEAD_LIMITS['max_seconds']``, token ``els<ms>``) and
-``SHENGJI_PV_EXACT_DEEP_MAX_NODES`` (default ``EXACT_DEEP_LIMITS['max_nodes']``,
-token ``edn<nodes>``).  At their defaults they enter neither the name nor the
-digest; any other value replaces the constant in the digested limits.  The
-serving budget's start gate and soft deadline still apply, so a ceiling run also
-raises ``SHENGJI_PV_SERVING_BUDGET_SECONDS``.
+``SHENGJI_PV_EXACT_LEAD_MAX_SECONDS`` sets the stage deadline (default
+``EXACT_LEAD_LIMITS['max_seconds']``, token ``els<ms>``).  At its default it
+enters neither the name nor the digest; any other value replaces the constant in
+the digested limits.  The serving budget's start gate and soft deadline still
+apply, so a longer stage also raises ``SHENGJI_PV_SERVING_BUDGET_SECONDS``.
 Follow decisions take the separate ``exact_follow`` stage (`pv_exact_follow`).
 
 Optional admission rule (#676 A), OFF BY DEFAULT:
@@ -194,20 +191,9 @@ of the decision, ``belief_fallback_by_stage`` (draws that fell back, by stage
 as ``world_draws_by_stage``), ``belief_fallback_all_draws`` (their sum) and
 ``belief_fallback_any`` (1 when any draw fell back); off, every existing name,
 digest, sampled world and record is unchanged.
-Its capacity-aware draw (board row S34), OFF BY DEFAULT:
-``SHENGJI_PV_BELIEF_CAPACITY=1`` (requires the proposal; name token ``-bwc``
-after ``-bw``) makes the proposal draw each copy with its receiver weights
-scaled by open slots over expected remaining demand
-(`train.belief_seq.sample_worlds_capacity`), so a receiver its likely copies
-under-fill -- a non-banker's hidden kitty, which the marginals give almost no
-trump mass -- is no longer filled at the end with whatever is left.  Only the
-draw changes: the same package, marginals, projection, constraints,
-completion, tests and fallback.  ``0`` or ``1`` only; on, the recipe
-digest names the capacity proposal (``belief_worlds_package.proposal``); off,
-the proposal's name, digest, worlds and record are exactly what they were.
 Its faithful draw (board row S167), OFF BY DEFAULT:
-``SHENGJI_PV_BELIEF_FAITHFUL=1`` (requires the proposal; exclusive with
-``-bwc``; name token ``-bwf`` after ``-bw``) makes the proposal draw several
+``SHENGJI_PV_BELIEF_FAITHFUL=1`` (requires the proposal;
+name token ``-bwf`` after ``-bw``) makes the proposal draw several
 plain batches and keep the worlds whose mean receiver counts best match the
 projection (`train.belief_seq.sample_worlds_faithful`), so the worlds give
 each copy's likely receivers the mass the projection gives them instead of
@@ -230,7 +216,7 @@ the proposal's worlds are a function of it and the public state), the round's
 refusal ledger ``belief_refusals`` when it is non-empty, the model's marginals
 as a uint8 snapshot ``belief_snapshot`` (`belief_numpy.encode_snapshot`) and
 their summary (``belief_entropy_bits``, ``belief_top_mass``,
-``belief_hidden_copies``), and the capacity draw's ID ``belief_proposal``.
+``belief_hidden_copies``), and the faithful draw's ID ``belief_proposal``.
 It only reads what the draw computed: no name, digest, draw or decision depends
 on it (`scripts/belief_debug.py` replays a logged decision's worlds).
 
@@ -257,17 +243,6 @@ and adds ``-la`` to the name as the last rule token; off, it is absent from the
 payload, so every existing name (production:
 ``pv-search-491ee4bf-w64-k8-r4a09aef5-bury-hybrid-355958b4db25``) and slot 0
 are unchanged.  No model call is added.
-
-Optional lead admission width rule, OFF BY DEFAULT:
-``SHENGJI_PV_WIDE_LEAD_ADMISSION=1`` -- when the acting seat LEADS
-(`policy_value_search.leading`) the policy admission shortlist is
-``WIDE_LEAD_K`` (32) wide instead of ``candidates`` (8), through the same
-admission path (anchor slot 0, ``lead_anchor``, the diversity caps -- all as
-served, only K is larger); on a follow the decision
-is the flag-off one, byte for byte (definition and evidence: `PVSearchBot`).
-``0`` or ``1`` only; on, it enters the recipe digest with ``WIDE_LEAD_K`` and
-adds ``-wla`` to the name in the width slot, before ``-la``.  Off, every
-existing name (release 42 above) and every decision are unchanged.
 
 Optional doomed-throw selection rule, OFF BY DEFAULT:
 ``SHENGJI_PV_DOOMED_THROW_RESELECT=1`` -- when the selected lead is a throw
@@ -345,13 +320,6 @@ deadlines.  On, it enters the recipe digest as ``leaf_greedy_deadline``
 inside the lead confirmation, which then abandoned with reason
 ``leaf_deadline``) and ``leaf_greedy_deadline_fired_any`` (either), all only
 with it on, the last two only with ``lead_confirm`` on as well.
-
-The lead admission width of ``wide_lead_admission`` (`PVSearchBot` docstring):
-``SHENGJI_PV_WIDE_LEAD_K=<k>`` (``wide_lead_k``, an int in [9, 64], default
-``WIDE_LEAD_K`` = 32; refused without ``SHENGJI_PV_WIDE_LEAD_ADMISSION=1``).
-At the default nothing changes (the payload already names 32 and the token is
-``-wla``); another width replaces it in the payload and the token becomes
-``-wla<k>``.
 
 One latency switch, OFF BY DEFAULT, that enters no name, payload or digest
 (like ``SHENGJI_PV_BELIEF_LOG`` it is read from the serving environment where
@@ -505,7 +473,7 @@ gain ``leaf_first_trick`` (``"heuristic"`` / ``"policy"``) and
 leaves are untouched, so every existing name (release 44:
 ``pv-search-491ee4bf-w64-k8-div-rc-tb-la-dtr-vd-radd86676-bury-hybrid-6c1fb26b80e6``)
 and every decision are unchanged.  Rule token order:
-div, rc, rcec, whl, whd, bw, bwc, tb, wla, la, dtr, vd, vdef, vdsb, vdpw,
+div, rc, rcec, whl, whd, bw, tb, la, dtr, vd, vdef, vdsb, vdpw,
 lpft.
 
 Optional wide value-only bury chooser (#707 S15), OFF BY DEFAULT:
@@ -527,55 +495,28 @@ and ``k``) and the bury segment of the name gains ``-bwv`` after the arm
 (``...-bury-hybrid-bwv-<12 hex>``); the play digest ``-r<recipe8>`` is untouched.
 Off, it is absent from the identity, the bot's instance state and every record,
 so every existing name and every decision are unchanged.  ``SHENGJI_PV_BURY_WIDE_K``
-is an int in [2, 128].  With the chooser on, ``SHENGJI_PV_BURY_WIDE_SWAPS=2``
-(`bury_wide_swaps`; ``1`` or ``2``, default 1, refused without the flag) fills the
-slots after the ballot from the merged single- and two-card swap stream of the
-incumbent (`bury_wide_value.ranked_swaps`: the two kinds interleaved by the sum of
-their discard-preference ranks); the identity's ``wide_value`` gains ``swaps: 2``,
-the bury token becomes ``-bwv2`` and the record's ``wide_value`` gains ``swaps``
-and ``two_swap_count``.  ``swaps=1`` leaves every name, identity, record and
-decision of the chooser exactly as without the setting.
-
-Its optional second stage (#707 S15), OFF BY DEFAULT: ``SHENGJI_PV_BURY_TWO_STAGE=1``
-(`bury_two_stage`; ``0`` or ``1``, refused without ``SHENGJI_PV_BURY_WIDE_VALUE=1``)
-keeps the chooser's value argmax as stage 1 and re-scores the value top
-``_BURY_TWO_STAGE_TOP`` (default 4) on ``_BURY_TWO_STAGE_WORLDS`` (32) fresh worlds
-common to every candidate, each position played ``_BURY_TWO_STAGE_TRICKS`` (2) whole
-tricks by the policy head before the value head scores it (an ended round: its
-outcome); the stage-1 argmax stays unless the best stage-2 mean beats its own
-stage-2 mean by more than ``_BURY_TWO_STAGE_MARGIN`` (0.0) and by more than
-``_BURY_TWO_STAGE_Z`` (1.0) paired standard errors.  The stage has its own deadline,
-``min(_BURY_TWO_STAGE_SECONDS (1.0) after it starts, the bury budget less 0.25 s)``, and
-on an expiry or an error keeps the stage-1 argmax (never the heuristic fallback).
-On, the identity's ``wide_value`` gains ``two_stage`` (the stage and its six
-parameters), the bury token gains ``-bts`` after ``-bwv``/``-bwv2``
-(``...-bury-hybrid-bwv-bts-<12 hex>``) and the record ``two_stage``.  Off, it is
-absent from the identity, the bot's instance state and every record.  The value
-declaration's served-bury world model (``vdsb``) keeps its own reduced stage-1
-chooser either way.
+is an int in [2, 128].
 
 Its optional kitty charge, OFF BY DEFAULT: ``SHENGJI_PV_BURY_KITTY_CHARGE=1``
 (`bury_kitty_charge`; ``0`` or ``1``, refused without ``SHENGJI_PV_BURY_WIDE_VALUE=1``
-and with ``SHENGJI_PV_BURY_TWO_STAGE=1`` or ``SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1``,
-whose choices would not see it) takes the chooser's argmax over the value means less
+and with ``SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1``, whose choices would not see it) takes the chooser's argmax over the value means less
 each candidate kitty's expected bonus, ``total_points(kitty) x 0.38 x 3.0 / 40`` signed
 levels (the attackers' last-trick rate, the mean multiplier when they take it, and the
 level bracket width; constants from release-46 self-play).  On, the identity's
 ``wide_value`` gains ``kitty_charge`` (the three factors), the bury token gains ``-bkc``
-after ``-bwv``/``-bwv2`` (``...-bury-hybrid-bwv-bkc-<12 hex>``) and the record
+after ``-bwv`` (``...-bury-hybrid-bwv-bkc-<12 hex>``) and the record
 ``kitty_charge``.  Off, it is absent from the identity, the bot's instance state and
 every record.
 
 Its optional belief worlds, OFF BY DEFAULT: ``SHENGJI_PV_BURY_BELIEF_WORLDS=1``
 (`bury_belief_worlds`; ``0`` or ``1``, refused without ``SHENGJI_PV_BURY_WIDE_VALUE=1``
-and ``SHENGJI_PV_BELIEF_WORLDS=1``, and with ``SHENGJI_PV_BURY_TWO_STAGE=1``,
-whose second stage draws its own worlds) scores the
+and ``SHENGJI_PV_BELIEF_WORLDS=1``) scores the
 chooser's candidates on ``model_worlds`` worlds drawn by the play's belief package on
 the bury state's trick-1 twin (`bury_wide_value.belief_bury_worlds`) instead of the
 helper's split sampler; a failed draw falls back to the helper's worlds for that
 decision and is counted in the record (``bury_belief_fallbacks``).  On, the identity's
 ``wide_value`` gains ``belief_worlds`` (the source and the proposal), the bury token
-gains ``-bbw`` after ``-bwv``/``-bwv2``/``-bkc`` (``...-bury-hybrid-bwv-bbw-<12 hex>``)
+gains ``-bbw`` after ``-bwv``/``-bkc`` (``...-bury-hybrid-bwv-bbw-<12 hex>``)
 and the record the ``bury_belief_*`` fields.  Off, it is absent from the identity, the
 bot's instance state and every record.
 """
@@ -599,7 +540,6 @@ from ..ai.memory import Memory
 from ..ai.refusal import RefusalLedger, sample_worlds_refusal_aware
 from ..ai.history_legality import HistoryRecoveryUnavailable, draw_constraints, sample_worlds_history_legal
 from ..ai.belief_numpy import (PREP_SECONDS as BELIEF_PREP_SECONDS, PROPOSAL as BELIEF_PROPOSAL,
-                               PROPOSAL_CAPACITY as BELIEF_PROPOSAL_CAPACITY,
                                PROPOSAL_FAITHFUL as BELIEF_PROPOSAL_FAITHFUL,
                                SCHEMA as BELIEF_SCHEMA)
 from ..harvest.legal import enumerate_legal
@@ -619,16 +559,14 @@ from .cwv_bury_policy import (_ARMS as BURY_ARMS, _MODEL_ARMS as BURY_MODEL_ARMS
                               CWVBuryMixin, _serving_budget as _bury_budget)
 from .leaf_first_trick import PolicyFirstTrick
 from .exact_lead_policy_first import LIMITS as EXACT_LEAD_POLICY_LIMITS
-from .bury_two_stage import (TOKEN as BURY_TWO_STAGE_TOKEN, TwoStageConfig as BuryTwoStageConfig)
 from .bury_kitty_charge import (TOKEN as BURY_KITTY_CHARGE_TOKEN,
                                 identity as bury_kitty_charge_identity)
 from .bury_wide_value import (WIDE_K_DEFAULT as BURY_WIDE_K_DEFAULT, CHOOSER as BURY_WIDE_CHOOSER,
                               WIDE_K_MAX as BURY_WIDE_K_MAX,
-                              WIDE_SWAPS_DEFAULT as BURY_WIDE_SWAPS_DEFAULT,
-                              TOKEN as BURY_WIDE_TOKEN, TOKEN_TWO_SWAPS as BURY_WIDE_TOKEN_TWO_SWAPS,
+                              TOKEN as BURY_WIDE_TOKEN,
                               TOKEN_BELIEF_WORLDS as BURY_BELIEF_WORLDS_TOKEN,
                               BELIEF_WORLDS_SOURCE as BURY_BELIEF_WORLDS_SOURCE,
-                              check_wide_k, check_wide_swaps, decide_wide_value_bury)
+                              check_wide_k, decide_wide_value_bury)
 from . import declare_served_bury
 from . import declare_pass_worlds
 from . import pv_two_trick as two_trick
@@ -653,20 +591,20 @@ SAMPLER_RULES = {"REFUSAL_CONSTRAINTS": "refusal_constraints",
                  "WORLD_HISTORY_DRAW": "world_history_draw",
                  "WORLD_HISTORY_THROWS": "world_history_throws",
                  "BELIEF_WORLDS": "belief_worlds",
-                 "BELIEF_CAPACITY": "belief_capacity", "BELIEF_FAITHFUL": "belief_faithful",
+                 "BELIEF_FAITHFUL": "belief_faithful",
                  "BELIEF_DECLARATIONS": "belief_declarations",
                  "PROPOSAL_CAPS": "proposal_caps",
                  "HISTORY_VALID_FILL": "history_valid_fill"}
 SAMPLER_DEFAULTS = dict(refusal_constraints=False, refusal_event_complete=False,
                         world_history_legal=False, world_history_draw=False,
-                        world_history_throws=False, belief_worlds=False, belief_capacity=False,
+                        world_history_throws=False, belief_worlds=False,
                         belief_faithful=False, belief_declarations=False,
                         proposal_caps=False, history_valid_fill=False)
 #: name tokens, in name order, for the rules that are on
 SAMPLER_TOKENS = (("refusal_constraints", "rc"), ("refusal_event_complete", "rcec"),
                   ("world_history_legal", "whl"), ("world_history_draw", "whd"),
                   ("world_history_throws", "wht"),
-                  ("belief_worlds", "bw"), ("belief_capacity", "bwc"),
+                  ("belief_worlds", "bw"),
                   ("belief_faithful", "bwf"), ("belief_declarations", "bwdcl"),
                   ("proposal_caps", "pcaps"),
                   ("history_valid_fill", "hvf"))
@@ -714,14 +652,6 @@ _LEAF_GREEDY_EXACT_SKIP_REQUIRES = (
     "leaf_greedy_finish_exact_skip requires leaf_greedy_finish and an exact stage "
     "(SHENGJI_PV_LEAF_GREEDY_FINISH_EXACT_SKIP=1 needs SHENGJI_PV_LEAF_GREEDY_FINISH=1 and "
     "SHENGJI_PV_EXACT_LEAD_ENDGAME=1 or SHENGJI_PV_EXACT_FOLLOW=1)")
-#: the optional lead admission width rule (`PVSearchBot._admission_k`)
-WIDE_LEAD_RULE = {"WIDE_LEAD_ADMISSION": "wide_lead_admission"}
-WIDE_LEAD_DEFAULTS = dict(wide_lead_admission=False)
-#: `wide_lead_admission`: the policy admission width on every lead (served K is 8)
-WIDE_LEAD_K = 32
-#: ``SHENGJI_PV_WIDE_LEAD_K=<k>`` (``wide_lead_k``; needs ``wide_lead_admission``)
-WIDE_LEAD_K_ENV = "WIDE_LEAD_K"
-WIDE_LEAD_K_RANGE = (9, 64)
 #: ``SHENGJI_PV_LEAD_CONFIRM=<k>`` (``lead_confirm``, token ``lcc<k>``): extra lead
 #: candidates (the policy's next ``k - K`` beyond the served ballot) may replace the
 #: served lead only after a fresh world draw confirms one (`PVSearchBot` docstring); 0 is off
@@ -773,18 +703,13 @@ EXACT_DEEP_CARDS_RANGE = (4, 8)
 EXACT_DEEP_LIMITS = dict(max_nodes=50_000_000, solver="level-cuts-relative-tt-ordered")
 EXACT_LEAD_LIMITS = dict(max_hand_cards=4, max_nodes=10000, max_seconds=2.25,
                          start_fraction=0.5, soft_fraction=0.8)
-#: DEV caps for an exact-lead ceiling measurement (module docstring): env suffix
-#: -> keyword.  Each defaults to the constant above and is ABSENT from the name
-#: and payload at that value, so a served recipe keeps its identity; any other
-#: value replaces the constant in the digested limits and adds a name token.
-EXACT_LEAD_CAP_PARAMS = {"EXACT_LEAD_MAX_SECONDS": "exact_lead_max_seconds",
-                         "EXACT_DEEP_MAX_NODES": "exact_deep_max_nodes"}
-EXACT_LEAD_CAP_DEFAULTS = dict(exact_lead_max_seconds=EXACT_LEAD_LIMITS["max_seconds"],
-                               exact_deep_max_nodes=EXACT_DEEP_LIMITS["max_nodes"])
-#: the accepted ranges: a stage deadline of at least a millisecond and at most a
-#: day (its name token is ``els<ms>``), and a per-world node cap up to 10**12
+#: ``SHENGJI_PV_EXACT_LEAD_MAX_SECONDS`` (module docstring).  The constant above is
+#: the default and is ABSENT from the name and payload at that value; any other value
+#: replaces it in the digested limits and adds a name token.
+EXACT_LEAD_MAX_SECONDS_ENV = "EXACT_LEAD_MAX_SECONDS"
+EXACT_LEAD_MAX_SECONDS_DEFAULT = EXACT_LEAD_LIMITS["max_seconds"]
+#: a stage deadline of at least a millisecond and at most a day (its name token is ``els<ms>``)
 EXACT_LEAD_MAX_SECONDS_RANGE = (0.001, 86400.0)
-EXACT_DEEP_MAX_NODES_RANGE = (1, 10**12)
 #: the optional declaration rule (`PVSearchBot.decide_declare`, `value_declare`)
 VALUE_DECLARE_RULE = {"VALUE_DECLARE": "value_declare"}
 #: its parameters: sampled deals per evaluation, and the value margin (expected
@@ -828,32 +753,16 @@ _BURY_WIDE_VALUE_NO_EFFECT = ("bury_wide_value needs a model bury arm, hybrid or
                               "(SHENGJI_PV_BURY_WIDE_VALUE=1 with SHENGJI_PV_BURY_ARM=heuristic|mc)")
 _BURY_WIDE_K_REQUIRES = ("bury_wide_k needs bury_wide_value "
                          "(SHENGJI_PV_BURY_WIDE_K needs SHENGJI_PV_BURY_WIDE_VALUE=1)")
-#: its swap depth (`bury_wide_value.ranked_swaps`): 1 (the default) or 2; kept
-#: out of ``BURY_WIDE_VALUE_PARAM``/``_DEFAULTS`` so those (and every flag-off
-#: construction) are exactly what they were
-BURY_WIDE_SWAPS_PARAM = {"BURY_WIDE_SWAPS": "bury_wide_swaps"}
-_BURY_WIDE_SWAPS_REQUIRES = ("bury_wide_swaps needs bury_wide_value "
-                             "(SHENGJI_PV_BURY_WIDE_SWAPS needs SHENGJI_PV_BURY_WIDE_VALUE=1)")
-#: the optional second stage of the wide chooser (module docstring;
-#: `bury_two_stage`): the flag, and its parameters (env suffix ->
-#: `bury_two_stage.TwoStageConfig` field), each refused without the flag; kept
-#: out of every flag-off construction (the bot's keyword is a config or None)
-BURY_TWO_STAGE_FLAG = {"BURY_TWO_STAGE": "bury_two_stage"}
-BURY_TWO_STAGE_PARAMS = {"BURY_TWO_STAGE_TOP": "top", "BURY_TWO_STAGE_WORLDS": "worlds",
-                         "BURY_TWO_STAGE_TRICKS": "tricks", "BURY_TWO_STAGE_MARGIN": "margin",
-                         "BURY_TWO_STAGE_Z": "z", "BURY_TWO_STAGE_SECONDS": "seconds"}
-_BURY_TWO_STAGE_REQUIRES = ("bury_two_stage needs bury_wide_value "
-                            "(SHENGJI_PV_BURY_TWO_STAGE=1 needs SHENGJI_PV_BURY_WIDE_VALUE=1)")
 #: the optional kitty charge of the wide chooser (module docstring;
 #: `bury_kitty_charge`): a 0/1 bury setting, kept out of every flag-off
 #: construction (the bot's keyword is passed only when on)
 BURY_KITTY_CHARGE_FLAG = {"BURY_KITTY_CHARGE": "bury_kitty_charge"}
 _BURY_KITTY_CHARGE_REQUIRES = ("bury_kitty_charge needs bury_wide_value "
                                "(SHENGJI_PV_BURY_KITTY_CHARGE=1 needs SHENGJI_PV_BURY_WIDE_VALUE=1)")
-_BURY_KITTY_CHARGE_EXCLUSIVE = ("bury_kitty_charge is exclusive with bury_two_stage and "
+_BURY_KITTY_CHARGE_EXCLUSIVE = ("bury_kitty_charge is exclusive with "
                                 "value_declare_served_bury, whose choices would not see the "
                                 "charge (SHENGJI_PV_BURY_KITTY_CHARGE=1 with "
-                                "SHENGJI_PV_BURY_TWO_STAGE=1 or SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1)")
+                                "SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1)")
 #: the optional belief worlds of the wide chooser (module docstring;
 #: `bury_wide_value.belief_bury_worlds`): a 0/1 bury setting, kept out of every
 #: flag-off construction (the bot's keyword is passed only when on)
@@ -861,23 +770,19 @@ BURY_BELIEF_WORLDS_FLAG = {"BURY_BELIEF_WORLDS": "bury_belief_worlds"}
 _BURY_BELIEF_WORLDS_REQUIRES = ("bury_belief_worlds needs bury_wide_value and belief_worlds "
                                 "(SHENGJI_PV_BURY_BELIEF_WORLDS=1 needs SHENGJI_PV_BURY_WIDE_VALUE=1 "
                                 "and SHENGJI_PV_BELIEF_WORLDS=1)")
-_BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_stage, "
-                                 "whose second stage draws its own worlds "
-                                 "(SHENGJI_PV_BURY_BELIEF_WORLDS=1 with SHENGJI_PV_BURY_TWO_STAGE=1)")
 #: every optional 0/1 rule flag, env suffix -> recipe key, and every name token in
-#: name order (admission rules, the sampler rules, selection, width -- the
-#: multi-card-lead width and the exclusive all-leads width --, public forced singleton, anchor,
+#: name order (admission rules, the sampler rules, selection, public forced singleton, anchor,
 #: the doomed-throw re-select, its exact-stage guard, the value
 #: declaration, its first-round gate, the served bury in its worlds, its
 #: pass-conditioned worlds, the policy-played value leaf, the greedy-finished value leaf,
 #: its exact-stage yield):
-#: div, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, ele, elt, elp, elm, wla, pfs, la,
+#: div, rc, rcec, whl, whd, wht, bw, bwf, bwdcl, tb, ele, elt, elp, elm, pfs, la,
 #: dtr, dtrx,
 #: vd, vdef, vde, vdsb, vdpw, lpft, lgf, lgfx
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
               "PUBLIC_FORCED_SINGLETON": "public_forced_singleton",
               "POLICY_FALLBACK": "policy_fallback",
-              **LEAD_ANCHOR_RULE, **WIDE_LEAD_RULE,
+              **LEAD_ANCHOR_RULE,
               **DOOMED_THROW_RESELECT_RULE, **DOOMED_THROW_RESELECT_EXACT_GUARD_RULE,
               **VALUE_DECLARE_RULE,
               **VALUE_DECLARE_EVERY_FIRST_RULE, **VALUE_DECLARE_EVERY_RULE, **VALUE_DECLARE_SERVED_BURY_RULE,
@@ -894,7 +799,6 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("exact_lead_tie_baseline", "elt"),
                                                    ("exact_lead_policy_first", "elp"),
                                                    ("exact_lead_full_minimax", "elm"),
-                                                   ("wide_lead_admission", "wla"),
                                                    ("public_forced_singleton", "pfs"),
                                                    ("policy_fallback", "pfb"),
                                                    ("lead_anchor", "la"),
@@ -937,18 +841,13 @@ _BELIEF_REQUIRES = ("belief_worlds requires world_history_legal and world_histor
                     "belief proposal plugs into the history-legal draw and honours its draw-time "
                     "constraints (SHENGJI_PV_BELIEF_WORLDS=1 needs SHENGJI_PV_WORLD_HISTORY_LEGAL=1 "
                     "and SHENGJI_PV_WORLD_HISTORY_DRAW=1)")
-_BELIEF_CAPACITY_REQUIRES = ("belief_capacity requires belief_worlds: it is the belief proposal's "
-                             "draw (SHENGJI_PV_BELIEF_CAPACITY=1 needs SHENGJI_PV_BELIEF_WORLDS=1)")
 def belief_proposal_id(config) -> str:
     """The belief proposal's identity in a recipe: its draw."""
-    if config.belief_faithful:
-        return BELIEF_PROPOSAL_FAITHFUL
-    return BELIEF_PROPOSAL_CAPACITY if config.belief_capacity else BELIEF_PROPOSAL
+    return BELIEF_PROPOSAL_FAITHFUL if config.belief_faithful else BELIEF_PROPOSAL
 
 
-_BELIEF_FAITHFUL_REQUIRES = ("belief_faithful requires belief_worlds and excludes belief_capacity: "
-                             "it is the belief proposal's draw (SHENGJI_PV_BELIEF_FAITHFUL=1 needs "
-                             "SHENGJI_PV_BELIEF_WORLDS=1 and SHENGJI_PV_BELIEF_CAPACITY unset)")
+_BELIEF_FAITHFUL_REQUIRES = ("belief_faithful requires belief_worlds: it is the belief proposal's "
+                             "draw (SHENGJI_PV_BELIEF_FAITHFUL=1 needs SHENGJI_PV_BELIEF_WORLDS=1)")
 _BELIEF_DECLARATIONS_REQUIRES = ("belief_declarations requires belief_worlds "
                                  "(SHENGJI_PV_BELIEF_DECLARATIONS=1 needs SHENGJI_PV_BELIEF_WORLDS=1)")
 #: the belief proposal's log flag: ``0`` or ``1``, unset (or empty) is the default
@@ -1118,18 +1017,12 @@ class PVSearchConfig:
     proposal_caps: bool = SAMPLER_DEFAULTS["proposal_caps"]
     # the S17 belief proposal inside that test (requires it); the same contract
     belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"]
-    # its capacity-aware draw (requires the proposal); the same contract
-    belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"]
-    # its faithful draw (requires the proposal, excludes the capacity draw)
+    # its faithful draw (requires the proposal)
     belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"]
     # the optional selection rule (#676 E); the same contract
     tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"]
     # the optional anchor rule (#676 online lead review); the same contract
     lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"]
-    # the optional lead admission width; the same contract
-    wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"]
-    # its width (module docstring); the default is the payload's long-standing 32
-    wide_lead_k: int = WIDE_LEAD_K
     exact_lead_endgame: bool = False
     # its two optional variants (module docstring); each requires it
     exact_lead_tie_baseline: bool = False
@@ -1138,11 +1031,9 @@ class PVSearchConfig:
     exact_deep_cards: int = 0
     # its full-trick variant (module docstring); needs it and the tie rule
     exact_lead_full_minimax: bool = False
-    # DEV caps of the exact lead stage (``EXACT_LEAD_CAP_PARAMS``): the stage
-    # deadline (needs ``exact_lead_endgame``) and the deeper rule's per-world
-    # node cap (needs ``exact_deep_cards``); at their defaults ABSENT from the payload
-    exact_lead_max_seconds: float = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"]
-    exact_deep_max_nodes: int = EXACT_LEAD_CAP_DEFAULTS["exact_deep_max_nodes"]
+    # the exact lead stage's deadline (needs ``exact_lead_endgame``); at its default
+    # ABSENT from the payload
+    exact_lead_max_seconds: float = EXACT_LEAD_MAX_SECONDS_DEFAULT
     # DEV-only exact follow reranking; intentionally not exposed by factories.
     exact_follow: bool = False
     exact_follow_max_nodes: int = 250_000
@@ -1236,45 +1127,22 @@ def _check_exact_lead_full_minimax(config) -> None:
         raise PVSearchPolicyError(_EXACT_LEAD_FULL_MINIMAX_REQUIRES)
 
 
-
-
-def _check_exact_lead_caps(config) -> tuple[bool, bool]:
-    """Validate the two DEV caps; returns which of them differ from their
-    defaults.  A lifted cap whose stage is off would change the identity of a
-    recipe whose decisions it cannot change, so it is refused."""
-    seconds, nodes = config.exact_lead_max_seconds, config.exact_deep_max_nodes
+def _check_exact_lead_max_seconds(config) -> bool:
+    """Validate the stage deadline; returns whether it differs from its default.
+    A deadline whose stage is off would change the identity of a recipe whose
+    decisions it cannot change, so it is refused."""
+    seconds = config.exact_lead_max_seconds
     lo, hi = EXACT_LEAD_MAX_SECONDS_RANGE
     if (isinstance(seconds, bool) or type(seconds) not in (int, float)
             or not math.isfinite(seconds) or not lo <= seconds <= hi):
         raise PVSearchPolicyError(
             f"exact_lead_max_seconds must be a finite number in [{lo}, {hi}]")
-    lo, hi = EXACT_DEEP_MAX_NODES_RANGE
-    if isinstance(nodes, bool) or type(nodes) is not int or not lo <= nodes <= hi:
-        raise PVSearchPolicyError(f"exact_deep_max_nodes must be an int in [{lo}, {hi}]")
-    lifted_seconds = seconds != EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"]
-    lifted_nodes = nodes != EXACT_LEAD_CAP_DEFAULTS["exact_deep_max_nodes"]
-    if lifted_seconds and not config.exact_lead_endgame:
+    lifted = seconds != EXACT_LEAD_MAX_SECONDS_DEFAULT
+    if lifted and not config.exact_lead_endgame:
         raise PVSearchPolicyError("exact_lead_max_seconds needs exact_lead_endgame "
                                   "(SHENGJI_PV_EXACT_LEAD_MAX_SECONDS needs "
                                   "SHENGJI_PV_EXACT_LEAD_ENDGAME=1)")
-    if lifted_nodes and not config.exact_deep_cards:
-        raise PVSearchPolicyError("exact_deep_max_nodes needs exact_deep_cards "
-                                  "(SHENGJI_PV_EXACT_DEEP_MAX_NODES needs "
-                                  "SHENGJI_PV_EXACT_DEEP_CARDS)")
-    return lifted_seconds, lifted_nodes
-
-
-def exact_lead_cap_tokens(config) -> str:
-    """The name tokens of lifted caps, ``""`` at the defaults: ``-els<ms>`` for
-    the stage deadline in whole milliseconds and ``-edn<nodes>`` for the node cap
-    (the digest carries the exact values)."""
-    lifted_seconds, lifted_nodes = _check_exact_lead_caps(config)
-    tokens = ""
-    if lifted_seconds:
-        tokens += f"-els{round(config.exact_lead_max_seconds * 1000)}"
-    if lifted_nodes:
-        tokens += f"-edn{config.exact_deep_max_nodes}"
-    return tokens
+    return lifted
 
 
 def _check_exact_follow_params(config: PVSearchConfig) -> None:
@@ -1296,19 +1164,6 @@ def _check_exact_follow_params(config: PVSearchConfig) -> None:
             or type(config.exact_follow_max_cards) is not int
             or not 1 <= config.exact_follow_max_cards <= 8):
         raise PVSearchPolicyError("exact_follow_max_cards must be an int in [1, 8]")
-
-
-def _check_wide_lead_k(config) -> int:
-    """The lead admission width; refuses a malformed value and a non-default
-    one without ``wide_lead_admission``."""
-    k = config.wide_lead_k
-    lo, hi = WIDE_LEAD_K_RANGE
-    if isinstance(k, bool) or type(k) is not int or not lo <= k <= hi:
-        raise PVSearchPolicyError(f"wide_lead_k must be an int in [{lo}, {hi}]")
-    if k != WIDE_LEAD_K and not config.wide_lead_admission:
-        raise PVSearchPolicyError("wide_lead_k needs wide_lead_admission "
-                                  "(SHENGJI_PV_WIDE_LEAD_K needs SHENGJI_PV_WIDE_LEAD_ADMISSION=1)")
-    return k
 
 
 def _check_two_trick(config) -> bool:
@@ -1399,11 +1254,9 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         if not payload[key]:
             del payload[key]
     belief_sha = payload.pop("belief_sha256")
-    if config.belief_capacity and not config.belief_worlds:
-        raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
     if config.belief_declarations and not config.belief_worlds:
         raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
-    if config.belief_faithful and (config.belief_capacity or not config.belief_worlds):
+    if config.belief_faithful and not config.belief_worlds:
         raise PVSearchPolicyError(_BELIEF_FAITHFUL_REQUIRES)
     if config.belief_worlds:
         if not (config.world_history_legal and config.world_history_draw):
@@ -1426,17 +1279,11 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         payload["max_per_structure"] = ADMISSION_DEFAULTS["max_per_structure"]
     if config.tiebreak_points:
         payload["tiebreak_epsilon"] = TIEBREAK_DEFAULTS["tiebreak_epsilon"]
-    if config.wide_lead_admission:
-        payload["wide_lead_k"] = _check_wide_lead_k(config)
-    else:
-        _check_wide_lead_k(config)
-        del payload["wide_lead_k"]
     if config.exact_lead_endgame:
         payload['exact_lead_limits'] = EXACT_LEAD_LIMITS
-    # the DEV caps enter the payload only through the limits they replace
-    lifted_seconds, lifted_nodes = _check_exact_lead_caps(config)
-    for key in EXACT_LEAD_CAP_PARAMS.values():
-        del payload[key]
+    # the deadline enters the payload only through the limits it replaces
+    lifted_seconds = _check_exact_lead_max_seconds(config)
+    del payload['exact_lead_max_seconds']
     if lifted_seconds:
         payload['exact_lead_limits'] = {**EXACT_LEAD_LIMITS,
                                         'max_seconds': float(config.exact_lead_max_seconds)}
@@ -1447,9 +1294,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     _check_exact_deep_cards(config.exact_deep_cards)
     if config.exact_deep_cards:
         payload['exact_deep_limits'] = EXACT_DEEP_LIMITS
-        if lifted_nodes:
-            payload['exact_deep_limits'] = {**EXACT_DEEP_LIMITS,
-                                            'max_nodes': config.exact_deep_max_nodes}
     else:
         del payload['exact_deep_cards']
     if config.exact_lead_tie_baseline:
@@ -1556,12 +1400,11 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
         # right after the greedy leaf's own tokens
         tokens.insert(tokens.index("lgfx" if "lgfx" in tokens else "lgf") + 1,
                       f"{LEAF_GREEDY_DEADLINE_TOKEN}{deadline_ms}")
-    if config.wide_lead_admission and _check_wide_lead_k(config) != WIDE_LEAD_K:
-        tokens[tokens.index("wla")] = f"wla{config.wide_lead_k}"
     rules = "".join(f"-{token}" for token in tokens)
     if config.exact_deep_cards:
         rules += f"-ed{config.exact_deep_cards}"
-    rules += exact_lead_cap_tokens(config)   # "" at the default caps
+    if _check_exact_lead_max_seconds(config):
+        rules += f"-els{round(config.exact_lead_max_seconds * 1000)}"
     if config.exact_follow:
         rules += f"-xf{config.exact_follow_max_cards}"
         if config.exact_follow_anytime_eight:
@@ -1598,32 +1441,6 @@ class _AdaptiveWorldsExpired(Exception):
 class PVSearchBot(PolicyValueBot):
     """`PolicyValueBot` on a NumPy package, with the serving budget and record.
 
-    Optional lead admission width ``wide_lead_admission`` (OFF BY DEFAULT;
-    while off `_admission_k` is the harness's and nothing else differs).  On a
-    LEAD (`leading`: no play yet in the trick) the admission width is
-    ``max(candidates, WIDE_LEAD_K)`` (32 against the served 8), decided in
-    `_admission_k`, i.e. inside the harness's own `_admit`: slot 0 (the
-    heuristic anchor or ``lead_anchor``'s replacement),
-    the ``admission_diversity`` caps and back-fill all run exactly as served,
-    only with the wider K, so the ballot is
-    what a ``candidates=32`` recipe admits on that lead.  On a FOLLOW the width
-    is ``candidates`` and the decision, the record (no ``wide_lead_*`` key) and
-    the sampler stream are the flag-off ones.  The candidate-budget check in
-    `_search` allows ``k_used`` up to ``WIDE_LEAD_K`` on a lead (plus the
-    ``FORCED_EXTRA_SLOTS`` hook slack), and the existing bound elsewhere.
-    Record (leads only, flag on): ``wide_lead_admission_k`` (the width used) and
-    ``wide_lead_admission_applied`` (it exceeded ``candidates``).
-    Evidence (DEV diagnostics on release 42, archives
-    ``~/shengji-archive/2026-09-13/readouts/leaddiag-r42-20261008`` and
-    ``leaddiag2-r42-20261008``): the value head's best lead lies outside the
-    8-move policy shortlist at 44% of leads (51% of multi-card leads); a K=32
-    policy shortlist through this admission path cuts lead regret against the
-    value head's own 512-world reference from 0.0223 to 0.0084 (87% of the
-    full-set gain) at about 3.1x the lead cost (p99 0.46 s single core on
-    cloud).  Earlier served evidence: adaptive K16 on multi-card leads (v41ak
-    vs release 36) -0.006, inconclusive.  This is agreement with the value
-    head, not playing strength.
-
     Optional held-out lead confirmation ``lead_confirm`` (``SHENGJI_PV_LEAD_CONFIRM=<k>``,
     token ``lcc<k>``; OFF BY DEFAULT, and while off `_search` takes exactly the
     path it took before, draws nothing more and the record gains no key).  On a
@@ -1656,8 +1473,6 @@ class PVSearchBot(PolicyValueBot):
 
     # class-level OFF defaults: a bare instance built
     # without __init__ takes the served path
-    wide_lead_admission = WIDE_LEAD_DEFAULTS["wide_lead_admission"]
-    _wide_lead = None
     value_declare = VALUE_DECLARE_DEFAULTS["value_declare"]
     value_declare_worlds = VALUE_DECLARE_DEFAULTS["value_declare_worlds"]
     value_declare_margin = VALUE_DECLARE_DEFAULTS["value_declare_margin"]
@@ -1675,9 +1490,6 @@ class PVSearchBot(PolicyValueBot):
     #: the finish deadline (module docstring), 0 = off; instance state of an ON bot only
     leaf_greedy_deadline_ms = 0
     _leaf_greedy_exact_skipped = False
-    #: the lead admission width of ``wide_lead_admission``; instance state only
-    #: when it differs from the default
-    wide_lead_k = WIDE_LEAD_K
     #: the held-out lead confirmation (class docstring), 0 = off; instance state
     #: of an ON bot only, as is its per-decision record.  Its parameters are the
     #: digested `LEAD_CONFIRM_PARAMS`
@@ -1712,10 +1524,8 @@ class PVSearchBot(PolicyValueBot):
     exact_lead_policy_first = False
     exact_deep_cards = 0
     exact_lead_full_minimax = False
-    #: the exact lead stage's DEV caps: class-level defaults, instance state only
-    #: when lifted
-    exact_lead_max_seconds = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"]
-    exact_deep_max_nodes = EXACT_LEAD_CAP_DEFAULTS["exact_deep_max_nodes"]
+    #: the exact lead stage's deadline: instance state only when it differs from the default
+    exact_lead_max_seconds = EXACT_LEAD_MAX_SECONDS_DEFAULT
     #: the belief proposal's log (module docstring), ON by default; it is read
     #: only while ``belief_worlds`` is on and enters no name or digest
     belief_log = BELIEF_LOG_DEFAULT
@@ -1788,14 +1598,10 @@ class PVSearchBot(PolicyValueBot):
         if self.belief_worlds and not (self.world_history_legal and self.world_history_draw):
             raise PVSearchPolicyError(_BELIEF_REQUIRES)
         self.belief_model = None
-        # the proposal's capacity-aware draw (requires the proposal)
-        self.belief_capacity = bool(config.belief_capacity)
-        if self.belief_capacity and not self.belief_worlds:
-            raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
         if type(config.belief_faithful) is not bool:
             raise PVSearchPolicyError("belief_faithful must be a bool")
         if config.belief_faithful:
-            if self.belief_capacity or not self.belief_worlds:
+            if not self.belief_worlds:
                 raise PVSearchPolicyError(_BELIEF_FAITHFUL_REQUIRES)
             self.belief_faithful = True
         if type(config.belief_declarations) is not bool:
@@ -1804,11 +1610,6 @@ class PVSearchBot(PolicyValueBot):
             if not self.belief_worlds:
                 raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
             self.belief_declarations = True
-        if type(config.wide_lead_admission) is not bool:
-            raise PVSearchPolicyError("wide_lead_admission must be a bool")
-        self.wide_lead_admission = config.wide_lead_admission
-        if _check_wide_lead_k(config) != WIDE_LEAD_K:
-            self.wide_lead_k = config.wide_lead_k
         if type(config.exact_lead_endgame) is not bool:
             raise PVSearchPolicyError('exact_lead_endgame must be a bool')
         self.exact_lead_endgame = config.exact_lead_endgame
@@ -1832,11 +1633,8 @@ class PVSearchBot(PolicyValueBot):
         if config.exact_lead_full_minimax:
             # instance state only when on, as the variants above
             self.exact_lead_full_minimax = True
-        lifted_seconds, lifted_nodes = _check_exact_lead_caps(config)
-        if lifted_seconds:
+        if _check_exact_lead_max_seconds(config):
             self.exact_lead_max_seconds = float(config.exact_lead_max_seconds)
-        if lifted_nodes:
-            self.exact_deep_max_nodes = config.exact_deep_max_nodes
         if type(config.exact_follow) is not bool:
             raise PVSearchPolicyError("exact_follow must be a bool")
         if type(config.exact_follow_max_nodes) is not int or config.exact_follow_max_nodes < 1:
@@ -1853,7 +1651,6 @@ class PVSearchBot(PolicyValueBot):
         self.exact_follow_max_cards = config.exact_follow_max_cards
         self.exact_follow_anytime_eight = config.exact_follow_anytime_eight
         self._exact_follow_state = None
-        self._wide_lead = None
         if config.doomed_throw_reselect_exact_guard and not config.exact_lead_endgame:
             raise PVSearchPolicyError(_DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES)
         if type(config.leaf_greedy_finish_exact_skip) is not bool:
@@ -2342,7 +2139,7 @@ class PVSearchBot(PolicyValueBot):
             propose = self._make_belief_proposal(
                 self.belief_model, rnd, seat, refusals, seed=seed,
                 batch=self.worlds, forbidden=constraints, check_budget=check_budget,
-                capacity=getattr(self, "belief_capacity", False), native=True,
+                native=True,
                 **({"faithful": True} if self.belief_faithful else {}),
                 **({"condition_single_refusals": True}
                    if self.belief_faithful and getattr(self, "history_valid_fill", False) else {}),
@@ -2522,34 +2319,6 @@ class PVSearchBot(PolicyValueBot):
         ``must_include`` forced in."""
         return enumerate_legal(rnd, seat, cap=self.cap, must_include=list(must_include))
 
-    def _admission_k(self, rnd, actions, preferences):
-        """Choose the width before applying the anchor, diversity and forced extras."""
-        if not self.wide_lead_admission or not leading(rnd):
-            return super()._admission_k(rnd, actions, preferences)
-        k = max(self.candidates, self.wide_lead_k)
-        self._wide_lead = {"wide_lead_admission_k": int(k),
-                           "wide_lead_admission_applied": k > self.candidates}
-        return k, k > self.candidates
-
-    def _admission(self, rnd, seat, actions, preferences, anchor_index, worlds,
-                   check_budget=None):
-        self._wide_lead = None
-        return super()._admission(rnd, seat, actions, preferences, anchor_index, worlds,
-                                  check_budget)
-
-    def _admission_record(self):
-        record = super()._admission_record()
-        if self.wide_lead_admission and self._wide_lead is not None:
-            record.update(self._wide_lead)
-        return record
-
-    def _candidate_limit(self, rnd):
-        """Bound ``k_used`` by the configured widths for this root."""
-        limit = self.candidates
-        if self.wide_lead_admission and leading(rnd):
-            limit = max(limit, self.wide_lead_k)
-        return limit
-
     def _search(self, rnd, seat, anchor, started, check_budget=None):
         if self.two_trick_lead:
             self._two_trick = self._two_trick_state(rnd, started)
@@ -2600,7 +2369,7 @@ class PVSearchBot(PolicyValueBot):
         draw_keys = getattr(self, "_draw_keys", None) or ()
         budgeted = [i for i in chosen if tuple(sorted(actions[i])) not in draw_keys]
         if len(budgeted) > self._adaptive["k_used"] + FORCED_EXTRA_SLOTS \
-                or self._adaptive["k_used"] > self._candidate_limit(rnd):
+                or self._adaptive["k_used"] > self.candidates:
             raise PVSearchPolicyError("admission exceeded the candidate budget",
                                       stage="admission_budget")
         admitted = [actions[i] for i in chosen]
@@ -3037,7 +2806,7 @@ class PVSearchBot(PolicyValueBot):
                 from .pv_exact_deep import exact_root_means
                 means, stats = exact_root_means(
                     rnd, seat, admitted, worlds, leaf_fn, stage.guard, max_hand_cards=max_cards,
-                    max_nodes=self.exact_deep_max_nodes)
+                    max_nodes=EXACT_DEEP_LIMITS['max_nodes'])
             else:
                 means, stats = exact_lead_means(rnd, seat, admitted, worlds, leaf_fn, stage.guard,
                                                max_nodes=EXACT_LEAD_LIMITS['max_nodes'])
@@ -3300,9 +3069,6 @@ class PVSearchBuryBot(CWVBuryMixin, PVSearchBot):
     #: OFF: class defaults, so a flag-off bot's instance state is exactly what it was
     bury_wide_value = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"]
     bury_wide_k = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"]
-    bury_wide_swaps = BURY_WIDE_SWAPS_DEFAULT
-    #: its optional second stage (`bury_two_stage`): None (off) or a config
-    bury_two_stage = None
     #: its optional kitty charge (`bury_kitty_charge`): OFF
     bury_kitty_charge = False
     #: its optional belief worlds (`bury_wide_value.belief_bury_worlds`): OFF
@@ -3313,15 +3079,12 @@ class PVSearchBuryBot(CWVBuryMixin, PVSearchBot):
                  bury_config: CWVBuryConfig | None = None, bury_serving_budget_seconds=None,
                  bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
                  bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
-                 bury_wide_swaps: int = BURY_WIDE_SWAPS_DEFAULT,
-                 bury_two_stage: BuryTwoStageConfig | None = None,
                  bury_kitty_charge: bool = False, bury_belief_worlds: bool = False):
         if bury_arm not in BURY_ARMS:
             raise BuryPolicyError(f"unknown bury arm {bury_arm!r}")
-        _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k, bury_wide_swaps)
-        _check_bury_two_stage(bury_wide_value, bury_two_stage)
-        _check_bury_kitty_charge(config, bury_wide_value, bury_two_stage, bury_kitty_charge)
-        _check_bury_belief_worlds(config, bury_wide_value, bury_two_stage, bury_belief_worlds)
+        _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k)
+        _check_bury_kitty_charge(config, bury_wide_value, bury_kitty_charge)
+        _check_bury_belief_worlds(config, bury_wide_value, bury_belief_worlds)
         # bound before the base constructor: its ``leaf_policy_first_trick`` effect
         # check asks whether a model bury arm (a value leaf) exists
         self._leaf_bury_arm = bury_arm
@@ -3338,12 +3101,6 @@ class PVSearchBuryBot(CWVBuryMixin, PVSearchBot):
             # attributes are exactly what they were
             self.bury_wide_value = True
             self.bury_wide_k = bury_wide_k
-            if bury_wide_swaps != BURY_WIDE_SWAPS_DEFAULT:
-                # likewise: a swaps=1 bot is exactly today's flag-on bot
-                self.bury_wide_swaps = bury_wide_swaps
-            if bury_two_stage is not None:
-                # likewise: a bot without the second stage is exactly release 45's
-                self.bury_two_stage = bury_two_stage
             if bury_kitty_charge:
                 # likewise: a bot without the charge is exactly release 46's
                 self.bury_kitty_charge = True
@@ -3399,74 +3156,45 @@ def _check_wide_k(k) -> int:
     return k
 
 
-def _check_wide_swaps(swaps) -> int:
-    try:
-        return check_wide_swaps(swaps)
-    except BuryPolicyError as exc:
-        raise PVSearchPolicyError(str(exc)) from None
-
-
-def _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k,
-                           bury_wide_swaps=BURY_WIDE_SWAPS_DEFAULT) -> None:
+def _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k) -> None:
     """``bury_wide_value`` is a bool and needs a model bury arm (the chooser
     replaces the arm's value pass and MC stage; on ``heuristic`` or ``mc`` a
     token for a chooser with no effect would be a lie); ``bury_wide_k`` (an
-    int in [2, ``BURY_WIDE_K_MAX``]) and ``bury_wide_swaps`` (1 or 2) are
-    checked only with the flag on and must be the defaults off."""
+    int in [2, ``BURY_WIDE_K_MAX``]) is checked only with the flag on and must
+    be the default off."""
     if type(bury_wide_value) is not bool:
         raise PVSearchPolicyError("bury_wide_value must be a bool")
     if bury_wide_value:
         if bury_arm not in BURY_MODEL_ARMS:
             raise PVSearchPolicyError(_BURY_WIDE_VALUE_NO_EFFECT)
         _check_wide_k(bury_wide_k)
-        _check_wide_swaps(bury_wide_swaps)
-    else:
-        if bury_wide_k != BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"]:
-            raise PVSearchPolicyError(_BURY_WIDE_K_REQUIRES)
-        if type(bury_wide_swaps) is not int or bury_wide_swaps != BURY_WIDE_SWAPS_DEFAULT:
-            raise PVSearchPolicyError(_BURY_WIDE_SWAPS_REQUIRES)
+    elif bury_wide_k != BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"]:
+        raise PVSearchPolicyError(_BURY_WIDE_K_REQUIRES)
 
 
-def _check_bury_two_stage(bury_wide_value, bury_two_stage) -> None:
-    """``bury_two_stage`` is None (off) or a `bury_two_stage.TwoStageConfig`,
-    and it needs the wide chooser it extends."""
-    if bury_two_stage is None:
-        return
-    if type(bury_two_stage) is not BuryTwoStageConfig:
-        raise PVSearchPolicyError("bury_two_stage must be a TwoStageConfig or None")
-    if not bury_wide_value:
-        raise PVSearchPolicyError(_BURY_TWO_STAGE_REQUIRES)
-
-
-def _check_bury_kitty_charge(config: PVSearchConfig, bury_wide_value, bury_two_stage,
-                             bury_kitty_charge) -> None:
+def _check_bury_kitty_charge(config: PVSearchConfig, bury_wide_value, bury_kitty_charge) -> None:
     """``bury_kitty_charge`` is a bool and needs the wide chooser it charges;
-    the second stage and the declaration's served-bury model choose without
-    it, so it refuses them."""
+    the declaration's served-bury model chooses without it, so it refuses that."""
     if type(bury_kitty_charge) is not bool:
         raise PVSearchPolicyError("bury_kitty_charge must be a bool")
     if not bury_kitty_charge:
         return
     if not bury_wide_value:
         raise PVSearchPolicyError(_BURY_KITTY_CHARGE_REQUIRES)
-    if bury_two_stage is not None or config.value_declare_served_bury:
+    if config.value_declare_served_bury:
         raise PVSearchPolicyError(_BURY_KITTY_CHARGE_EXCLUSIVE)
 
 
-def _check_bury_belief_worlds(config: PVSearchConfig, bury_wide_value, bury_two_stage,
-                              bury_belief_worlds) -> None:
+def _check_bury_belief_worlds(config: PVSearchConfig, bury_wide_value, bury_belief_worlds) -> None:
     """``bury_belief_worlds`` is a bool and needs the wide chooser whose worlds
     it draws and the play's belief proposal whose package draws them. The
-    declaration's reduced chooser uses the same sampler. The bury's second
-    stage samples its own worlds and is incompatible."""
+    declaration's reduced chooser uses the same sampler."""
     if type(bury_belief_worlds) is not bool:
         raise PVSearchPolicyError("bury_belief_worlds must be a bool")
     if not bury_belief_worlds:
         return
     if not bury_wide_value or not config.belief_worlds:
         raise PVSearchPolicyError(_BURY_BELIEF_WORLDS_REQUIRES)
-    if bury_two_stage is not None:
-        raise PVSearchPolicyError(_BURY_BELIEF_WORLDS_EXCLUSIVE)
 
 
 def _check_leaf_policy_effect(config: PVSearchConfig, bury_arm) -> None:
@@ -3529,7 +3257,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        history_valid_fill: bool = SAMPLER_DEFAULTS["history_valid_fill"],
                        proposal_caps: bool = SAMPLER_DEFAULTS["proposal_caps"],
                        belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
-                       belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"],
                        belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
                        belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
                        belief_checkpoint: str | None = None,
@@ -3537,14 +3264,12 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
                        tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
                        lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
-                       wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
                        exact_lead_endgame: bool = False,
                        exact_lead_tie_baseline: bool = False,
                        exact_lead_policy_first: bool = False,
                        exact_deep_cards: int = 0,
                        exact_lead_full_minimax: bool = False,
-                       exact_lead_max_seconds: float = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"],
-                       exact_deep_max_nodes: int = EXACT_LEAD_CAP_DEFAULTS["exact_deep_max_nodes"],
+                       exact_lead_max_seconds: float = EXACT_LEAD_MAX_SECONDS_DEFAULT,
                        exact_follow: bool = False,
                        exact_follow_max_nodes: int = 250_000,
                        exact_follow_solver: str = "reference",
@@ -3557,7 +3282,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                        leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                        leaf_greedy_deadline_ms: int = 0,
-                       wide_lead_k: int = WIDE_LEAD_K,
                        lead_confirm: int = 0,
                        two_trick_lead: bool = False,
                        two_trick_max_seconds: float = two_trick.TT2_MAX_SECONDS_DEFAULT,
@@ -3573,8 +3297,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        leaf_policy_first_trick: bool = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"],
                        bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
                        bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
-                       bury_wide_swaps: int = BURY_WIDE_SWAPS_DEFAULT,
-                       bury_two_stage: BuryTwoStageConfig | None = None,
                        bury_kitty_charge: bool = False,
                        bury_belief_worlds: bool = False
                        ) -> PVSearchBot:
@@ -3611,20 +3333,17 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             history_valid_fill=history_valid_fill,
                             proposal_caps=proposal_caps,
                             belief_worlds=belief_worlds, belief_sha256=belief_sha256,
-                            belief_capacity=belief_capacity,
                             belief_faithful=belief_faithful,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             tiebreak_points=tiebreak_points,
                             lead_anchor=lead_anchor,
-                            wide_lead_admission=wide_lead_admission,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
                             exact_lead_policy_first=exact_lead_policy_first,
                             exact_deep_cards=exact_deep_cards,
                             exact_lead_full_minimax=exact_lead_full_minimax,
                             exact_lead_max_seconds=exact_lead_max_seconds,
-                            exact_deep_max_nodes=exact_deep_max_nodes,
                             exact_follow=exact_follow,
                             exact_follow_max_nodes=exact_follow_max_nodes,
                             exact_follow_solver=exact_follow_solver,
@@ -3637,7 +3356,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
-                            wide_lead_k=wide_lead_k,
                             lead_confirm=lead_confirm,
                             two_trick_lead=two_trick_lead,
                             two_trick_max_seconds=two_trick_max_seconds,
@@ -3654,10 +3372,9 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
     recipe_payload(config)   # refuses a non-bool rule flag before anything loads
     _check_belief_binding(config, belief_checkpoint)
     _check_leaf_policy_effect(config, bury_arm)
-    _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k, bury_wide_swaps)
-    _check_bury_two_stage(bury_wide_value, bury_two_stage)
-    _check_bury_kitty_charge(config, bury_wide_value, bury_two_stage, bury_kitty_charge)
-    _check_bury_belief_worlds(config, bury_wide_value, bury_two_stage, bury_belief_worlds)
+    _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k)
+    _check_bury_kitty_charge(config, bury_wide_value, bury_kitty_charge)
+    _check_bury_belief_worlds(config, bury_wide_value, bury_belief_worlds)
     _check_served_bury_effect(config, bury_arm, bury_wide_value)
     if (prior_checkpoint is None) != (prior_sha256 is None):
         raise PVSearchPolicyError("a separate prior package needs BOTH prior_checkpoint and prior_sha256")
@@ -3687,10 +3404,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
         # the call it always was (a diagnostic ``bot_factory`` need not know them)
         wide = ({"bury_wide_value": True, "bury_wide_k": bury_wide_k}
                 if bury_wide_value else {})
-        if bury_wide_value and bury_wide_swaps != BURY_WIDE_SWAPS_DEFAULT:
-            wide["bury_wide_swaps"] = bury_wide_swaps
-        if bury_two_stage is not None:
-            wide["bury_two_stage"] = bury_two_stage
         if bury_kitty_charge:
             wide["bury_kitty_charge"] = True
         if bury_belief_worlds:
@@ -3737,7 +3450,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         history_valid_fill: bool = SAMPLER_DEFAULTS["history_valid_fill"],
                         proposal_caps: bool = SAMPLER_DEFAULTS["proposal_caps"],
                         belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
-                        belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"],
                         belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
                         belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
                         belief_checkpoint: str | None = None,
@@ -3745,14 +3457,12 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
                         tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
                         lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
-                        wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
                         exact_lead_endgame: bool = False,
                         exact_lead_tie_baseline: bool = False,
                         exact_lead_policy_first: bool = False,
                         exact_deep_cards: int = 0,
                         exact_lead_full_minimax: bool = False,
-                        exact_lead_max_seconds: float = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"],
-                        exact_deep_max_nodes: int = EXACT_LEAD_CAP_DEFAULTS["exact_deep_max_nodes"],
+                        exact_lead_max_seconds: float = EXACT_LEAD_MAX_SECONDS_DEFAULT,
                         exact_follow: bool = False,
                         exact_follow_max_nodes: int = 250_000,
                         exact_follow_solver: str = "reference",
@@ -3765,7 +3475,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                         leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                         leaf_greedy_deadline_ms: int = 0,
-                        wide_lead_k: int = WIDE_LEAD_K,
                         lead_confirm: int = 0,
                         two_trick_lead: bool = False,
                         two_trick_max_seconds: float = two_trick.TT2_MAX_SECONDS_DEFAULT,
@@ -3781,8 +3490,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         leaf_policy_first_trick: bool = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"],
                         bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
                         bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
-                        bury_wide_swaps: int = BURY_WIDE_SWAPS_DEFAULT,
-                        bury_two_stage: BuryTwoStageConfig | None = None,
                         bury_kitty_charge: bool = False,
                         bury_belief_worlds: bool = False
                         ) -> dict:
@@ -3803,20 +3510,17 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             history_valid_fill=history_valid_fill,
                             proposal_caps=proposal_caps,
                             belief_worlds=belief_worlds, belief_sha256=belief_sha256,
-                            belief_capacity=belief_capacity,
                             belief_faithful=belief_faithful,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             tiebreak_points=tiebreak_points,
                             lead_anchor=lead_anchor,
-                            wide_lead_admission=wide_lead_admission,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
                             exact_lead_policy_first=exact_lead_policy_first,
                             exact_deep_cards=exact_deep_cards,
                             exact_lead_full_minimax=exact_lead_full_minimax,
                             exact_lead_max_seconds=exact_lead_max_seconds,
-                            exact_deep_max_nodes=exact_deep_max_nodes,
                             exact_follow=exact_follow,
                             exact_follow_max_nodes=exact_follow_max_nodes,
                             exact_follow_solver=exact_follow_solver,
@@ -3829,7 +3533,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
-                            wide_lead_k=wide_lead_k,
                             lead_confirm=lead_confirm,
                             two_trick_lead=two_trick_lead,
                             two_trick_max_seconds=two_trick_max_seconds,
@@ -3848,10 +3551,9 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
     if config.belief_worlds and file_sha256(str(belief_checkpoint)) != config.belief_sha256:
         raise PVSearchPolicyError("belief package on disk does not match SHENGJI_PV_BELIEF_SHA256")
     _check_leaf_policy_effect(config, bury_arm)
-    _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k, bury_wide_swaps)
-    _check_bury_two_stage(bury_wide_value, bury_two_stage)
-    _check_bury_kitty_charge(config, bury_wide_value, bury_two_stage, bury_kitty_charge)
-    _check_bury_belief_worlds(config, bury_wide_value, bury_two_stage, bury_belief_worlds)
+    _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k)
+    _check_bury_kitty_charge(config, bury_wide_value, bury_kitty_charge)
+    _check_bury_belief_worlds(config, bury_wide_value, bury_belief_worlds)
     _check_served_bury_effect(config, bury_arm, bury_wide_value)
     ckpt8 = checkpoint_id(checkpoint)
     if ckpt8 != sha256[:8]:
@@ -3883,14 +3585,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
         if bury_wide_value:
             bury_identity["wide_value"] = {"chooser": BURY_WIDE_CHOOSER, "k": int(bury_wide_k)}
             token = f"-{BURY_WIDE_TOKEN}"
-            if bury_wide_swaps != BURY_WIDE_SWAPS_DEFAULT:
-                # two-card swaps: only then does the identity (and the token) change
-                bury_identity["wide_value"]["swaps"] = int(bury_wide_swaps)
-                token = f"-{BURY_WIDE_TOKEN_TWO_SWAPS}"
-            if bury_two_stage is not None:
-                # the second stage: only then does the identity gain it (and the name its token)
-                bury_identity["wide_value"]["two_stage"] = bury_two_stage.identity()
-                token += f"-{BURY_TWO_STAGE_TOKEN}"
             if bury_kitty_charge:
                 # the kitty charge: only then does the identity gain it (and the name its token)
                 bury_identity["wide_value"]["kitty_charge"] = bury_kitty_charge_identity()
@@ -3924,7 +3618,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                history_valid_fill=config.history_valid_fill,
                                proposal_caps=config.proposal_caps,
                                belief_worlds=config.belief_worlds,
-                               belief_capacity=config.belief_capacity,
                                belief_faithful=config.belief_faithful,
                                belief_declarations=config.belief_declarations,
                                belief_checkpoint=belief_checkpoint,
@@ -3932,14 +3625,12 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                admission_diversity=config.admission_diversity,
                                tiebreak_points=config.tiebreak_points,
                                lead_anchor=config.lead_anchor,
-                               wide_lead_admission=config.wide_lead_admission,
                                exact_lead_endgame=config.exact_lead_endgame,
                                exact_lead_tie_baseline=config.exact_lead_tie_baseline,
                                exact_lead_policy_first=config.exact_lead_policy_first,
                                exact_deep_cards=config.exact_deep_cards,
                                exact_lead_full_minimax=config.exact_lead_full_minimax,
                                exact_lead_max_seconds=config.exact_lead_max_seconds,
-                               exact_deep_max_nodes=config.exact_deep_max_nodes,
                                exact_follow=config.exact_follow,
                                exact_follow_max_nodes=config.exact_follow_max_nodes,
                                exact_follow_solver=config.exact_follow_solver,
@@ -3952,7 +3643,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                leaf_greedy_finish=config.leaf_greedy_finish,
                                leaf_greedy_finish_exact_skip=config.leaf_greedy_finish_exact_skip,
                                leaf_greedy_deadline_ms=config.leaf_greedy_deadline_ms,
-                               wide_lead_k=config.wide_lead_k,
                                lead_confirm=config.lead_confirm,
                                two_trick_lead=config.two_trick_lead,
                                two_trick_max_seconds=config.two_trick_max_seconds,
@@ -3967,8 +3657,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                value_declare_pass_worlds=config.value_declare_pass_worlds,
                                leaf_policy_first_trick=config.leaf_policy_first_trick,
                                bury_wide_value=bury_wide_value, bury_wide_k=bury_wide_k,
-                               bury_wide_swaps=bury_wide_swaps,
-                               bury_two_stage=bury_two_stage,
                                bury_kitty_charge=bury_kitty_charge,
                                bury_belief_worlds=bury_belief_worlds),
             name)
@@ -4003,9 +3691,9 @@ def pv_env_recipe(environ=None) -> dict:
     optional ``_ADMISSION_DIVERSITY`` / ``_REFUSAL_CONSTRAINTS`` /
     ``_REFUSAL_EVENT_COMPLETE`` / ``_WORLD_HISTORY_LEGAL`` / ``_WORLD_HISTORY_DRAW`` /
     ``_WORLD_HISTORY_THROWS`` (needs ``_WORLD_HISTORY_LEGAL=1``) /
-    ``_BELIEF_WORLDS`` / ``_BELIEF_CAPACITY`` / ``_BELIEF_DECLARATIONS`` (needs ``_BELIEF_WORLDS=1``) /
+    ``_BELIEF_WORLDS`` / ``_BELIEF_DECLARATIONS`` (needs ``_BELIEF_WORLDS=1``) /
     ``_TIEBREAK_POINTS`` / ``_LEAD_ANCHOR`` /
-    ``_WIDE_LEAD_ADMISSION`` / ``_EXACT_LEAD_ENDGAME`` /
+    ``_EXACT_LEAD_ENDGAME`` /
     ``_EXACT_LEAD_TIE_BASELINE`` / ``_EXACT_LEAD_POLICY_FIRST`` / ``_EXACT_LEAD_FULL_MINIMAX``
     (needs ``_EXACT_DEEP_CARDS`` and ``_EXACT_LEAD_TIE_BASELINE=1``) / ``_DOOMED_THROW_RESELECT`` /
     ``_DOOMED_THROW_RESELECT_EXACT_GUARD`` (needs ``_DOOMED_THROW_RESELECT=1`` and
@@ -4017,8 +3705,7 @@ def pv_env_recipe(environ=None) -> dict:
     ``_LEAF_POLICY_FIRST_TRICK``
     / ``_EXACT_FOLLOW`` and its ``_EXACT_FOLLOW_MAX_NODES`` /
     ``_EXACT_FOLLOW_SOLVER`` / ``_EXACT_FOLLOW_MAX_CARDS`` DEV knobs, the exact lead
-    stage's ``_EXACT_LEAD_MAX_SECONDS`` (needs ``_EXACT_LEAD_ENDGAME=1``) and
-    ``_EXACT_DEEP_MAX_NODES`` (needs ``_EXACT_DEEP_CARDS``) DEV caps, the two-trick
+    stage's ``_EXACT_LEAD_MAX_SECONDS`` deadline (needs ``_EXACT_LEAD_ENDGAME=1``), the two-trick
     value leaf ``_TT2`` (``0`` or ``1``; `pv_two_trick`) and its ``_TT2_MAX_SECONDS``
     per-decision cap (needs ``_TT2=1``), the value-pruned lead lookahead ``_VP2`` (``0`` or
     ``1``; `pv_reroot`; needs ``_UNIFIED_CKPT``) and its ``_VP2_MAX_SECONDS`` cap (needs ``_VP2=1``)
@@ -4030,12 +3717,9 @@ def pv_env_recipe(environ=None) -> dict:
     ``_VALUE_DECLARE=1`` or a hybrid/value ``_BURY_ARM`` is refused there too
     (`_check_leaf_policy_effect`), and ``_VALUE_DECLARE_SERVED_BURY=1`` without
     ``_VALUE_DECLARE=1`` or the wide chooser (`_check_served_bury_effect`).  ``_BURY_WIDE_VALUE`` (``0`` or ``1``; needs ``_BURY_ARM``,
-    a hybrid/value one) and its ``_BURY_WIDE_K`` cap (an int in [2, 128]) and
-    ``_BURY_WIDE_SWAPS`` depth (``1`` or ``2``; both refused unless ``_BURY_WIDE_VALUE=1``)
-    select the wide value-only bury chooser (module docstring), and ``_BURY_TWO_STAGE``
-    (``0`` or ``1``; needs ``_BURY_WIDE_VALUE=1``) with its ``_BURY_TWO_STAGE_TOP`` /
-    ``_WORLDS`` / ``_TRICKS`` / ``_MARGIN`` / ``_Z`` / ``_SECONDS`` parameters (each refused
-    unless ``_BURY_TWO_STAGE=1``) its second stage, ``_BURY_KITTY_CHARGE`` (``0`` or
+    a hybrid/value one) and its ``_BURY_WIDE_K`` cap (an int in [2, 128]) (refused unless ``_BURY_WIDE_VALUE=1``)
+    select the wide value-only bury chooser (module docstring),
+    ``_BURY_KITTY_CHARGE`` (``0`` or
     ``1``; needs ``_BURY_WIDE_VALUE=1``) its kitty charge, and ``_BURY_BELIEF_WORLDS``
     (``0`` or ``1``; needs ``_BURY_WIDE_VALUE=1`` and ``_BELIEF_WORLDS=1``) its belief worlds."""
     env = os.environ if environ is None else environ
@@ -4086,8 +3770,7 @@ def pv_env_recipe(environ=None) -> dict:
         raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
     if recipe.get("belief_declarations") and not recipe.get("belief_worlds"):
         raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
-    if recipe.get("belief_faithful") and (recipe.get("belief_capacity")
-                                          or not recipe.get("belief_worlds")):
+    if recipe.get("belief_faithful") and not recipe.get("belief_worlds"):
         raise PVSearchPolicyError(_BELIEF_FAITHFUL_REQUIRES)
     # Exact-follow is DEV-only but still travels through the real factory.  Its
     # parameters are explicit: silently accepting one while the rule is off
@@ -4138,19 +3821,6 @@ def pv_env_recipe(environ=None) -> dict:
             checkpoint_sha256=recipe["sha256"],
             leaf_greedy_finish=bool(recipe.get("leaf_greedy_finish", False)),
             leaf_greedy_deadline_ms=int(ms)))
-    # the lead admission width (unset or empty is the default); it needs its rule
-    raw = env.get(ENV_PREFIX + WIDE_LEAD_K_ENV)
-    if raw not in (None, ""):
-        if not recipe.get("wide_lead_admission"):
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{WIDE_LEAD_K_ENV} needs "
-                                      f"{ENV_PREFIX}WIDE_LEAD_ADMISSION=1")
-        try:
-            value = int(raw)
-        except ValueError:
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{WIDE_LEAD_K_ENV} is not an int: {raw!r}") from None
-        _check_wide_lead_k(PVSearchConfig(checkpoint_sha256=recipe["sha256"],
-                                          wide_lead_admission=True, wide_lead_k=value))
-        recipe["wide_lead_k"] = value
     # the held-out lead confirmation's pool width: unset, empty or 0 is off
     raw = env.get(ENV_PREFIX + LEAD_CONFIRM_ENV)
     if raw not in (None, "", "0"):
@@ -4227,27 +3897,22 @@ def pv_env_recipe(environ=None) -> dict:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} is not an int: {raw!r}") from None
         _check_exact_deep_cards(value)
         recipe[key] = value
-    # the exact lead stage's DEV caps: unset or empty is the default; a value is
+    # the exact lead stage's deadline: unset or empty is the default; a value is
     # refused unless its stage is on and the value is in range
-    for suffix, key in EXACT_LEAD_CAP_PARAMS.items():
-        raw = env.get(ENV_PREFIX + suffix)
-        if raw in (None, ""):
-            continue
-        needs = ("EXACT_LEAD_ENDGAME=1" if key == "exact_lead_max_seconds"
-                 else "EXACT_DEEP_CARDS")
-        if not recipe.get("exact_lead_endgame" if key == "exact_lead_max_seconds"
-                          else "exact_deep_cards"):
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} needs {ENV_PREFIX}{needs}")
+    raw = env.get(ENV_PREFIX + EXACT_LEAD_MAX_SECONDS_ENV)
+    if raw not in (None, ""):
+        if not recipe.get("exact_lead_endgame"):
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{EXACT_LEAD_MAX_SECONDS_ENV} needs "
+                                      f"{ENV_PREFIX}EXACT_LEAD_ENDGAME=1")
         try:
-            value = float(raw) if key == "exact_lead_max_seconds" else int(raw)
+            value = float(raw)
         except ValueError:
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} is not a number: {raw!r}") from None
-        recipe[key] = value
-    _check_exact_lead_caps(PVSearchConfig(
-        checkpoint_sha256=recipe["sha256"],
-        exact_lead_endgame=bool(recipe.get("exact_lead_endgame", False)),
-        exact_deep_cards=recipe.get("exact_deep_cards", 0),
-        **{key: recipe[key] for key in EXACT_LEAD_CAP_PARAMS.values() if key in recipe}))
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{EXACT_LEAD_MAX_SECONDS_ENV} is not a "
+                                      f"number: {raw!r}") from None
+        _check_exact_lead_max_seconds(PVSearchConfig(checkpoint_sha256=recipe["sha256"],
+                                                     exact_lead_endgame=True,
+                                                     exact_lead_max_seconds=value))
+        recipe["exact_lead_max_seconds"] = value
     # the declaration rule's parameters: only with the rule on
     for suffix, key in VALUE_DECLARE_PARAMS.items():
         raw = env.get(ENV_PREFIX + suffix)
@@ -4301,43 +3966,6 @@ def pv_env_recipe(environ=None) -> dict:
         except ValueError:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} is not an int: {raw!r}") from None
         _check_wide_k(recipe[key])
-    for suffix, key in BURY_WIDE_SWAPS_PARAM.items():
-        raw = env.get(ENV_PREFIX + suffix)
-        if raw in (None, ""):
-            continue
-        if not recipe.get("bury_wide_value"):
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} needs {ENV_PREFIX}BURY_WIDE_VALUE=1")
-        if raw not in ("1", "2"):
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} must be 1 or 2, not {raw!r}")
-        recipe[key] = int(raw)
-    # the wide chooser's second stage: 0/1, and its parameters only with it on
-    two_stage = False
-    for suffix in BURY_TWO_STAGE_FLAG:
-        raw = env.get(ENV_PREFIX + suffix)
-        if raw in (None, ""):
-            continue
-        if raw not in ("0", "1"):
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} must be 0 or 1, not {raw!r}")
-        if raw == "1":
-            if not recipe.get("bury_wide_value"):
-                raise PVSearchPolicyError(_BURY_TWO_STAGE_REQUIRES)
-            two_stage = True
-    params = {}
-    for suffix, field in BURY_TWO_STAGE_PARAMS.items():
-        raw = env.get(ENV_PREFIX + suffix)
-        if raw in (None, ""):
-            continue
-        if not two_stage:
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} needs {ENV_PREFIX}BURY_TWO_STAGE=1")
-        try:
-            params[field] = float(raw) if field in ("margin", "z", "seconds") else int(raw)
-        except ValueError:
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} is not a number: {raw!r}") from None
-    if two_stage:
-        try:
-            recipe["bury_two_stage"] = BuryTwoStageConfig(**params)
-        except BuryPolicyError as exc:
-            raise PVSearchPolicyError(str(exc)) from None
     # the wide chooser's kitty charge: 0/1, only with the chooser on
     for suffix, key in BURY_KITTY_CHARGE_FLAG.items():
         raw = env.get(ENV_PREFIX + suffix)

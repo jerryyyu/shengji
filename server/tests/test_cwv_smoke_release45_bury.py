@@ -26,7 +26,7 @@ def good_row(seed=FIRST, plays=4, **changes):
         "deal_seed": seed, "banker": 0, "trump": "S", "declared": True,
         "bury_wall_seconds": 0.1, "bury_compute_seconds": 0.09, "bury_elapsed_seconds": 0.09,
         "wide_seconds": 0.08, "schema": "cwv-bury-policy-v1", "arm": "hybrid",
-        "chooser": "wide-value", "candidates": 64, "wide_k": 64, "wide_swaps": 1,
+        "chooser": "wide-value", "candidates": 64, "wide_k": 64,
         "ballot_count": 30, "pre_bury_hand_size": 33, "pool_size": 180, "pool_size_exact": True,
         "chosen_is_incumbent": False, "fallback_reason": None,
         "committed": True, "recommit_refused": True, "bury_events": 1,
@@ -43,7 +43,7 @@ def good_row(seed=FIRST, plays=4, **changes):
 
 def bot_info(**changes):
     info = {"kind": "bot", "policy": NAME, "env_bury_wide_value": "1", "env_bury_wide_k": "64",
-            "bot_bury_wide_value": True, "bot_bury_wide_k": 64, "bot_bury_wide_swaps": 1}
+            "bot_bury_wide_value": True, "bot_bury_wide_k": 64}
     info.update(changes)
     return info
 
@@ -158,20 +158,19 @@ def test_tiny_pool_scores_the_whole_pool_and_no_less():
                                            expected())) == {"candidates"}
 
 
-def test_record_k_or_swaps_drift_fails():
+def test_record_k_drift_fails():
     assert "recipe" in types_of(smoke.validate_receipt(bot_info(), [good_row(wide_k=32)], expected()))
-    assert "recipe" in types_of(smoke.validate_receipt(bot_info(), [good_row(wide_swaps=2)], expected()))
 
 
 @pytest.mark.parametrize("info", [bot_info(policy="pv-search-release44"), bot_info(env_bury_wide_k="32"),
                                   bot_info(bot_bury_wide_k=32), bot_info(bot_bury_wide_value=False),
-                                  bot_info(bot_bury_wide_swaps=2), None])
+                                  None])
 def test_recipe_drift_fails(info):
     assert "recipe" in types_of(smoke.validate_receipt(info, [good_row()], expected()))
 
 
 @pytest.mark.parametrize("row", [
-    good_row(chooser="fallback", candidates=None, wide_k=None, wide_swaps=None, fallback_reason="budget"),
+    good_row(chooser="fallback", candidates=None, wide_k=None, fallback_reason="budget"),
     good_row(fallback_reason="budget"),
     good_row(chooser="arm"),
 ])
@@ -236,7 +235,7 @@ def test_round_coverage_is_bound():
 # ---- the run: mocked build_production_bot and _one_round only ----
 
 def fake_bot():
-    return SimpleNamespace(bury_wide_value=True, bury_wide_k=64, bury_wide_swaps=1)
+    return SimpleNamespace(bury_wide_value=True, bury_wide_k=64)
 
 
 @pytest.fixture

@@ -627,7 +627,6 @@ jobs:
           tests/test_debug_xray_pv.py
           tests/test_pv_belief_log.py
           tests/test_belief_debug_pins.py
-          tests/test_pv_belief_capacity_release48.py
           tests/test_pv_lead_confirm_release48.py
           tests/test_pv_release55_variants.py
           tests/test_unified_serving.py
@@ -1010,7 +1009,6 @@ jobs:
             tests/test_world_history_throws.py \
             tests/test_pv_declare_pass_worlds.py \
             tests/test_optional_stage_contract.py \
-            tests/test_pv_wide_lead_admission.py \
             tests/test_belief_seq_eval_rows.py \
             tests/test_pv_belief_log.py \
             tests/test_belief_debug_pins.py \

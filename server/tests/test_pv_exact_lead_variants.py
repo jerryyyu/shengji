@@ -360,10 +360,9 @@ def test_variants_on_captured_joker_root(pinned_production_package, monkeypatch)
     assert first[1]['exact_lead_policy_plays'] > 0
 
 
-# ------------------------------------------------- exact lead DEV caps (S48)
+# ------------------------------------------------- the exact lead stage's deadline
 
 SECONDS = 'SHENGJI_PV_EXACT_LEAD_MAX_SECONDS'
-NODES = 'SHENGJI_PV_EXACT_DEEP_MAX_NODES'
 
 
 def served_name(monkeypatch, **extra):
@@ -380,56 +379,44 @@ def served_name(monkeypatch, **extra):
     return name
 
 
-def test_cap_defaults_are_the_served_constants():
-    assert pv.EXACT_LEAD_CAP_DEFAULTS == {'exact_lead_max_seconds': 2.25,
-                                          'exact_deep_max_nodes': 50_000_000}
-    assert pv.EXACT_LEAD_LIMITS['max_seconds'] == 2.25
-    assert pv.EXACT_DEEP_LIMITS['max_nodes'] == 50_000_000
-    config = pv.PVSearchConfig(checkpoint_sha256='f' * 64)
-    assert (config.exact_lead_max_seconds, config.exact_deep_max_nodes) == (2.25, 50_000_000)
-    assert (pv.PVSearchBot.exact_lead_max_seconds, pv.PVSearchBot.exact_deep_max_nodes) \
-        == (2.25, 50_000_000)
-    # a default bot carries no cap instance state
-    policy = variant_bot(exact_deep_cards=7)
-    assert not {'exact_lead_max_seconds', 'exact_deep_max_nodes'} & set(vars(policy))
+def test_deadline_default_is_the_served_constant():
+    assert pv.EXACT_LEAD_MAX_SECONDS_DEFAULT == pv.EXACT_LEAD_LIMITS['max_seconds'] == 2.25
+    assert pv.PVSearchConfig(checkpoint_sha256='f' * 64).exact_lead_max_seconds == 2.25
+    assert pv.PVSearchBot.exact_lead_max_seconds == 2.25
+    # a default bot carries no deadline instance state
+    assert 'exact_lead_max_seconds' not in vars(variant_bot(exact_deep_cards=7))
 
 
-def test_served_name_is_unchanged_at_the_default_caps(monkeypatch):
+def test_served_name_is_unchanged_at_the_default_deadline(monkeypatch):
     from release_fixtures import RELEASE48
-    for extra in ({}, {SECONDS: '', NODES: ''}, {SECONDS: '2.25', NODES: '50000000'}):
+    for extra in ({}, {SECONDS: ''}, {SECONDS: '2.25'}):
         assert served_name(monkeypatch, **extra) == RELEASE48
 
 
-def test_default_caps_leave_the_payload_byte_identical():
+def test_the_default_deadline_leaves_the_payload_byte_identical():
     sha = 'f' * 64
     for kw in ({}, dict(exact_lead_endgame=True), dict(exact_lead_endgame=True, exact_deep_cards=7)):
         payload = pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256=sha, **kw))
-        assert not set(pv.EXACT_LEAD_CAP_PARAMS.values()) & set(payload)
+        assert 'exact_lead_max_seconds' not in payload
         if kw:
             assert payload['exact_lead_limits'] is pv.EXACT_LEAD_LIMITS
         if 'exact_deep_cards' in kw:
             assert payload['exact_deep_limits'] is pv.EXACT_DEEP_LIMITS
 
 
-def test_lifted_caps_change_the_name_and_digest(monkeypatch):
+def test_a_longer_deadline_changes_the_name_and_digest(monkeypatch):
     from release_fixtures import RELEASE48
     import re
     base_digest, = re.findall(r'-r([0-9a-f]{8})-bury-', RELEASE48)
-    names = {}
-    for extra in ({SECONDS: '600'}, {NODES: '1000000000'},
-                  {SECONDS: '600', NODES: '1000000000'}, {SECONDS: '2.5'}):
-        name = served_name(monkeypatch, **extra)
-        assert name != RELEASE48 and f'-r{base_digest}-' not in name
-        names[tuple(sorted(extra.items()))] = name
-    assert len(set(names.values())) == 4
-    both = names[((NODES, '1000000000'), (SECONDS, '600'))]
-    assert '-ed7-els600000-edn1000000000-xf7-' in both
-    assert '-els2500-' in names[((SECONDS, '2.5'),)]
+    names = {seconds: served_name(monkeypatch, **{SECONDS: seconds}) for seconds in ('600', '2.5')}
+    assert len(set(names.values())) == 2
+    assert all(n != RELEASE48 and f'-r{base_digest}-' not in n for n in names.values())
+    assert '-ed7-els600000-xf7-' in names['600'] and '-els2500-' in names['2.5']
     payload = pv.recipe_payload(pv.PVSearchConfig(
         checkpoint_sha256='f' * 64, exact_lead_endgame=True, exact_deep_cards=8,
-        exact_lead_max_seconds=600.0, exact_deep_max_nodes=10**9))
+        exact_lead_max_seconds=600.0))
     assert payload['exact_lead_limits'] == {**pv.EXACT_LEAD_LIMITS, 'max_seconds': 600.0}
-    assert payload['exact_deep_limits'] == {**pv.EXACT_DEEP_LIMITS, 'max_nodes': 10**9}
+    assert payload['exact_deep_limits'] == pv.EXACT_DEEP_LIMITS
 
 
 @pytest.mark.parametrize('extra,match', [
@@ -439,32 +426,22 @@ def test_lifted_caps_change_the_name_and_digest(monkeypatch):
     ({SECONDS: '-1'}, 'exact_lead_max_seconds must be a finite number'),
     ({SECONDS: '1e9'}, 'exact_lead_max_seconds must be a finite number'),
     ({SECONDS: 'soon'}, 'is not a number'),
-    ({NODES: '0'}, 'exact_deep_max_nodes must be an int'),
-    ({NODES: '-5'}, 'exact_deep_max_nodes must be an int'),
-    ({NODES: '1e9'}, 'is not a number'),
-    ({NODES: '1.5'}, 'is not a number'),
 ])
-def test_invalid_caps_refuse(extra, match):
+def test_an_invalid_deadline_refuses(extra, match):
     env = dict(SHENGJI_PV_CKPT='x.npz', SHENGJI_PV_SHA256='f' * 64,
                SHENGJI_PV_EXACT_LEAD_ENDGAME='1', SHENGJI_PV_EXACT_DEEP_CARDS='8')
     with pytest.raises(pv.PVSearchPolicyError, match=match):
         pv.pv_env_recipe({**env, **extra})
 
 
-def test_caps_refuse_without_their_stage():
+def test_the_deadline_refuses_without_its_stage():
     env = dict(SHENGJI_PV_CKPT='x.npz', SHENGJI_PV_SHA256='f' * 64)
     with pytest.raises(pv.PVSearchPolicyError, match='needs SHENGJI_PV_EXACT_LEAD_ENDGAME=1'):
         pv.pv_env_recipe({**env, SECONDS: '600'})
-    with pytest.raises(pv.PVSearchPolicyError, match='needs SHENGJI_PV_EXACT_DEEP_CARDS'):
-        pv.pv_env_recipe({**env, 'SHENGJI_PV_EXACT_LEAD_ENDGAME': '1', NODES: '10'})
     sha = 'f' * 64
     for kw, match in ((dict(exact_lead_max_seconds=600.0), 'needs exact_lead_endgame'),
-                      (dict(exact_lead_endgame=True, exact_deep_max_nodes=10),
-                       'needs exact_deep_cards'),
                       (dict(exact_lead_endgame=True, exact_lead_max_seconds=True),
-                       'finite number'),
-                      (dict(exact_lead_endgame=True, exact_deep_cards=8,
-                            exact_deep_max_nodes=10.0), 'must be an int')):
+                       'finite number')):
         with pytest.raises(pv.PVSearchPolicyError, match=match):
             pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256=sha, **kw))
         with pytest.raises(pv.PVSearchPolicyError, match=match):
@@ -472,10 +449,10 @@ def test_caps_refuse_without_their_stage():
 
 
 @pytest.mark.parametrize('lifted', [False, True])
-def test_lead_stage_honours_a_raised_deadline_and_node_cap(monkeypatch, lifted):
+def test_lead_stage_honours_a_raised_deadline(monkeypatch, lifted):
     from shengji.train import pv_exact_deep
     rnd = root(2)
-    kw = dict(exact_lead_max_seconds=600.0, exact_deep_max_nodes=10**9) if lifted else {}
+    kw = dict(exact_lead_max_seconds=600.0) if lifted else {}
     policy = variant_bot(exact_deep_cards=8, **kw)
     clock = [0.0]
     monkeypatch.setattr(pv.time, 'perf_counter', lambda: clock[0])
@@ -493,7 +470,7 @@ def test_lead_stage_honours_a_raised_deadline_and_node_cap(monkeypatch, lifted):
     monkeypatch.setattr(policy, '_played_cards', lambda action: action)
     result = policy._exact_lead_decision(rnd, rnd.turn, actions, [], 0.0, None, [0.0] * 2, base)
     state = policy._exact_lead
-    assert seen['max_nodes'] == (10**9 if lifted else 50_000_000)
+    assert seen['max_nodes'] == 50_000_000
     if lifted:
         assert state['exact_lead_status'] == 'complete'
         assert result[2] == 1 and result[3] == ['C4']

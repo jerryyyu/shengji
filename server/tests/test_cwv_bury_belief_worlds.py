@@ -74,8 +74,7 @@ MODEL = random_belief_model()
 
 
 def served_bury(evaluator=None, bury_budget=60.0, seed=17, belief=True, model=MODEL, **rules):
-    wide = {k: rules.pop(k) for k in ("bury_wide_value", "bury_wide_k", "bury_wide_swaps",
-                                      "bury_two_stage", "bury_kitty_charge",
+    wide = {k: rules.pop(k) for k in ("bury_wide_value", "bury_wide_k", "bury_kitty_charge",
                                       "bury_belief_worlds") if k in rules}
     config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, **SMALL,
                                **(BELIEF_RULES if belief else {}), **rules)
@@ -334,8 +333,6 @@ def test_the_token_follows_bwv_and_bkc_and_the_identity_carries_the_source(belie
     both, = names(belief_env({**fly_env(), **WIDE, FLAG: "1",
                               "SHENGJI_PV_BURY_KITTY_CHARGE": "1"}))
     assert "-bury-hybrid-bwv-bkc-bbw-" in both
-    swaps2, = names(belief_env({**fly_env(), **WIDE, "SHENGJI_PV_BURY_WIDE_SWAPS": "2", FLAG: "1"}))
-    assert "-bury-hybrid-bwv2-bbw-" in swaps2
     (name, factory), = pv.pv_registry_entries(
         **pv.pv_env_recipe(belief_env({**fly_env(), **WIDE, FLAG: "1"}))).items()
     assert name == on
@@ -375,12 +372,9 @@ def test_env_parses_the_flag_and_refuses_bad_values():
         pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "1"})
 
 
-def test_the_registry_refuses_without_the_belief_proposal_and_with_choosers_it_misses(
-        production_package, belief_package):
+def test_the_registry_refuses_without_the_belief_proposal(production_package, belief_package):
     with pytest.raises(pv.PVSearchPolicyError, match="needs bury_wide_value and belief_worlds"):
         names({**fly_env(), **WIDE, FLAG: "1"})
-    with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
-        names(belief_env({**fly_env(), **WIDE, FLAG: "1", "SHENGJI_PV_BURY_TWO_STAGE": "1"}))
 
 
 def test_the_constructor_refusals():
@@ -390,10 +384,6 @@ def test_the_constructor_refusals():
         served_bury(bury_belief_worlds=True)
     with pytest.raises(pv.PVSearchPolicyError, match="needs bury_wide_value and belief_worlds"):
         served_bury(bury_wide_value=True, bury_belief_worlds=True, belief=False)
-    from shengji.train import bury_two_stage as bts
-    with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
-        served_bury(bury_wide_value=True, bury_belief_worlds=True,
-                    bury_two_stage=bts.TwoStageConfig())
     bot = bbw(value_declare=True, value_declare_served_bury=True)
     assert bot.bury_belief_worlds and bot.value_declare_served_bury
     with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):

@@ -10,6 +10,8 @@ Play the bots, share a code with friends, or find a game online.
 **Built your own bot?** Enter it in the [bot ladder](https://playshengji.com/ladder). The starter kit is
 [open-shengji](https://github.com/jerryyyu/open-shengji).
 
+**Curious how the bot was made?** Read the [tech report](https://playshengji.com/report).
+
 ## How the bot plays
 
 <img src="docs/visuals/decision-steps.svg" alt="One bot decision in four steps: guess the hidden hands, pick candidate plays, try each play in every guessed deal, and choose the best on average.">
@@ -19,7 +21,8 @@ Play the bots, share a code with friends, or find a game online.
 3. **Try each one** in all 64 deals, and score how the round is likely to end.
 4. **Play the best on average.** With 7 or fewer cards left in each hand, it solves the ending exactly instead.
 
-It sees only its own cards and the public play, and it runs on one CPU core. More detail: [docs/BOT.md](docs/BOT.md).
+It sees only its own cards and the public play, and it runs on one CPU core. More detail: the
+[tech report](https://playshengji.com/report) and [docs/BOT.md](docs/BOT.md).
 
 ## Run it locally
 

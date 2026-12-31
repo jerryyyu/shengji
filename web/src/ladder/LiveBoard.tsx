@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { nextSpeed, saveSpeed, savedSpeed, type Speed } from "../watch/playback";
-import { useCopy } from "./copied";
 import Scores from "./Live";
 import { LEVELS, type LiveGame } from "./data";
-import { Felt, Hands, Short } from "./LiveTable";
+import { Felt, Hands } from "./LiveTable";
+import { Share, Timeline, Tricks } from "./RoundParts";
 import { countRounds, frameMs, readRound, teamOf, tricksOf, watchable, type ShownRound, type Trick } from "./liveRound";
 
 /** How long a finished round's result stays before the next one plays. */
@@ -79,28 +79,6 @@ const ICON = {
   again: "M12 4a8 8 0 1 0 8 8h-2.6A5.4 5.4 0 1 1 12 6.6V10l5.5-4.5L12 1z",
 };
 
-function Share({ href }: { href: string }) {
-  const t = useT();
-  const [copied, copy] = useCopy();
-  return <button type="button" onClick={() => copy(new URL(href, location.href).href)} aria-live="polite">{t(copied ? "watch.copied" : "watch.share")}</button>;
-}
-
-/** The round as a line to drag along, a mark where each trick's points were won. */
-function Timeline({ frames, tricks, at, go }: { frames: number; tricks: Trick[]; at: number; go: (at: number) => void }) {
-  const t = useT();
-  const end = frames - 1;
-  const place = (frame: number) => `${100 * frame / end}%`;
-  const no = tricks.find(trick => trick.at >= at)?.no ?? tricks.length;
-  return <div className="lt-time">
-    <input type="range" min={0} max={end} value={at} onChange={event => go(Number(event.target.value))}
-      aria-label={t("watch.timeline")} aria-valuetext={t("me.replay.trickN", { n: no })} />
-    {tricks.filter(trick => trick.points > 0).map(trick => <span key={trick.no} aria-hidden="true"
-      className={`lt-mark t${teamOf(trick.winner)}`} style={{ left: place(trick.at), height: 4 + trick.points * 0.4 }} />)}
-    <span className="lt-track" aria-hidden="true"><span style={{ width: place(at) }} /></span>
-    <span className="lt-knob" aria-hidden="true" style={{ left: place(at) }} />
-  </div>;
-}
-
 function Points({ shown, at }: { shown: ShownRound; at: number }) {
   const t = useT();
   const { players, banker } = shown.replay.setup;
@@ -146,32 +124,6 @@ function Controls({ shown, tricks, play }: { shown: ShownRound; tricks: Trick[];
   </div>;
 }
 
-/** Cards of a winning play a phone has room for beside the winner's name. */
-const PHONE_CARDS = 2;
-
-function Tricks({ shown, tricks, at, go }: { shown: ShownRound; tricks: Trick[]; at: number; go: (at: number) => void }) {
-  const t = useT();
-  const list = useRef<HTMLOListElement>(null);
-  const now = tricks.findIndex(trick => trick.at >= at && trick.from <= at);
-  // The list alone scrolls to the trick on the table; the page stays where the reader put it.
-  useEffect(() => {
-    const row = list.current?.children[Math.max(0, now - 2)];
-    if (list.current && row instanceof HTMLElement) list.current.scrollTop = row.offsetTop;
-  }, [now]);
-  return <section className="lt-panel">
-    <h3>{t("watch.tricks")}</h3>
-    <ol className="lt-tricks" ref={list}>{tricks.map(({ no, from, at: ends, winner, points, cards }, i) => <li key={no}>
-      <button type="button" onClick={() => go(from)} aria-current={i === now ? "step" : undefined} className={ends > at && i !== now ? "later" : undefined}>
-        <span className="no">{no}</span>
-        <span className="who"><span className={`team-dot t${teamOf(winner)}`} aria-hidden="true" />{shown.replay.setup.players[winner].name}</span>
-        <span className="cards">{cards.map((code, j) => <span key={j} className={cards.length > PHONE_CARDS + 1 && j >= PHONE_CARDS ? "extra" : undefined}><Short code={code} /></span>)}
-          {cards.length > PHONE_CARDS + 1 && <span className="count" aria-hidden="true">+{cards.length - PHONE_CARDS}</span>}</span>
-        <b>{points > 0 && `+${points}`}</b>
-      </button>
-    </li>)}</ol>
-  </section>;
-}
-
 /** The games being played: one of them on the table, one round behind, and the rest as scoreboards. */
 export default function LiveBoard({ games }: { games: LiveGame[] }) {
   const t = useT();
@@ -200,7 +152,10 @@ export default function LiveBoard({ games }: { games: LiveGame[] }) {
       </div>
       <div className="lt-side">
         <Race shown={shown} />
-        <Tricks shown={shown} tricks={tricks} at={at} go={setAt} />
+        <section className="lt-panel">
+          <h3>{t("watch.tricks")}</h3>
+          <Tricks names={shown.replay.setup.players.map(player => player.name)} tricks={tricks} at={at} go={setAt} />
+        </section>
         <Scores games={games.filter(({ id }) => id !== shown.game)} />
       </div>
     </div>

@@ -3690,8 +3690,8 @@ SETTINGS = frozenset({
     *BURY_WIDE_VALUE_PARAM, *BURY_KITTY_CHARGE_FLAG, *BURY_BELIEF_WORLDS_FLAG,
     *("BURY_" + field.name.upper() for field in fields(CWVBuryConfig)),
     *UNREAD_SETTINGS})
-#: ``SHENGJI_PV_*_PACKAGE_PATH`` tells the tests where a package file is; it is not a setting
-TEST_PATH_SUFFIX = "PACKAGE_PATH"
+#: names with this ending tell the tests where a package file is; they are not settings
+TEST_PATH_SUFFIX = "_PACKAGE_PATH"
 
 
 def refuse_unknown_settings(env: Mapping[str, str]) -> None:

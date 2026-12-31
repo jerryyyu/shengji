@@ -31,6 +31,7 @@ def test_the_live_config_and_every_named_override_parse():
 @pytest.mark.parametrize("key, hint", [
     ("SHENGJI_PV_LEAD_ANCHR", "did you mean SHENGJI_PV_LEAD_ANCHOR?"),
     ("SHENGJI_PV_WIDE_LEAD_ADMISSION", "SHENGJI_PV_WIDE_LEAD_ADMISSION"),
+    ("SHENGJI_PV_WORLDSPACKAGE_PATH", "SHENGJI_PV_WORLDSPACKAGE_PATH"),
 ])
 @pytest.mark.parametrize("value", ["", "0", "1"])
 def test_an_unknown_setting_refuses_and_is_named(key, hint, value):

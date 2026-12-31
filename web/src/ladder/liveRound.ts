@@ -18,10 +18,12 @@ export interface ShownRound {
 const OPEN_MS = 1400;
 const PLAY_MS = 850;
 const TRICK_MS = 1700;
-export const frameMs = (frame: ReplayFrame, speed: number) =>
-  (frame.kind === "start" ? OPEN_MS : frame.winner === null ? PLAY_MS : TRICK_MS) / speed;
+export function frameMs(frame: ReplayFrame, speed: number): number {
+  const played = frame.winner === null ? PLAY_MS : TRICK_MS;
+  return (frame.kind === "start" ? OPEN_MS : played) / speed;
+}
 
-export const teamOf = (seat: number) => (seat % 2) as 0 | 1;
+export const teamOf = (seat: number) => seat % 2;
 
 /** A round of a game, or null when it has none by that number to show. */
 export async function readRound(game: string, round: number, signal: AbortSignal): Promise<ShownRound | null> {
@@ -35,10 +37,19 @@ export async function readRound(game: string, round: number, signal: AbortSignal
   return { game, round, last: !!doc.last, replay, frames: replay.frames.filter(frame => frame.kind !== "deal") };
 }
 
-/** A game with a finished round to show, one that counts before an exhibition. */
-export function watchable(games: LiveGame[]): LiveGame | undefined {
+/** How many rounds a game has finished; 0 when it is not there to read. */
+export async function countRounds(game: string, signal: AbortSignal): Promise<number> {
+  const response = await fetch(`/api/ladder/games/${game}/rounds`, { signal });
+  if (response.status === 404) return 0;
+  if (!response.ok) throw new Error("rounds unavailable");
+  const { rounds } = await response.json();
+  return rounds.length;
+}
+
+/** The games with a finished round to show, those that count before the exhibitions. */
+export function watchable(games: LiveGame[]): LiveGame[] {
   const ready = games.filter(game => game.round > 1);
-  return ready.find(game => !game.exhibition) ?? ready[0];
+  return [...ready.filter(game => !game.exhibition), ...ready.filter(game => game.exhibition)];
 }
 
 export interface Trick { no: number; from: number; at: number; winner: number; points: number; cards: string[] }
@@ -56,7 +67,7 @@ export function tricksOf({ frames, replay }: ShownRound): Trick[] {
 /** Highest first, as the hands are listed. */
 export const byRank = ({ setup }: Replay) => (a: string, b: string) => {
   const [x, y] = [a, b].map(code => sortKey(code, setup.trumpSuit, setup.trumpRank));
-  return y[0] - x[0] || y[1] - x[1] || (a < b ? -1 : a > b ? 1 : 0);
+  return y[0] - x[0] || y[1] - x[1] || Number(a > b) - Number(a < b);
 };
 
 export interface Line { suit: string; cards: string[] }

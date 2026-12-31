@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { cssTokens, resolveVars } from "./cssTokens";
 
-const files = ["./tokens.css", "./site/chrome.css", "./index.css", "./queue/playLines.css", "./components/ChatPanel.css", "./watch/watch.css"];
+const files = ["./tokens.css", "./site/chrome.css", "./index.css", "./queue/playLines.css", "./components/ChatPanel.css", "./watch/watch.css", "./ladder/live.css"];
 const sources = files.map((f) => readFileSync(new URL(f, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
 const css = sources.join("\n");
 
@@ -147,7 +147,7 @@ describe("live numbers", () => {
   const LIVE = [
     ".off-tag.counting", ".card-count", ".chat-badge", ".tp-chat-badge", ".play-presence",
     ".bury-points", ".table-pill", ".account-pill-rating", ".tp", ".me-spark-chip",
-    ".lane-cell", ".points-bar-n", ".points-bar-80",
+    ".lane-cell", ".points-bar-n", ".points-bar-80", ".lt",
   ];
   it.each(LIVE)("%s keeps fixed-width digits", (sel) => {
     expect(bodies(sel).some((b) => b.includes("font-variant-numeric: tabular-nums"))).toBe(true);
@@ -162,7 +162,7 @@ describe("press feedback", () => {
   const DIM = [
     ".tabbar-item", ".topbar-tab", ".segmented-btn", ".howto-link", "button.tp-seat", ".tp-chat", ".tp-settings",
     ".play-mode-opt", ".chat-quick-btn", "button.q-link", ".account-pill", ".last-trick-close", ".rating-signin",
-    ".heard-skip",
+    ".heard-skip", ".lt-controls button", ".lt-tricks button",
   ];
   const active = (sel: string) => rules.filter((r) => r.sels.some((s) => s.startsWith(`${sel}:active`)));
 
@@ -357,7 +357,7 @@ describe("the rating chart", () => {
 describe("tap targets", () => {
   // controls drawn at 44px or more
   const DRAWN = [".tp-primary", ".tp-secondary", ".tp-seat", ".tp-invite", ".q-link", ".leave-sheet-actions button", ".app-store-badge",
-    ".play-tab .howto-link", ".me-spark", ".heard-option", ".heard-skip"];
+    ".play-tab .howto-link", ".me-spark", ".heard-option", ".heard-skip", ".lt-controls button", ".lt-tricks button", ".lt-time"];
   it.each(DRAWN)("%s is drawn at least 44px tall", (sel) => {
     const h = bodies(sel).flatMap(drawnHeights);
     expect(h.length).toBeGreaterThan(0);

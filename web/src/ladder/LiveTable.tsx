@@ -1,7 +1,8 @@
-import type { CSSProperties } from "react";
+import { Fragment } from "react";
 import { isRedCode, spokenLabel, SUIT_SYMBOL } from "../components/Card";
 import { useT } from "../i18n";
-import { byRank, linesOf, pairUp, teamOf, type ShownRound } from "./liveRound";
+import type { ReplayFrame } from "../replay/reducer";
+import { byRank, linesOf, pairUp, teamOf, type Line, type ShownRound } from "./liveRound";
 
 const JOKER = { BJ: "watch.bigJoker", LJ: "watch.smallJoker" } as const;
 const isJoker = (code: string): code is keyof typeof JOKER => code in JOKER;
@@ -25,6 +26,47 @@ function Dot({ seat }: { seat: number }) {
   return <span className={`team-dot t${teamOf(seat)}`} aria-hidden="true" />;
 }
 
+/** How many cards lap another in a play, for its cards to share the room. */
+const LAPS: string = "--n";
+
+interface SeatProps { shown: ShownRound; at: number; seat: number }
+const onTurn = ({ winner, turn }: ReplayFrame, seat: number) => winner === null && turn === seat;
+
+function Seat({ shown, at, seat }: SeatProps) {
+  const t = useT();
+  const { setup } = shown.replay;
+  const frame = shown.frames[at];
+  const cards = [...frame.trick?.plays.find(play => play.seat === seat)?.cards ?? []].sort(byRank(shown.replay));
+  const won = frame.winner === seat;
+  return <div className={`lt-seat s${seat}${won ? " won" : ""}`}>
+    <span className={`lt-name${onTurn(frame, seat) ? " turn" : ""}`}><Dot seat={seat} />
+      {seat === setup.banker && <span className="lt-crown" role="img" aria-label={t("me.replay.banker")}>♛</span>}
+      <bdi>{setup.players[seat].name}</bdi>{won && !!frame.trickPoints && <b>+{frame.trickPoints}</b>}</span>
+    <span className="lt-cards" style={{ [LAPS]: Math.max(1, cards.length - 1) }}>{cards.map((code, i) => <Face key={i} code={code} />)}</span>
+  </div>;
+}
+
+function Cards({ suit, cards, trumpSuit }: Line & { trumpSuit: string | null }) {
+  const bare = (code: string) => suit !== "T" || code[0] === trumpSuit;
+  return <span>{pairUp(cards).map((group, i) => <span key={i} className={group.length > 1 ? "pair" : undefined}>
+    {group.map((code, j) => <Fragment key={j}>{j > 0 && " "}<Short code={code} bare={bare(code)} /></Fragment>)}</span>)}</span>;
+}
+
+function Hand({ shown, at, seat }: SeatProps) {
+  const { players, trumpSuit } = shown.replay.setup;
+  const frame = shown.frames[at];
+  const codes = (frame.hands[seat] ?? []).map(card => card.code);
+  const marks: Record<string, [string, string | undefined]> = { T: [trumpSuit && trumpSuit !== "NT" ? SUIT_SYMBOL[trumpSuit] : "★", "trump"] };
+  return <li className={onTurn(frame, seat) ? "turn" : undefined}>
+    <p><Dot seat={seat} /><bdi>{players[seat].name}</bdi><span>{codes.length}</span></p>
+    {linesOf(codes, shown.replay).map(({ suit, cards }) => {
+      const [mark, style] = marks[suit] ?? [SUIT_SYMBOL[suit], isRedCode(suit) ? "red" : undefined];
+      return <div key={suit} className={cards.length ? undefined : "out"}>
+        <span className={style}>{mark}</span><Cards suit={suit} cards={cards} trumpSuit={trumpSuit} /></div>;
+    })}
+  </li>;
+}
+
 /** The green table: each player's name and the cards they put into the trick. */
 export function Felt({ shown, at }: { shown: ShownRound; at: number }) {
   const t = useT();
@@ -36,35 +78,10 @@ export function Felt({ shown, at }: { shown: ShownRound; at: number }) {
     <strong className={`t${over.winner_team}`}>{t("me.replay.attackers", { n: over.attacker_points })}</strong>
     <span>{names(over.winner_team)}: {t("me.games.won")}{over.level_change > 0 && ` +${over.level_change}`}</span>
   </div></div>;
-  const turn = frame.winner === null ? frame.turn : null;
-  return <div className="lt-felt">{setup.players.map(({ seat, name }) => {
-    const played = frame.trick?.plays.find(play => play.seat === seat);
-    const won = frame.winner === seat;
-    const lap = { "--n": Math.max(1, (played?.cards.length ?? 1) - 1) } as CSSProperties;
-    return <div key={seat} className={`lt-seat s${seat}${won ? " won" : ""}`}>
-      <span className={`lt-name${turn === seat ? " turn" : ""}`}><Dot seat={seat} />
-        {seat === setup.banker && <span className="lt-crown" role="img" aria-label={t("me.replay.banker")}>♛</span>}
-        <bdi>{name}</bdi>{won && !!frame.trickPoints && <b>+{frame.trickPoints}</b>}</span>
-      <span className="lt-cards" style={lap}>{[...played?.cards ?? []].sort(byRank(shown.replay)).map((code, i) => <Face key={i} code={code} />)}</span>
-    </div>;
-  })}</div>;
+  return <div className="lt-felt">{setup.players.map(({ seat }) => <Seat key={seat} shown={shown} at={at} seat={seat} />)}</div>;
 }
 
 /** Everyone's hand by suit, trumps first, with pairs on one tile. */
 export function Hands({ shown, at }: { shown: ShownRound; at: number }) {
-  const { setup } = shown.replay;
-  const frame = shown.frames[at];
-  const trumps = setup.trumpSuit && setup.trumpSuit !== "NT" ? SUIT_SYMBOL[setup.trumpSuit] : "★";
-  return <ul className="lt-hands">{setup.players.map(({ seat, name }) => {
-    const codes = (frame.hands[seat] ?? []).map(card => card.code);
-    return <li key={seat} className={frame.winner === null && frame.turn === seat ? "turn" : undefined}>
-      <p><Dot seat={seat} /><bdi>{name}</bdi><span>{codes.length}</span></p>
-      {linesOf(codes, shown.replay).map(({ suit, cards }) => <div key={suit} className={cards.length ? undefined : "out"}>
-        <span className={suit === "T" ? "trump" : isRedCode(suit) ? "red" : undefined}>{suit === "T" ? trumps : SUIT_SYMBOL[suit]}</span>
-        <span>{pairUp(cards).map((group, i) => <span key={i} className={group.length > 1 ? "pair" : undefined}>
-          {group.map((code, j) => <span key={j}>{j > 0 && " "}<Short code={code} bare={suit !== "T" || code[0] === setup.trumpSuit} /></span>)}
-        </span>)}</span>
-      </div>)}
-    </li>;
-  })}</ul>;
+  return <ul className="lt-hands">{shown.replay.setup.players.map(({ seat }) => <Hand key={seat} shown={shown} at={at} seat={seat} />)}</ul>;
 }

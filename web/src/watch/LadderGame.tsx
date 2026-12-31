@@ -116,12 +116,18 @@ function usePageName(base: string, round: number, page: Page) {
   }, [base, round, players, live, t]);
 }
 
+/** The trick a shared link names, for the round it opened. */
+function useSharedTrick(opened: boolean): number {
+  const [trick] = useState(() => Number(/^#t([1-9]\d?)$/.exec(location.hash)?.[1] ?? 0));
+  return opened ? trick : 0;
+}
+
 export default function LadderGame({ game, initial }: { game: string; initial: number }) {
   const t = useT();
   const [round, setRound] = useState(initial);
   const [page, setPage] = useState<Page>("loading");
   const [reads, setReads] = useState(0);
-  const [trick] = useState(() => Number(/^#t([1-9]\d?)$/.exec(location.hash)?.[1] ?? 0));
+  const trick = useSharedTrick(round === initial);
   const { rotated } = usePhoneLayout(typeof page !== "string" && "replay" in page);
   const base = `/ladder/games/${game}`;
   useEffect(() => {
@@ -155,7 +161,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
   if (page === "disabled") return null;
   if (typeof page !== "string" && "replay" in page) {
     return <div className={rotated ? "app rotated" : "app"}>
-      <WatchScreen mode="ranked" ladder={{ round: page.replay, trick: round === initial ? trick : 0, leave, advance }} />
+      <WatchScreen mode="ranked" ladder={{ round: page.replay, trick, leave, advance }} />
     </div>;
   }
   return <div className="site ladder-game">

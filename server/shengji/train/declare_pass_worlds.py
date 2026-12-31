@@ -31,8 +31,8 @@ and one ``random()`` from the decision's own stream, so no bot RNG moves.
 
 ``HAZARD`` (0.02 per own card) is an EXPLORATORY FIXED CONSTANT, not a
 calibrated rate.  It is chosen at or below what the production room logs (the
-human corpus, 262 rounds; `scripts/declare_pass_evidence.py`, deal positions
-reconstructed from event times) show for HUMAN seats once a seat has passed
+human corpus, 262 rounds; `scripts/declare_pass_evidence.py`, in
+`docs_archive/RETIRED.md`; deal positions reconstructed from event times) show for HUMAN seats once a seat has passed
 its first chance: deal-time declarations per own card held silently were
 0.031 (a trump-rank single with nothing declared) and 0.019 (an over-declaring
 pair) at the server's deal rate, 0.032 / 0.027 assuming a slower deal.  The

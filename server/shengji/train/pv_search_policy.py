@@ -528,7 +528,8 @@ import math
 import os
 import time
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
+from difflib import get_close_matches
 
 import numpy as np
 
@@ -3668,6 +3669,46 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
     return {name: factory}
 
 
+#: the settings the release manifests carry that no code reads; accepted so that a saved
+#: release's environment still builds its bot
+UNREAD_SETTINGS = frozenset({
+    "ENCODE_BATCH_FAST", "ENCODE_NATIVE", "ENCODE_PREFIX_CACHE", "LEAF_CACHE_RELEASE",
+    "LEAF_CLONE_FAST", "LEAF_GREEDY_STREAM", "LEAF_TRICK_CACHE", "LEGAL_NATIVE", "WORLD_FAST"})
+#: every setting name after `ENV_PREFIX`; any other name refuses (`refuse_unknown_settings`)
+SETTINGS = frozenset({
+    "CKPT", "SHA256", "PRIOR_CKPT", "PRIOR_SHA256", "BELIEF_CKPT", "BELIEF_SHA256",
+    "WORLDS", "CANDIDATES", "CAP", "BATCH_SIZE", "SEED", "SERVING_BUDGET_SECONDS",
+    "BELIEF_LOG", "SINGLE_CANDIDATE_FAST", "SINGLETON_CHALLENGER",
+    "EXACT_FOLLOW_MAX_NODES", "EXACT_FOLLOW_SOLVER", "EXACT_FOLLOW_MAX_CARDS",
+    "BURY_ARM", "BURY_SERVING_BUDGET_SECONDS",
+    "UNIFIED_CKPT", "UNIFIED_SHA256", "UNIFIED_FAST", "UNIFIED_BURY_VALUE",
+    "UNIFIED_DECLARE_VALUE", "UNIFIED_DECLARE_POOL", "UNIFIED_LEAD_BRANCH_REUSE",
+    "UNIFIED_NATIVE_GELU",
+    LEAF_GREEDY_DEADLINE_ENV, LEAD_CONFIRM_ENV, EXACT_LEAD_MAX_SECONDS_ENV,
+    two_trick.TT2_ENV, two_trick.TT2_MAX_SECONDS_ENV, reroot.VP2_ENV, reroot.VP2_MAX_SECONDS_ENV,
+    *RULE_FLAGS, *EXACT_DEEP_PARAM, *VALUE_DECLARE_PARAMS, *BURY_WIDE_VALUE_FLAG,
+    *BURY_WIDE_VALUE_PARAM, *BURY_KITTY_CHARGE_FLAG, *BURY_BELIEF_WORLDS_FLAG,
+    *("BURY_" + field.name.upper() for field in fields(CWVBuryConfig)),
+    *UNREAD_SETTINGS})
+#: ``SHENGJI_PV_*_PACKAGE_PATH`` tells the tests where a package file is; it is not a setting
+TEST_PATH_SUFFIX = "PACKAGE_PATH"
+
+
+def refuse_unknown_settings(env: Mapping[str, str]) -> None:
+    """Refuse a ``SHENGJI_PV_*`` name no code knows: a misspelled or removed setting would
+    otherwise build a different bot from the one asked for."""
+    unknown = sorted(key for key in env
+                     if key.startswith(ENV_PREFIX) and not key.endswith(TEST_PATH_SUFFIX)
+                     and key.removeprefix(ENV_PREFIX) not in SETTINGS)
+    if not unknown:
+        return
+    named = []
+    for key in unknown:
+        close = get_close_matches(key.removeprefix(ENV_PREFIX), SETTINGS, n=1, cutoff=0.85)
+        named.append(f"{key} (did you mean {ENV_PREFIX}{close[0]}?)" if close else key)
+    raise PVSearchPolicyError(f"unknown pv-search settings: {', '.join(named)}")
+
+
 def unified_declare_pool(env: Mapping[str, str]) -> bool:
     """The prepared pool draws unconditional worlds. Pass-conditioned draws use a different sampler."""
     key = ENV_PREFIX + "UNIFIED_DECLARE_POOL"
@@ -3684,45 +3725,13 @@ def unified_declare_pool(env: Mapping[str, str]) -> bool:
 
 
 def pv_env_recipe(environ=None) -> dict:
-    """``SHENGJI_PV_CKPT`` + ``_SHA256`` (both required: an unpinned package is refused),
-    the optional ``_PRIOR_CKPT`` + ``_PRIOR_SHA256`` pair (a separate hash-pinned policy
-    prior; the value evaluator stays ``_CKPT``) and the optional ``_WORLDS`` / ``_CANDIDATES``
-    / ``_CAP`` / ``_BATCH_SIZE`` / ``_SEED`` / ``_SERVING_BUDGET_SECONDS`` knobs and the
-    optional ``_ADMISSION_DIVERSITY`` / ``_REFUSAL_CONSTRAINTS`` /
-    ``_REFUSAL_EVENT_COMPLETE`` / ``_WORLD_HISTORY_LEGAL`` / ``_WORLD_HISTORY_DRAW`` /
-    ``_WORLD_HISTORY_THROWS`` (needs ``_WORLD_HISTORY_LEGAL=1``) /
-    ``_BELIEF_WORLDS`` / ``_BELIEF_DECLARATIONS`` (needs ``_BELIEF_WORLDS=1``) /
-    ``_TIEBREAK_POINTS`` / ``_LEAD_ANCHOR`` /
-    ``_EXACT_LEAD_ENDGAME`` /
-    ``_EXACT_LEAD_TIE_BASELINE`` / ``_EXACT_LEAD_POLICY_FIRST`` / ``_EXACT_LEAD_FULL_MINIMAX``
-    (needs ``_EXACT_DEEP_CARDS`` and ``_EXACT_LEAD_TIE_BASELINE=1``) / ``_DOOMED_THROW_RESELECT`` /
-    ``_DOOMED_THROW_RESELECT_EXACT_GUARD`` (needs ``_DOOMED_THROW_RESELECT=1`` and
-    ``_EXACT_LEAD_ENDGAME=1``) / ``_LEAF_GREEDY_FINISH`` / ``_LEAF_GREEDY_FINISH_EXACT_SKIP``
-    (needs ``_LEAF_GREEDY_FINISH=1`` and ``_EXACT_LEAD_ENDGAME=1`` or ``_EXACT_FOLLOW=1``) /
-    ``_VALUE_DECLARE`` /
-    ``_VALUE_DECLARE_EVERY_FIRST`` / ``_VALUE_DECLARE_EVERY`` / ``_VALUE_DECLARE_SERVED_BURY`` / ``_VALUE_DECLARE_PASS_WORLDS``
-    / ``_POLICY_FALLBACK`` /
-    ``_LEAF_POLICY_FIRST_TRICK``
-    / ``_EXACT_FOLLOW`` and its ``_EXACT_FOLLOW_MAX_NODES`` /
-    ``_EXACT_FOLLOW_SOLVER`` / ``_EXACT_FOLLOW_MAX_CARDS`` DEV knobs, the exact lead
-    stage's ``_EXACT_LEAD_MAX_SECONDS`` deadline (needs ``_EXACT_LEAD_ENDGAME=1``), the two-trick
-    value leaf ``_TT2`` (``0`` or ``1``; `pv_two_trick`) and its ``_TT2_MAX_SECONDS``
-    per-decision cap (needs ``_TT2=1``), the value-pruned lead lookahead ``_VP2`` (``0`` or
-    ``1``; `pv_reroot`; needs ``_UNIFIED_CKPT``) and its ``_VP2_MAX_SECONDS`` cap (needs ``_VP2=1``)
-    rule flags (``0`` or ``1`` only; unset or empty is off) and the
-    ``_VALUE_DECLARE_WORLDS`` / ``_VALUE_DECLARE_MARGIN`` parameters (refused unless
-    ``_VALUE_DECLARE=1``), as keyword arguments for `pv_registry_entries`.
-    ``_VALUE_DECLARE_EVERY_FIRST=1``, ``_VALUE_DECLARE_EVERY=1``,
-    or ``_VALUE_DECLARE_PASS_WORLDS=1`` without ``_VALUE_DECLARE=1`` are refused there (`recipe_payload`); ``_LEAF_POLICY_FIRST_TRICK=1`` without
-    ``_VALUE_DECLARE=1`` or a hybrid/value ``_BURY_ARM`` is refused there too
-    (`_check_leaf_policy_effect`), and ``_VALUE_DECLARE_SERVED_BURY=1`` without
-    ``_VALUE_DECLARE=1`` or the wide chooser (`_check_served_bury_effect`).  ``_BURY_WIDE_VALUE`` (``0`` or ``1``; needs ``_BURY_ARM``,
-    a hybrid/value one) and its ``_BURY_WIDE_K`` cap (an int in [2, 128]) (refused unless ``_BURY_WIDE_VALUE=1``)
-    select the wide value-only bury chooser (module docstring),
-    ``_BURY_KITTY_CHARGE`` (``0`` or
-    ``1``; needs ``_BURY_WIDE_VALUE=1``) its kitty charge, and ``_BURY_BELIEF_WORLDS``
-    (``0`` or ``1``; needs ``_BURY_WIDE_VALUE=1`` and ``_BELIEF_WORLDS=1``) its belief worlds."""
+    """The ``SHENGJI_PV_*`` settings as keyword arguments for `pv_registry_entries`.
+
+    ``CKPT`` and its full ``SHA256`` are required; the ``PRIOR_`` and ``BELIEF_`` package pairs
+    are optional. Switches (`RULE_FLAGS`) are ``0`` or ``1``, and unset or empty is off. A
+    parameter refuses unless the rule it tunes is on, and any name outside `SETTINGS` refuses."""
     env = os.environ if environ is None else environ
+    refuse_unknown_settings(env)
     checkpoint = env.get(ENV_PREFIX + "CKPT")
     if not checkpoint:
         raise PVSearchPolicyError("SHENGJI_PV_CKPT is not set")
@@ -3966,28 +3975,17 @@ def pv_env_recipe(environ=None) -> dict:
         except ValueError:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} is not an int: {raw!r}") from None
         _check_wide_k(recipe[key])
-    # the wide chooser's kitty charge: 0/1, only with the chooser on
-    for suffix, key in BURY_KITTY_CHARGE_FLAG.items():
-        raw = env.get(ENV_PREFIX + suffix)
-        if raw in (None, ""):
-            continue
-        if raw not in ("0", "1"):
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} must be 0 or 1, not {raw!r}")
+    # the wide chooser's kitty charge and belief worlds: 0/1, only with the chooser on (the
+    # belief proposal's own check is `_check_bury_belief_worlds`')
+    for key, requires in (("bury_kitty_charge", _BURY_KITTY_CHARGE_REQUIRES),
+                          ("bury_belief_worlds", _BURY_BELIEF_WORLDS_REQUIRES)):
+        name = ENV_PREFIX + key.upper()
+        raw = env.get(name)
+        if raw not in (None, "", "0", "1"):
+            raise PVSearchPolicyError(f"{name} must be 0 or 1, not {raw!r}")
         if raw == "1":
             if not recipe.get("bury_wide_value"):
-                raise PVSearchPolicyError(_BURY_KITTY_CHARGE_REQUIRES)
-            recipe[key] = True
-    # the wide chooser's belief worlds: 0/1, only with the chooser and the
-    # belief proposal on (the remaining checks are `_check_bury_belief_worlds`')
-    for suffix, key in BURY_BELIEF_WORLDS_FLAG.items():
-        raw = env.get(ENV_PREFIX + suffix)
-        if raw in (None, ""):
-            continue
-        if raw not in ("0", "1"):
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} must be 0 or 1, not {raw!r}")
-        if raw == "1":
-            if not recipe.get("bury_wide_value"):
-                raise PVSearchPolicyError(_BURY_BELIEF_WORLDS_REQUIRES)
+                raise PVSearchPolicyError(requires)
             recipe[key] = True
     return recipe
 

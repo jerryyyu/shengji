@@ -9,9 +9,10 @@ played gain as much as new ones.
 
 **It comes last.** Replays decide in the house bots' own child process, which
 is niced below everything else, and only while neither a house seat nor a
-human room's bot wants an answer. After each decision the job rests as long
-as the decision took, so it uses at most half the processor. A round cut
-short by a restart starts again from its first card.
+human room's bot wants an answer. While people have a room open, the job
+rests after each decision as long as the decision took, so it uses at most
+half the processor. A round cut short by a restart starts again from its
+first card.
 
 A replay repeats exactly: its random choices come from the game's secret
 seed. A round the bot cannot finish twice is left alone until the next start,
@@ -25,7 +26,7 @@ import logging
 import random
 import sqlite3
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import astuple, dataclass
 from functools import partial
 
@@ -112,6 +113,8 @@ class Replayer:
         self.store: LadderStore = runtime.store
         self.clock = runtime.clock
         self.worker = worker
+        # whether people have a room open; the server, which knows, replaces it
+        self.occupied: Callable[[], bool] = lambda: True
         self.done = 0
         self._attempts = 0
         self._failed: Counter[tuple[str, int]] = Counter()
@@ -223,5 +226,6 @@ class Replayer:
             table.child = child
         elif table.child != child:
             raise _Replaced
-        await self.clock.sleep(self.clock.now() - began)
+        if self.occupied():
+            await self.clock.sleep(self.clock.now() - began)
         return cards

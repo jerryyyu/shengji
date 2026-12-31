@@ -202,7 +202,7 @@ async def _lifespan(_app):
     # the ladder never stops the server starting, so human play always starts:
     # on any failure it stays off and its routes answer ladder_disabled
     try:
-        await ladder_routes.startup()
+        ladder_routes.heed_rooms(await ladder_routes.startup(), lambda: bool(rooms))
     except Exception:
         logging.getLogger(__name__).exception("ladder did not start")
     async with store_totals.running(telemetry.telemetry_dir, telemetry.prune):

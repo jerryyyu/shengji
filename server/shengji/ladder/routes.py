@@ -323,6 +323,12 @@ async def startup(settings: LadderSettings | None = None, *, store: LadderStore 
     return LADDER
 
 
+def heed_rooms(ladder: Ladder | None, occupied: Callable[[], bool]) -> None:
+    """Have the replays rest while ``occupied`` says people have a room open."""
+    if ladder is not None and ladder.replayer is not None:
+        ladder.replayer.occupied = occupied
+
+
 async def shutdown() -> None:
     """Stop ticking and pause the running tables; their games stay active."""
     global LADDER

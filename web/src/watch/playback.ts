@@ -20,9 +20,13 @@ export interface Beat {
 }
 
 /** The pace at 1×: a lift, a play, a finished trick left on the felt. */
+export interface Pace { lift: number; play: number; hold: number }
 export const LIFT_MS = 650;
 export const PLAY_MS = 600;
 export const TRICK_HOLD_MS = 1300;
+const ONE_SEAT: Pace = { lift: LIFT_MS, play: PLAY_MS, hold: TRICK_HOLD_MS };
+/** Four hands at once take longer to read than one. */
+export const ALL_HANDS: Pace = { lift: 800, play: 800, hold: 2000 };
 export const BURY_MS = 1100;
 
 export const SPEEDS = [0.5, 1, 2] as const;
@@ -55,11 +59,11 @@ export function beatsOf(replay: Replay, buried: string[] | null): Beat[] {
 }
 
 /** How long a beat stays before the next, at `speed`. */
-export function beatMs(beat: Beat, frame: ReplayFrame, speed: Speed): number {
-  const base = beat.kind === "lift" ? LIFT_MS
-    : beat.kind === "play" ? (frame.winner !== null ? TRICK_HOLD_MS : PLAY_MS)
+export function beatMs(beat: Beat, frame: ReplayFrame, speed: Speed, pace = ONE_SEAT): number {
+  const base = beat.kind === "lift" ? pace.lift
+    : beat.kind === "play" ? (frame.winner !== null ? pace.hold : pace.play)
     : beat.kind === "bury" || beat.kind === "buryLift" ? BURY_MS
-    : PLAY_MS;
+    : pace.play;
   return Math.round(base / speed);
 }
 

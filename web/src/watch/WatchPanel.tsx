@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { displayName, useT } from "../i18n";
 import { Felt, Hands } from "../ladder/LiveTable";
 import { tricksOf, type ShownRound, type Trick } from "../ladder/liveRound";
@@ -34,13 +34,15 @@ interface PanelProps {
   seat: number;
   go: (at: number) => void;
   transport: Omit<TransportProps, "back" | "forward">;
+  /** The button that shows the buried cards, once they are buried. */
+  kitty: ReactNode;
   /** The replay's own address, when it has one to share. */
   href: string | null;
 }
 
 /** Everyone's hand beside a smaller table, or the round trick by trick, with a line to drag through it.
  *  A phone shows one of the two at a time. */
-export default function WatchPanel({ loaded, at, seat, go, transport, href }: PanelProps) {
+export default function WatchPanel({ loaded, at, seat, go, transport, kitty, href }: PanelProps) {
   const t = useT();
   const phone = usePhoneTable();
   const [tab, setTab] = useState<"hands" | "tricks">("hands");
@@ -53,6 +55,7 @@ export default function WatchPanel({ loaded, at, seat, go, transport, href }: Pa
   const next = tricks.find(trick => trick.from > at);
   return <div className="lt wp">
     <Felt shown={shown} at={at} bottom={seat} />
+    <div className="wp-kitty">{kitty}</div>
     <aside className="wp-side">
       {phone && <div className="wp-seg" role="tablist" aria-label={t("watch.view")}>
         {(["hands", "tricks"] as const).map(name => <button key={name} type="button" role="tab" aria-selected={tab === name}

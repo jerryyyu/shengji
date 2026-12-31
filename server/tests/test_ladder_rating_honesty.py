@@ -213,7 +213,7 @@ def test_each_rated_round_is_replayed_once_from_its_own_deal(tmp_path):
     assert _run(rt, again.play(row, rounds, number=1)) == first[game["id"], 1]
 
 
-def test_a_replay_waits_for_games_and_rooms_and_rests_between_decisions(tmp_path):
+def test_a_replay_waits_for_games_and_rooms_and_rests_while_people_play(tmp_path):
     _store, rt, worker, replayer = _played(tmp_path)
     decide = worker.decide
 
@@ -222,8 +222,11 @@ def test_a_replay_waits_for_games_and_rooms_and_rests_between_decisions(tmp_path
         return await decide(*args, **kw)
 
     worker.decide = slow
+    people = True
+    replayer.occupied = lambda: people
 
     async def go():
+        nonlocal people
         worker.wanted = True
         task = asyncio.ensure_future(replayer.next_game())
         until = rt.clock.now() + 5
@@ -232,7 +235,34 @@ def test_a_replay_waits_for_games_and_rooms_and_rests_between_decisions(tmp_path
         worker.wanted, began = False, rt.clock.now()
         await drive(rt.clock, lambda: len(worker.asked) >= 10)
         assert rt.clock.now() - began >= 10 * 2.0 + 9 * 2.0
+        people, asked = False, len(worker.asked)
+        await drive(rt.clock, lambda: len(worker.asked) > asked)
+        asked, began = len(worker.asked), rt.clock.now()
+        await drive(rt.clock, lambda: len(worker.asked) >= asked + 10)
+        assert rt.clock.now() - began == pytest.approx(10 * 2.0, abs=0.5)
         task.cancel()
+
+    asyncio.run(go())
+
+
+def test_the_site_tells_the_replays_whether_a_room_is_open(monkeypatch):
+    from types import SimpleNamespace
+
+    from shengji.api import server
+    ladder = SimpleNamespace(replayer=Replayer(cast("Any", _Runtime()), cast("ModelWorker", _Worker())))
+
+    async def startup():
+        return ladder
+
+    monkeypatch.setattr(routes, "startup", startup)
+    monkeypatch.setattr(server, "rooms", {})
+
+    async def go():
+        async with server._lifespan(server.app):
+            assert ladder.replayer.occupied() is False
+            cast("Any", server.rooms)["AB12"] = object()
+            assert ladder.replayer.occupied() is True
+            server.rooms.clear()
 
     asyncio.run(go())
 

@@ -41,10 +41,9 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     "teacher-unbudgeted": {"SHENGJI_PV_SERVING_BUDGET_SECONDS": "",
                            "SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS": "",
                            "SHENGJI_PV_LEAF_GREEDY_DEADLINE": ""},
-    # search knobs: sc8 is on in fly.toml (a no-op on the served env); lcc32 and wla24 are off
+    # search knobs: sc8 is on in fly.toml (a no-op on the served env); lcc32 is off
     "sc8": {"SHENGJI_PV_SINGLETON_CHALLENGER": "1"},
     "pfb": {"SHENGJI_PV_POLICY_FALLBACK": "1"},
-    "wla24": {"SHENGJI_PV_WIDE_LEAD_ADMISSION": "1", "SHENGJI_PV_WIDE_LEAD_K": "24"},
     "lcc32": {"SHENGJI_PV_LEAD_CONFIRM": "32"},
     # the unified readout scores the bury / declaration value leaves instead of the served
     # value package (`unified_serving.SITE_KEYS`); off in fly.toml

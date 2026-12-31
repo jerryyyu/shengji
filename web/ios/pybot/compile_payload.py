@@ -33,7 +33,6 @@ BOOT_MODULES = (
     "shengji/train/belief_history.py",
     "shengji/train/belief_labels.py",
     "shengji/train/belief_seq.py",
-    "shengji/train/bury_two_stage.py",
     "shengji/train/bury_wide_value.py",
     "shengji/train/cwv_bury.py",
     "shengji/train/cwv_bury_diagnostic.py",

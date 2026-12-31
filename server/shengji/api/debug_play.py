@@ -70,7 +70,6 @@ PV_STAGES = {
     "refusal": (
         "refusal_observations", "refusal_rejections", "refusal_fallback_worlds",
         "refusal_pinned_codes"),
-    "wide_lead": ("wide_lead_admission_applied", "wide_lead_admission_k"),
     # the belief proposal's summary only: its seed and snapshot stay in the log
     "belief": (
         "belief_fallback", "belief_proposed", "belief_ms", "belief_entropy_bits",
@@ -88,7 +87,7 @@ PV_SAMPLING_DELTAS = ("impossible_worlds_delta", "rejected_worlds_delta")
 #: the record flags that say a rule changed or extended this decision
 PV_APPLIED_FLAGS = (
     "tiebreak_applied", "lead_anchor_applied", "doomed_throw_reselect_applied",
-    "exact_lead_changed", "exact_follow_applied", "wide_lead_admission_applied",
+    "exact_lead_changed", "exact_follow_applied",
     "singleton_challenger_applied", "lead_confirm_applied",
 )
 MAX_TEXT = 100

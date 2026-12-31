@@ -1,18 +1,11 @@
-"""The OPTIONAL capacity-aware draw of the S17 belief proposal
-(``belief_capacity``, `train.belief_seq.sample_worlds_capacity` inside
-`ai.belief_numpy.BeliefProposal`).
+"""The capacity-aware draw of the S17 belief proposal (`train.belief_seq.sample_worlds_capacity`
+inside `ai.belief_numpy.BeliefProposal`) and the declaration pins of the served proposal.
 
-Witnesses: off, the production, release-45 and ``bw`` names and digests are
-unchanged; on, the name gains ``-bwc`` after ``-bw`` and the digest names the
-capacity proposal; the flag needs ``belief_worlds``; the draw keeps sizes, the
-feasible mask and completability exactly, is seeded, and bounds the trumps a
-non-banker's hidden kitty takes against the marginals' near-zero kitty mass
-(a reweighting, not a hard cap: the leak is the forced tail, measured here
-against the plain draw on the same copy orders); the served draw with the
-flag is history-legal, seeded, recorded and reaches the live consumer.
+Witnesses: the draw keeps sizes, the feasible mask and completability exactly, is seeded, and
+bounds the trumps a non-banker's hidden kitty takes against the marginals' near-zero kitty mass
+(a reweighting, not a hard cap: the leak is the forced tail, measured here against the plain
+draw on the same copy orders); it never deals a twin the history constraints forbid.
 """
-import copy
-from collections import Counter
 from dataclasses import replace
 
 import numpy as np
@@ -25,15 +18,14 @@ from shengji.engine.cards import TRUMP
 from shengji.rl.encode import CARD_INDEX
 from shengji.train import belief_seq as bs
 from shengji.train import pv_search_policy as pv
-from test_refusal_constraints import PRODUCTION_ENV, PRODUCTION_NAME, PRODUCTION_SHA
-from test_world_history_legal import RELEASE45_ENV, RELEASE45_NAME, W, fixture, served
+from test_refusal_constraints import PRODUCTION_SHA
+from test_world_history_legal import RELEASE45_ENV, served
 from test_pv_belief_worlds import BELIEF_KEYS, _SHAS, names, package, production_package  # noqa: F401
 from test_encoder_round_compat import pinned_production_package  # noqa: F401
 
 #: the S17 package the v86 arm serves (`s17_full_h.npz`) and that arm's name
 S17_SHA = "cb02e1b67ecd6910d44a5928bf626f54fbe22606a3f04404332c738246f33acb"
 BW_NAME = "pv-search-491ee4bf-w64-k8-div-rc-whl-whd-bw-tb-la-dtr-vd-rf3d08fa0-bury-hybrid-bwv-358a544ea5fb"
-FLAG = "SHENGJI_PV_BELIEF_CAPACITY"
 DECLARATIONS_FLAG = "SHENGJI_PV_BELIEF_DECLARATIONS"
 
 
@@ -41,57 +33,6 @@ def bw_env(ckpt, sha):
     return {**RELEASE45_ENV, "SHENGJI_PV_WORLD_HISTORY_LEGAL": "1",
             "SHENGJI_PV_WORLD_HISTORY_DRAW": "1", "SHENGJI_PV_BELIEF_WORLDS": "1",
             "SHENGJI_PV_BELIEF_CKPT": ckpt, "SHENGJI_PV_BELIEF_SHA256": sha}
-
-
-def test_names_unchanged_off_and_distinct_on(production_package):
-    _SHAS["s17_full_h.npz"] = S17_SHA
-    assert names(PRODUCTION_ENV) == [PRODUCTION_NAME]
-    assert names(RELEASE45_ENV) == [RELEASE45_NAME]
-    bw = bw_env("s17_full_h.npz", S17_SHA)
-    assert names(bw) == [BW_NAME]
-    assert names({**bw, FLAG: "0"}) == [BW_NAME]
-    bwc, = names({**bw, FLAG: "1"})
-    assert "-whl-whd-bw-bwc-tb-" in bwc and bwc != BW_NAME
-    assert bwc.split("-bury-")[1].startswith("hybrid-bwv-")
-    _SHAS.pop("s17_full_h.npz")
-    base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0,
-                             world_history_legal=True, world_history_draw=True,
-                             belief_worlds=True, belief_sha256=S17_SHA)
-    on = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0,
-                           world_history_legal=True, world_history_draw=True,
-                           belief_worlds=True, belief_sha256=S17_SHA, belief_capacity=True)
-    pb, po = pv.recipe_payload(base), pv.recipe_payload(on)
-    assert "belief_capacity" not in pb and po["belief_capacity"] is True
-    assert pb["belief_worlds_package"]["proposal"] == bn.PROPOSAL
-    assert po["belief_worlds_package"]["proposal"] == bn.PROPOSAL_CAPACITY
-    assert {k: v for k, v in po["belief_worlds_package"].items() if k != "proposal"} == \
-        {k: v for k, v in pb["belief_worlds_package"].items() if k != "proposal"}
-    assert pv.recipe_digest(base) != pv.recipe_digest(on)
-    assert pv.RULE_FLAGS["BELIEF_CAPACITY"] == "belief_capacity"
-    assert pv.SAMPLER_DEFAULTS["belief_capacity"] is False
-    assert pv.RULE_TOKENS[pv.RULE_TOKENS.index(("belief_worlds", "bw")) + 1] == \
-        ("belief_capacity", "bwc")
-
-
-def test_flag_contract(production_package):
-    with pytest.raises(pv.PVSearchPolicyError, match="requires belief_worlds"):
-        pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA,
-                                            belief_capacity=True))
-    with pytest.raises(pv.PVSearchPolicyError, match="requires belief_worlds"):
-        pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA,
-                                            world_history_legal=True, world_history_draw=True,
-                                            belief_capacity=True))
-    with pytest.raises(pv.PVSearchPolicyError, match="requires belief_worlds"):
-        served(world_history_legal=True, world_history_draw=True, belief_capacity=True)
-    with pytest.raises(pv.PVSearchPolicyError, match="must be 0 or 1"):
-        pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "yes"})
-    with pytest.raises(pv.PVSearchPolicyError, match="requires belief_worlds"):
-        names({**RELEASE45_ENV, FLAG: "1"})
-    assert "belief_capacity" not in pv.pv_env_recipe({**RELEASE45_ENV, FLAG: "0"})
-    assert served(world_history_legal=True, world_history_draw=True, belief_worlds=True,
-                  belief_sha256=S17_SHA).belief_capacity is False
-    assert served(world_history_legal=True, world_history_draw=True, belief_worlds=True,
-                  belief_sha256=S17_SHA, belief_capacity=True).belief_capacity is True
 
 
 def test_declarations_recipe_identity(production_package, monkeypatch):
@@ -102,8 +43,6 @@ def test_declarations_recipe_identity(production_package, monkeypatch):
     assert list(pv.pv_registry_entries(**off)) == [BW_NAME]
     on, = names({**bw, DECLARATIONS_FLAG: "1"})
     assert "-bw-bwdcl-tb-" in on and on != BW_NAME
-    capacity, = names({**bw, FLAG: "1", DECLARATIONS_FLAG: "1"})
-    assert "-bw-bwc-bwdcl-tb-" in capacity
 
     base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, world_history_legal=True,
                              world_history_draw=True, belief_worlds=True, belief_sha256=S17_SHA)
@@ -251,113 +190,3 @@ def test_the_capacity_proposal_never_deals_a_forbidden_twin(package, monkeypatch
             checked += 1
         constrained += bool(constraints)
     assert checked > 100 and constrained > 3
-
-
-# ------------------------------------------------------------------ the served draw
-
-def belief_bot(package, seed=7, capacity=True):
-    bot = served(seed=seed, world_history_legal=True, world_history_draw=True, belief_worlds=True,
-                 belief_sha256=package["sha256"], belief_capacity=capacity)
-    bot.belief_model = bn.load_belief_numpy(package["path"], package["sha256"])
-    return bot
-
-
-def test_served_draw_with_capacity_is_history_legal_seeded_and_recorded(package):
-    _, now, seat = fixture()
-    bot = belief_bot(package)
-    worlds, _ = bot._worlds(copy.deepcopy(now), seat)
-    stats = bot._last_sampling
-    assert len(worlds) == W
-    assert stats["belief_fallback"] == 0 and stats["belief_proposed"] >= W
-    mem = Memory(now, seat, own_kitty=True)
-    hidden = sum((Counter(h) for s, h in enumerate(worlds[0][0]) if s != seat), Counter())
-    for hands, buried in worlds:
-        assert hands[seat] == sorted(now.hands[seat])
-        for s in range(4):
-            assert len(hands[s]) == len(now.hands[s])
-            if s != seat:
-                assert not any(now.ordering.eff_suit(c) in mem.voids[s] for c in hands[s])
-        assert HL.history_legal(now, seat, hands)
-    assert sum(hidden.values()) == sum(len(now.hands[s]) for s in range(4) if s != seat)
-    again, _ = belief_bot(package)._worlds(copy.deepcopy(now), seat)
-    assert again == worlds
-    # the flag changes the draw, not the proposal's stream: the plain arm's
-    # worlds on the same seed are a different legal sample of the same state
-    plain, _ = belief_bot(package, capacity=False)._worlds(copy.deepcopy(now), seat)
-    assert len(plain) == W and plain != worlds
-    bot.decide_play(copy.deepcopy(now), seat)
-    record = bot.last_decision_record
-    assert BELIEF_KEYS <= set(record) and record["belief_fallback"] == 0
-    snap = copy.deepcopy(bot)
-    assert snap.belief_model is bot.belief_model and snap.belief_capacity is True
-
-
-def test_any_error_falls_back_to_the_history_legal_draw(package, monkeypatch):
-    _, now, seat = fixture()
-    bot = belief_bot(package)
-    monkeypatch.setattr(bs, "sample_worlds_capacity",
-                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
-    worlds, _ = bot._worlds(copy.deepcopy(now), seat)
-    assert len(worlds) == W
-    assert bot._last_sampling["belief_fallback"] == 1
-    assert bot._last_sampling["belief_error"] == "RuntimeError"
-    assert all(HL.history_legal(now, seat, hands) for hands, _ in worlds)
-
-
-def test_budget_expiry_is_not_swallowed(package):
-    _, now, seat = fixture()
-    bot = belief_bot(package)
-
-    def expired():
-        raise pv.PVSearchBudgetExceeded("pv-search serving budget expired")
-    with pytest.raises(pv.PVSearchBudgetExceeded):
-        bot._worlds(copy.deepcopy(now), seat, check_budget=expired)
-
-
-def test_pinned_serving_factory_snapshot_and_commit(pinned_production_package, package, tmp_path):
-    """No stub model or sampler: the enabled env recipe reaches the live
-    consumer through the server's snapshot and commit path."""
-    import asyncio
-    import random
-    import tomllib
-    from pathlib import Path
-    from shengji.api import server as srv
-    from shengji.engine.game import Game
-    env = _r49_env()
-    env.update(SHENGJI_PV_CKPT=str(pinned_production_package),
-               SHENGJI_PV_WORLD_HISTORY_LEGAL="1", SHENGJI_PV_WORLD_HISTORY_DRAW="1",
-               SHENGJI_PV_BELIEF_WORLDS="1", SHENGJI_PV_BELIEF_CAPACITY="1",
-               SHENGJI_PV_BELIEF_CKPT=package["path"], SHENGJI_PV_BELIEF_SHA256=package["sha256"])
-    entries = pv.pv_registry_entries(**pv.pv_env_recipe(env))
-    name, = entries
-    bot = entries[name](seed=7)
-    assert bot.belief_worlds and bot.belief_capacity and "-whl-whd-bw-bwc-" in name
-    assert bot.belief_model.package_sha256 == package["sha256"]
-    _, rnd, seat = fixture()
-
-    async def scenario():
-        game = Game(random.Random(0))
-        game.round = rnd
-        room = srv.Room(code="BWC", game=game, bot=bot,
-                        seats=[srv.Seat(str(s), is_bot=True) for s in range(4)], log_dir=tmp_path)
-        room.ids = [dict(enumerate(hand)) for hand in rnd.hands]
-        room._kitty_given = True
-        room.log_event = lambda kind, **data: None
-        before = list(rnd.hands[seat])
-        prepared = await srv._paced_bot_step(room, seat, minimum_turn_seconds=0)
-        assert prepared is not None
-        record = prepared.decision.snapshot.bot_copy.last_decision_record
-        assert record["schema"] == pv.RECORD_SCHEMA and record["work_complete"]
-        assert record["worlds"] == 64 and BELIEF_KEYS <= record.keys()
-        assert record["belief_fallback"] == 0 and record["belief_proposed"] >= 64
-        assert srv._commit_bot_turn(room, prepared)
-        assert len(rnd.hands[seat]) == len(before) - len(prepared.decision.cards)
-
-    asyncio.run(scenario())
-
-
-def _r49_env():
-    """Release 49's ``fly.toml`` env: the repo's, with release 50 rolled back (the
-    release-49 recipe the identities in this module are derived from)."""
-    from release_fixtures import release_env
-    return release_env(49)

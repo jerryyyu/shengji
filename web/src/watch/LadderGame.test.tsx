@@ -55,6 +55,14 @@ describe("ladder replay", () => {
   beforeEach(() => document.head.appendChild(canonical));
   afterEach(() => { canonical.remove(); history.replaceState(null, "", "/"); });
 
+  it("opens a shared link's round at its trick", async () => {
+    history.replaceState(null, "", `${path}/3#t2`);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...feed, table: game, rerun: true })));
+    await act(async () => root.render(<LadderGame game={game} initial={3} />));
+    // the first trick's 20 points are already the attackers'
+    expect(host.textContent).toContain("20/80");
+  });
+
   it("lists the newest round first, each linked and with its winning partnership", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
       players: feed.players, levels: ["2", "4"], winner_team: 1, forfeited: [], rounds: [

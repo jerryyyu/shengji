@@ -46,6 +46,12 @@ export const watch = defineMessages({
   "watch.updated": { en: "Updated {at}.", zh: "更新于 {at}。", hant: "更新於 {at}。" },
   "watch.liveNow": { en: "Live now", zh: "正在对局", hant: "正在對局" },
   "watch.live": { en: "Live", zh: "直播", hant: "直播" },
+  "watch.race": { en: "Race to ace", zh: "谁先打到 A", hant: "誰先打到 A" },
+  "watch.tricks": { en: "Trick by trick", zh: "逐轮记录", hant: "逐輪紀錄" },
+  "watch.timeline": { en: "Move through the round", zh: "拖动查看这一局", hant: "拖曳查看這一局" },
+  "watch.share": { en: "Share", zh: "分享", hant: "分享" },
+  "watch.bigJoker": { en: "Big", zh: "大王", hant: "大王" },
+  "watch.smallJoker": { en: "Small", zh: "小王", hant: "小王" },
   "watch.watchLive": { en: "Watch live", zh: "观看直播", hant: "觀看直播" },
   "watch.behind": {
     en: "Each round opens here once it has been played, so no bot can see another’s cards.",

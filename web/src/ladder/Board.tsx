@@ -3,7 +3,8 @@ import { tx, useLocale, useT } from "../i18n";
 import { BOT_GUIDE_PATH } from "../site/links";
 import BotPage from "./BotPage";
 import { NoBot, readLadder, type BoardData, type Profile } from "./data";
-import Scores, { useLive } from "./Live";
+import { useLive } from "./Live";
+import LiveBoard from "./LiveBoard";
 import Replays from "./Replays";
 import SiteFrame from "./SiteFrame";
 import Standings from "./Standings";
@@ -30,8 +31,7 @@ function BoardPage({ data }: { data: BoardData }) {
       <h1 className="large-title ladder-title">{t("watch.ladder")} <span className="tag">{t("watch.beta")}</span></h1>
       <p className="lead">{t("watch.ladderAbout")}</p>
     </div>
-    {live.length > 0 && <h2 className="sect">{t("watch.liveNow")}</h2>}
-    <Scores games={live} />
+    <LiveBoard games={live} />
     <Standings data={{ ...data, live }} />
     <Build />
     <Replays games={data.games} />

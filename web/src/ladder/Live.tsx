@@ -21,7 +21,7 @@ export function useLive(first: LiveGame[]): LiveGame[] {
   return games;
 }
 
-const LEVELS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
+export const LEVELS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 
 function Score({ game }: { game: LiveGame }) {
   const t = useT();

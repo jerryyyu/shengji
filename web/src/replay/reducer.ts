@@ -15,6 +15,7 @@ import { compareCards } from "./cards";
 
 const HAND_SIZE = 25;
 const DEALT = 4 * HAND_SIZE;
+const KITTY = 8;
 
 export interface RoundEvent {
   e: string;
@@ -103,9 +104,7 @@ export interface Replay {
 }
 
 function cardList(v: unknown): string[] | null {
-  if (!Array.isArray(v)) return null;
-  if (v.some((c) => typeof c !== "string" || c === "?" || c === "")) return null;
-  return v as string[];
+  return Array.isArray(v) && v.every(known) ? v : null;
 }
 
 function known(code: unknown): code is string {
@@ -114,24 +113,24 @@ function known(code: unknown): code is string {
 
 type Hands = (HandCard[] | null)[];
 
-function removeCards(hand: HandCard[] | null, cards: string[]): HandCard[] | null {
-  if (!hand) return hand;
+/** `hand` without `cards`. A card the viewer never saw (a kitty card hidden by
+ *  the filter) is not in the hand; it is skipped, and no other card goes for it. */
+function removeCards(hand: HandCard[], cards: string[]): HandCard[] {
   const next = [...hand];
   for (const code of cards) {
-    // A card the viewer never saw (a kitty card hidden by the filter) is not
-    // in the list; skip it rather than drop a different card.
-    for (let i = next.length - 1; i >= 0; i--) {
-      if (next[i].code === code) {
-        next.splice(i, 1);
-        break;
-      }
-    }
+    const at = next.map((c) => c.code).lastIndexOf(code);
+    if (at >= 0) next.splice(at, 1);
   }
   return next;
 }
 
-function teamOf(seat: number): 0 | 1 {
-  return (seat % 2) as 0 | 1;
+/** The cards deck position `i` deals to seat `i % 4`, their ids the positions so
+ *  they stay stable as the hand shrinks. Another seat's hand is shown only when
+ *  every card of it is known; the viewer's own partial hand still beats none. */
+function dealtHand(deck: unknown[], seat: number, own: boolean): HandCard[] | null {
+  const dealt = deck.slice(0, DEALT).map((code, id) => ({ id, code })).filter((c) => c.id % 4 === seat);
+  const seen = dealt.filter((c): c is HandCard => known(c.code));
+  return seen.length > 0 && (own || seen.length === dealt.length) ? seen : null;
 }
 
 function asPlayers(v: unknown, names: string[]): ReplayPlayer[] {
@@ -147,128 +146,98 @@ function asPlayers(v: unknown, names: string[]): ReplayPlayer[] {
   });
 }
 
+const ABSENT: RoundEvent = { e: "absent" };
+
 export function buildReplay(doc: RoundReplayDoc): Replay {
-  const evs = doc.events;
-  const seat = doc.seat;
-  const rs = evs.find((e) => e.e === "round_start");
-  const tr = evs.find((e) => e.e === "trump");
-  const end = evs.find((e) => e.e === "round_end") as unknown as RoundEndRecord | undefined;
+  const { events, seat } = doc;
+  const first = (kind: string): RoundEvent => events.find((e) => e.e === kind) ?? ABSENT;
+  const rs = first("round_start");
+  const tr = first("trump");
+  const end = first("round_end");
+  const complete = end !== ABSENT;
 
-  const trumpRank = String(tr?.rank ?? rs?.trump_rank ?? "2");
-  const trumpSuit = tr && typeof tr.suit === "string" ? tr.suit : null;
-  const banker = typeof tr?.banker === "number" ? tr.banker
-    : typeof rs?.banker === "number" ? rs.banker : null;
-  const declarations = evs.filter((e) => e.e === "declare")
-    .map((e) => ({ seat: Number(e.seat), cards: cardList(e.cards) ?? [] }));
-  const levelsRaw = Array.isArray(rs?.levels) ? (rs.levels as string[]) : ["2", "2"];
+  const trumpRank = String(tr.rank ?? rs.trump_rank ?? "2");
+  const trumpSuit = typeof tr.suit === "string" ? tr.suit : null;
+  const banker = [tr.banker, rs.banker].find((b) => typeof b === "number") ?? null;
   const order = (a: HandCard, b: HandCard) => compareCards(a.code, b.code, trumpSuit, trumpRank);
+  const declarations = events.filter((e) => e.e === "declare")
+    .map((e) => ({ seat: Number(e.seat), cards: cardList(e.cards) ?? [] }));
+  const levels: unknown[] = Array.isArray(rs.levels) ? rs.levels : ["2", "2"];
+  const buried = cardList(first("bury").cards);
 
-  // The deal: deck position i goes to seat i % 4; ids are deck positions so
-  // they stay stable as the hand shrinks.
-  const deck = Array.isArray(rs?.deck) ? (rs.deck as unknown[]) : null;
-  const hands: Hands = [null, null, null, null];
-  for (let s = 0; s < 4; s++) {
-    if (!deck) continue;
-    const mine: HandCard[] = [];
-    let complete = true;
-    for (let i = s; i < Math.min(DEALT, deck.length); i += 4) {
-      const code = deck[i];
-      if (known(code)) mine.push({ id: i, code });
-      else complete = false;
-    }
-    if (mine.length === 0) continue;
-    // Another seat's hand is shown only when every card of it is known; the
-    // viewer's own partial hand still beats none.
-    if (complete || s === seat) hands[s] = mine;
-  }
-  const ownList = cardList(rs?.hand);
-  if (!hands[seat] && ownList) hands[seat] = ownList.map((code, i) => ({ id: 1000 + i, code }));
-  let kitty: string[] | null = null;
-  if (deck && deck.length >= DEALT + 8) {
-    const k = deck.slice(DEALT, DEALT + 8);
-    if (k.every(known)) kitty = k as string[];
-  }
-  if (!kitty) kitty = cardList(rs?.kitty);
+  const deck: unknown[] = Array.isArray(rs.deck) ? rs.deck : [];
+  const kitty = (deck.length >= DEALT + KITTY ? cardList(deck.slice(DEALT, DEALT + KITTY)) : null) ?? cardList(rs.kitty);
+  const hands: Hands = [0, 1, 2, 3].map((s) => dealtHand(deck, s, s === seat));
+  hands[seat] ??= cardList(rs.hand)?.map((code, i) => ({ id: 1000 + i, code })) ?? null;
 
-  const sortAll = (hs: Hands): Hands => hs.map((h) => (h ? [...h].sort(order) : null));
-  const cardsLeft = [HAND_SIZE, HAND_SIZE, HAND_SIZE, HAND_SIZE];
   const frames: ReplayFrame[] = [];
-  const snapshot = (partial: Omit<ReplayFrame, "hand" | "hands" | "cardsLeft">, hs: Hands): ReplayFrame => {
-    const sorted = sortAll(hs);
-    return { ...partial, hands: sorted, hand: sorted[seat] ?? [], cardsLeft: [...cardsLeft] };
+  const cardsLeft = [HAND_SIZE, HAND_SIZE, HAND_SIZE, HAND_SIZE];
+  let attackerPoints = 0;
+  const push = (frame: Pick<ReplayFrame, "kind"> & Partial<ReplayFrame>): void => {
+    const sorted = hands.map((h) => h && [...h].sort(order));
+    frames.push({
+      trickNo: 0, playNo: -1, trick: null, winner: null, trickPoints: null, attackerPoints, turn: null, result: null,
+      ...frame, hands: sorted, hand: sorted[seat] ?? [], cardsLeft: [...cardsLeft],
+    });
   };
 
-  let current: Hands = hands.map((h) => (h ? [...h] : null));
-  frames.push(snapshot({ kind: "deal", trickNo: 0, playNo: -1, trick: null, winner: null,
-                         trickPoints: null, attackerPoints: 0, turn: null, result: null }, current));
-
-  // The banker picks up the kitty and buries eight.
-  const buryEv = evs.find((e) => e.e === "bury");
-  const buried = cardList(buryEv?.cards);
-  const ownBury = buried && banker === seat ? buried : null;
+  push({ kind: "deal" });
+  // The banker picks up the kitty and buries eight; with no bury to see, only
+  // the viewer's own kept cards are known.
   if (banker !== null) {
-    if (kitty && current[banker]) {
-      current[banker] = [...current[banker]!, ...kitty.map((code, i) => ({ id: DEALT + i, code }))];
-    }
-    if (buried) current[banker] = removeCards(current[banker], buried);
-    else if (banker !== seat) current[banker] = null;   // the kept cards are unknown
+    const held = hands[banker];
+    const picked = held && [...held, ...(kitty ?? []).map((code, i) => ({ id: DEALT + i, code }))];
+    if (picked && buried) hands[banker] = removeCards(picked, buried);
+    else hands[banker] = banker === seat ? picked : null;
   }
-  frames.push(snapshot({ kind: "start", trickNo: 0, playNo: -1, trick: null, winner: null,
-                         trickPoints: null, attackerPoints: 0, turn: banker, result: null }, current));
+  push({ kind: "start", turn: banker });
 
   let trick: Trick | null = null;
-  let trickDone = false;
+  let open = false;
   let trickNo = 0;
-  let attackerPoints = 0;
-  for (const ev of evs) {
+  for (const ev of events) {
+    const last = frames[frames.length - 1];
     if (ev.e === "play") {
       const s = Number(ev.seat);
       const cards = cardList(ev.cards) ?? [];
-      if (trick === null || trickDone) {
-        trick = { leader: s, plays: [] };
-        trickDone = false;
-        trickNo += 1;
-      }
-      trick = { ...trick, plays: [...trick.plays, { seat: s, cards }] };
-      current = current.map((h, i) => (i === s ? removeCards(h, cards) : h));
+      if (!open) trickNo += 1;
+      const before: Trick = open && trick ? trick : { leader: s, plays: [] };
+      trick = { ...before, plays: [...before.plays, { seat: s, cards }] };
+      open = true;
+      const hand = hands[s];
+      if (hand) hands[s] = removeCards(hand, cards);
       cardsLeft[s] = Math.max(0, cardsLeft[s] - cards.length);
-      frames.push(snapshot({ kind: "play", trickNo, playNo: trick.plays.length - 1, trick,
-                             winner: null, trickPoints: null, attackerPoints,
-                             turn: trick.plays.length < 4 ? (s + 1) % 4 : null, result: null }, current));
-    } else if (ev.e === "trick" && trick && !trickDone) {
-      trickDone = true;
+      push({ kind: "play", trickNo, playNo: before.plays.length, trick, turn: trick.plays.length < 4 ? (s + 1) % 4 : null });
+    } else if (ev.e === "trick" && open) {
+      open = false;
       const winner = Number(ev.winner);
-      const points = Number(ev.points) || 0;
-      if (banker !== null && teamOf(winner) !== teamOf(banker)) attackerPoints += points;
-      const last = frames[frames.length - 1];
-      frames[frames.length - 1] = { ...last, winner, trickPoints: points, attackerPoints, turn: winner };
+      const trickPoints = Number(ev.points) || 0;
+      if (banker !== null && winner % 2 !== banker % 2) attackerPoints += trickPoints;
+      frames[frames.length - 1] = { ...last, winner, trickPoints, attackerPoints, turn: winner };
     } else if (ev.e === "round_end") {
       const result = ev as unknown as RoundEndRecord;
-      frames.push(snapshot({ kind: "end", trickNo, playNo: -1, trick,
-                             winner: frames[frames.length - 1].winner,
-                             trickPoints: frames[frames.length - 1].trickPoints,
-                             attackerPoints: Number(result.attacker_points) || attackerPoints,
-                             turn: null, result }, current));
+      push({ kind: "end", trickNo, trick, winner: last.winner, trickPoints: last.trickPoints, result,
+             attackerPoints: Number(result.attacker_points) || attackerPoints });
     }
   }
 
   return {
     setup: {
       seat,
-      players: asPlayers(rs?.players, doc.players),
+      players: asPlayers(rs.players, doc.players),
       trumpRank,
       trumpSuit,
       banker,
-      trumpDeclared: Boolean(tr?.declared ?? declarations.length > 0),
+      trumpDeclared: Boolean(tr.declared ?? declarations.length > 0),
       declarations,
-      levels: [String(levelsRaw[0]), String(levelsRaw[1])],
-      ownBury,
-      kitty: kitty ?? cardList(end?.kitty),
-      finished: doc.finished && end !== undefined,
+      levels: [String(levels[0]), String(levels[1])],
+      ownBury: banker === seat ? buried : null,
+      kitty: kitty ?? cardList(end.kitty),
+      finished: doc.finished && complete,
     },
     frames,
     trickCount: trickNo,
-    complete: end !== undefined,
+    complete,
   };
 }
 

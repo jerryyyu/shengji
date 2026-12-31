@@ -412,6 +412,7 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
                                 "placement_needed", "placement_target", "page_url", "playing_now", "live_game", "history",
                                 "record", "benchmark", "opponents", "partners_met", "form", "thinking"}
         assert profile["history"] == []
+        assert (await env.call("GET", f"/bots/{bid}?vs=h_random")).json() == {**profile, "meetings": []}
         env.store.create_game(game_id="g_00000000000000ff", seed_secret=b"x" * 32, config={}, engine_digest="e",
                               seats=[bid, "h_random", "h_random", "h_random"])
         env.store.finish_game("g_00000000000000ff", status="finished", rated=True,

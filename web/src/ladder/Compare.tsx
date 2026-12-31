@@ -1,8 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { useLocale, useT, type MessageKey } from "../i18n";
-import { BENCHMARK_ID, BENCHMARK_NAME, gamesWon, halfWidth, isNew, perMove, roundsWon, whole, type Decided, type Met, type Profile, type Standing } from "./data";
+import { BENCHMARK_ID, BENCHMARK_NAME, gamesWon, halfWidth, isNew, perMove, roundsWon, whole, type Meeting, type Met, type Profile, type Standing } from "./data";
 
-const MEETINGS = 10;
 const page = (id: string) => `/ladder/bots/${id}`;
 
 function Won({ met }: { met: { wins: number; losses: number } | null | undefined }) {
@@ -26,12 +25,12 @@ const ROWS: [MessageKey, (bot: Profile) => ReactNode][] = [
 ];
 
 /** The games the two played, newest first, each from the first bot's side. */
-function Meetings({ games, partner }: { games: Decided[]; partner: (id: string) => string }) {
+function Meetings({ games }: { games: Meeting[] }) {
   const t = useT();
   const locale = useLocale();
   return <div className="grp">{games.map(game => <a key={game.id} className="rp mine" href={`/ladder/games/${game.id}`}>
     <span className={game.won ? "res won" : "res"}>{t(game.won ? "me.games.won" : "me.games.lost")}</span>
-    <span className="txt"><span className="dim">{t("watch.with")}</span> <bdi>{game.partners.map(partner).join()}</bdi></span>
+    <span className="txt"><span className="dim">{t("watch.with")}</span> <bdi>{game.partner}</bdi></span>
     <small>{new Date(game.at * 1000).toLocaleString(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</small>
   </a>)}</div>;
 }
@@ -43,8 +42,7 @@ export default function Compare({ one, two }: { one: Profile; two: Profile }) {
   useEffect(() => { document.title = `${names} · ${t("watch.ladder")} · Sheng Ji`; }, [names, t]);
   const against = one.opponents.find(met => met.id === two.bot.id);
   const beside = one.partners_met.find(met => met.id === two.bot.id);
-  const games = one.form.filter(game => game.opponents.includes(two.bot.id)).slice(-MEETINGS).reverse();
-  const partner = (id: string) => one.partners_met.find(met => met.id === id)?.name ?? id;
+  const games = one.meetings ?? [];
   const meetings: [MessageKey, Met | undefined][] = [["watch.againstBot", against], ["watch.withBot", beside]];
   return <>
     <h1 className="large-title ladder-title">{names}</h1>
@@ -56,7 +54,7 @@ export default function Compare({ one, two }: { one: Profile; two: Profile }) {
     <h2 className="sect"><bdi>{one.bot.name}</bdi></h2>
     <dl className="facts met">{meetings.map(([label, met]) => <div key={label}>
       <dt>{t(label, { bot: two.bot.name })}</dt><dd><Won met={met} /></dd></div>)}</dl>
-    {games.length > 0 && <><h2 className="sect">{t("watch.meetings")}</h2><Meetings games={games} partner={partner} /></>}
+    {games.length > 0 && <><h2 className="sect">{t("watch.meetings")}</h2><Meetings games={games} /></>}
   </>;
 }
 

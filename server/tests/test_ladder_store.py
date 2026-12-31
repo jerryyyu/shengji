@@ -471,10 +471,23 @@ def test_the_form_lists_decided_games_with_how_strong_the_opponents_were(met_sto
     _play(met_store, 2, ["a", "me", "a", "b"], [0])
     rated = {"a": 1000.0, "house": 1100.0}
     assert met_store.met("me", rated)["form"] == [
-        {"id": "g_0000000000000001", "at": 1_800_000_000, "won": True, "opponents_rating": 1050.0,
-         "opponents": ["a", "house"], "partners": ["b"]},
-        {"id": "g_0000000000000002", "at": 1_800_000_000, "won": False, "opponents_rating": 1000.0,
-         "opponents": ["a", "a"], "partners": ["b"]}]
+        {"id": "g_0000000000000001", "at": 1_800_000_000, "won": True, "opponents_rating": 1050.0},
+        {"id": "g_0000000000000002", "at": 1_800_000_000, "won": False, "opponents_rating": 1000.0}]
+
+
+def test_meetings_are_the_pairs_newest_games_on_either_side_however_long_ago(met_store):
+    for n, seats in enumerate([["me", "a", "b", "house"], ["me", "b", "a", "house"], ["me", "a", "me", "house"]], 1):
+        _play(met_store, n, seats, [0])
+    for n in range(4, 5 + versus.FORM_GAMES):
+        _play(met_store, n, ["me", "house", "house", "house"], [0])
+
+    def meetings(other):
+        return [(int(game["id"][2:], 16), game["partner"]) for game in met_store.met("me", {}, other)["meetings"]]
+
+    assert meetings("a") == [(3, "ME"), (2, "A"), (1, "B")]
+    assert meetings("b") == [(2, "A"), (1, "B")]
+    assert len(meetings("house")) == versus.MEETINGS
+    assert meetings("nobody") == []
 
 
 def test_time_per_move_averages_only_the_bots_own_timed_plays(met_store):

@@ -11,7 +11,9 @@ from . import exposure, moderation
 type Results = dict[str, dict[str, int | None]]
 # how many of a bot's newest games its profile draws
 FORM_GAMES = 100
-# how many of them its time per move is averaged over
+# how many of its newest games with one other bot a comparison lists
+MEETINGS = 10
+# how many of its newest games its time per move is averaged over
 TIMED_GAMES = 10
 UNPLAYED: dict[str, int | None] = {"wins": 0, "losses": 0, "rounds_won": 0, "rounds_lost": 0, "last_played": None}
 
@@ -119,13 +121,22 @@ def _thinking(conn: sqlite3.Connection, bot_id: str, games: list[_Game]) -> dict
     return {"mean_ms": round(total / plays), "plays": plays} if plays else None
 
 
-def met(conn: sqlite3.Connection, bot_id: str, ratings: dict[str, float]) -> dict[str, Any]:
+def _meetings(games: list[_Game], bot_id: str, other: str, *, names: dict[str, str]) -> list[dict[str, Any]]:
+    """The bot's newest decided games with the other on either side, newest
+    first, each with the name in its partner's seat, its own when it held both."""
+    both = [game for game in games if game.won is not None and other in game.opponents + game.partners]
+    return [{"id": game.gid, "at": game.at, "won": game.won,
+             "partner": names.get((game.partners or [bot_id])[0], bot_id)} for game in both[:-MEETINGS - 1:-1]]
+
+
+def met(conn: sqlite3.Connection, bot_id: str, ratings: dict[str, float], versus: str | None = None) -> dict[str, Any]:
     """The other bots of the bot's rated games, most games first. A forfeited
     game adds its rounds without a win or a loss, a house bot in both opposing
     seats is one opponent, and the bot is never its own partner. ``form`` is
-    its newest games won or lost, oldest first, with who was on each side and
-    the mean rating of the two opponents as of the newest fit. ``thinking``
-    is its time per play over the newest of them."""
+    its newest games won or lost, oldest first, with the mean rating
+    of the two opponents as of the newest fit. ``thinking`` is its time per
+    play over the newest of them. ``meetings``, only with ``versus``, is its
+    newest games with that bot."""
     games = sorted(_games(conn, bot_id), key=lambda game: (game.at, game.gid))
     names = dict(conn.execute("SELECT id, name FROM ladder_bots"))
 
@@ -141,9 +152,9 @@ def met(conn: sqlite3.Connection, bot_id: str, ratings: dict[str, float]) -> dic
         return [{"id": bot, "name": names.get(bot, bot), "rating": ratings.get(bot), **line} for bot, line in order]
 
     form = [{"id": game.gid, "at": game.at, "won": game.won,
-             "opponents_rating": _mean([ratings.get(bot) for bot in game.opponents]),
-             "opponents": game.opponents, "partners": game.partners}
+             "opponents_rating": _mean([ratings.get(bot) for bot in game.opponents])}
             for game in games if game.won is not None]
+    meetings = {} if versus is None else {"meetings": _meetings(games, bot_id, versus, names=names)}
     return {"form": form[-FORM_GAMES:], "opponents": lines(lambda game: game.opponents),
             "partners_met": lines(lambda game: game.partners),
-            "thinking": _thinking(conn, bot_id, games[-TIMED_GAMES:])}
+            "thinking": _thinking(conn, bot_id, games[-TIMED_GAMES:]), **meetings}

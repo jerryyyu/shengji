@@ -54,10 +54,9 @@ export interface Decided {
   at: number;
   won: boolean;
   opponents_rating: number | null;
-  /** The other bots of the game, by id. */
-  opponents: string[];
-  partners: string[];
 }
+/** A game two bots both played, from the first one's side. */
+export interface Meeting { id: string; at: number; won: boolean; partner: string }
 /** How long a bot takes over a card play, as the server sees it. */
 export interface Thinking { mean_ms: number; plays: number }
 export interface Day { at: number; rating: number; rounds: number; provisional: boolean }
@@ -87,13 +86,15 @@ export interface Profile {
   history: Day[];
   /** Null for a house bot, and until the bot has a timed play. */
   thinking: Thinking | null;
+  /** Its newest games with the bot it is compared with, newest first; a server without them sends none. */
+  meetings?: Meeting[];
 }
 
 /** No bot has this address, so asking again would not help. */
 export class NoBot extends Error {}
 
-async function readProfile(signal: AbortSignal, id: string): Promise<Omit<Profile, "live"> | null> {
-  const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}`, { signal });
+async function readProfile(signal: AbortSignal, id: string, versus?: string): Promise<Omit<Profile, "live"> | null> {
+  const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}${versus ? `?vs=${encodeURIComponent(versus)}` : ""}`, { signal });
   if (await ladderDisabled(response)) return null;
   if (response.status === 404) throw new NoBot();
   if (!response.ok) throw new Error("profile unavailable");
@@ -103,8 +104,8 @@ async function readProfile(signal: AbortSignal, id: string): Promise<Omit<Profil
 }
 
 /** Two bots' pages, to set side by side; null when the ladder is off. */
-export async function readPair(signal: AbortSignal, ids: [string, string]): Promise<{ one: Profile; two: Profile } | null> {
-  const [one, two] = await Promise.all(ids.map(id => readProfile(signal, id)));
+export async function readPair(signal: AbortSignal, [id, versus]: [string, string]): Promise<{ one: Profile; two: Profile } | null> {
+  const [one, two] = await Promise.all([readProfile(signal, id, versus), readProfile(signal, versus)]);
   return one && two && { one: { ...one, live: [] }, two: { ...two, live: [] } };
 }
 

@@ -312,3 +312,12 @@
   box-shadow: 0 5px 14px #0008;
   white-space: nowrap;
 }
+
+#film .bank {
+  top: 246px;
+  background: #b3271d;
+  color: #fff3dc;
+}
+#film .bank span {
+  font: 700 30px/1.15 Rokkitt;
+}

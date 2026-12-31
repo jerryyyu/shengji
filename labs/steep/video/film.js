@@ -419,6 +419,7 @@
     }),
   );
   // 7 kitty
+  add('trump bank', '<small>Banker</small><span>You</span>', at('kitty', 5), D.follow.t - 0.05, { k: 'pop' });
   const K8 = 'S5 D3 C9 C8 D7 S3 CQ D9'.split(' ');
   let kit = [];
   on(D.kitty.t - 0.05, () => {
@@ -433,7 +434,7 @@
     });
   });
   shot(D.kitty.t - 0.05, [0, 4.0, 3.2], [0, 0, -0.22], 54, 9);
-  on(at('kitty', 2), () => {
+  on(at('kitty', 7), () => {
     kit.forEach((c, i) => {
       c.code = c.real = c.kc;
       c.where = 'hand0';
@@ -450,14 +451,14 @@
     placeHand(false);
   });
   const BUR = 'D3 C9 C8 S3 D4 C3 D6 S4'.split(' ');
-  on(at('kitty', 7) - 0.3, () => {
+  on(at('kitty', 11) - 0.1, () => {
     W.sfx('lift');
     for (const c of W.hand) {
       c.fresh = 0;
       if (BUR.includes(c.code)) c.sel = true;
     }
   });
-  on(at('kitty', 9), () => {
+  on(at('kitty', 14) - 0.1, () => {
     const out = W.hand.filter((c) => c.sel);
     W.hand = W.hand.filter((c) => !c.sel);
     out.forEach((c, i) => {

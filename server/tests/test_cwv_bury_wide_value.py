@@ -54,6 +54,9 @@ HEURISTIC = HeuristicBot()
 RELEASE44_NAME = RELEASE43_VD
 RELEASE44_BWV = "pv-search-491ee4bf-w64-k8-div-rc-tb-la-dtr-vd-radd86676-bury-hybrid-bwv-7143fc5bef3b"
 RELEASE44_BWV64 = "pv-search-491ee4bf-w64-k8-div-rc-tb-la-dtr-vd-radd86676-bury-hybrid-bwv-7a73e8fbf1a8"
+#: sha256 of the wide chooser's decisions and records (timing aside) at K=32 and K=64 on the
+#: DEV bury roots 60-71 (`test_the_fixed_tape_of_decisions_and_records`)
+WIDE_TAPE_SHA256 = "ea1a5d3ab8c99be9c222ef446914948a57ee1353d1c09a324ee686d8af22960e"
 #: the keys of today's ``cwv-bury-policy-v1`` record (frozen here: a flag-off
 #: record gains none)
 RECORD_KEYS = ("schema", "arm", "bury_config", "candidates", "shortlist", "picked_index",
@@ -562,3 +565,14 @@ def test_the_served_construction_with_the_flag_on_builds_a_bot_that_decides(pack
     finally:
         for n in registered:
             REGISTRY.pop(n, None)
+
+
+def test_the_fixed_tape_of_decisions_and_records():
+    tape = []
+    for index in range(60, 72):
+        for k in (32, 64):
+            chosen, record = decide(wide(k=k, bury_budget=60.0), index)
+            wv = {key: v for key, v in record[bwv.RECORD_KEY].items() if key != "seconds"}
+            tape.append([index, k, chosen, without_timing({**record, bwv.RECORD_KEY: wv})])
+    digest = hashlib.sha256(json.dumps(tape, sort_keys=True).encode()).hexdigest()
+    assert digest == WIDE_TAPE_SHA256

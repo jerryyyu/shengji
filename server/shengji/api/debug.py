@@ -258,8 +258,6 @@ def _bury_verdict(view, raw) -> dict:
     ids = model_ids(raw)
     if raw is not None and ids is None:
         warnings.append(_warning("no_model_ids", "the record names no package ids", "info"))
-    if isinstance(raw, dict) and "kitty_charge" in raw:
-        warnings.append(_warning("kitty_charge", "the record carries a kitty_charge block (not rendered)", "info"))
     cards = " ".join(view.get("chosen") or [])
     if decided_by == "wide_value":
         worlds = (view.get("work") or {}).get("worlds_used")

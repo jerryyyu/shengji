@@ -41,7 +41,7 @@ from shengji.train import cwv_bury_policy as bury_policy
 from shengji.train import declare_served_bury as dsb
 from shengji.train import pv_native
 from shengji.train import pv_search_policy as pv
-from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, SWAPS1_TAPE_SHA256,
+from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, WIDE_TAPE_SHA256,
                                       CountingPredict, TrickEvaluator, SMALL, bury_state,
                                       fly_env, jumping_clock, without_timing)  # noqa: F401
 from test_pv_admission_rules import PRODUCTION_ENV, names, production_package  # noqa: F401
@@ -74,8 +74,7 @@ MODEL = random_belief_model()
 
 
 def served_bury(evaluator=None, bury_budget=60.0, seed=17, belief=True, model=MODEL, **rules):
-    wide = {k: rules.pop(k) for k in ("bury_wide_value", "bury_wide_k", "bury_kitty_charge",
-                                      "bury_belief_worlds") if k in rules}
+    wide = {k: rules.pop(k) for k in ("bury_wide_value", "bury_wide_k", "bury_belief_worlds") if k in rules}
     config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, **SMALL,
                                **(BELIEF_RULES if belief else {}), **rules)
     bot = pv.PVSearchBuryBot(CountingPredict(), evaluator=evaluator or TrickEvaluator(),
@@ -147,7 +146,7 @@ def test_off_decisions_and_records_reproduce_the_frozen_tape(monkeypatch):
             wv = {key: v for key, v in record[bwv.RECORD_KEY].items() if key != "seconds"}
             tape.append([index, k, chosen, without_timing({**record, bwv.RECORD_KEY: wv})])
     digest = hashlib.sha256(json.dumps(tape, sort_keys=True).encode()).hexdigest()
-    assert digest == SWAPS1_TAPE_SHA256
+    assert digest == WIDE_TAPE_SHA256
 
 
 @pytest.mark.parametrize("index", ROOTS[:4])
@@ -323,16 +322,13 @@ def belief_package(production_package, monkeypatch):
     monkeypatch.setattr(pv, "file_sha256", lambda path: "b" * 64)
 
 
-def test_the_token_follows_bwv_and_bkc_and_the_identity_carries_the_source(belief_package):
+def test_the_token_follows_bwv_and_the_identity_carries_the_source(belief_package):
     plain, = names(belief_env({**fly_env(), **WIDE}))
     on, = names(belief_env({**fly_env(), **WIDE, FLAG: "1"}))
     play = plain[:plain.index("-bury-")]
     assert on.startswith(play + "-bury-hybrid-bwv-bbw-") and on != plain
     assert len(on) == len(play) + len("-bury-hybrid-bwv-bbw-") + 12
     assert names(belief_env({**fly_env(), **WIDE, FLAG: "0"})) == [plain]
-    both, = names(belief_env({**fly_env(), **WIDE, FLAG: "1",
-                              "SHENGJI_PV_BURY_KITTY_CHARGE": "1"}))
-    assert "-bury-hybrid-bwv-bkc-bbw-" in both
     (name, factory), = pv.pv_registry_entries(
         **pv.pv_env_recipe(belief_env({**fly_env(), **WIDE, FLAG: "1"}))).items()
     assert name == on
@@ -386,8 +382,6 @@ def test_the_constructor_refusals():
         served_bury(bury_wide_value=True, bury_belief_worlds=True, belief=False)
     bot = bbw(value_declare=True, value_declare_served_bury=True)
     assert bot.bury_belief_worlds and bot.value_declare_served_bury
-    with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
-        bbw(value_declare=True, value_declare_served_bury=True, bury_kitty_charge=True)
     with pytest.raises(pv.PVSearchPolicyError, match="needs bury_wide_value"):
         pv.pv_registry_entries("/dev/null", sha256="f" * 64, bury_arm="hybrid",
                                bury_belief_worlds=True)

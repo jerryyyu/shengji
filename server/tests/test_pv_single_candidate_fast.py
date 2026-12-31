@@ -25,7 +25,7 @@ from test_pv_doomed_throw_reselect import DECISIONS, DTR_RULES, HashNoiseEvaluat
 from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
 from test_pv_leaf_greedy_finish import R46_RULES
 from pv_lead_fixtures import _fresh_round
-from test_pv_tree_search import endgame
+from tree_search_fixtures import endgame
 
 FLAG = "SHENGJI_PV_SINGLE_CANDIDATE_FAST"
 #: the fields a skipped pass leaves out: its value, batches and evaluations, and the marker

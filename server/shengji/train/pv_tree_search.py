@@ -10,8 +10,7 @@ is read at that trick boundary from THAT seat's team; the seat plays its
 highest-valued candidate (ties: policy order, the heuristic's last).  This is
 perfect-information play inside a determinised world.  The served
 ``leaf_greedy_finish`` value leaf (`policy_value_search`) and the unified
-readout (`unified_slots`) call it; `pv_reroot` uses `single_component_leads`
-and `depth_override`; `pv_two_trick` uses `legal_replies` and `shallow_round`.
+readout (`unified_slots`) call it.
 
 A follower's legal replies are the capped legal enumeration the admission
 scores; a leader's are its single-component leads (a single, a pair or a
@@ -22,7 +21,6 @@ the Python references, and run only while those references are intact.
 """
 from __future__ import annotations
 
-import math
 from collections import Counter
 from itertools import islice
 
@@ -63,30 +61,6 @@ def clone_references_intact(*functions) -> bool:
 
 #: the stop-fraction deadline is also checked every this-many clones inside a ply
 TREE_BUDGET_STRIDE = 16
-
-
-def depth_override(d, a: int, b: int, zmin: float) -> dict:
-    """The paired override gate (`pv_reroot`): is the DEPTH evidence alone in
-    favour of column ``a`` over column ``b``?  ``d`` is the ``(V, n)``
-    depth-correction matrix; ``y_w = d[w, a] - d[w, b]`` over the V visited
-    worlds, ``delta = mean(y)``, ``se = sd(y, ddof=1) / sqrt(V)``,
-    ``z = delta / se``.  Override only with ``V >= 2``, ``delta > 0`` and
-    ``z >= zmin``.  The v0 gap between the two candidates is never evidence.
-
-    Returns ``delta``, ``se`` (``inf`` when V < 2), ``z`` and ``override``."""
-    d = np.asarray(d, dtype=np.float64)
-    y = d[:, a] - d[:, b]
-    delta = float(y.mean())
-    if len(y) < 2:
-        return {"delta": delta, "se": math.inf, "z": 0.0, "override": False}
-    se = float(y.std(ddof=1) / math.sqrt(len(y)))
-    if se > 0:
-        z = delta / se
-    elif delta != 0:
-        z = math.copysign(math.inf, delta)     # the same difference in every world
-    else:
-        z = 0.0
-    return {"delta": delta, "se": se, "z": z, "override": bool(delta > 0 and z >= zmin)}
 
 
 def single_component_leads(hand, ordering) -> list[list[str]]:

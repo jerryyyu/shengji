@@ -24,7 +24,7 @@ from test_pv_admission_rules import ZeroEvaluator, names, predict, production_pa
 from test_pv_doomed_throw_reselect import HashNoiseEvaluator, throw_loving_scores
 from test_pv_leaf_greedy_finish import LEAF_KEYS, LGF_ENV, R46_RULES, leaf_bot
 from pv_lead_fixtures import _fresh_round
-from test_pv_tree_search import endgame
+from tree_search_fixtures import endgame
 
 FLAG = "SHENGJI_PV_LEAF_GREEDY_FINISH_EXACT_SKIP"
 SKIP_KEY = "leaf_greedy_finish_exact_skipped"

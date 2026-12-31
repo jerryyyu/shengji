@@ -125,13 +125,9 @@ CASES = [
     StageCase("exact_lead_endgame", run=_exact_run,
               base=lambda: _exact_run(Deadline(), on=False)[1],
               abandon=_exact_abandon, abandons_errors=True),
-    # its two opt-in variants run inside the same stage (`test_pv_exact_lead_variants`)
+    # its opt-in tie rule runs inside the same stage (`test_pv_exact_lead_variants`)
     StageCase("exact_lead_tie_baseline",
               run=lambda deadline, on=True: _exact_run(deadline, on, exact_lead_tie_baseline=True),
-              base=lambda: _exact_run(Deadline(), on=False)[1],
-              abandon=_exact_abandon, abandons_errors=True),
-    StageCase("exact_lead_policy_first",
-              run=lambda deadline, on=True: _exact_run(deadline, on, exact_lead_policy_first=True),
               base=lambda: _exact_run(Deadline(), on=False)[1],
               abandon=_exact_abandon, abandons_errors=True),
     StageCase("exact_follow", run=ef_search,

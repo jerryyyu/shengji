@@ -109,6 +109,9 @@ export async function readLadder(signal: AbortSignal, id?: string): Promise<Boar
   return { bots, fit, benchmark, games, live: await live };
 }
 
+/** The levels a team climbs, in order. */
+export const LEVELS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
+
 /** The bot every other one is compared with. */
 export const BENCHMARK_ID = "h_r56";
 export const BENCHMARK_NAME = "House R56";

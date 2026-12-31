@@ -22,7 +22,7 @@ from shengji.engine.cards import total_points
 from shengji.train import bury_kitty_charge as bkc
 from shengji.train import bury_wide_value as bwv
 from shengji.train import pv_search_policy as pv
-from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, SWAPS1_TAPE_SHA256,
+from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, WIDE_TAPE_SHA256,
                                       CountingPredict, TrickEvaluator, SMALL, bury_state,
                                       decide, fly_env, without_timing)  # noqa: F401
 from test_pv_admission_rules import PRODUCTION_ENV, names, production_package  # noqa: F401
@@ -90,7 +90,7 @@ def test_off_decisions_and_records_reproduce_the_frozen_tape(monkeypatch):
             wv = {key: v for key, v in record[bwv.RECORD_KEY].items() if key != "seconds"}
             tape.append([index, k, chosen, without_timing({**record, bwv.RECORD_KEY: wv})])
     digest = hashlib.sha256(json.dumps(tape, sort_keys=True).encode()).hexdigest()
-    assert digest == SWAPS1_TAPE_SHA256
+    assert digest == WIDE_TAPE_SHA256
 
 
 # ------------------------------------------------------------ (b) on

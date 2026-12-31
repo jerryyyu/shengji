@@ -2,6 +2,7 @@ import { useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { useCopy } from "./copied";
 import SiteFrame from "./SiteFrame";
+import Updates from "./Updates";
 
 export const REPO = "https://github.com/jerryyyu/open-shengji";
 
@@ -79,6 +80,7 @@ export default function Start() {
     <h2 className="sect">{t("watch.join")}</h2>
     <p className="ladder-note">{t("watch.joinNote")}</p>
     <Steps steps={STEPS.slice(JOIN_AT)} join />
+    <Updates />
     </div>
     <ul className="grp links">{LINKS.map(link => <li key={link.href}>
       <a className="grp-row" href={link.href}><span className="grp-label">{t(link.name)}</span><span className="grp-value chev" /></a>

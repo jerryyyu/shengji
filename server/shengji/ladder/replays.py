@@ -82,6 +82,10 @@ def missing(skip: frozenset[tuple[str, int]], conn: sqlite3.Connection) -> tuple
     return None
 
 
+class _Replaced(Exception):
+    """Another child answers now, with none of this attempt's bots."""
+
+
 class _Table:
     """The least ``seat_view`` needs of a table: four House R56 seats and no clock."""
     rev = 0
@@ -91,6 +95,8 @@ class _Table:
     def __init__(self, game_id: str, game: Game) -> None:
         self.game_id = game_id
         self.game = game
+        # the worker child that answered this attempt first, by ``spawns``
+        self.child: int | None = None
         self.seats: Sequence[LadderSeat] = (LadderSeat(f"h_{POLICY}", "", house=True),) * 4
 
     def deadline_ms(self, seat: int) -> int | None:  # noqa: ARG002
@@ -140,7 +146,7 @@ class Replayer:
 
     async def next_game(self) -> bool:
         """Replay what is left of one game; False when nothing is, or when a
-        round failed."""
+        round failed. A round whose child was replaced starts again."""
         db = self.runtime.db()
         skip = frozenset(key for key, tries in self._failed.items() if tries >= TRIES)
         found = await db(partial(self.store.using, partial(missing, skip)))
@@ -152,6 +158,9 @@ class Replayer:
         for number in numbers:
             try:
                 replay = await self.play(row, rounds, number=number)
+            except _Replaced:
+                log.info("ladder replay starts again after a new worker game=%s round=%d", gid, number)
+                return True
             except (HouseUnavailable, IllegalPlay, ValueError) as exc:
                 self._failed[gid, number] += 1
                 log.warning("ladder replay failed game=%s round=%d error=%s", gid, number, type(exc).__name__)
@@ -208,5 +217,11 @@ class Replayer:
             await self.clock.sleep(YIELD_S)
         began = self.clock.now()
         cards = await self.worker.decide(POLICY, kind, seat_view(table, seat, can_act=False), seed=rng.getrandbits(63))
+        # read before any other task runs, so it is the child that answered
+        child = self.worker.spawns
+        if table.child is None:
+            table.child = child
+        elif table.child != child:
+            raise _Replaced
         await self.clock.sleep(self.clock.now() - began)
         return cards

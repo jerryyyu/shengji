@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import random
+import sqlite3
 import statistics
 import time
+from contextlib import closing
 from dataclasses import replace
 from functools import partial
 from typing import Any, cast
@@ -142,6 +144,7 @@ class _Worker:
         self.bot = bot
         self.wanted = False
         self.offered = True
+        self.spawns = 1
         self.asked: list[dict] = []
         self.breaks: Any = lambda _view: False
 
@@ -360,6 +363,29 @@ def test_a_round_replays_the_same_uninterrupted_resumed_or_retried(tmp_path):
     assert play(worker, numbers) == straight
     # and it never held more than one replay's bots
     assert len(worker.bots.replay) == 4 and len(worker.bots.bots) <= 16
+
+
+def test_a_round_whose_worker_was_replaced_starts_again(tmp_path):
+    """A live request loses the child between two of the replay's answers."""
+    store, rt, *_ = _played(tmp_path)
+    _run(rt, Replayer(rt, cast("ModelWorker", _Cached(pressure=False))).next_game())
+    want = _saved(store)
+    with closing(sqlite3.connect(store.path)) as conn, conn:
+        conn.execute("DELETE FROM ladder_replays")
+    worker, calls = _Cached(pressure=False), 0
+
+    def replaced(_view) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == 31:
+            worker.bots, worker.spawns = _Cached().bots, worker.spawns + 1
+        return False
+
+    worker.breaks = replaced
+    replayer = Replayer(rt, cast("ModelWorker", worker))
+    assert _run(rt, replayer.next_game()) is True and _saved(store) == {}
+    assert _run(rt, replayer.next_game()) is True
+    assert _saved(store) == want and replayer.health() == {"done": len(want), "failed": 0}
 
 
 def test_shutdown_does_not_wait_for_a_blocked_replay(tmp_path, cheap_env, monkeypatch):  # noqa: F811

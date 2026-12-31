@@ -32,9 +32,15 @@ them) plus ``wide_value``: ``candidates``, ``worlds``, ``chosen_index``,
 ``chosen_is_incumbent``, ``seconds`` (the chooser's wall time), and the
 enumeration's ``k``, ``ballot_count``, ``swap_count`` and ``swaps_enumerated``.
 
+Optional kitty charge (``SHENGJI_PV_BURY_KITTY_CHARGE=1``, ``bury_kitty_charge``;
+only with the chooser on; bury-name token ``bkc`` after ``bwv``): the argmax is taken over the value means less
+each candidate kitty's expected bonus (`bury_kitty_charge.charged_choice`); its
+record key is ``kitty_charge``.  Off (``bury_kitty_charge`` False, the class
+default) the chooser is the code above, byte for byte.
+
 Optional belief worlds (``SHENGJI_PV_BURY_BELIEF_WORLDS=1``, ``bury_belief_worlds``;
 only with the chooser on and the play's belief proposal configured; bury-name token
-``bbw`` after ``bwv``): the ``model_worlds`` worlds the candidates are scored on
+``bbw`` after ``bwv``/``bkc``): the ``model_worlds`` worlds the candidates are scored on
 come from the bot's belief package (`belief_bury_worlds`) instead of the
 ``mc-s0-report-lcb`` helper's split sampler.  The belief model is trained on play
 states, so the bury state is presented as its information-equivalent twin, the
@@ -66,6 +72,7 @@ import numpy as np
 
 from ..ai.registry import make_bot
 from ..engine.cards import TRUMP, points
+from .bury_kitty_charge import RECORD_KEY as KITTY_CHARGE_RECORD_KEY, charged_choice
 from .cwv_bury import score_bury_candidates
 from .cwv_bury_policy import BuryBudgetExceeded, BuryPolicyError, _seed, _worlds
 
@@ -281,7 +288,11 @@ def decide_wide_value_bury(bot: Any, rnd, seat: int, *, started, incumbent,
     if not np.isfinite(values).all():
         raise BuryPolicyError("model bury values must be finite")
     means = np.mean(values, axis=0)
-    picked = min(range(len(candidates)), key=lambda i: (-float(means[i]), i))
+    kitty_charge = None
+    if bot.bury_kitty_charge:
+        picked, kitty_charge = charged_choice(candidates, means)
+    else:
+        picked = min(range(len(candidates)), key=lambda i: (-float(means[i]), i))
     model_counter_after = bot._counter(model_bot)
     if check_budget is not None:
         check_budget()
@@ -327,6 +338,8 @@ def decide_wide_value_bury(bot: Any, rnd, seat: int, *, started, incumbent,
     }
     if belief is not None:
         bot.last_bury_record.update(belief)
+    if kitty_charge is not None:
+        bot.last_bury_record[KITTY_CHARGE_RECORD_KEY] = kitty_charge
     return list(candidates[picked])
 
 

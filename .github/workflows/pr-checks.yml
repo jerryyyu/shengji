@@ -639,6 +639,8 @@ jobs:
           tests/test_rules_profile_r50.py
           tests/test_pv_exact_lead_full_minimax.py
           tests/test_world_history_throws.py
+          tests/test_pv_two_trick_lead.py
+          tests/test_pv_reroot_lead.py
           tests/test_lead_capture_collector.py
       # The release manifests' wiring witness on the same pinned packages: the stage tables
       # of releases 49 to 55 must be what their served bots do (fails, never skips, here).
@@ -1012,6 +1014,7 @@ jobs:
             tests/test_belief_debug_pins.py \
             tests/test_pv_value_declare.py \
             tests/test_xmtj_throw_regressions.py \
+            tests/test_pv_tree_search.py \
             tests/test_degradation_telemetry_identity.py \
             tests/test_endgame.py \
             tests/test_endgame_compact.py \
@@ -1073,6 +1076,8 @@ jobs:
             ../tools/y_datagen/test_launch.py \
             tests/test_declare_pass_evidence.py \
             tests/test_endgame_level.py \
+            tests/test_pv_two_trick_lead.py \
+            tests/test_pv_reroot_lead.py \
             tests/test_ballot_contrast.py \
             tests/test_ballot_contrast_loss.py \
             tests/test_ballot_opportunity.py \

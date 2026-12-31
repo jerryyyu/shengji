@@ -48,7 +48,7 @@ via the `mc-s0-report-lcb` source bot). The four board sites otherwise match the
 | = | V1 | `train/unified_slots.py:499-530` | Value positions the readout does not cover go to G3: every bury and declare leaf, and any uncovered play leaf (`value_left`). | bury and declare: always | `ubv` / `udv` (S170) | S |
 
 Off flags that are ready replacements: `udv`, `ubv` (S170), `lpft`, `vdsb`, `vdw`, `vdpw`,
-`hvf`, `pcaps`.
+`hvf`, `pcaps`, `bury_kitty_charge`.
 
 ## Recommendation
 

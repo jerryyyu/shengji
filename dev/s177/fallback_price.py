@@ -94,7 +94,8 @@ def price_pair(side, position, worlds):
     stage = "follow" if rnd.trick.plays else "lead"
     sha = manifest["packages"][manifest["stages"][stage]["value"]]["sha256"]
     if (bot.unified_sha256 != sha or not bot.leaf_greedy_finish
-            or bot.serving_budget_seconds is not None or bot.leaf_greedy_deadline_ms):
+            or bot.serving_budget_seconds is not None or bot.leaf_greedy_deadline_ms
+            or bot.two_trick_lead or bot.value_prune_lead):
         raise ValueError("expected the unbudgeted R55 RT4 current-trick value path")
 
     bot._refusals = deepcopy(position.refusals)

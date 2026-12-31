@@ -74,14 +74,15 @@ def test_recipe_carries_the_variant_only_when_on_and_refuses_it_alone():
     on = pv.recipe_payload(pv.PVSearchConfig(**base, exact_lead_full_minimax=True))
     assert on == {**off, "exact_lead_full_minimax": True,
                   "exact_lead_first_trick": pv.EXACT_LEAD_FIRST_TRICK_MINIMAX}
-    for change in ({"exact_deep_cards": 0}, {"exact_lead_tie_baseline": False}):
+    for change in ({"exact_deep_cards": 0}, {"exact_lead_tie_baseline": False},
+                   {"exact_lead_policy_first": True}):
         config = pv.PVSearchConfig(**{**base, **change, "exact_lead_full_minimax": True})
         with pytest.raises(pv.PVSearchPolicyError, match="exact_lead_full_minimax requires"):
             pv.recipe_payload(config)
     with pytest.raises(pv.PVSearchPolicyError, match="must be a bool"):
         pv.recipe_payload(pv.PVSearchConfig(**base, exact_lead_full_minimax=1))
     tokens = [t for _, t in pv.RULE_TOKENS]
-    assert tokens.index("elm") == tokens.index("elt") + 1
+    assert tokens.index("elm") == tokens.index("elp") + 1
     assert pv.PVSearchBot.exact_lead_full_minimax is False
 
 

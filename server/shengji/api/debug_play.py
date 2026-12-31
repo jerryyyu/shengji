@@ -38,7 +38,9 @@ PV_STAGES = {
         "exact_lead_seconds", "exact_lead_means", "exact_lead_selected_level_mean",
         "exact_lead_selected_level_delta", "exact_lead_base_level_mean",
         "exact_lead_base_selected_index", "exact_lead_base_played", "exact_lead_base_value_means",
-        "exact_lead_abandon_reason", "exact_lead_first_trick",
+        "exact_lead_abandon_reason", "exact_lead_first_trick", "exact_lead_policy_plays",
+        "exact_lead_policy_forced", "exact_lead_policy_fallbacks", "exact_lead_policy_batches",
+        "exact_lead_policy_views", "exact_lead_policy_view_worlds",
         "exact_lead_tie_baseline_kept", "exact_lead_tie_baseline_exact_index",
         "exact_deep_cards"),
     "exact_follow": (

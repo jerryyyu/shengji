@@ -45,15 +45,20 @@ Only a complete all-candidate/all-world pass may replace baseline scores; a
 node cap, error or deadline preserves the finalized baseline decision. This
 is sampled-world perfect-information continuation, not an imperfect-information
 solution. Limits are recipe-pinned; adaptive-worlds combinations are refused.
-Its tie rule, OFF BY DEFAULT and refused without ``SHENGJI_PV_EXACT_LEAD_ENDGAME=1``:
+Two independent variants, each OFF BY DEFAULT and refused without
+``SHENGJI_PV_EXACT_LEAD_ENDGAME=1``:
 ``SHENGJI_PV_EXACT_LEAD_TIE_BASELINE=1`` (token ``elt``) keeps the finalized
 baseline lead unless the exact-selected lead's exact mean is STRICTLY higher
 than the exact mean of the baseline's selected candidate.  The comparison is
 exact float equality: every exact mean is a sum of half-integer level
 categories over the worlds divided by the world count, so equal sums are
 bit-equal and no epsilon is needed (a tolerance could only merge genuinely
-different means).  It runs inside the same exact-lead stage, deadline and
-fallback.
+different means).  ``SHENGJI_PV_EXACT_LEAD_POLICY_FIRST=1`` (token ``elp``)
+completes the first trick's three responses with the served policy head's
+argmax, each responder encoded on worlds sampled from its own view
+(`exact_lead_policy_first`), instead of the heuristic; the exact solve after
+that trick is unchanged.  Both run inside the same exact-lead stage, deadline
+and fallback.
 A further rule, OFF BY DEFAULT and refused without it:
 ``SHENGJI_PV_EXACT_DEEP_CARDS=<n>`` (``exact_deep_cards``, n in 4..8, token
 ``ed<n>``) admits leads where every hand holds at most n cards and scores them
@@ -63,7 +68,7 @@ full minimax's, at a per-world node cap of ``EXACT_DEEP_LIMITS['max_nodes']``
 instead of 10000; the start gate, deadline and fallback are the exact lead's.
 Its full-trick variant, OFF BY DEFAULT: ``SHENGJI_PV_EXACT_LEAD_FULL_MINIMAX=1``
 (``exact_lead_full_minimax``, token ``elm``; refused without ``exact_deep_cards``
-and ``exact_lead_tie_baseline``) solves the
+and ``exact_lead_tie_baseline``, and with ``exact_lead_policy_first``) solves the
 lead's own trick as well: each candidate's leaf is the world right after the
 lead, played through the engine's validation (a throw that world refuses plays
 its forced component), so the three responses are minimax moves instead of the
@@ -492,6 +497,17 @@ Off, it is absent from the identity, the bot's instance state and every record,
 so every existing name and every decision are unchanged.  ``SHENGJI_PV_BURY_WIDE_K``
 is an int in [2, 128].
 
+Its optional kitty charge, OFF BY DEFAULT: ``SHENGJI_PV_BURY_KITTY_CHARGE=1``
+(`bury_kitty_charge`; ``0`` or ``1``, refused without ``SHENGJI_PV_BURY_WIDE_VALUE=1``
+and with ``SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1``, whose choices would not see it) takes the chooser's argmax over the value means less
+each candidate kitty's expected bonus, ``total_points(kitty) x 0.38 x 3.0 / 40`` signed
+levels (the attackers' last-trick rate, the mean multiplier when they take it, and the
+level bracket width; constants from release-46 self-play).  On, the identity's
+``wide_value`` gains ``kitty_charge`` (the three factors), the bury token gains ``-bkc``
+after ``-bwv`` (``...-bury-hybrid-bwv-bkc-<12 hex>``) and the record
+``kitty_charge``.  Off, it is absent from the identity, the bot's instance state and
+every record.
+
 Its optional belief worlds, OFF BY DEFAULT: ``SHENGJI_PV_BURY_BELIEF_WORLDS=1``
 (`bury_belief_worlds`; ``0`` or ``1``, refused without ``SHENGJI_PV_BURY_WIDE_VALUE=1``
 and ``SHENGJI_PV_BELIEF_WORLDS=1``) scores the
@@ -500,7 +516,7 @@ the bury state's trick-1 twin (`bury_wide_value.belief_bury_worlds`) instead of 
 helper's split sampler; a failed draw falls back to the helper's worlds for that
 decision and is counted in the record (``bury_belief_fallbacks``).  On, the identity's
 ``wide_value`` gains ``belief_worlds`` (the source and the proposal), the bury token
-gains ``-bbw`` after ``-bwv`` (``...-bury-hybrid-bwv-bbw-<12 hex>``)
+gains ``-bbw`` after ``-bwv``/``-bkc`` (``...-bury-hybrid-bwv-bbw-<12 hex>``)
 and the record the ``bury_belief_*`` fields.  Off, it is absent from the identity, the
 bot's instance state and every record.
 """
@@ -542,6 +558,9 @@ from .cwv_bury_policy import (_ARMS as BURY_ARMS, _MODEL_ARMS as BURY_MODEL_ARMS
                               BuryPolicyError, CWVBuryConfig,
                               CWVBuryMixin, _serving_budget as _bury_budget)
 from .leaf_first_trick import PolicyFirstTrick
+from .exact_lead_policy_first import LIMITS as EXACT_LEAD_POLICY_LIMITS
+from .bury_kitty_charge import (TOKEN as BURY_KITTY_CHARGE_TOKEN,
+                                identity as bury_kitty_charge_identity)
 from .bury_wide_value import (WIDE_K_DEFAULT as BURY_WIDE_K_DEFAULT, CHOOSER as BURY_WIDE_CHOOSER,
                               WIDE_K_MAX as BURY_WIDE_K_MAX,
                               TOKEN as BURY_WIDE_TOKEN,
@@ -550,6 +569,8 @@ from .bury_wide_value import (WIDE_K_DEFAULT as BURY_WIDE_K_DEFAULT, CHOOSER as 
                               check_wide_k, decide_wide_value_bury)
 from . import declare_served_bury
 from . import declare_pass_worlds
+from . import pv_two_trick as two_trick
+from . import pv_reroot as reroot
 
 SCHEMA = "pv-search-recipe-v1"
 RECORD_SCHEMA = "pv-search-decision-v1"
@@ -654,8 +675,9 @@ DRAW_TALLY_FIELDS = ("draws", "belief_fallback", "history_fill_worlds",
 LEAD_CONFIRM_RULE_STATE = ("_tiebreak", "_doomed_throw", "_last_sampling")
 EXACT_LEAD_RULE = {"EXACT_LEAD_ENDGAME": "exact_lead_endgame"}
 EXACT_FOLLOW_RULE = {"EXACT_FOLLOW": "exact_follow"}
-#: its optional tie rule (module docstring); requires ``exact_lead_endgame``
-EXACT_LEAD_TIE_BASELINE_RULE = {"EXACT_LEAD_TIE_BASELINE": "exact_lead_tie_baseline"}
+#: its two optional variants (module docstring); each requires ``exact_lead_endgame``
+EXACT_LEAD_VARIANT_RULES = {"EXACT_LEAD_TIE_BASELINE": "exact_lead_tie_baseline",
+                            "EXACT_LEAD_POLICY_FIRST": "exact_lead_policy_first"}
 #: the tie rule's recipe identity: the exact pass replaces the baseline lead
 #: only on a strictly higher exact mean (exact float comparison)
 EXACT_LEAD_TIE_RULE = "replace-only-if-selected-exact-mean-gt-baseline-exact-mean"
@@ -664,11 +686,14 @@ EXACT_LEAD_FULL_MINIMAX_RULE = {"EXACT_LEAD_FULL_MINIMAX": "exact_lead_full_mini
 #: its recipe identity: the leaf is the world right after the engine-validated lead
 EXACT_LEAD_FIRST_TRICK_MINIMAX = "minimax-from-the-lead"
 _EXACT_LEAD_FULL_MINIMAX_REQUIRES = (
-    "exact_lead_full_minimax requires exact_deep_cards and exact_lead_tie_baseline "
-    "(SHENGJI_PV_EXACT_LEAD_FULL_MINIMAX=1 needs SHENGJI_PV_EXACT_DEEP_CARDS and "
-    "SHENGJI_PV_EXACT_LEAD_TIE_BASELINE=1)")
-_EXACT_LEAD_VARIANT_REQUIRES = ("exact_lead_tie_baseline / exact_deep_cards require "
-                                "exact_lead_endgame (SHENGJI_PV_EXACT_LEAD_TIE_BASELINE=1 or "
+    "exact_lead_full_minimax requires exact_deep_cards and exact_lead_tie_baseline and "
+    "excludes exact_lead_policy_first (SHENGJI_PV_EXACT_LEAD_FULL_MINIMAX=1 needs "
+    "SHENGJI_PV_EXACT_DEEP_CARDS and SHENGJI_PV_EXACT_LEAD_TIE_BASELINE=1, without "
+    "SHENGJI_PV_EXACT_LEAD_POLICY_FIRST=1)")
+_EXACT_LEAD_VARIANT_REQUIRES = ("exact_lead_tie_baseline / exact_lead_policy_first / "
+                                "exact_deep_cards require exact_lead_endgame "
+                                "(SHENGJI_PV_EXACT_LEAD_TIE_BASELINE=1, "
+                                "SHENGJI_PV_EXACT_LEAD_POLICY_FIRST=1 or "
                                 "SHENGJI_PV_EXACT_DEEP_CARDS needs "
                                 "SHENGJI_PV_EXACT_LEAD_ENDGAME=1)")
 #: the deeper exact rule's parameter (module docstring): env suffix -> keyword;
@@ -728,6 +753,16 @@ _BURY_WIDE_VALUE_NO_EFFECT = ("bury_wide_value needs a model bury arm, hybrid or
                               "(SHENGJI_PV_BURY_WIDE_VALUE=1 with SHENGJI_PV_BURY_ARM=heuristic|mc)")
 _BURY_WIDE_K_REQUIRES = ("bury_wide_k needs bury_wide_value "
                          "(SHENGJI_PV_BURY_WIDE_K needs SHENGJI_PV_BURY_WIDE_VALUE=1)")
+#: the optional kitty charge of the wide chooser (module docstring;
+#: `bury_kitty_charge`): a 0/1 bury setting, kept out of every flag-off
+#: construction (the bot's keyword is passed only when on)
+BURY_KITTY_CHARGE_FLAG = {"BURY_KITTY_CHARGE": "bury_kitty_charge"}
+_BURY_KITTY_CHARGE_REQUIRES = ("bury_kitty_charge needs bury_wide_value "
+                               "(SHENGJI_PV_BURY_KITTY_CHARGE=1 needs SHENGJI_PV_BURY_WIDE_VALUE=1)")
+_BURY_KITTY_CHARGE_EXCLUSIVE = ("bury_kitty_charge is exclusive with "
+                                "value_declare_served_bury, whose choices would not see the "
+                                "charge (SHENGJI_PV_BURY_KITTY_CHARGE=1 with "
+                                "SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1)")
 #: the optional belief worlds of the wide chooser (module docstring;
 #: `bury_wide_value.belief_bury_worlds`): a 0/1 bury setting, kept out of every
 #: flag-off construction (the bot's keyword is passed only when on)
@@ -741,7 +776,7 @@ _BURY_BELIEF_WORLDS_REQUIRES = ("bury_belief_worlds needs bury_wide_value and be
 #: declaration, its first-round gate, the served bury in its worlds, its
 #: pass-conditioned worlds, the policy-played value leaf, the greedy-finished value leaf,
 #: its exact-stage yield):
-#: div, rc, rcec, whl, whd, wht, bw, bwf, bwdcl, tb, ele, elt, elm, pfs, la,
+#: div, rc, rcec, whl, whd, wht, bw, bwf, bwdcl, tb, ele, elt, elp, elm, pfs, la,
 #: dtr, dtrx,
 #: vd, vdef, vde, vdsb, vdpw, lpft, lgf, lgfx
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
@@ -755,13 +790,14 @@ RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
               **LEAF_POLICY_RULE, **LEAF_GREEDY_RULE,
               **LEAF_GREEDY_EXACT_SKIP_RULE,
               **EXACT_LEAD_RULE,
-              **EXACT_LEAD_TIE_BASELINE_RULE, **EXACT_LEAD_FULL_MINIMAX_RULE,
+              **EXACT_LEAD_VARIANT_RULES, **EXACT_LEAD_FULL_MINIMAX_RULE,
               **EXACT_FOLLOW_RULE,
               "EXACT_FOLLOW_ANYTIME_EIGHT": "exact_follow_anytime_eight"}
 RULES = RULE_FLAGS
 RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("exact_lead_endgame", "ele"),
                                                    ("exact_lead_tie_baseline", "elt"),
+                                                   ("exact_lead_policy_first", "elp"),
                                                    ("exact_lead_full_minimax", "elm"),
                                                    ("public_forced_singleton", "pfs"),
                                                    ("policy_fallback", "pfb"),
@@ -988,8 +1024,9 @@ class PVSearchConfig:
     # the optional anchor rule (#676 online lead review); the same contract
     lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"]
     exact_lead_endgame: bool = False
-    # its optional tie rule (module docstring); requires it
+    # its two optional variants (module docstring); each requires it
     exact_lead_tie_baseline: bool = False
+    exact_lead_policy_first: bool = False
     # the deeper exact rule (module docstring): 0 is off
     exact_deep_cards: int = 0
     # its full-trick variant (module docstring); needs it and the tie rule
@@ -1021,6 +1058,14 @@ class PVSearchConfig:
     # the held-out lead confirmation (`PVSearchBot` docstring): 0 is off and ABSENT
     # from the payload
     lead_confirm: int = 0
+    # the two-trick value leaf at a lead (`pv_two_trick`) and its per-decision
+    # wall cap: both ABSENT from the payload while the rule is off
+    two_trick_lead: bool = False
+    two_trick_max_seconds: float = two_trick.TT2_MAX_SECONDS_DEFAULT
+    # the value-pruned, re-rooted two-trick lookahead at a lead (`pv_reroot`) and its
+    # per-decision wall cap: both ABSENT from the payload while the rule is off
+    value_prune_lead: bool = False
+    value_prune_lead_max_seconds: float = reroot.VP2_MAX_SECONDS_DEFAULT
     # the optional declaration rule and its two parameters; the same contract
     # (the parameters too are ABSENT from the payload while the rule is off)
     value_declare: bool = VALUE_DECLARE_DEFAULTS["value_declare"]
@@ -1077,7 +1122,8 @@ def _lead_only_leaf(world_root, seat, hands, buried, action, world_index):
 
 def _check_exact_lead_full_minimax(config) -> None:
     if config.exact_lead_full_minimax and not (
-            config.exact_deep_cards and config.exact_lead_tie_baseline):
+            config.exact_deep_cards and config.exact_lead_tie_baseline
+            and not config.exact_lead_policy_first):
         raise PVSearchPolicyError(_EXACT_LEAD_FULL_MINIMAX_REQUIRES)
 
 
@@ -1118,6 +1164,49 @@ def _check_exact_follow_params(config: PVSearchConfig) -> None:
             or type(config.exact_follow_max_cards) is not int
             or not 1 <= config.exact_follow_max_cards <= 8):
         raise PVSearchPolicyError("exact_follow_max_cards must be an int in [1, 8]")
+
+
+def _check_two_trick(config) -> bool:
+    """Validate the two-trick rule (`pv_two_trick`); returns whether its cap
+    differs from the default.  A cap without the rule is refused."""
+    on, seconds = config.two_trick_lead, config.two_trick_max_seconds
+    if type(on) is not bool:
+        raise PVSearchPolicyError("two_trick_lead must be a bool")
+    lo, hi = two_trick.TT2_MAX_SECONDS_RANGE
+    if (isinstance(seconds, bool) or type(seconds) not in (int, float)
+            or not math.isfinite(seconds) or not lo <= seconds <= hi):
+        raise PVSearchPolicyError(f"two_trick_max_seconds must be a finite number in [{lo}, {hi}]")
+    lifted = seconds != two_trick.TT2_MAX_SECONDS_DEFAULT
+    if lifted and not on:
+        raise PVSearchPolicyError("two_trick_max_seconds needs two_trick_lead "
+                                  "(SHENGJI_PV_TT2_MAX_SECONDS needs SHENGJI_PV_TT2=1)")
+    return lifted
+
+
+def _check_value_prune_lead(config) -> bool:
+    """Validate the value-pruned lead lookahead (`pv_reroot`); returns whether its cap differs
+    from the default.  A cap without the rule is refused, and so is the rule with another rule
+    that re-prices or re-selects a lead after the served pass (``tt2``, the lead
+    confirmation, the adaptive worlds)."""
+    on, seconds = config.value_prune_lead, config.value_prune_lead_max_seconds
+    if type(on) is not bool:
+        raise PVSearchPolicyError("value_prune_lead must be a bool")
+    lo, hi = reroot.VP2_MAX_SECONDS_RANGE
+    if (isinstance(seconds, bool) or type(seconds) not in (int, float)
+            or not math.isfinite(seconds) or not lo <= seconds <= hi):
+        raise PVSearchPolicyError(f"value_prune_lead_max_seconds must be a finite number in [{lo}, {hi}]")
+    lifted = seconds != reroot.VP2_MAX_SECONDS_DEFAULT
+    if lifted and not on:
+        raise PVSearchPolicyError("value_prune_lead_max_seconds needs value_prune_lead "
+                                  "(SHENGJI_PV_VP2_MAX_SECONDS needs SHENGJI_PV_VP2=1)")
+    if on:
+        clashes = [name for name, value in (
+            ("two_trick_lead (SHENGJI_PV_TT2)", config.two_trick_lead),
+            ("lead_confirm (SHENGJI_PV_LEAD_CONFIRM)", config.lead_confirm)) if value]
+        if clashes:
+            raise PVSearchPolicyError("value_prune_lead (SHENGJI_PV_VP2=1) does not combine with "
+                                      + ", ".join(clashes))
+    return lifted
 
 
 def _check_lead_confirm(config) -> int:
@@ -1198,7 +1287,9 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     if lifted_seconds:
         payload['exact_lead_limits'] = {**EXACT_LEAD_LIMITS,
                                         'max_seconds': float(config.exact_lead_max_seconds)}
-    if (config.exact_lead_tie_baseline or config.exact_deep_cards) and not config.exact_lead_endgame:
+    if (config.exact_lead_tie_baseline or config.exact_lead_policy_first
+            or config.exact_deep_cards) \
+            and not config.exact_lead_endgame:
         raise PVSearchPolicyError(_EXACT_LEAD_VARIANT_REQUIRES)
     _check_exact_deep_cards(config.exact_deep_cards)
     if config.exact_deep_cards:
@@ -1207,6 +1298,8 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         del payload['exact_deep_cards']
     if config.exact_lead_tie_baseline:
         payload['exact_lead_tie_rule'] = EXACT_LEAD_TIE_RULE
+    if config.exact_lead_policy_first:
+        payload['exact_lead_policy_first_limits'] = EXACT_LEAD_POLICY_LIMITS
     _check_exact_lead_full_minimax(config)
     if config.exact_lead_full_minimax:
         payload['exact_lead_first_trick'] = EXACT_LEAD_FIRST_TRICK_MINIMAX
@@ -1231,6 +1324,18 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     del payload["lead_confirm"]
     if confirm:
         payload["lead_confirm"] = {"k": confirm, "rule": LEAD_CONFIRM_RULE_ID, **LEAD_CONFIRM_PARAMS}
+    _check_two_trick(config)
+    del payload["two_trick_lead"], payload["two_trick_max_seconds"]
+    if config.two_trick_lead:
+        payload["two_trick_lead"] = {"rule": two_trick.TT2_RULE_ID,
+                                     "max_seconds": float(config.two_trick_max_seconds),
+                                     "budget_fraction": two_trick.TT2_BUDGET_FRACTION}
+    _check_value_prune_lead(config)
+    del payload["value_prune_lead"], payload["value_prune_lead_max_seconds"]
+    if config.value_prune_lead:
+        payload["value_prune_lead"] = {"rule": reroot.VP2_RULE_ID,
+                                       "max_seconds": float(config.value_prune_lead_max_seconds),
+                                       **reroot.VP2_PARAMS}
     if config.world_history_draw and not config.world_history_legal:
         raise PVSearchPolicyError("world_history_draw requires world_history_legal "
                                   "(SHENGJI_PV_WORLD_HISTORY_DRAW=1 needs "
@@ -1309,6 +1414,16 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
     confirm = _check_lead_confirm(config)
     if confirm:
         rules += f"-{LEAD_CONFIRM_TOKEN}{confirm}"
+    if _check_two_trick(config):
+        rules += (f"-{two_trick.TT2_TOKEN}-{two_trick.TT2_MAX_SECONDS_TOKEN}"
+                  f"{round(config.two_trick_max_seconds * 1000)}")
+    elif config.two_trick_lead:
+        rules += f"-{two_trick.TT2_TOKEN}"
+    if _check_value_prune_lead(config):
+        rules += (f"-{reroot.VP2_TOKEN}-{reroot.VP2_MAX_SECONDS_TOKEN}"
+                  f"{round(config.value_prune_lead_max_seconds * 1000)}")
+    elif config.value_prune_lead:
+        rules += f"-{reroot.VP2_TOKEN}"
     return (f"pv-search-{ckpt8}{prior}-w{config.worlds}-k{config.candidates}{rules}"
             f"-r{recipe_digest(config)}")
 
@@ -1380,6 +1495,18 @@ class PVSearchBot(PolicyValueBot):
     #: digested `LEAD_CONFIRM_PARAMS`
     lead_confirm = 0
     _lead_confirm = None
+    #: the two-trick value leaf at a lead (`pv_two_trick`): class-level OFF; the
+    #: rule's cap and per-decision state are instance state of an ON bot only
+    two_trick_lead = False
+    two_trick_max_seconds = two_trick.TT2_MAX_SECONDS_DEFAULT
+    _two_trick = None
+    #: the value-pruned lead lookahead (`pv_reroot`): class-level OFF; the rule's cap and
+    #: per-decision state are instance state of an ON bot only.  ``vp2_deepen_all`` is the
+    #: offline probe's switch (every admitted candidate deepened; the decision unchanged)
+    value_prune_lead = False
+    value_prune_lead_max_seconds = reroot.VP2_MAX_SECONDS_DEFAULT
+    _vp2 = None
+    vp2_deepen_all = False
     #: the history test's accepted-throw form (module docstring): class-level OFF
     world_history_throws = False
     #: the per-decision draw counts by stage (`_tally_draw`): None while the
@@ -1392,8 +1519,9 @@ class PVSearchBot(PolicyValueBot):
     lead_confirm_margin = LEAD_CONFIRM_PARAMS["margin"]
     lead_confirm_start_fraction = LEAD_CONFIRM_PARAMS["start_fraction"]
     lead_confirm_soft_fraction = LEAD_CONFIRM_PARAMS["soft_fraction"]
-    #: the exact lead's optional rules (module docstring): class-level OFF
+    #: the exact lead's two optional variants (module docstring): class-level OFF
     exact_lead_tie_baseline = False
+    exact_lead_policy_first = False
     exact_deep_cards = 0
     exact_lead_full_minimax = False
     #: the exact lead stage's deadline: instance state only when it differs from the default
@@ -1486,13 +1614,14 @@ class PVSearchBot(PolicyValueBot):
             raise PVSearchPolicyError('exact_lead_endgame must be a bool')
         self.exact_lead_endgame = config.exact_lead_endgame
         self._exact_lead = None
-        if type(config.exact_lead_tie_baseline) is not bool:
-            raise PVSearchPolicyError('exact_lead_tie_baseline must be a bool')
-        if config.exact_lead_tie_baseline:
-            if not config.exact_lead_endgame:
-                raise PVSearchPolicyError(_EXACT_LEAD_VARIANT_REQUIRES)
-            # instance state only when on: a flag-off bot is exactly S18's
-            self.exact_lead_tie_baseline = True
+        for key in EXACT_LEAD_VARIANT_RULES.values():
+            if type(getattr(config, key)) is not bool:
+                raise PVSearchPolicyError(f'{key} must be a bool')
+            if getattr(config, key):
+                if not config.exact_lead_endgame:
+                    raise PVSearchPolicyError(_EXACT_LEAD_VARIANT_REQUIRES)
+                # instance state only when on: a flag-off bot is exactly S18's
+                setattr(self, key, True)
         _check_exact_deep_cards(config.exact_deep_cards)
         if config.exact_deep_cards:
             if not config.exact_lead_endgame:
@@ -1502,7 +1631,7 @@ class PVSearchBot(PolicyValueBot):
             raise PVSearchPolicyError('exact_lead_full_minimax must be a bool')
         _check_exact_lead_full_minimax(config)
         if config.exact_lead_full_minimax:
-            # instance state only when on, as the tie rule above
+            # instance state only when on, as the variants above
             self.exact_lead_full_minimax = True
         if _check_exact_lead_max_seconds(config):
             self.exact_lead_max_seconds = float(config.exact_lead_max_seconds)
@@ -1541,6 +1670,19 @@ class PVSearchBot(PolicyValueBot):
                 raise PVSearchPolicyError(f"lead_confirm needs serving's own _value_means; "
                                           f"{type(self).__name__} replaces it")
             self.lead_confirm = confirm
+        lifted_two_trick = _check_two_trick(config)
+        if config.two_trick_lead:
+            self.two_trick_lead = True
+            if lifted_two_trick:
+                self.two_trick_max_seconds = float(config.two_trick_max_seconds)
+        lifted_prune = _check_value_prune_lead(config)
+        if config.value_prune_lead:
+            if type(self)._value_means is not PVSearchBot._value_means:
+                raise PVSearchPolicyError(f"value_prune_lead needs serving's own _value_means; "
+                                          f"{type(self).__name__} replaces it")
+            self.value_prune_lead = True
+            if lifted_prune:
+                self.value_prune_lead_max_seconds = float(config.value_prune_lead_max_seconds)
         if type(config.value_declare) is not bool:
             raise PVSearchPolicyError("value_declare must be a bool")
         _check_value_declare_params(config.value_declare_worlds, config.value_declare_margin)
@@ -2058,7 +2200,8 @@ class PVSearchBot(PolicyValueBot):
                                        int(r.trick_index)] for r in refusals]
         return out
 
-    def _score_leaves(self, rnd, seat, actions, worlds, check_budget=None, capture=None):
+    def _score_leaves(self, rnd, seat, actions, worlds, check_budget=None, capture=None,
+                      leaf=None):
         """The ONE scoring and batching loop; serving's accumulator, unchanged.
 
         ``capture``, when given, is a (worlds x actions) array whose cells are
@@ -2069,8 +2212,17 @@ class PVSearchBot(PolicyValueBot):
         per-world values cannot alter what serving computes (Codex, #625).
 
         Default serving passes ``capture=None`` and allocates no matrix.
+
+        ``leaf`` replaces `_scored_leaf` as the source of this pass's leaves
+        (`pv_two_trick` passes its recorder and its copies); None is
+        `_scored_leaf`.  Under an active two-trick rule a pass without ``leaf``
+        is priced by `pv_two_trick.score_leaves`, which runs this loop twice.
         """
-        leaf = self._scored_leaf
+        if leaf is None:
+            if self._two_trick is not None and self._two_trick["active"]:
+                return two_trick.score_leaves(self, rnd, seat, actions, worlds, check_budget,
+                                              capture)
+            leaf = self._scored_leaf
         sums = np.zeros(len(actions), dtype=np.float64)
         pending, indices = [], []
         cells = [] if capture is not None else None
@@ -2129,7 +2281,11 @@ class PVSearchBot(PolicyValueBot):
             # the optional value-leaf rule: every leaf of this pass finished at
             # once, the replies batched, under the deadline (`policy_value_search`)
             self._greedy_prefill(rnd, seat, actions, worlds, check_budget)
-        sums, batches = self._score_leaves(rnd, seat, actions, worlds, check_budget)
+        if self.value_prune_lead and self._vp2 is not None and self._vp2["capture"]:
+            # the same accumulator, its matrix and leaves kept for `pv_reroot`
+            sums, batches = reroot.capture_pass(self, rnd, seat, actions, worlds, check_budget)
+        else:
+            sums, batches = self._score_leaves(rnd, seat, actions, worlds, check_budget)
         return sums / len(worlds), batches
 
     def value_matrix(self, rnd, seat, actions, worlds, check_budget=None):
@@ -2164,6 +2320,10 @@ class PVSearchBot(PolicyValueBot):
         return enumerate_legal(rnd, seat, cap=self.cap, must_include=list(must_include))
 
     def _search(self, rnd, seat, anchor, started, check_budget=None):
+        if self.two_trick_lead:
+            self._two_trick = self._two_trick_state(rnd, started)
+        if self.value_prune_lead:
+            self._vp2 = self._vp2_state(rnd, seat, started)
         if self.leaf_greedy_finish:
             self._leaf_greedy = None      # no leaf of an earlier decision is ever reused
         if self.leaf_greedy_deadline_ms:
@@ -2235,6 +2395,11 @@ class PVSearchBot(PolicyValueBot):
         winner = self._select(rnd, seat, admitted, means, worlds=worlds,
                               check_budget=check_budget,
                               priors=[float(preferences[i]) for i in chosen])
+        if self.value_prune_lead and self._vp2 is not None and self._vp2["eligible"]:
+            # the optional value-pruned lead lookahead (`pv_reroot`): from the served
+            # pick and the served pass it captured; the pick stands unless depth evidence
+            # switches it
+            winner = reroot.apply(self, rnd, seat, admitted, means, winner, check_budget)
         # a doomed-throw re-selection fallback changes only the cards played, never the
         # selection (``selected_index`` and ``value_means`` still describe the search)
         played = self._played_cards(admitted[winner])
@@ -2388,6 +2553,8 @@ class PVSearchBot(PolicyValueBot):
                if self.leaf_greedy_finish_exact_skip else {}),
             **self._leaf_greedy_deadline_record(),
             **self._lead_confirm_record(),
+            **(two_trick.record(self._two_trick) if self.two_trick_lead else {}),
+            **(reroot.record(self._vp2) if self.value_prune_lead else {}),
             **(self._exact_lead if self.exact_lead_endgame else {}),
             **({} if exact_follow_record is None else exact_follow_record),
         }
@@ -2398,6 +2565,27 @@ class PVSearchBot(PolicyValueBot):
             # the confirmed challenger was priced on fresh worlds, not the base pass
             self.last_decision_record["value_means"] = means.tolist() + [None]
         return list(played)
+
+    def _two_trick_state(self, rnd, started):
+        """This decision's two-trick state: active at a lead, its deadline the
+        cap from ``started``, clamped to `pv_two_trick.TT2_BUDGET_FRACTION` of
+        the serving budget when one is set."""
+        allowance = float(self.two_trick_max_seconds)
+        if self.serving_budget_seconds is not None:
+            allowance = min(allowance, two_trick.TT2_BUDGET_FRACTION * self.serving_budget_seconds)
+        lead = leading(rnd)
+        return two_trick.new_state(lead, started + allowance if lead else None,
+                                   allowance if lead else None)
+
+    def _vp2_state(self, rnd, seat, started):
+        """This decision's `pv_reroot` state: eligible at a lead of at least
+        `pv_reroot.VP2_MIN_CARDS` cards, its deadline the cap from ``started``, clamped to
+        `pv_reroot.VP2_BUDGET_FRACTION` of the serving budget when one is set."""
+        allowance = float(self.value_prune_lead_max_seconds)
+        if self.serving_budget_seconds is not None:
+            allowance = min(allowance, reroot.VP2_BUDGET_FRACTION * self.serving_budget_seconds)
+        on = reroot.eligible(rnd, seat)
+        return reroot.new_state(on, started + allowance if on else None, allowance if on else None)
 
     # the optional held-out lead confirmation (class docstring)
 
@@ -2599,9 +2787,20 @@ class PVSearchBot(PolicyValueBot):
             budget_errors=PVSearchBudgetExceeded, soft_deadline=deadline,
             clock=lambda: time.perf_counter(), soft_error=_AdaptiveWorldsExpired,
             final_check=check_budget, abandon_on=Exception)
+        policy_first = None
+        if self.exact_lead_policy_first:
+            # the ``elp`` variant (module docstring): same stage, guard and fallback
+            from .exact_lead_policy_first import ExactLeadPolicyFirst
+            policy_first = ExactLeadPolicyFirst(
+                self.predict, self.version, check_budget=stage.guard,
+                seed=f'elp|{self.seed}|{len(rnd.history)}|{seat}',
+                view_worlds=EXACT_LEAD_POLICY_LIMITS['view_worlds'])
         kept_index = None
         with stage:
-            leaf_fn = _lead_only_leaf if self.exact_lead_full_minimax else self._leaf
+            leaf_fn = (self._leaf if policy_first is None
+                       else policy_first.leaf_fn(rnd, seat, admitted, worlds))
+            if self.exact_lead_full_minimax:
+                leaf_fn = _lead_only_leaf
             if deep:
                 # the deeper rule (module docstring)
                 from .pv_exact_deep import exact_root_means
@@ -2625,6 +2824,8 @@ class PVSearchBot(PolicyValueBot):
                 kept_index, winner, played = int(winner), base[2], list(base[3])
             stage.publish()
         state['exact_lead_seconds'] = time.perf_counter() - now
+        if policy_first is not None:
+            state.update(exact_lead_first_trick='policy', **policy_first.counters())
         if self.exact_lead_full_minimax:
             state['exact_lead_first_trick'] = 'minimax'
         if self.exact_lead_tie_baseline:
@@ -2746,6 +2947,12 @@ class PVSearchBot(PolicyValueBot):
         try:
             return self._decide_play(rnd, seat, started)
         finally:
+            if self._two_trick is not None:
+                # the rule prices passes of this decision's search only
+                self._two_trick["active"] = False
+            if self._vp2 is not None:
+                # the capture belongs to this decision's served pass only
+                self._vp2["capture"] = False
             if self._leaf_greedy is not None:
                 # the finished leaves serve one decision only (`_search` resets
                 # them); dropped here, the server's per-turn copy of this bot
@@ -2862,6 +3069,8 @@ class PVSearchBuryBot(CWVBuryMixin, PVSearchBot):
     #: OFF: class defaults, so a flag-off bot's instance state is exactly what it was
     bury_wide_value = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"]
     bury_wide_k = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"]
+    #: its optional kitty charge (`bury_kitty_charge`): OFF
+    bury_kitty_charge = False
     #: its optional belief worlds (`bury_wide_value.belief_bury_worlds`): OFF
     bury_belief_worlds = False
 
@@ -2870,10 +3079,11 @@ class PVSearchBuryBot(CWVBuryMixin, PVSearchBot):
                  bury_config: CWVBuryConfig | None = None, bury_serving_budget_seconds=None,
                  bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
                  bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
-                 bury_belief_worlds: bool = False):
+                 bury_kitty_charge: bool = False, bury_belief_worlds: bool = False):
         if bury_arm not in BURY_ARMS:
             raise BuryPolicyError(f"unknown bury arm {bury_arm!r}")
         _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k)
+        _check_bury_kitty_charge(config, bury_wide_value, bury_kitty_charge)
         _check_bury_belief_worlds(config, bury_wide_value, bury_belief_worlds)
         # bound before the base constructor: its ``leaf_policy_first_trick`` effect
         # check asks whether a model bury arm (a value leaf) exists
@@ -2891,6 +3101,9 @@ class PVSearchBuryBot(CWVBuryMixin, PVSearchBot):
             # attributes are exactly what they were
             self.bury_wide_value = True
             self.bury_wide_k = bury_wide_k
+            if bury_kitty_charge:
+                # likewise: a bot without the charge is exactly release 46's
+                self.bury_kitty_charge = True
             if bury_belief_worlds:
                 # likewise: a bot without the belief worlds is exactly release 49's
                 self.bury_belief_worlds = True
@@ -2957,6 +3170,19 @@ def _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k) -> None:
         _check_wide_k(bury_wide_k)
     elif bury_wide_k != BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"]:
         raise PVSearchPolicyError(_BURY_WIDE_K_REQUIRES)
+
+
+def _check_bury_kitty_charge(config: PVSearchConfig, bury_wide_value, bury_kitty_charge) -> None:
+    """``bury_kitty_charge`` is a bool and needs the wide chooser it charges;
+    the declaration's served-bury model chooses without it, so it refuses that."""
+    if type(bury_kitty_charge) is not bool:
+        raise PVSearchPolicyError("bury_kitty_charge must be a bool")
+    if not bury_kitty_charge:
+        return
+    if not bury_wide_value:
+        raise PVSearchPolicyError(_BURY_KITTY_CHARGE_REQUIRES)
+    if config.value_declare_served_bury:
+        raise PVSearchPolicyError(_BURY_KITTY_CHARGE_EXCLUSIVE)
 
 
 def _check_bury_belief_worlds(config: PVSearchConfig, bury_wide_value, bury_belief_worlds) -> None:
@@ -3040,6 +3266,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
                        exact_lead_endgame: bool = False,
                        exact_lead_tie_baseline: bool = False,
+                       exact_lead_policy_first: bool = False,
                        exact_deep_cards: int = 0,
                        exact_lead_full_minimax: bool = False,
                        exact_lead_max_seconds: float = EXACT_LEAD_MAX_SECONDS_DEFAULT,
@@ -3056,6 +3283,10 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                        leaf_greedy_deadline_ms: int = 0,
                        lead_confirm: int = 0,
+                       two_trick_lead: bool = False,
+                       two_trick_max_seconds: float = two_trick.TT2_MAX_SECONDS_DEFAULT,
+                       value_prune_lead: bool = False,
+                       value_prune_lead_max_seconds: float = reroot.VP2_MAX_SECONDS_DEFAULT,
                        value_declare: bool = VALUE_DECLARE_DEFAULTS["value_declare"],
                        value_declare_worlds: int = VALUE_DECLARE_DEFAULTS["value_declare_worlds"],
                        value_declare_margin: float = VALUE_DECLARE_DEFAULTS["value_declare_margin"],
@@ -3066,6 +3297,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        leaf_policy_first_trick: bool = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"],
                        bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
                        bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
+                       bury_kitty_charge: bool = False,
                        bury_belief_worlds: bool = False
                        ) -> PVSearchBot:
     """The served bot: one ``.npz`` package as value evaluator AND policy prior,
@@ -3108,6 +3340,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             lead_anchor=lead_anchor,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
+                            exact_lead_policy_first=exact_lead_policy_first,
                             exact_deep_cards=exact_deep_cards,
                             exact_lead_full_minimax=exact_lead_full_minimax,
                             exact_lead_max_seconds=exact_lead_max_seconds,
@@ -3124,6 +3357,10 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
                             lead_confirm=lead_confirm,
+                            two_trick_lead=two_trick_lead,
+                            two_trick_max_seconds=two_trick_max_seconds,
+                            value_prune_lead=value_prune_lead,
+                            value_prune_lead_max_seconds=value_prune_lead_max_seconds,
                             value_declare=value_declare,
                             value_declare_worlds=value_declare_worlds,
                             value_declare_margin=value_declare_margin,
@@ -3136,6 +3373,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
     _check_belief_binding(config, belief_checkpoint)
     _check_leaf_policy_effect(config, bury_arm)
     _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k)
+    _check_bury_kitty_charge(config, bury_wide_value, bury_kitty_charge)
     _check_bury_belief_worlds(config, bury_wide_value, bury_belief_worlds)
     _check_served_bury_effect(config, bury_arm, bury_wide_value)
     if (prior_checkpoint is None) != (prior_sha256 is None):
@@ -3166,6 +3404,8 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
         # the call it always was (a diagnostic ``bot_factory`` need not know them)
         wide = ({"bury_wide_value": True, "bury_wide_k": bury_wide_k}
                 if bury_wide_value else {})
+        if bury_kitty_charge:
+            wide["bury_kitty_charge"] = True
         if bury_belief_worlds:
             wide["bury_belief_worlds"] = True
         bot = build(predict, evaluator=evaluator, version=predict.version, config=config,
@@ -3219,6 +3459,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
                         exact_lead_endgame: bool = False,
                         exact_lead_tie_baseline: bool = False,
+                        exact_lead_policy_first: bool = False,
                         exact_deep_cards: int = 0,
                         exact_lead_full_minimax: bool = False,
                         exact_lead_max_seconds: float = EXACT_LEAD_MAX_SECONDS_DEFAULT,
@@ -3235,6 +3476,10 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                         leaf_greedy_deadline_ms: int = 0,
                         lead_confirm: int = 0,
+                        two_trick_lead: bool = False,
+                        two_trick_max_seconds: float = two_trick.TT2_MAX_SECONDS_DEFAULT,
+                        value_prune_lead: bool = False,
+                        value_prune_lead_max_seconds: float = reroot.VP2_MAX_SECONDS_DEFAULT,
                         value_declare: bool = VALUE_DECLARE_DEFAULTS["value_declare"],
                         value_declare_worlds: int = VALUE_DECLARE_DEFAULTS["value_declare_worlds"],
                         value_declare_margin: float = VALUE_DECLARE_DEFAULTS["value_declare_margin"],
@@ -3245,6 +3490,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         leaf_policy_first_trick: bool = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"],
                         bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
                         bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
+                        bury_kitty_charge: bool = False,
                         bury_belief_worlds: bool = False
                         ) -> dict:
     """``{name: factory}`` for one recipe; the factory takes ``seed=`` from `make_bot`.
@@ -3271,6 +3517,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             lead_anchor=lead_anchor,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
+                            exact_lead_policy_first=exact_lead_policy_first,
                             exact_deep_cards=exact_deep_cards,
                             exact_lead_full_minimax=exact_lead_full_minimax,
                             exact_lead_max_seconds=exact_lead_max_seconds,
@@ -3287,6 +3534,10 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
                             lead_confirm=lead_confirm,
+                            two_trick_lead=two_trick_lead,
+                            two_trick_max_seconds=two_trick_max_seconds,
+                            value_prune_lead=value_prune_lead,
+                            value_prune_lead_max_seconds=value_prune_lead_max_seconds,
                             value_declare=value_declare,
                             value_declare_worlds=value_declare_worlds,
                             value_declare_margin=value_declare_margin,
@@ -3301,6 +3552,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
         raise PVSearchPolicyError("belief package on disk does not match SHENGJI_PV_BELIEF_SHA256")
     _check_leaf_policy_effect(config, bury_arm)
     _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k)
+    _check_bury_kitty_charge(config, bury_wide_value, bury_kitty_charge)
     _check_bury_belief_worlds(config, bury_wide_value, bury_belief_worlds)
     _check_served_bury_effect(config, bury_arm, bury_wide_value)
     ckpt8 = checkpoint_id(checkpoint)
@@ -3333,6 +3585,10 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
         if bury_wide_value:
             bury_identity["wide_value"] = {"chooser": BURY_WIDE_CHOOSER, "k": int(bury_wide_k)}
             token = f"-{BURY_WIDE_TOKEN}"
+            if bury_kitty_charge:
+                # the kitty charge: only then does the identity gain it (and the name its token)
+                bury_identity["wide_value"]["kitty_charge"] = bury_kitty_charge_identity()
+                token += f"-{BURY_KITTY_CHARGE_TOKEN}"
             if bury_belief_worlds:
                 # the belief worlds: only then does the identity gain them (and the name its token)
                 bury_identity["wide_value"]["belief_worlds"] = {
@@ -3371,6 +3627,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                lead_anchor=config.lead_anchor,
                                exact_lead_endgame=config.exact_lead_endgame,
                                exact_lead_tie_baseline=config.exact_lead_tie_baseline,
+                               exact_lead_policy_first=config.exact_lead_policy_first,
                                exact_deep_cards=config.exact_deep_cards,
                                exact_lead_full_minimax=config.exact_lead_full_minimax,
                                exact_lead_max_seconds=config.exact_lead_max_seconds,
@@ -3387,6 +3644,10 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                leaf_greedy_finish_exact_skip=config.leaf_greedy_finish_exact_skip,
                                leaf_greedy_deadline_ms=config.leaf_greedy_deadline_ms,
                                lead_confirm=config.lead_confirm,
+                               two_trick_lead=config.two_trick_lead,
+                               two_trick_max_seconds=config.two_trick_max_seconds,
+                               value_prune_lead=config.value_prune_lead,
+                               value_prune_lead_max_seconds=config.value_prune_lead_max_seconds,
                                value_declare=config.value_declare,
                                value_declare_worlds=config.value_declare_worlds,
                                value_declare_margin=config.value_declare_margin,
@@ -3396,6 +3657,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                value_declare_pass_worlds=config.value_declare_pass_worlds,
                                leaf_policy_first_trick=config.leaf_policy_first_trick,
                                bury_wide_value=bury_wide_value, bury_wide_k=bury_wide_k,
+                               bury_kitty_charge=bury_kitty_charge,
                                bury_belief_worlds=bury_belief_worlds),
             name)
         if bury_identity is not None:
@@ -3432,7 +3694,7 @@ def pv_env_recipe(environ=None) -> dict:
     ``_BELIEF_WORLDS`` / ``_BELIEF_DECLARATIONS`` (needs ``_BELIEF_WORLDS=1``) /
     ``_TIEBREAK_POINTS`` / ``_LEAD_ANCHOR`` /
     ``_EXACT_LEAD_ENDGAME`` /
-    ``_EXACT_LEAD_TIE_BASELINE`` / ``_EXACT_LEAD_FULL_MINIMAX``
+    ``_EXACT_LEAD_TIE_BASELINE`` / ``_EXACT_LEAD_POLICY_FIRST`` / ``_EXACT_LEAD_FULL_MINIMAX``
     (needs ``_EXACT_DEEP_CARDS`` and ``_EXACT_LEAD_TIE_BASELINE=1``) / ``_DOOMED_THROW_RESELECT`` /
     ``_DOOMED_THROW_RESELECT_EXACT_GUARD`` (needs ``_DOOMED_THROW_RESELECT=1`` and
     ``_EXACT_LEAD_ENDGAME=1``) / ``_LEAF_GREEDY_FINISH`` / ``_LEAF_GREEDY_FINISH_EXACT_SKIP``
@@ -3443,7 +3705,10 @@ def pv_env_recipe(environ=None) -> dict:
     ``_LEAF_POLICY_FIRST_TRICK``
     / ``_EXACT_FOLLOW`` and its ``_EXACT_FOLLOW_MAX_NODES`` /
     ``_EXACT_FOLLOW_SOLVER`` / ``_EXACT_FOLLOW_MAX_CARDS`` DEV knobs, the exact lead
-    stage's ``_EXACT_LEAD_MAX_SECONDS`` deadline (needs ``_EXACT_LEAD_ENDGAME=1``), the
+    stage's ``_EXACT_LEAD_MAX_SECONDS`` deadline (needs ``_EXACT_LEAD_ENDGAME=1``), the two-trick
+    value leaf ``_TT2`` (``0`` or ``1``; `pv_two_trick`) and its ``_TT2_MAX_SECONDS``
+    per-decision cap (needs ``_TT2=1``), the value-pruned lead lookahead ``_VP2`` (``0`` or
+    ``1``; `pv_reroot`; needs ``_UNIFIED_CKPT``) and its ``_VP2_MAX_SECONDS`` cap (needs ``_VP2=1``)
     rule flags (``0`` or ``1`` only; unset or empty is off) and the
     ``_VALUE_DECLARE_WORLDS`` / ``_VALUE_DECLARE_MARGIN`` parameters (refused unless
     ``_VALUE_DECLARE=1``), as keyword arguments for `pv_registry_entries`.
@@ -3454,7 +3719,8 @@ def pv_env_recipe(environ=None) -> dict:
     ``_VALUE_DECLARE=1`` or the wide chooser (`_check_served_bury_effect`).  ``_BURY_WIDE_VALUE`` (``0`` or ``1``; needs ``_BURY_ARM``,
     a hybrid/value one) and its ``_BURY_WIDE_K`` cap (an int in [2, 128]) (refused unless ``_BURY_WIDE_VALUE=1``)
     select the wide value-only bury chooser (module docstring),
-    and ``_BURY_BELIEF_WORLDS``
+    ``_BURY_KITTY_CHARGE`` (``0`` or
+    ``1``; needs ``_BURY_WIDE_VALUE=1``) its kitty charge, and ``_BURY_BELIEF_WORLDS``
     (``0`` or ``1``; needs ``_BURY_WIDE_VALUE=1`` and ``_BELIEF_WORLDS=1``) its belief worlds."""
     env = os.environ if environ is None else environ
     checkpoint = env.get(ENV_PREFIX + "CKPT")
@@ -3566,6 +3832,36 @@ def pv_env_recipe(environ=None) -> dict:
         if not lo <= value <= hi:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{LEAD_CONFIRM_ENV} must be an int in [{lo}, {hi}]")
         recipe["lead_confirm"] = value
+    # the two-trick value leaf at a lead (`pv_two_trick`) and its cap: unset,
+    # empty or 0 is off; the cap is refused without the rule
+    raw = env.get(ENV_PREFIX + two_trick.TT2_ENV)
+    if raw not in (None, "", "0"):
+        if raw != "1":
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{two_trick.TT2_ENV} must be 0 or 1: {raw!r}")
+        recipe["two_trick_lead"] = True
+    raw = env.get(ENV_PREFIX + two_trick.TT2_MAX_SECONDS_ENV)
+    if raw not in (None, ""):
+        if not recipe.get("two_trick_lead"):
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{two_trick.TT2_MAX_SECONDS_ENV} needs "
+                                      f"{ENV_PREFIX}{two_trick.TT2_ENV}=1")
+        try:
+            value = float(raw)
+        except ValueError:
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{two_trick.TT2_MAX_SECONDS_ENV} is not a "
+                                      f"number: {raw!r}") from None
+        _check_two_trick(PVSearchConfig(checkpoint_sha256=recipe["sha256"], two_trick_lead=True,
+                                        two_trick_max_seconds=value))
+        recipe["two_trick_max_seconds"] = value
+    # the value-pruned lead lookahead (`pv_reroot`) and its cap: unset, empty or 0 is off; the
+    # cap is refused without the rule, and the rule without the unified package it prices with
+    raw = env.get(ENV_PREFIX + reroot.VP2_ENV)
+    if raw not in (None, "", "0"):
+        if raw != "1":
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{reroot.VP2_ENV} must be 0 or 1: {raw!r}")
+        if not env.get(ENV_PREFIX + "UNIFIED_CKPT"):
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{reroot.VP2_ENV}=1 needs the unified package "
+                                      f"({ENV_PREFIX}UNIFIED_CKPT): the rule re-roots its trunk")
+        recipe["value_prune_lead"] = True
     unified_declare_pool(env)
     # the readout's bury and declaration value leaves (`unified_serving.SITE_KEYS`): the
     # unified entry reads them, so without its package a set flag would change nothing
@@ -3577,6 +3873,19 @@ def pv_env_recipe(environ=None) -> dict:
             if not env.get(ENV_PREFIX + "UNIFIED_CKPT"):
                 raise PVSearchPolicyError(f"{ENV_PREFIX}{key}=1 needs the unified package "
                                           f"({ENV_PREFIX}UNIFIED_CKPT)")
+    raw = env.get(ENV_PREFIX + reroot.VP2_MAX_SECONDS_ENV)
+    if raw not in (None, ""):
+        if not recipe.get("value_prune_lead"):
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{reroot.VP2_MAX_SECONDS_ENV} needs "
+                                      f"{ENV_PREFIX}{reroot.VP2_ENV}=1")
+        try:
+            value = float(raw)
+        except ValueError:
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{reroot.VP2_MAX_SECONDS_ENV} is not a "
+                                      f"number: {raw!r}") from None
+        _check_value_prune_lead(PVSearchConfig(checkpoint_sha256=recipe["sha256"], value_prune_lead=True,
+                                               value_prune_lead_max_seconds=value))
+        recipe["value_prune_lead_max_seconds"] = value
     # the deeper exact rule's parameter: unset, empty or 0 is off
     for suffix, key in EXACT_DEEP_PARAM.items():
         raw = env.get(ENV_PREFIX + suffix)
@@ -3657,6 +3966,17 @@ def pv_env_recipe(environ=None) -> dict:
         except ValueError:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} is not an int: {raw!r}") from None
         _check_wide_k(recipe[key])
+    # the wide chooser's kitty charge: 0/1, only with the chooser on
+    for suffix, key in BURY_KITTY_CHARGE_FLAG.items():
+        raw = env.get(ENV_PREFIX + suffix)
+        if raw in (None, ""):
+            continue
+        if raw not in ("0", "1"):
+            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} must be 0 or 1, not {raw!r}")
+        if raw == "1":
+            if not recipe.get("bury_wide_value"):
+                raise PVSearchPolicyError(_BURY_KITTY_CHARGE_REQUIRES)
+            recipe[key] = True
     # the wide chooser's belief worlds: 0/1, only with the chooser and the
     # belief proposal on (the remaining checks are `_check_bury_belief_worlds`')
     for suffix, key in BURY_BELIEF_WORLDS_FLAG.items():

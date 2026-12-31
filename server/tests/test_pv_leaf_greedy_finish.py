@@ -20,6 +20,7 @@ on every search decision; (e) env / name / digest / refusals / constants.
 import copy
 import re
 
+import numpy as np
 import pytest
 
 from shengji.ai.cwv_policy import afterstate
@@ -33,7 +34,7 @@ from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, ZeroEvaluat
 from test_pv_doomed_throw_reselect import DTR_RULES, HashNoiseEvaluator, throw_loving_scores
 from test_pv_doomed_throw_reselect_exact_guard import R46_ENV, R46_NAME
 from pv_lead_fixtures import _fresh_round, served
-from tree_search_fixtures import HashEvaluator, TeamEvaluator, endgame, plays_of
+from test_pv_tree_search import HashEvaluator, TeamEvaluator, endgame, plays_of
 
 FLAG = "SHENGJI_PV_LEAF_GREEDY_FINISH"
 LEAF_KEYS = {"leaf_greedy_finish_applied", "leaf_greedy_reply_plays", "leaf_greedy_reply_evaluations",

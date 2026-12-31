@@ -21,5 +21,3 @@ export function appStoreUrl(ct: string): string {
   return `${APP_STORE_URL}?${pt}ct=${ct}`;
 }
 export const APP_STORE_BADGE = "/badges/app-store-en.svg";
-/** The text Apple's badge guidelines give the badge image. */
-export const APP_STORE_BADGE_ALT = "Download on the App Store";

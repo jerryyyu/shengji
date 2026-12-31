@@ -1,4 +1,4 @@
-import type { GameState, HandCard, RoundResult, StatePlayer } from "./protocol";
+import type { GameState, HandCard, StatePlayer } from "./protocol";
 import { shortLabel } from "./components/Card";
 import { displayName, t } from "./i18n";
 
@@ -34,12 +34,6 @@ export function bankerText(player: StatePlayer, you: number): string {
   return t("table.bankerOf", { name: player.seat === you ? t("common.you") : displayName(player.name, player.is_bot) });
 }
 
-/** "You declared" / "Sam declared", for the tag under a declaration. */
-export function declaredBy(seat: number, state: GameState): string {
-  if (seat === state.you) return t("table.youDeclared");
-  return t("table.nameDeclared", { name: seatName(seat, state) });
-}
-
 function seatName(seat: number, state: GameState): string {
   const p = state.players.find((x) => x.seat === seat);
   return p ? displayName(p.name, p.is_bot) : t("table.seatN", { n: seat });
@@ -53,13 +47,6 @@ export function declarationTag(seat: number, cards: string[], state: GameState):
   if (first === "LJ" || first === "BJ") return t("table.declaredNt", { name });
   const code = shortLabel(first);
   return cards.length === 2 ? t("table.declaredPair", { name, code }) : t("table.declaredCard", { name, code });
-}
-
-/** "♥5", "♥5 pair" or "no trump" for declared cards. */
-export function declarationWhat(cards: string[]): string {
-  const first = cards[0] ?? "";
-  if (first === "LJ" || first === "BJ") return t("table.noTrumpWord");
-  return cards.length === 2 ? t("table.cardPair", { code: shortLabel(first) }) : shortLabel(first);
 }
 
 /** The one-line explanation beside the declare buttons. In the first round
@@ -112,19 +99,4 @@ export function seatStatusParts(player: StatePlayer, takeover: number | null): {
   if (player.is_bot || player.connected || player.left) return null;
   if (takeover !== null && takeover > 0) return { lead: t("table.botIn"), count: t("table.botInSecs", { n: Math.ceil(takeover) }) };
   return null;
-}
-
-/** "You & Sam": the team's players, you first. */
-export function teamMembers(team: Team, state: GameState): string {
-  const names = state.players
-    .filter((p) => p.team === team)
-    .sort((a, b) => Number(b.seat === state.you) - Number(a.seat === state.you) || a.seat - b.seat)
-    .map((p) => (p.seat === state.you ? t("common.you") : displayName(p.name, p.is_bot)));
-  return names.length === 0 ? "" : names.reduce((a, b) => t("table.teamPair", { a, b }));
-}
-
-/** "Next banker: Bot 1", or "Next banker: you". */
-export function nextBankerText(state: GameState, result: RoundResult): string {
-  if (result.next_banker === state.you) return t("table.nextBankerYou");
-  return t("table.nextBanker", { name: seatName(result.next_banker, state) });
 }

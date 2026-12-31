@@ -24,7 +24,7 @@ const { default: LastTrickPanel } = await import("../components/LastTrickPanel")
 const { default: ChatPanel } = await import("../components/ChatPanel");
 const { spokenLabel } = await import("../components/Card");
 const { formatTableMessage } = await import("../messageCopy");
-const { buryHelp, nextBankerText, seatStatus, teamMembers } = await import("../tableCopy");
+const { buryHelp, seatStatus } = await import("../tableCopy");
 const { followHint } = await import("../followRules");
 const { COACH_KEY, forgetSessionCoach } = await import("../firstTurns");
 const { setLanguageChoice } = await import(".");
@@ -165,10 +165,6 @@ describe("the table in zh-Hans", () => {
     expect(formatTableMessage("No declaration — trump flipped from the kitty: C", players, 0)).toBe("没人亮主，翻底定主：♣");
     expect(followHint(["SK", "SK"], { suit: "H", rank: "2", declarer: 1 })).toBe("跟♠：出 2 张牌");
     expect(followHint(["BJ"], { suit: "H", rank: "2", declarer: 1 })).toBe("跟主牌：出 1 张牌");
-    const s = state();
-    expect(teamMembers(0, s)).toBe("我和机器人 2");
-    expect(teamMembers(1, s)).toBe("机器人 1 和机器人 3");
-    expect(nextBankerText(s, { next_banker: 0 } as never)).toBe("下局庄家：我");
     expect(spokenLabel("C10")).toBe("梅花 10");
     expect(spokenLabel("LJ")).toBe("小王");
   });

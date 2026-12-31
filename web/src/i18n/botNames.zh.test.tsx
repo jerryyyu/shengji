@@ -34,7 +34,6 @@ const { default: LastTrickPanel } = await import("../components/LastTrickPanel")
 const { default: ChatPanel } = await import("../components/ChatPanel");
 const { default: RoundEndModal } = await import("../components/RoundEndModal");
 const { formatSystemLine, formatTableMessage } = await import("../messageCopy");
-const { nextBankerText, teamMembers } = await import("../tableCopy");
 const { fromNearbyJoin } = await import("../queue/nearbyModel");
 const { ReplayBoard } = await import("../components/ReplayView");
 const { buildReplay } = await import("../replay/reducer");
@@ -125,10 +124,6 @@ describe("bot names in zh-Hans", () => {
     expect(formatTableMessage("Seat 2 declared H2 (pair)", PLAYERS, 0)).toBe("机器人 2 亮一对♥2");
     render(<Table state={state({ players: PLAYERS.map((p) => ({ ...p, is_banker: p.seat === 1 })) })} />);
     expect(host.querySelector(".opponent .banker-crown")?.getAttribute("aria-label")).toBe("机器人 1，庄家");
-    const s = state();
-    expect(teamMembers(0, s)).toBe("我和机器人 2");
-    expect(teamMembers(1, s)).toBe("机器人 1 和 Sam");
-    expect(nextBankerText(s, { next_banker: 2 } as never)).toBe("下局庄家：机器人 2");
   });
 
   it("Last trick names who won and who played", () => {
@@ -251,7 +246,6 @@ describe("bot names in English", () => {
     expect(formatSystemLine(said(4, "joined", "Bot 2 joined", "Bot 2 joined joined"))).toBe("Bot 2 joined joined");
     expect(formatSystemLine(said(5, "bot_playing_for", "Bot 2", "bot is playing for Bot 2 (disconnected)")))
       .toBe("bot is playing for Bot 2 (disconnected)");
-    expect(teamMembers(0, state())).toBe("You & Bot 2");
   });
 
   it("a guest's chat named Bot 2 and a replay", () => {

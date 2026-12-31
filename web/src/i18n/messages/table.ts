@@ -8,14 +8,6 @@ const cards = (n: unknown) => `${String(n)} ${plural(n, "card", "cards")}`;
 /** A name before a Chinese word: "Sam 亮♥5", "我亮♥5". */
 const gap = (name: string) => (/[A-Za-z0-9]$/.test(name) ? `${name} ` : name);
 
-/** A space between a Chinese word and a Latin letter or digit, none between
- *  two Chinese words: "我和 Sam", "Bot 1 和 Bot 3". */
-function joinZh(a: string, word: string, b: string): string {
-  const gapA = /[A-Za-z0-9]$/.test(a) ? " " : "";
-  const gapB = /^[A-Za-z0-9]/.test(b) ? " " : "";
-  return `${a}${gapA}${word}${gapB}${b}`;
-}
-
 export const table = defineMessages({
   // the declare row
   "table.declarePill": { en: "Declare", zh: "亮主", hant: "亮主" },
@@ -44,13 +36,10 @@ export const table = defineMessages({
   },
 
   // a declaration's tag and the engine's declare messages
-  "table.youDeclared": { en: "You declared", zh: "我亮主", hant: "我亮主" },
-  "table.nameDeclared": { en: "{name} declared", zh: "{name} 亮主", hant: "{name} 亮主" },
   "table.declaredCard": { en: "{name} declared {code}", zh: (p) => `${gap(s(p, "name"))}亮${s(p, "code")}`, hant: (p) => `${gap(s(p, "name"))}亮${s(p, "code")}` },
   "table.declaredPair": { en: "{name} declared {code} pair", zh: (p) => `${gap(s(p, "name"))}亮一对${s(p, "code")}`, hant: (p) => `${gap(s(p, "name"))}亮一對${s(p, "code")}` },
   "table.declaredNt": { en: "{name} declared no trump", zh: (p) => `${gap(s(p, "name"))}亮无主`, hant: (p) => `${gap(s(p, "name"))}亮無主` },
   "table.declaredNtPair": { en: "{name} declared no trump pair", zh: (p) => `${gap(s(p, "name"))}亮无主`, hant: (p) => `${gap(s(p, "name"))}亮無主` },
-  "table.noTrumpWord": { en: "no trump", zh: "无主", hant: "無主" },
   "table.flipped": {
     en: (p) => `No declaration — trump flipped from the kitty: ${s(p, "suit")}`,
     zh: (p) => `没人亮主，翻底定主：${s(p, "suit")}`,
@@ -229,15 +218,6 @@ export const table = defineMessages({
   "table.rankK": { en: "King", zh: "K", hant: "K" },
   "table.rankA": { en: "Ace", zh: "A", hant: "A" },
   "table.secondsLeft": { en: "{seconds} seconds left", zh: "还剩 {seconds} 秒", hant: "還剩 {seconds} 秒" },
-
-  // round-end words that come from the table's copy
-  "table.teamPair": {
-    en: (p) => `${s(p, "a")} & ${s(p, "b")}`,
-    zh: (p) => joinZh(s(p, "a"), "和", s(p, "b")),
-    hant: (p) => joinZh(s(p, "a"), "和", s(p, "b")),
-  },
-  "table.nextBankerYou": { en: "Next banker: you", zh: "下局庄家：我", hant: "下局莊家：我" },
-  "table.nextBanker": { en: "Next banker: {name}", zh: "下局庄家：{name}", hant: "下局莊家：{name}" },
 
   // chat
   "table.chat": { en: "Chat", zh: "聊天", hant: "聊天" },

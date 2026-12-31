@@ -60,6 +60,12 @@ export function forgetPrivateSession(): void {
   for (const fn of [...sessionEnded]) fn();
 }
 
+// The newest load started for each key: a response from any older load of
+// that key (a slow mount-time load landing after a pull to refresh) is stale
+// and neither drawn nor cached.
+let loadTicket = 0;
+const latestLoad = new Map<string, number>();
+
 /** Loads a page's data under `key` (which carries the viewer scope): the
  *  value cached under that key is drawn at once and a fresh one loads
  *  underneath; a failed refresh keeps a cached value on screen. Only a
@@ -67,22 +73,8 @@ export function forgetPrivateSession(): void {
  *  cached reads as loading (null), never as another key's data, and a
  *  response that lands after the key or the session generation changed is
  *  dropped. A null key loads nothing. `refresh` reloads the same key when
- *  it changes. */
-export function useCachedLoad<T extends { ok: boolean }>(
-  key: string | null, load: () => Promise<T>, refresh: unknown = null,
-): T | null {
-  return useCachedResource(key, load, refresh).value;
-}
-
-// The newest load started for each key: a response from any older load of
-// that key (a slow mount-time load landing after a pull to refresh) is stale
-// and neither drawn nor cached.
-let loadTicket = 0;
-const latestLoad = new Map<string, number>();
-
-/** useCachedLoad, plus `reload`: the same load again on demand (a pull to
- *  refresh), under the same rules, settling once its result is applied or
- *  dropped. */
+ *  it changes; `reload` does the same on demand (a pull to refresh), under
+ *  the same rules, settling once its result is applied or dropped. */
 export function useCachedResource<T extends { ok: boolean }>(
   key: string | null, load: () => Promise<T>, refresh: unknown = null,
 ): { value: T | null; reload: () => Promise<void> } {

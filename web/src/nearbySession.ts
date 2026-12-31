@@ -4,7 +4,6 @@
 // iOS asks for Local Network access); turning it off, or Leave, ends the
 // room. The joiner's side is nearbyJoin.ts. Both load only once
 // nearbyGate.ts has found nearby play offered by the app binary.
-import { useSyncExternalStore } from "react";
 import { openNearbySettings } from "./offline/server/nearby/native";
 import type { LinkState } from "./offline/server/nearby/transport";
 import { offlineGame } from "./components/offlineGame";
@@ -157,7 +156,3 @@ export class NearbyHostSession {
 }
 
 export const nearbyHost = new NearbyHostSession();
-
-export function useNearbyHost(): NearbyHostView {
-  return useSyncExternalStore(nearbyHost.subscribe, nearbyHost.getSnapshot, nearbyHost.getSnapshot);
-}

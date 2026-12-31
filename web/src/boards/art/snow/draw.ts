@@ -1,6 +1,6 @@
 // Draws the snow: the model's flakes and drifts on the globe's canvas, and the
 // fall of snow over the felt while it is shaken.
-import { COLUMNS, DRIFTS, In, R, surfaces } from "./model";
+import { COLUMNS, DRIFTS, In, R } from "./model";
 import type { Flake, Puff, Snow } from "./model";
 import { SHAKE_MS, clamp, lerp, seeded, smooth, turnedAt } from "./turn";
 
@@ -106,14 +106,6 @@ function sparkles(g: Pen, ys: readonly Float32Array[], level: number, t: number 
     g.closePath();
     g.fill();
   }
-}
-
-/** `level`'s settled snow about the globe's middle: what its still picture is made from. */
-export function drawSettled(g: Pen, level: number): void {
-  const ys = surfaces(level);
-  drifts(g, ys, 1);
-  sparkles(g, ys, level, null);
-  g.globalAlpha = 1;
 }
 
 const put = (g: Pen, img: HTMLCanvasElement, [x, y, rx, ry]: readonly [number, number, number, number]): void => g.drawImage(img, x - rx, y - ry, 2 * rx, 2 * ry);

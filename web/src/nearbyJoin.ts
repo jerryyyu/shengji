@@ -791,10 +791,6 @@ export const nearbyJoin = new NearbyJoinStore({
   },
 });
 
-export function useNearbyJoin(): NearbyJoin | null {
-  return useSyncExternalStore(nearbyJoin.subscribe, nearbyJoin.getSnapshot, nearbyJoin.getSnapshot);
-}
-
 /** The end screen after the host's window passed. */
 export function useNearbyHostLeft(): boolean {
   return useSyncExternalStore(nearbyJoin.subscribe, () => nearbyJoin.hostLeft, () => nearbyJoin.hostLeft);

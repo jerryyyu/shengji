@@ -133,10 +133,6 @@ export function fallbacks(pos: SeatPos, size: number, layout: Layout): Spot[] {
 /** A seat's zone: the clear spots on a grid round its ideal spot, two
  *  figures wide either way and half a figure up or down, and the clear spot
  *  nearest the ideal as its home. */
-export function zoneFor(pos: SeatPos, size: number, layout: Layout, tag = pos === "bottom"): Zone {
-  return zoneAt(ideal(pos, size, layout), size, layout, tag);
-}
-
 function zoneAt(at: Spot | null, size: number, layout: Layout, tag: boolean, wide = 2, high = 0.5): Zone {
   if (!at) return { home: null, spots: [] };
   const step = Math.max(4, Math.round(size / 4));

@@ -6,4 +6,3 @@ export * from "./combos";
 export * from "./legal";
 export * from "./round";
 export * from "./game";
-export { finishRound as gameAdvance } from "./game";

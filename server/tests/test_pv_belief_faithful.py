@@ -70,7 +70,6 @@ def test_flag_contract(production_package, monkeypatch):
         names({**RELEASE45_ENV, FLAG: "1"})
     with pytest.raises(pv.PVSearchPolicyError, match="must be 0 or 1"):
         pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "yes"})
-    bw = bw_env("s17_full_h.npz", S17_SHA)
     with pytest.raises(pv.PVSearchPolicyError, match="belief_faithful must be a bool"):
         served(world_history_legal=True, world_history_draw=True, belief_worlds=True,
                belief_sha256=S17_SHA, belief_faithful=1)

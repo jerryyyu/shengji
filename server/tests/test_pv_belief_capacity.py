@@ -6,8 +6,6 @@ bounds the trumps a non-banker's hidden kitty takes against the marginals' near-
 (a reweighting, not a hard cap: the leak is the forced tail, measured here against the plain
 draw on the same copy orders); it never deals a twin the history constraints forbid.
 """
-import copy
-from collections import Counter
 from dataclasses import replace
 
 import numpy as np
@@ -20,8 +18,8 @@ from shengji.engine.cards import TRUMP
 from shengji.rl.encode import CARD_INDEX
 from shengji.train import belief_seq as bs
 from shengji.train import pv_search_policy as pv
-from test_refusal_constraints import PRODUCTION_ENV, PRODUCTION_NAME, PRODUCTION_SHA
-from test_world_history_legal import RELEASE45_ENV, RELEASE45_NAME, W, fixture, served
+from test_refusal_constraints import PRODUCTION_SHA
+from test_world_history_legal import RELEASE45_ENV, served
 from test_pv_belief_worlds import BELIEF_KEYS, _SHAS, names, package, production_package  # noqa: F401
 from test_encoder_round_compat import pinned_production_package  # noqa: F401
 

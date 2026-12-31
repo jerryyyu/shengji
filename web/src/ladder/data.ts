@@ -49,7 +49,17 @@ export interface Met {
   rounds: number;
   rounds_won: number;
 }
-export interface Decided { id: string; at: number; won: boolean; opponents_rating: number | null }
+export interface Decided {
+  id: string;
+  at: number;
+  won: boolean;
+  opponents_rating: number | null;
+  /** The other bots of the game, by id. */
+  opponents: string[];
+  partners: string[];
+}
+/** How long a bot takes over a card play, as the server sees it. */
+export interface Thinking { mean_ms: number; plays: number }
 export interface Day { at: number; rating: number; rounds: number; provisional: boolean }
 
 export interface BoardData {
@@ -75,10 +85,28 @@ export interface Profile {
   /** Its newest games won or lost, oldest first. */
   form: Decided[];
   history: Day[];
+  /** Null for a house bot, and until the bot has a timed play. */
+  thinking: Thinking | null;
 }
 
 /** No bot has this address, so asking again would not help. */
 export class NoBot extends Error {}
+
+async function readProfile(signal: AbortSignal, id: string): Promise<Omit<Profile, "live"> | null> {
+  const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}`, { signal });
+  if (await ladderDisabled(response)) return null;
+  if (response.status === 404) throw new NoBot();
+  if (!response.ok) throw new Error("profile unavailable");
+  const profile = await response.json();
+  if (profile.bot.id !== id) throw new Error("wrong profile");
+  return profile;
+}
+
+/** Two bots' pages, to set side by side; null when the ladder is off. */
+export async function readPair(signal: AbortSignal, ids: [string, string]): Promise<{ one: Profile; two: Profile } | null> {
+  const [one, two] = await Promise.all(ids.map(id => readProfile(signal, id)));
+  return one && two && { one: { ...one, live: [] }, two: { ...two, live: [] } };
+}
 
 export async function readLive(signal: AbortSignal): Promise<LiveGame[]> {
   const response = await fetch("/api/ladder/games/live", { signal });
@@ -92,13 +120,8 @@ export async function readLadder(signal: AbortSignal, id?: string): Promise<Boar
   // The page stands without its live games, which are read again anyway.
   const live = readLive(signal).catch((): LiveGame[] => []);
   if (id) {
-    const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}`, { signal });
-    if (await ladderDisabled(response)) return null;
-    if (response.status === 404) throw new NoBot();
-    if (!response.ok) throw new Error("profile unavailable");
-    const profile = await response.json();
-    if (profile.bot.id !== id) throw new Error("wrong profile");
-    return { ...profile, live: await live };
+    const profile = await readProfile(signal, id);
+    return profile && { ...profile, live: await live };
   }
   const [board, recent] = await Promise.all(["leaderboard", "games/recent"]
     .map(path => fetch("/api/ladder/" + path, { signal })));
@@ -127,6 +150,12 @@ const percent = (won: number, of: number) => `${Math.round(100 * won / of)}%`;
 export const gamesWon = ({ wins, losses }: { wins: number; losses: number }) =>
   wins + losses >= FEW ? percent(wins, wins + losses) : null;
 export const roundsWon = (won: number, of: number) => of >= FEW_ROUNDS ? percent(won, of) : "—";
+/** "0.31 s", or "12 s" from ten seconds up. */
+export function perMove(thinking: Thinking | null): string | null {
+  if (!thinking) return null;
+  const seconds = thinking.mean_ms / 1000;
+  return `${seconds < 10 ? seconds.toFixed(seconds < 1 ? 2 : 1) : Math.round(seconds)} s`;
+}
 /** Half a rating's range, for the bots whose rating is an estimate. */
 export const halfWidth = (bot: Standing) =>
   bot.pinned || !bot.ci95 ? null : whole((bot.ci95[1] - bot.ci95[0]) / 2);

@@ -448,7 +448,8 @@ def test_each_side_counts_its_own_games(met_store):
 def test_games_that_say_nothing_are_left_out(met_store):
     _play(met_store, 1, ["me", "a", "b", "house"], [0], rated=False)
     _play(met_store, 2, ["me", "me", "a", "b"], [0])
-    assert met_store.met("me", {"a": 1010.5}) == {"form": [], "opponents": [], "partners_met": []}
+    assert met_store.met("me", {"a": 1010.5}) == {
+        "form": [], "opponents": [], "partners_met": [], "thinking": None}
     _play(met_store, 3, ["me", "a", "me", "b"], [0])
     assert _lines(met_store, "partners_met") == {}
     assert _lines(met_store, "opponents") == {"a": (1, 1, 0, 1, 1), "b": (1, 1, 0, 1, 1)}
@@ -470,8 +471,29 @@ def test_the_form_lists_decided_games_with_how_strong_the_opponents_were(met_sto
     _play(met_store, 2, ["a", "me", "a", "b"], [0])
     rated = {"a": 1000.0, "house": 1100.0}
     assert met_store.met("me", rated)["form"] == [
-        {"id": "g_0000000000000001", "at": 1_800_000_000, "won": True, "opponents_rating": 1050.0},
-        {"id": "g_0000000000000002", "at": 1_800_000_000, "won": False, "opponents_rating": 1000.0}]
+        {"id": "g_0000000000000001", "at": 1_800_000_000, "won": True, "opponents_rating": 1050.0,
+         "opponents": ["a", "house"], "partners": ["b"]},
+        {"id": "g_0000000000000002", "at": 1_800_000_000, "won": False, "opponents_rating": 1000.0,
+         "opponents": ["a", "a"], "partners": ["b"]}]
+
+
+def test_time_per_move_averages_only_the_bots_own_timed_plays(met_store):
+    def played(n, seats, timed):
+        gid = f"g_{n:016x}"
+        met_store.create_game(game_id=gid, seed_secret=b"x" * 32, config={}, engine_digest="e", seats=seats)
+        for seq, (seat, kind, ms) in enumerate(timed):
+            met_store.append_action(ActionRow(gid, seq, 1, seat, seq + 1, kind, ("S3",), latency_ms=ms))
+        met_store.record_round(RoundRow(gid, 1, 0, True, "S", 40, 0, 0, 1))
+        met_store.finish_game(gid, status="finished", rated=True, result={"winner_team": 0, "rounds": 1})
+
+    played(1, ["me", "a", "b", "house"], [(0, "play", 100), (0, "play", None), (0, "bury", 9000), (1, "play", 5000)])
+    assert met_store.met("me", {})["thinking"] == {"mean_ms": 100, "plays": 1}
+    played(2, ["a", "b", "me", "house"], [(2, "play", 300), (0, "play", 7000)])
+    assert met_store.met("me", {})["thinking"] == {"mean_ms": 200, "plays": 2}
+    assert met_store.met("house", {})["thinking"] is None
+    for n in range(3, 3 + versus.TIMED_GAMES):
+        played(n, ["me", "a", "b", "house"], [(0, "play", 40)])
+    assert met_store.met("me", {})["thinking"] == {"mean_ms": 40, "plays": versus.TIMED_GAMES}
 
 
 def test_the_board_counts_wins_and_the_last_finished_game(met_store):

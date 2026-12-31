@@ -55,6 +55,23 @@ describe("ladder replay", () => {
   beforeEach(() => document.head.appendChild(canonical));
   afterEach(() => { canonical.remove(); history.replaceState(null, "", "/"); });
 
+  it("sums up a finished game, each moment opening its replay there", async () => {
+    const seats = [[90, 1065], [50, 530], [76, 855], [40, 460]].map(([tricks, points]) => ({ tricks, points }));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      players: feed.players, levels: ["A", "4"], winner_team: 0, forfeited: [],
+      rounds: [{ round: 1, winner_team: 0, level_change: 2, banker: 0, trump: "H", trump_rank: "2" }],
+      summary: { seats, moments: [{ kind: "gain", round: 1, team: 0, levels: 2 },
+        { kind: "trick", round: 1, trick: 13, seat: 1, points: 55 }, { kind: "close", round: 1, team: 0, points: 75 }] },
+    })));
+    await act(async () => root.render(<LadderGame game={game} initial={0} />));
+    expect([...host.querySelectorAll(".moments a")].map(a => [a.getAttribute("href"), ...[...a.children].map(c => c.textContent)])).toEqual([
+      [`${path}/1`, "Most levels gained · Round 1", "Mei & Alice", "+2"],
+      [`${path}/1#t13`, "Biggest trick · Round 1 · Trick 13", "Li", "+55"],
+      [`${path}/1`, "Closest round · Round 1", "Mei & Alice", "75 / 80"]]);
+    expect([...host.querySelectorAll(".by-player tbody tr")].map(row => [...row.children].map(c => c.textContent)))
+      .toEqual([["Mei", "90", "1065"], ["Alice", "76", "855"], ["Li", "50", "530"], ["Lin", "40", "460"]]);
+  });
+
   it("opens a shared link's round at its trick", async () => {
     history.replaceState(null, "", `${path}/3#t2`);
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...feed, table: game, rerun: true })));

@@ -40,7 +40,7 @@ async function board({ bots = [anchor, fresh] as object[], games = [game] as obj
 }
 
 const page0 = { bot: fresh, standing: null, games: [], benchmark: 1059, rounds: 31, partners: 1, opponents: [], partners_met: [], form: [],
-  history: [], placement_target: { rounds: 100, partners: 2 }, placement_needed: { rounds: 69, partners: 1 } };
+  history: [], thinking: null, placement_target: { rounds: 100, partners: 2 }, placement_needed: { rounds: 69, partners: 1 } };
 async function profile(over: object = {}, playing: object[] = []) {
   serve({ [`bots/${fresh.id}`]: { ...page0, ...over }, "games/live": { games: playing } });
   return show(fresh.id);

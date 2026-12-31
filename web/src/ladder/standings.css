@@ -166,8 +166,8 @@
 .vs :is(.win, .rwon) b { font-weight: 600; color: var(--text); } .vs small { font-size: var(--fs-13); }
 .vs thead button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-dim); font-size: inherit; font-weight: 600; cursor: pointer; } .vs [aria-sort="descending"] button { color: var(--text-strong); }
 .vs [aria-sort="descending"] button::after { content: " ↓"; }
-.sorter { display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: var(--fs-14); color: var(--text-dim); }
-.sorter select { min-height: 44px; padding: 0 12px; border: 1px solid var(--edge-raised); border-radius: var(--r-m); background: var(--raised); color: var(--text); font: inherit; font-size: 16px; }
+:is(.sorter, .compare) { display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: var(--fs-14); color: var(--text-dim); }
+:is(.sorter, .compare) select { min-height: 44px; padding: 0 12px; border: 1px solid var(--edge-raised); border-radius: var(--r-m); background: var(--raised); color: var(--text); font: inherit; font-size: 16px; }
 @media (max-width: 999px) {
   .vs, .vs tbody { display: block; } .vs thead { display: none; }
   .vs tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 1px 12px; padding: 10px 16px 12px; } .vs tbody tr + tr { border-top: 0.5px solid var(--grp-line); }
@@ -195,3 +195,14 @@
 .marks span { flex: 1 1 0; display: flex; justify-content: center; align-items: flex-end; height: 100%; } .marks.alone span { max-width: 34px; }
 .marks i { box-sizing: border-box; width: 62%; max-width: 12px; border-radius: 3px; } .marks .w { height: 24px; background: var(--positive); } .marks .l { height: 9px; background: var(--negative); } .marks .easy { opacity: 0.4; } .marks .new { background: none; border: 2px solid var(--positive); } .marks .l.new { border-color: var(--negative); }
 .cap { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 0 40px; font-size: var(--fs-13); color: var(--text-dim); } .cap.alone { margin-left: 0; }
+
+/* Two bots side by side */
+.compare { margin-top: 14px; }
+.compare select { max-width: 60%; }
+.cmp { width: 100%; table-layout: fixed; border-spacing: 0; padding: 4px 16px; border-radius: var(--r-m); background: var(--raised); font-size: var(--fs-16); }
+.cmp :is(th, td) { height: 48px; padding: 0 0 0 10px; text-align: right; }
+.cmp tr > :first-child { width: 32%; padding: 0; text-align: left; font-size: var(--fs-13); font-weight: 400; color: var(--text-dim); }
+.cmp thead th { padding: 8px 0 8px 10px; overflow-wrap: anywhere; line-height: 1.3; } .cmp thead a { color: var(--gold); text-decoration-color: var(--gold-soft); text-underline-offset: 3px; }
+.cmp tbody tr > * { border-top: 0.5px solid var(--grp-line); }
+.cmp td { font-weight: 600; color: var(--text-strong); } .cmp small { font-size: var(--fs-13); font-weight: 400; color: var(--text-dim); }
+.facts.met { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; padding: 14px 16px; border: 0; border-radius: var(--r-m); background: var(--raised); }

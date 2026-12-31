@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { tx, useLocale, useT } from "../i18n";
 import { BOT_GUIDE_PATH } from "../site/links";
 import BotPage from "./BotPage";
-import { NoBot, readLadder, type BoardData, type Profile } from "./data";
+import Compare from "./Compare";
+import { NoBot, readLadder, readPair, type BoardData, type Profile } from "./data";
 import { useLive } from "./Live";
 import LiveBoard from "./LiveBoard";
 import Replays from "./Replays";
@@ -41,16 +42,19 @@ function BoardPage({ data }: { data: BoardData }) {
 const FIRST_RETRY_MS = 5000;
 const LAST_RETRY_MS = 60000;
 
-type State = BoardData | Profile | null | "loading" | "failed" | "missing";
+type Both = { one: Profile; two: Profile };
+type State = BoardData | Profile | Both | null | "loading" | "failed" | "missing";
 
 /** The page's data. A failed read is asked for again, less often each time, so a busy minute heals by itself. */
-function useLadder(botId: string | undefined): State {
+function useLadder(botId: string | undefined, versus: string | undefined): State {
   const [data, setData] = useState<State>("loading");
   useEffect(() => {
     const controller = new AbortController();
     let timer = 0;
     const read = (wait: number) => {
-      readLadder(controller.signal, botId).then(result => {
+      const reading: Promise<BoardData | Profile | Both | null> = botId && versus
+        ? readPair(controller.signal, [botId, versus]) : readLadder(controller.signal, botId);
+      reading.then(result => {
         if (!controller.signal.aborted) setData(result);
       }).catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -60,19 +64,26 @@ function useLadder(botId: string | undefined): State {
     };
     read(FIRST_RETRY_MS);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [botId]);
+  }, [botId, versus]);
   return data;
 }
 
 const NOTICE = { loading: "common.loading", failed: "watch.boardFailed", missing: "watch.noBot" } as const;
 
-/** `onSettled` runs once the data is drawn, or its failure is. */
-export default function Board({ botId, onSettled }: { botId?: string | undefined; onSettled?: (() => void) | undefined }) {
+function Page({ data }: { data: BoardData | Profile | Both }) {
+  if ("one" in data) return <Compare {...data} />;
+  return "bot" in data ? <BotPage profile={data} /> : <BoardPage data={data} />;
+}
+
+/** `versus` sets a second bot beside the first. `onSettled` runs once the data is drawn, or its failure is. */
+export default function Board({ botId, versus, onSettled }: {
+  botId?: string | undefined; versus?: string | undefined; onSettled?: (() => void) | undefined;
+}) {
   const t = useT();
-  const data = useLadder(botId);
+  const data = useLadder(botId, versus);
   const settled = data !== "loading";
   useLayoutEffect(() => { if (settled) onSettled?.(); }, [settled, onSettled]);
   if (data === null) return null;
   if (typeof data === "string") return <SiteFrame><p className="ladder-note" role="status">{t(NOTICE[data])}</p></SiteFrame>;
-  return <SiteFrame wide atTab={!("bot" in data)}>{"bot" in data ? <BotPage profile={data} /> : <BoardPage data={data} />}</SiteFrame>;
+  return <SiteFrame wide atTab={"bots" in data}><Page data={data} /></SiteFrame>;
 }

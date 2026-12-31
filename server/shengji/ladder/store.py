@@ -553,7 +553,7 @@ class LadderStore:
         with closing(self._open()) as conn:
             return exposure.record(conn, bot_id)
 
-    def met(self, bot_id: str, rated: dict[str, float]) -> dict[str, list[dict[str, Any]]]:
+    def met(self, bot_id: str, rated: dict[str, float]) -> dict[str, Any]:
         with closing(self._open()) as conn:
             return versus.met(conn, bot_id, rated)
 

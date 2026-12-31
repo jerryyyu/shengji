@@ -49,6 +49,7 @@ from . import exposure, keys, ratings
 from .config import LadderSettings, load
 from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, house_id, table_config
 from .store import Bot, GameRow, LadderStore, NameTaken
+from .summary import Summaries
 from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
 from .view import SPEC_VERSION
 from .watch import WATCHED, round_listing, watch_round
@@ -142,6 +143,7 @@ class Ladder:
         self.secret = secret
         self.now = now
         self.limits = Limits.make()
+        self.summaries = Summaries()
         self.polls: dict[tuple[str, str], asyncio.Event] = {}
         self._noted: dict[tuple[str, str], tuple[float, bool]] = {}
         self._swept = -math.inf
@@ -611,9 +613,10 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
         result = row.result or {}
         gone = [names[seat] for seat in result.get("forfeited", [])]
-        return {"players": names, "winner_team": exposure.winner(result),
-                **round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone,
-                "live": row.status == "active"}
+        listed = round_listing(row, ladder.store.rounds(game_id))
+        live = row.status == "active"
+        return {"players": names, "winner_team": exposure.winner(result), **listed, "forfeited": gone, "live": live,
+                "summary": None if live else ladder.summaries.read(ladder.store, game_id, listed["rounds"])}
 
     return await ladder.db(listing)
 

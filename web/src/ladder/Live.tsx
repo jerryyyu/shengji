@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { FOLLOW_MS } from "../watch/follow";
-import { readLive, type LiveGame } from "./data";
+import { LEVELS, readLive, type LiveGame } from "./data";
 import Pair from "./Pair";
 
 /** The games being played, read again while the page shows. A failed read keeps the last answer. */
@@ -20,8 +20,6 @@ export function useLive(first: LiveGame[]): LiveGame[] {
   }, []);
   return games;
 }
-
-const LEVELS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 
 function Score({ game }: { game: LiveGame }) {
   const t = useT();

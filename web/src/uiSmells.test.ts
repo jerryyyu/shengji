@@ -41,6 +41,7 @@ describe("no emoji as decoration", () => {
     "howto/HowTo.tsx 👑": [1, "the banker's mark as the table draws it, taught in How to play"],
     "components/Card.tsx ★": [1, "the red joker's star, part of the card face"],
     "components/Card.tsx ☆": [1, "the black joker's star, part of the card face"],
+    "ladder/LiveTable.tsx ★": [2, "the jokers' star on the live board's cards, and the trump line's mark at no trump"],
     "guides/cards.ts ★": [1, "the red joker's star on a guide's drawn card"],
     "guides/cards.ts ☆": [1, "the black joker's star on a guide's drawn card"],
     "components/SettingsList.tsx ✓": [1, "marks the chosen language"],

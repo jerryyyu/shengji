@@ -688,7 +688,7 @@ def test_house_fallback_excludes_live_rounds_before_game_end(tmp_path, monkeypat
     def observe(row):
         record(row)
         if table.house_fallbacks:
-            profile = routes._profile(store, "b_r1", None, house=("h_random",))
+            profile = routes._profile(store, "b_r1", None, house=("h_random",), vs=None)
             seen.append((profile["standing"], profile["rounds"], profile["partners"]))
 
     monkeypatch.setattr(store, "record_round", observe)
@@ -697,7 +697,7 @@ def test_house_fallback_excludes_live_rounds_before_game_end(tmp_path, monkeypat
     assert store.live_exposure() == {}
     game = store.game(table.game_id)
     assert game is not None and game.rated is False
-    card, = routes._profile(store, "b_r1", None, house=("h_random",))["games"]
+    card, = routes._profile(store, "b_r1", None, house=("h_random",), vs=None)["games"]
     assert card["rated"] is False and card["house_fallbacks"] == table.house_fallbacks
 
 

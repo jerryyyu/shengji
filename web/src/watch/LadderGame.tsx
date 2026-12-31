@@ -7,6 +7,7 @@ import { usePhoneLayout } from "../phoneLayout";
 import { syncCanonical } from "../siteOrigin";
 import WatchScreen, { load, type Loaded } from "./WatchScreen";
 import type { WatchDoc } from "./api";
+import GameSummary, { type Summary } from "./GameSummary";
 import { FOLLOW_MS } from "./follow";
 import "../site/site.css";
 import "../ladder/ladder.css";
@@ -19,6 +20,8 @@ interface Listing {
   /** Null when a forfeit ended the game. */
   winner_team?: number | null;
   forfeited?: string[];
+  /** Null while the game is played, and where its log cannot be summed up. */
+  summary?: Summary | null;
   /** The level each team is on after the rounds listed. */
   levels: [string, string];
   rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string; trump_rank: string }[];
@@ -116,11 +119,18 @@ function usePageName(base: string, round: number, page: Page) {
   }, [base, round, players, live, t]);
 }
 
+/** The trick a shared link names, for the round it opened. */
+function useSharedTrick(opened: boolean): number {
+  const [trick] = useState(() => Number(/^#t([1-9]\d?)$/.exec(location.hash)?.[1] ?? 0));
+  return opened ? trick : 0;
+}
+
 export default function LadderGame({ game, initial }: { game: string; initial: number }) {
   const t = useT();
   const [round, setRound] = useState(initial);
   const [page, setPage] = useState<Page>("loading");
   const [reads, setReads] = useState(0);
+  const trick = useSharedTrick(round === initial);
   const { rotated } = usePhoneLayout(typeof page !== "string" && "replay" in page);
   const base = `/ladder/games/${game}`;
   useEffect(() => {
@@ -154,7 +164,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
   if (page === "disabled") return null;
   if (typeof page !== "string" && "replay" in page) {
     return <div className={rotated ? "app rotated" : "app"}>
-      <WatchScreen mode="ranked" ladder={{ round: page.replay, leave, advance }} />
+      <WatchScreen mode="ranked" ladder={{ round: page.replay, trick, leave, advance }} />
     </div>;
   }
   return <div className="site ladder-game">
@@ -167,6 +177,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
       <Score list={page.list} />
       <Forfeits names={page.list.forfeited ?? []} />
       <InPlay list={page.list} base={base} waiting={!!page.next} />
+      <GameSummary summary={page.list.summary} players={page.list.players} base={base} />
       <div className="ladder-game-heads" aria-hidden="true">
         <span />
         {[0, 1].map(n => <span key={n}><bdi>{page.list.players[n]}</bdi><bdi>{page.list.players[n + 2]}</bdi></span>)}

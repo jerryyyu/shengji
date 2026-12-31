@@ -130,3 +130,13 @@ export function saveSpeed(speed: Speed): void {
 export function nextSpeed(speed: Speed): Speed {
   return SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
 }
+
+const OPEN_KEY = "shengji.watch.hands";
+
+/** Whether the panel was left open on this device: a replay opens a new screen for each round. */
+export function savedPanel(): boolean {
+  try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; }
+}
+export function savePanel(open: boolean): void {
+  try { localStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch { /* the choice is a convenience */ }
+}

@@ -232,6 +232,69 @@ for (const device of ["phone-land-812", "phone-land-852", "phone-land-874", "pho
   });
   await page.context().close();
 }
+// Everyone's hand beside a smaller table: nothing in it overlaps, runs past its
+// box or the screen, or is tapped over less than 44px, at the bury (the most
+// cards) and with a wide trick on the felt.
+for (const device of ["phone-land-max", "phone-land", "phone-land-se", "phone-land-app", "phone-port", "ipad11-land", "ipad-mini-port", "desktop-1280x700"]) {
+  const name = `watch-hands-${device}`;
+  if (only && !only.test(name)) continue;
+  const page = await open(browser, device, {
+    storage: { "shengji.coach": "off", "shengji.muted": "1", "shengji.name": "Jerry" },
+    fakeSocket: fakeSocketScript([presence]),
+    setup: async (p) => {
+      await p.route("**/api/**", (r) => r.fulfill({ status: 404, json: {} }));
+      await p.route("**/api/watch/**", (r) => r.fulfill({ json: { ...doc(9), waiting: true, events: undefined } }));
+      await p.route("**/api/watch?**", (r) => r.fulfill({ json: doc(9) }));
+    },
+  });
+  await scenario(rep, name, page, async () => {
+    await page.waitForSelector(".play-presence-watch");
+    await page.click(".play-presence-watch");
+    await page.waitForSelector(".watch-tabs");
+    await page.click('button[aria-label="Pause"]');
+    await page.click('button[aria-label="All hands"]');
+    const wrong = () => page.evaluate(() => {
+      const out = [];
+      const boxes = (sel) => [...document.querySelectorAll(sel)].map((e) => ({ name: `${e.className || e.tagName} ${e.textContent.slice(0, 12)}`, b: e.getBoundingClientRect() })).filter(({ b }) => b.width > 0);
+      const over = (a, o) => Math.min(a.b.right, o.b.right) - Math.max(a.b.left, o.b.left) > 0.5 && Math.min(a.b.bottom, o.b.bottom) - Math.max(a.b.top, o.b.top) > 0.5;
+      const apart = (list) => list.forEach((a, i) => list.slice(i + 1).forEach((o) => { if (over(a, o)) out.push(`${a.name} x ${o.name}`); }));
+      apart(boxes(".lt-seat, .watch-hud .hud-bar > .hud-group:nth-child(2) > .chip, .wp-bar, .wp-side"));
+      apart(boxes(".wp-seg, .lt-hands li, .lt-tricks, .watch-hands-btn .hud-more-btn"));
+      for (const { name, b } of boxes(".wp *:not(.lt-tricks *)")) if (b.left < -0.5 || b.right > innerWidth + 0.5) out.push(`${name} runs past the screen`);
+      for (const li of document.querySelectorAll(".lt-hands li")) if (li.scrollWidth > li.clientWidth + 1 || li.scrollHeight > li.clientHeight + 1) out.push(`a hand runs out of its box: ${li.textContent.slice(0, 20)}`);
+      const turned = innerHeight > innerWidth && innerWidth < 600;
+      for (const el of document.querySelectorAll(".watch-ctl, .wp-seg button, .watch-hands-btn button, .wp-bar input")) {
+        const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+        let n = 1;
+        for (const way of [-1, 1]) for (let i = 1; i < 30 && el.contains(document.elementFromPoint(turned ? x + way * i : x, turned ? y : y + way * i)); i++) n++;
+        // the screen's own edge stops the header's reach
+        if (n < (el.closest(".watch-hands-btn, .wp-seg") ? 38 : 43)) out.push(`${el.getAttribute("aria-label") ?? el.textContent} is tapped over ${n}px`);
+      }
+      return [...new Set(out)];
+    });
+    await rep.check(`${name}: at the bury`, await wrong(), page);
+    await page.click('button[aria-label="Next trick"]');
+    await page.evaluate(() => {
+      const line = document.querySelector(".lt-time input");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(line, String(Number(line.value) + 6));
+      line.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await sleep(200);
+    await rep.check(`${name}: a trick of ten cards each`, await wrong(), page);
+    if (SHOTS?.test(name)) await shot(page, name);
+    const line = await page.locator(".lt-time input").boundingBox();
+    const tall = line.height > line.width;
+    await page.mouse.click(line.x + line.width * (tall ? 0.5 : 0.9), line.y + line.height * (tall ? 0.9 : 0.5));
+    const moved = await page.evaluate(() => { const e = document.querySelector(".lt-time input"); return Number(e.value) / Number(e.max); });
+    await rep.check(`${name}: a tap on the timeline goes there`, moved > 0.8 && moved < 0.97 ? null : `it went to ${moved.toFixed(2)}`, page);
+    const [, tricks] = await page.$$(".wp-seg button");
+    if (tricks) await tricks.click();
+    await rep.check(`${name}: with the tricks`, await wrong(), page);
+    await page.click('button[aria-label="Close all hands"]');
+    await rep.check(`${name}: closing it brings the one seat's view back`, (await page.$(".watch-hand")) ? null : "no hand", page);
+  });
+  await page.context().close();
+}
 // A live table's ⋯, tapped while the plays arrive: one tap opens it and it
 // stays open across the plays, one more closes it and it stays closed.
 for (const device of ["phone-land", "ipad11-land"]) {

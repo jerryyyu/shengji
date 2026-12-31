@@ -56,7 +56,7 @@ export interface Trick { no: number; from: number; at: number; winner: number; p
 
 /** The round's tricks: the frame each opens on, the one it ends on, and the cards that won it.
  *  The first opens on the hands before its lead. */
-export function tricksOf({ frames, replay }: ShownRound): Trick[] {
+export function tricksOf({ frames, replay }: Pick<ShownRound, "frames" | "replay">): Trick[] {
   const high = byRank(replay);
   return frames.flatMap((frame, at) => frame.kind !== "play" || frame.winner === null ? [] : [{
     no: frame.trickNo, from: at > 4 ? at - 3 : 0, at, winner: frame.winner, points: frame.trickPoints ?? 0,

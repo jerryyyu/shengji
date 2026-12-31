@@ -770,7 +770,12 @@ trick, play/pause, next trick, speed 0.5×/1×/2×, remembered on this device; i
 finished round only), the four tabs centred, and the kitty; the trick cross keeps clear of that row as it does of
 a player's buttons. The transport, seat tabs and kitty buttons answer the tap on release, even when
 WebKit delays the click while cards move. The watcher's hand is drawn at the bury's size throughout, so nothing moves when the bury
-ends. On the iPad the row and the hand stack, centred, the hand no wider than the screen. A small kitty stack
+ends. On the iPad the row and the hand stack, centred, the hand no wider than the screen.
+**All hands** (Jerry 2026-12-31, approving the mockup), four small squares beside ⋯ or ✕ at the top right (四家手牌), swaps the one seat's view for all four: a smaller felt with
+each player on the side they already sit, a name and the cards they played, the winning cards ringed; a box per hand by suit, trumps first and pairs on one tile, the next to play edged gold; and the tricks, each with its winner,
+winning cards and points, where a tap goes to that trick. A phone shows Hands or Tricks (手牌 / 逐轮), one at a time; a larger screen shows both, at the felt's right, or under it when held upright. Under the felt are the same transport and a
+timeline to drag, marked where points were won, and on a ladder replay Share, which copies the link to the trick on the table; a people's table has no public page, so no Share. ✕ or Escape closes it back to the one seat, and it stays as left on this device. No companions
+stand on the smaller felt. A small kitty stack
 beside the tabs opens the kitty peek, the one surface added: the eight
 buried cards. Tab stays inside. Close, a backdrop tap or Escape returns focus to Kitty.
 Stepping to another trick or reaching the round end clears the peek. The round end is the game's own card (Details shows the kitty and the last

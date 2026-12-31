@@ -49,6 +49,7 @@ from . import exposure, keys, ratings
 from .config import LadderSettings, load
 from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, house_id, table_config
 from .store import Bot, GameRow, LadderStore, NameTaken
+from .summary import Summaries
 from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
 from .view import SPEC_VERSION
 from .watch import WATCHED, round_listing, watch_round
@@ -142,6 +143,7 @@ class Ladder:
         self.secret = secret
         self.now = now
         self.limits = Limits.make()
+        self.summaries = Summaries()
         self.polls: dict[tuple[str, str], asyncio.Event] = {}
         self._noted: dict[tuple[str, str], tuple[float, bool]] = {}
         self._swept = -math.inf
@@ -477,23 +479,23 @@ async def me(request: Request) -> dict[str, object]:
             "strikes_24h": strikes, "forfeits_24h": forfeits, "forfeit_cooldown_until": until}
 
 
-def _profile(store: LadderStore, bot_id: str, engine: str | None, *, house: Sequence[str]) -> dict[str, Any]:
+def _profile(store: LadderStore, bot_id: str, engine: str | None, *, house: Sequence[str], vs: str | None) -> dict[str, Any]:
     bot = store.bot(bot_id)
     if bot is None or bot.status != "active":
         raise ApiError(404, "not_found", "no public bot with that id")
     return {"bot": {"id": bot.id, "name": bot.name, "house": bot.kind == "house"},
             **_placement(store, bot_id, house), "games": store.recent_games(bot_id, engine=engine),
-            "record": store.record(bot_id), **store.met(bot_id, ratings.newest(store)),
+            "record": store.record(bot_id), **store.met(bot_id, ratings.newest(store), vs),
             "benchmark": ratings.ANCHORS[ratings.BENCHMARK],
             "history": store.rating_history(bot_id)}
 
 
 @router.get("/bots/{bot_id}")
-async def profile(bot_id: str, request: Request, *, current_engine: bool = False) -> dict[str, Any]:
+async def profile(bot_id: str, request: Request, *, current_engine: bool = False, vs: str | None = None) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     engine = ladder.mm.engine if current_engine else None
-    result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=ladder.house_ids()))
+    result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=ladder.house_ids(), vs=vs))
     playing = [table.game_id for table in ladder.mm.tables.values() for seat, info in enumerate(table.seats)
                if table.status == "active" and info.bot_id == bot_id and seat not in table.forfeited]
     # a house bot can sit at several tables, and none of them is its page's one game
@@ -611,9 +613,10 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
         result = row.result or {}
         gone = [names[seat] for seat in result.get("forfeited", [])]
-        return {"players": names, "winner_team": exposure.winner(result),
-                **round_listing(row, ladder.store.rounds(game_id)), "forfeited": gone,
-                "live": row.status == "active"}
+        listed = round_listing(row, ladder.store.rounds(game_id))
+        live = row.status == "active"
+        return {"players": names, "winner_team": exposure.winner(result), **listed, "forfeited": gone, "live": live,
+                "summary": None if live else ladder.summaries.read(ladder.store, game_id, listed["rounds"])}
 
     return await ladder.db(listing)
 

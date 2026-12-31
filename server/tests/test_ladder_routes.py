@@ -18,7 +18,8 @@ from fastapi.testclient import TestClient
 from shengji.ladder import TABLES, ratings, routes
 from shengji.ladder.config import LadderSettings, load
 from shengji.ladder.store import LadderStore
-from tests.ladder_routes_helpers import ADMIN, ONE_TABLE, Env, answer_until, code
+from shengji.ladder.watch import watch_round
+from tests.ladder_routes_helpers import ADMIN, ONE_TABLE, Env, answer_until, check_summary, code
 from tests.ladder_table_helpers import settle
 
 # spec section 2: every error code the API may answer with
@@ -364,7 +365,7 @@ def test_a_forfeited_game_says_so_to_its_seats_and_on_its_pages(tmp_path):
                            json={"rev": table.rev, "action": {"type": "pass"}})
         assert (r.status_code, code(r)) == (410, "game_over")
         listing = (await env.call("GET", f"/games/{table.game_id}/rounds")).json()
-        assert listing["forfeited"] == ["Ann"] and listing["rounds"] == []
+        assert listing["forfeited"] == ["Ann"] and listing["rounds"] == [] and listing["summary"] is None
         [card] = (await env.call("GET", "/games/recent")).json()["games"]
         assert (card["winner_team"], card["rounds"], card["rated"]) == (None, 0, False)
         assert (await env.call("GET", f"/bots/{env.ids['Ann']}")).json()["playing_now"] is False
@@ -409,8 +410,9 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
         profile = (await env.call("GET", f"/bots/{bid}")).json()
         assert set(profile) == {"bot", "standing", "games", "rank", "rounds", "partners",
                                 "placement_needed", "placement_target", "page_url", "playing_now", "live_game", "history",
-                                "record", "benchmark", "opponents", "partners_met", "form"}
+                                "record", "benchmark", "opponents", "partners_met", "form", "thinking"}
         assert profile["history"] == []
+        assert (await env.call("GET", f"/bots/{bid}?vs=h_random")).json() == {**profile, "meetings": []}
         env.store.create_game(game_id="g_00000000000000ff", seed_secret=b"x" * 32, config={}, engine_digest="e",
                               seats=[bid, "h_random", "h_random", "h_random"])
         env.store.finish_game("g_00000000000000ff", status="finished", rated=True,
@@ -479,6 +481,7 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         assert len(doc["actions"]) == len(env.store.actions(gid)) and doc["rounds"]
         assert [s["name"] for s in doc["game"]["seats"]].count("Ann") == 1
         listing = (await env.call("GET", path)).json()
+        summary = listing.pop("summary")
         ranks = [r.pop("trump_rank") for r in listing["rounds"]]
         assert listing.pop("levels")[doc["game"]["result"]["winner_team"]] == "A"
         assert listing == {"players": [s["name"] for s in doc["game"]["seats"]], "forfeited": [], "live": False,
@@ -487,6 +490,7 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
                                        "level_change": r["level_change"], "trump": r["trump"], "banker": r["banker"]}
                                       for r in doc["rounds"]]}
         n = len(doc["rounds"])
+        check_summary(summary, [watch_round(env.store, gid, k + 1) for k in range(n)], doc["rounds"])
         assert (await env.call("GET", f"{path}/{n + 1}")).status_code == 404
         for number in {1, n}:
             response = await env.call("GET", f"{path}/{number}")

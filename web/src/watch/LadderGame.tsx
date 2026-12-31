@@ -7,6 +7,7 @@ import { usePhoneLayout } from "../phoneLayout";
 import { syncCanonical } from "../siteOrigin";
 import WatchScreen, { load, type Loaded } from "./WatchScreen";
 import type { WatchDoc } from "./api";
+import GameSummary, { type Summary } from "./GameSummary";
 import { FOLLOW_MS } from "./follow";
 import "../site/site.css";
 import "../ladder/ladder.css";
@@ -19,6 +20,8 @@ interface Listing {
   /** Null when a forfeit ended the game. */
   winner_team?: number | null;
   forfeited?: string[];
+  /** Null while the game is played, and where its log cannot be summed up. */
+  summary?: Summary | null;
   /** The level each team is on after the rounds listed. */
   levels: [string, string];
   rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string; trump_rank: string }[];
@@ -174,6 +177,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
       <Score list={page.list} />
       <Forfeits names={page.list.forfeited ?? []} />
       <InPlay list={page.list} base={base} waiting={!!page.next} />
+      <GameSummary summary={page.list.summary} players={page.list.players} base={base} />
       <div className="ladder-game-heads" aria-hidden="true">
         <span />
         {[0, 1].map(n => <span key={n}><bdi>{page.list.players[n]}</bdi><bdi>{page.list.players[n + 2]}</bdi></span>)}

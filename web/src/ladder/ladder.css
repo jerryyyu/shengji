@@ -62,3 +62,7 @@
   .ladder .ladder-cols > .steps-col { grid-column: 1; grid-row: 1 / span 2; }
   .ladder .ladder-cols > .links { grid-column: 2; grid-row: 2; gap: 0; }
 }
+
+/* What changed for bot makers, by day. */
+.updates { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-15); line-height: 1.45; }
+.updates time { display: block; font-size: var(--fs-13); color: var(--text-dim); }

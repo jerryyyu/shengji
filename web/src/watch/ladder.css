@@ -39,3 +39,15 @@
 .ladder-game li small { display: block; color: var(--text-dim); margin-top: 4px; }
 @media (hover: hover) and (pointer: fine) { .ladder-game ol a:hover { background: var(--raised-on); } }
 .ladder-game a:focus-visible { outline: 2px solid var(--gold); }
+/* A finished game at a glance, above its rounds. */
+.ladder-game .moments { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ladder-game .moments a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; box-sizing: border-box; min-height: 56px; padding: 8px 14px; border-radius: var(--ctl-r); background: var(--raised); color: var(--text); text-decoration: none; font-variant-numeric: tabular-nums; }
+.ladder-game .moments small { font-size: var(--fs-13); margin: 0; }
+.ladder-game .moments bdi { grid-column: 1; overflow-wrap: anywhere; font-weight: 600; }
+.ladder-game .moments b { grid-column: 2; grid-row: 1 / span 2; font-size: var(--fs-18); color: var(--text-strong); }
+.ladder-game .by-player { width: 100%; padding: 4px 14px; border-spacing: 0; border-radius: var(--ctl-r); background: var(--raised); font-size: var(--fs-15); font-variant-numeric: tabular-nums; }
+.by-player :is(th, td) { height: 40px; padding: 0 0 0 12px; text-align: right; }
+.by-player tr > :first-child { padding: 0; text-align: left; overflow-wrap: anywhere; }
+.by-player thead { color: var(--text-dim); font-size: var(--fs-13); }
+.by-player thead th { font-weight: 600; } .by-player tbody th { font-weight: 400; }
+@media (hover: hover) and (pointer: fine) { .ladder-game .moments a:hover { background: var(--raised-on); } }

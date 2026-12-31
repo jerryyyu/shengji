@@ -1,25 +1,34 @@
 import { useEffect } from "react";
 import { useT } from "../i18n";
-import { BENCHMARK_ID, BENCHMARK_NAME, gamesWon, halfWidth, houseNote, isNew, roundsWon, verdict, whole, type Profile, type Standing } from "./data";
+import { CompareWith } from "./Compare";
+import { BENCHMARK_ID, BENCHMARK_NAME, gamesWon, halfWidth, houseNote, isNew, perMove, roundsWon, verdict, whole, type Profile, type Standing, type Thinking } from "./data";
 import Scores, { useLive } from "./Live";
 import OverTime from "./OverTime";
 import Range, { at, type Scale } from "./Range";
 import Replays from "./Replays";
 import Versus from "./Versus";
 
-function Facts({ standing }: { standing: Standing }) {
+/** The bot's numbers; before its first rating, only its time per move. */
+function Facts({ standing, thinking }: { standing: Standing | null; thinking: Thinking | null }) {
+  const t = useT();
+  const time = thinking && <div><dt>{t("watch.perMove")}</dt><dd>{perMove(thinking)}</dd></div>;
+  if (standing && standing.rating !== null) return <dl className="facts"><Record standing={standing} />{time}</dl>;
+  return time && <dl className="facts">{time}</dl>;
+}
+
+function Record({ standing }: { standing: Standing }) {
   const t = useT();
   const half = halfWidth(standing);
   const share = gamesWon(standing);
   const rounds = standing.rounds_won + standing.rounds_lost;
   const record = `${standing.wins}–${standing.losses}`;
-  return <dl className="facts">
+  return <>
     <div><dt>{t("watch.rank")}</dt><dd>{standing.provisional ? "—" : standing.rank ?? "—"}</dd></div>
     <div><dt>{t("watch.rating")}</dt><dd>{whole(standing.rating)}{half && <small> ± {half}</small>}</dd></div>
     <div><dt>{t("watch.gamesWon")}</dt><dd>{share ?? record}{share && <small> {record}</small>}</dd></div>
     <div><dt>{t("watch.roundShare")}</dt><dd>{roundsWon(standing.rounds_won, rounds)}
       {rounds > 0 && <small> {t("watch.ofRounds", { n: rounds })}</small>}</dd></div>
-  </dl>;
+  </>;
 }
 
 /** What a new bot still needs before it is ranked. */
@@ -77,7 +86,7 @@ function Strength({ profile }: { profile: Profile }) {
   return <section className="strength">
     {best ? <><h2>{t("watch.toBeat")}</h2><p>{t("watch.toBeatNote")}</p></> : <Headline profile={profile} />}
     {standing && <Likely standing={standing} benchmark={benchmark} />}
-    {standing && standing.rating !== null && <Facts standing={standing} />}
+    <Facts standing={standing} thinking={profile.thinking} />
   </section>;
 }
 
@@ -94,6 +103,7 @@ export default function BotPage({ profile }: { profile: Profile }) {
     </div>
     <Scores games={live} />
     <Strength profile={profile} />
+    <CompareWith profile={profile} />
     <Versus opponents={profile.opponents} partners={profile.partners_met} />
     <OverTime form={profile.form} history={standing?.pinned ? [] : profile.history} benchmark={profile.benchmark} />
     <Replays games={profile.games} botId={bot.id} />

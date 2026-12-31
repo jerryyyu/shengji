@@ -1699,7 +1699,10 @@ export class World {
         c.s = lerp(f.s, ts, k);
         c.hand = lerp(f.h, f.toHand ? 1 : 0, f.toHand ? ss(0.05, 0.55, u) : ss(0, 0.6, u));
         c.bend = Math.sin(Math.PI * clamp(k)) * f.bend * 0.55;
-        if (f.t >= 0 && f.t - dt < 0 && f.snd && f.ease !== 'slam') this.sfx(f.snd, c.p.x);
+        if (f.t >= 0 && !f.heard && f.ease !== 'slam') {
+          f.heard = true;
+          if (f.snd) this.sfx(f.snd, c.p.x);
+        }
         if (u >= 1) {
           if (f.snd && f.ease === 'slam') {
             this.sfx(f.snd, c.p.x);

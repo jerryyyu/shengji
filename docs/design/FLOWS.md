@@ -946,8 +946,9 @@ keeps the table on screen.
     - More tables lists what is on sale, then what is coming, dimmed with Coming soon under its name. A board StoreKit has not
       priced, or that cannot be sold here, is coming, with no price. A guest has Classic Felt.
     - A tile shows the board's centre art, unlit, and in its lower right corner its own card back, as three cards (Jerry
-      2026-12-23: "i like the table tiles"; before, its corner widget). A tap selects it as before and plays the board's
-      own lights once on the tile, in 1.25 s, and the cards lift: the wreath's bulbs catch as a little snow falls, the lanterns'
+      2026-12-23: "i like the table tiles"), and in its lower left one the widget at the table's upper right (Jerry
+      2026-12-29: "show the main animation and card back together"), but for Classic Felt, whose widget there is its deck. A tap selects it as before and plays the board's
+      own lights and that widget once on the tile, in 1.25 s, and the cards lift (the koi there only ripple): the wreath's bulbs catch as a little snow falls, the lanterns'
       light crosses the courtyard, the neon runs round, a koi swims under the lotus as it opens, the cloud leaves the moon, the
       tea is poured, a brush crosses and the ink follows. It stays lit while it is the one on the stage. Classic Felt's is always lit: its lamp catches
       again and its cards fan. The page goes up to the stage 0.45 s after the tap, once for several quick ones; a tap on the

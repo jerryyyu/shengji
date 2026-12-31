@@ -44,6 +44,18 @@ describe.each(BOARDS.map((b) => [b.id, b] as const))("%s's tile", (_, board) => 
   });
 });
 
+it.each(BOARDS.filter((b) => b.id !== "classic").map((b) => [b.id, b] as const))("%s's tile has the widget at its table's upper right, which moves within the time and only itself", async (_, board) => {
+  const toy = tileOf(await load(board))?.toy;
+  const [rest, lit] = [toy?.rest, toy?.lit].map((a) => a?.widgets[0]);
+  if (!rest || !lit) throw new Error("no toy");
+  // the brush is drawn by the table's places: it lies still, and the tile's own one crosses
+  const rows = rest.acts["play"]?.rows ?? {};
+  const ids = idsOf(rest.parts);
+  expect([rest.start, lit.start, rest.parts.some((p) => p.at !== undefined)]).toEqual(["rest", "lit", false]);
+  expect(Object.keys(rows).length > 0).toBe(board.id !== "inkwash");
+  expect(Object.entries(rows).filter(([id, r]) => !ids.includes(id) || typeof r === "function" || r[r.length - 1][0] > TILE_MS + 1)).toEqual([]);
+});
+
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let running: Set<Element>;
@@ -83,6 +95,7 @@ const lights = (id: string) => [...host.querySelectorAll<HTMLElement>(".board-pa
 describe("a tap on a tile", () => {
   it("plays it on the screen, again on another tap, and stops at once when another tile is tapped", async () => {
     await drawn("koi");
+    expect(host.querySelectorAll(".board-toy .board-part").length).toBeGreaterThan(0);
     expect(started).toBe(0);
     see(true);
     await show("koi", 1);
@@ -131,6 +144,8 @@ describe("a tap on a tile", () => {
 
   it("Classic Felt's stays lit when it is not the one on the stage; the others go dark", async () => {
     await drawn("classic");
+    // its cards are its toy
+    expect(host.querySelector(".board-toy")).toBeNull();
     const dark = (id: string) => host.querySelectorAll<HTMLElement>(id);
     expect([...dark(".board-part")].filter((el) => el.style.opacity === "0.7")).toHaveLength(2);
     await drawn("koi");

@@ -1,8 +1,10 @@
 // A board as its Collection tile draws it: the middle of its table alone,
 // with its own lights out, and its own act of lighting them made short enough
-// for a tap. The table's runner plays it; nothing here moves by itself.
+// for a tap, and the widget at its upper right beside that. The table's runner
+// plays them; nothing here moves by itself.
 import { heldAt } from "./moves";
 import { idsOf } from "./props";
+import { spotOf } from "./slots";
 import type { Act, BoardArt, Fixture, Pose, Row, SlotId, Step, Widget } from "./types";
 
 /** Ms from a tap on a tile to its last move. */
@@ -13,6 +15,8 @@ export interface TileArt {
   rest: BoardArt;
   lit: BoardArt;
   slot: SlotId;
+  /** The widget at the table's upper right, alone in a box of its own, played by a tap on `R`. */
+  toy: { rest: BoardArt; lit: BoardArt } | null;
 }
 
 /** Whether a tile shows what stands `at`: not what hangs in a widget's own slot, nor a prop in its window. */
@@ -67,6 +71,31 @@ type Stands = Pick<Widget, "start" | "states" | "acts">;
 /** What stays as it is in `state`, and answers nothing. */
 const still = (w: Stands, state = w.start): Stands => ({ start: "still", acts: {}, states: { still: { pose: w.states[state].pose, on: {} } } });
 
+/** The widget at the table's upper right as its tile has it: a tap plays what one plays there or, where that
+ *  asks for the table's places, what a big trick does. */
+function toyOf(art: BoardArt): TileArt["toy"] {
+  const own = art.widgets.find((w) => w.slot === "R");
+  if (!own) return null;
+  const { live: _live, plays: _plays, heroCentre: _middle, heroFrom: _from, ...drawn } = own;
+  const { draw, spark } = spotOf(own);
+  const [w, h] = draw;
+  const parts = own.parts.filter((p) => p.at === undefined);
+  const ids = idsOf(parts);
+  const { tap, trick20 } = own.states[own.start].on;
+  const placed = (s: Step) => Object.entries(own.acts[s.act].rows).some(([id, rows]) => ids.includes(id) && typeof rows === "function");
+  const step = [tap, trick20].find((s) => s && !placed(s));
+  const act = step && own.acts[step.act];
+  const last = act ? Math.max(0, ...listsOf(act).filter(([id]) => ids.includes(id)).map(([, rows]) => lastOf(rows))) : 0;
+  const on = step && last > 0 ? { tap: { act: "play", to: "lit" } } : {};
+  const looks = (start: "rest" | "lit"): BoardArt => ({ still: [], widgets: [{
+    ...drawn, parts, start, cooldown: 0,
+    spot: { side: "left", x: w / 2, y: h / 2, draw, hit: draw, spark, solid: false },
+    states: { rest: { pose: own.states[own.start].pose, on }, lit: { pose: own.states[step?.to ?? own.start].pose, on } },
+    acts: act && last > 0 ? { play: { ms: TILE_MS, ...(act.ease ? { ease: act.ease } : {}), rows: brisk(act, Math.min(1, TILE_MS / last), ids, 0) } } : {},
+  }] });
+  return { rest: looks("rest"), lit: looks("lit") };
+}
+
 /** `art`'s tile, or null for one with no widget that lights its middle (`Widget.heroCentre`). */
 export function tileOf(art: BoardArt): TileArt | null {
   const lead = art.widgets.find((w) => w.heroCentre);
@@ -85,5 +114,5 @@ export function tileOf(art: BoardArt): TileArt | null {
     fixtures: fixtures.map((f) => ({ ...f, ...still(f, start === "lit" ? reached.find(({ thing }) => thing === f)?.to : f.start) })),
     widgets: art.widgets.map((w) => (w === lead ? { ...lights, start } : { slot: w.slot, names: w.names, cooldown: 0, parts: w.parts.filter(shown), ...still(w) })).filter((w) => w.parts.length > 0),
   });
-  return { rest: looks("rest"), lit: looks("lit"), slot: lead.slot };
+  return { rest: looks("rest"), lit: looks("lit"), slot: lead.slot, toy: toyOf(art) };
 }

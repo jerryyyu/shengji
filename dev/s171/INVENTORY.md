@@ -47,8 +47,8 @@ via the `mc-s0-report-lcb` source bot). The four board sites otherwise match the
 | 20 | R1 | `train/unified_slots.py:1032-1035` | Greedy-finish replies go to FT1 (`1fa201b2`) when the readout cannot frame every clone of a ply. | expected 0 (`DEPLOY.md:107-109`); pilot: `reply_left` | the unified reply prior (already) | none |
 | = | V1 | `train/unified_slots.py:499-530` | Value positions the readout does not cover go to G3: every bury and declare leaf, and any uncovered play leaf (`value_left`). | bury and declare: always | `ubv` / `udv` (S170) | S |
 
-Off flags that are ready replacements: `udv`, `ubv` (S170), `lpft`, `vdsb`, `vdw`, `vdpw`, `bwv2`,
-`hvf`, `pcaps`, `bury_two_stage`, `bury_kitty_charge`.
+Off flags that are ready replacements: `udv`, `ubv` (S170), `lpft`, `vdsb`, `vdw`, `vdpw`,
+`hvf`, `pcaps`.
 
 ## Recommendation
 

@@ -21,6 +21,7 @@ torch = pytest.importorskip("torch")
 
 import test_belief_labels as tbl  # noqa: E402
 from test_belief_labels import synthetic_cluster  # noqa: E402
+from tests.unified_declare_witness import assert_capacity_and_history  # noqa: E402
 
 from shengji.ai import unified_numpy as un  # noqa: E402
 from shengji.harvest.rebuild import round_from_setup  # noqa: E402
@@ -599,7 +600,11 @@ def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path
             assert not (out / "best.pt").exists()
 
 
-def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(world, tmp_path, monkeypatch):
+@pytest.mark.parametrize("device", [
+    "cpu",
+    pytest.param("mps", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS unavailable")),
+])
+def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(world, tmp_path, monkeypatch, device):
     from shengji import seeds
     from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
     from shengji.train import declare_aux, r55_declare_labels as historical
@@ -663,10 +668,10 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
                     model=initializer.state_dict()), checkpoint)
     digest = us.sha256_file(checkpoint)
     argv = ["train", "--data", str(data), "--calib-data", str(calibration),
-            "--init-readout-ckpt", str(checkpoint), "--init-sha256", digest,
+            "--init-readout-ckpt", str(checkpoint), "--init-sha256", digest, "--device", device,
             "--threads", "1", "--loader-threads", "1", "--rounds-per-batch", "2", "--microbatch-rounds", "1",
             "--head-warmup-buffers", "1", "--buffer-chunks", "1", "--report-buffer", "1",
-            "--save-every", "0", *declare_args]
+            "--capacity-stats", "--save-every", "0", *declare_args]
     wrong = argv.copy()
     wrong[wrong.index("--init-sha256") + 1] = "0" * 64
     rejected = tmp_path / "wrong"
@@ -689,7 +694,7 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     def check_initializer(model, *args, **kwargs):
         if not seen:
             for name, weight in initializer.state_dict().items():
-                assert torch.equal(model.state_dict()[name], weight)
+                assert torch.equal(model.state_dict()[name].cpu(), weight)
             assert hasattr(model, "declare_head")
         seen.append(True)
         return evaluate(model, *args, **kwargs)
@@ -710,13 +715,8 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     (out / "STOP").unlink()
     assert ur.main([*argv, "--out", str(out)]) == 0
     final = torch.load(out / "checkpoint.pt", weights_only=False)
-    assert final["state"]["declare_cursor"] > stopped["state"]["declare_cursor"]
     assert not detach_modes[-1]
-    train = final["state"]["history"][-1]["train"]
-    assert train["declare_ballots"] > stopped["state"]["epoch_declare_sums"][2]
-    assert train["declare_candidates"] >= train["declare_ballots"]
-    assert train["declare_choice_ce"] > 0 and train["declare_value_mse"] > 0
-    assert any("declare_ballots" in line for line in (out / "status.log").read_text().splitlines() if " EPOCH " in line)
+    assert_capacity_and_history(out, stopped["state"], final["state"])
     assert historical_reads == [0]
     for name in ("trunk.card_feat.weight", "q_head.1.weight", "p_head.1.weight", "readout.value.weight"):
         assert not torch.equal(final["model"][name], initializer.state_dict()[name])

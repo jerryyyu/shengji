@@ -124,6 +124,31 @@ def train_recipe_identity_keys(args: Any) -> tuple[str, ...]:  # noqa: ANN401
     return tuple(k for k, default in _TRAIN_RECIPE_DEFAULTS if getattr(args, k, default) != default)
 
 
+def readout_recipe_identity_keys(args: argparse.Namespace) -> tuple[str, ...]:
+    keys = ("data", "init", "init_sha256", "init_ckpt", "init_readout_ckpt", "scratch_arch", "calib_data",
+            "store_map", "epochs", "lr", "head_lr", "readout_lr",
+            "head_warmup_buffers", "weight_decay", "belief_weight", "q_weight", "policy_weight", "value_weight",
+            "reply_weight", "seed", "buffer_chunks", "rounds_per_batch", "max_train_rows", "calib_rows",
+            "exclude_seed_window")
+    if getattr(args, "outcome_manifest_pin", ()):
+        keys += ("outcome_manifest_pin",)
+    if getattr(args, "microbatch_rounds", None) is not None:
+        keys += ("microbatch_rounds",)
+    if getattr(args, "suit_aug", False):
+        keys += ("suit_aug",)
+    if getattr(args, "smolgen_dim", 0):
+        keys += ("smolgen_dim",)
+    if getattr(args, "bf16", False):
+        keys += ("bf16",)
+    if getattr(args, "require_finite_grad", False):
+        keys += ("require_finite_grad",)
+    if getattr(args, "bind_optimizer_mode", False):
+        keys += ("fused_adamw",)
+    if getattr(args, "corpus_weight", None):
+        keys += ("corpus_weight",)
+    return keys + train_recipe_identity_keys(args)
+
+
 def add_train_recipe_arguments(parser: argparse.ArgumentParser) -> None:
     """Register strictly opt-in training recipe flags on the ``train`` subparser."""
     parser.add_argument("--decoupled-wd", action="store_true",

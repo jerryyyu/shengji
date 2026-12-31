@@ -19,7 +19,7 @@ from shengji.ladder import TABLES, ratings, routes
 from shengji.ladder.config import LadderSettings, load
 from shengji.ladder.store import LadderStore
 from shengji.ladder.watch import watch_round
-from tests.ladder_routes_helpers import ADMIN, ONE_TABLE, Env, answer_until, code
+from tests.ladder_routes_helpers import ADMIN, ONE_TABLE, Env, answer_until, check_summary, code
 from tests.ladder_table_helpers import settle
 
 # spec section 2: every error code the API may answer with

@@ -139,7 +139,7 @@
 .facts dd { margin: 0; font-size: var(--fs-20); font-weight: 700; line-height: 1.3; color: var(--text-strong); }
 .facts dd small { font-size: var(--fs-14); font-weight: 400; color: var(--text-dim); }
 @media (min-width: 1000px) { .scale { display: block; } }
-@media (min-width: 700px) { .facts { grid-template-columns: repeat(4, minmax(0, 1fr)); } .strength { padding: 20px 24px; } }
+@media (min-width: 700px) { .facts { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; } .strength { padding: 20px 24px; } }
 .goal { display: grid; gap: 14px; margin-top: 14px; }
 .goal label { font-size: var(--fs-15); color: var(--text-2); } .goal strong { float: right; color: var(--text-strong); }
 @media (min-width: 700px) { .goal { grid-template-columns: 1fr 1fr; gap: 32px; } }

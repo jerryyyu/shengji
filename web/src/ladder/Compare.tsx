@@ -47,7 +47,7 @@ export default function Compare({ one, two }: { one: Profile; two: Profile }) {
   const partner = (id: string) => one.partners_met.find(met => met.id === id)?.name ?? id;
   const meetings: [MessageKey, Met | undefined][] = [["watch.againstBot", against], ["watch.withBot", beside]];
   return <>
-    <h1 className="sr-only">{names}</h1>
+    <h1 className="large-title ladder-title">{names}</h1>
     <table className="cmp">
       <thead><tr><td />{[one, two].map(({ bot }) => <th key={bot.id} scope="col"><a href={page(bot.id)}><bdi>{bot.name}</bdi></a></th>)}</tr></thead>
       <tbody>{ROWS.map(([row, cell]) => <tr key={row}>

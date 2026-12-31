@@ -50,5 +50,4 @@
 .by-player tr > :first-child { padding: 0; text-align: left; overflow-wrap: anywhere; }
 .by-player thead { color: var(--text-dim); font-size: var(--fs-13); }
 .by-player thead th { font-weight: 600; } .by-player tbody th { font-weight: 400; }
-@media (min-width: 700px) { .ladder-game .moments { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (hover: hover) and (pointer: fine) { .ladder-game .moments a:hover { background: var(--raised-on); } }

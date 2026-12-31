@@ -177,7 +177,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
       <Score list={page.list} />
       <Forfeits names={page.list.forfeited ?? []} />
       <InPlay list={page.list} base={base} waiting={!!page.next} />
-      {page.list.summary && <GameSummary summary={page.list.summary} players={page.list.players} base={base} />}
+      <GameSummary summary={page.list.summary} players={page.list.players} base={base} />
       <div className="ladder-game-heads" aria-hidden="true">
         <span />
         {[0, 1].map(n => <span key={n}><bdi>{page.list.players[n]}</bdi><bdi>{page.list.players[n + 2]}</bdi></span>)}

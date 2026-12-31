@@ -29,8 +29,9 @@ function Moments({ moments, players, base }: { moments: Moment[]; players: strin
 }
 
 /** A finished game at a glance: its moments, each opening its replay there, and what every player took. */
-export default function GameSummary({ summary, players, base }: { summary: Summary; players: string[]; base: string }) {
+export default function GameSummary({ summary, players, base }: { summary: Summary | null | undefined; players: string[]; base: string }) {
   const t = useT();
+  if (!summary) return null;
   return <>
     <h2 className="sect">{t("watch.keyMoments")}</h2>
     <Moments moments={summary.moments} players={players} base={base} />

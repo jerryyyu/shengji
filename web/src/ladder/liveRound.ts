@@ -2,6 +2,7 @@ import { buildReplay, type Replay, type ReplayFrame } from "../replay/reducer";
 import { sortKey } from "../replay/cards";
 import type { WatchDoc } from "../watch/api";
 import type { LiveGame } from "./data";
+import { LIFT_MS, PLAY_MS, TRICK_HOLD_MS } from "../watch/playback";
 
 /** A finished round, as the board plays it back. */
 export interface ShownRound {
@@ -14,13 +15,9 @@ export interface ShownRound {
   frames: ReplayFrame[];
 }
 
-/** How long a frame stays at 1×: the opening hands, a play, a finished trick. */
-const OPEN_MS = 1400;
-const PLAY_MS = 850;
-const TRICK_MS = 1700;
+/** How long a frame stays: the watch screen's pace, whose lift of the next cards is drawn here as a longer stay. */
 export function frameMs(frame: ReplayFrame, speed: number): number {
-  const played = frame.winner === null ? PLAY_MS : TRICK_MS;
-  return (frame.kind === "start" ? OPEN_MS : played) / speed;
+  return ((frame.winner === null ? PLAY_MS : TRICK_HOLD_MS) + LIFT_MS) / speed;
 }
 
 export const teamOf = (seat: number) => seat % 2;

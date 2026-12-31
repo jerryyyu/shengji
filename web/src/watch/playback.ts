@@ -20,9 +20,9 @@ export interface Beat {
 }
 
 /** The pace at 1×: a lift, a play, a finished trick left on the felt. */
-export const LIFT_MS = 650;
-export const PLAY_MS = 600;
-export const TRICK_HOLD_MS = 1300;
+export const LIFT_MS = 800;
+export const PLAY_MS = 800;
+export const TRICK_HOLD_MS = 2000;
 export const BURY_MS = 1100;
 
 export const SPEEDS = [0.5, 1, 2] as const;

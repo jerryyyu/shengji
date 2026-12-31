@@ -46,7 +46,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const tabs = () => [...host.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+const hands = () => [...host.querySelectorAll(".lt-hands li")];
 describe("ladder replay", () => {
   const game = "g_0123456789abcdef";
   const path = `/ladder/games/${game}`;
@@ -136,7 +136,7 @@ describe("ladder replay", () => {
       ...feed, table: game, round: 1, rerun: true, ...override,
     })));
     await act(async () => root.render(<LadderGame game={game} initial={1} />));
-    expect(tabs()).toHaveLength(0);
+    expect(hands()).toHaveLength(0);
     expect(host.querySelector(".ladder > a")?.getAttribute("href")).toBe(path);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -152,7 +152,7 @@ describe("ladder replay", () => {
     }));
     await act(async () => root.render(<LadderGame game={game} initial={1} />));
     for (const n of [1, 2]) {
-      expect(tabs()).toHaveLength(4);
+      expect(hands()).toHaveLength(4);
       for (let i = 0; i < 40; i++) await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Next trick"]')?.click(); });
       expect(!!host.querySelector("dialog .primary")).toBe(n === 1);
       await act(async () => { await vi.advanceTimersByTimeAsync(CARD_HOLD_MS + FOLLOW_MS); });
@@ -206,10 +206,10 @@ describe("ladder replay", () => {
     await act(async () => root.render(<LadderGame game={game} initial={2} />));
     expect(host.querySelector('[role="status"]')?.textContent).toBe("Round 2 in play");
     expect(host.querySelector(".in-play a")).toBeNull();
-    expect(tabs()).toHaveLength(0);
+    expect(hands()).toHaveLength(0);
     done = 2;
     await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_MS); });
-    expect(tabs()).toHaveLength(4);
+    expect(hands()).toHaveLength(4);
     expect(host.querySelector(".in-play")).toBeNull();
   });
 
@@ -222,7 +222,7 @@ describe("ladder replay", () => {
         : Response.json({ ...feed, table: game, rerun: true, round: 2, last: !live });
     }));
     await act(async () => root.render(<LadderGame game={game} initial={2} />));
-    expect(tabs()).toHaveLength(4);
+    expect(hands()).toHaveLength(4);
     expect(asked).toBe(2);
   });
 

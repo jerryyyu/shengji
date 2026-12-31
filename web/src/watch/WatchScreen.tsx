@@ -229,8 +229,9 @@ export default function WatchScreen({ mode, ladder }: {
   // play: the companions keep still for it
   const [jumped, setJumped] = useState(false);
   const setSeat = (s: number) => { setJumped(true); setSeatNow(s); };
-  // everyone's hand beside a smaller table, in place of one seat's view
-  const [panel, setPanel] = useState(savedPanel);
+  // everyone's hand beside a smaller table, in place of one seat's view; a bots' game has no other view
+  const [opened, setPanel] = useState(savedPanel);
+  const panel = !!ladder || opened;
   const openPanel = (open: boolean) => { setPanel(open); savePanel(open); setKitty(null); setMenu(false); setJumped(true); };
   const [menu, setMenu] = useState(false);
   const menuAnchor = useRef<HTMLDivElement | null>(null);
@@ -525,8 +526,8 @@ export default function WatchScreen({ mode, ladder }: {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (menu) setMenu(false);
-      else if (panel) openPanel(false);
       else if (ladder) ladder.leave();
+      else if (panel) openPanel(false);
       else watch.close("escape");
     };
     window.addEventListener("keydown", onKey);
@@ -574,6 +575,12 @@ export default function WatchScreen({ mode, ladder }: {
       codes.open(live.code);
     }
   };
+  const kittyButton = kittyShown ? (
+    <button type="button" className="watch-kitty" aria-label={t("watch.kitty")}
+            aria-haspopup="dialog" {...tapHandlers<HTMLButtonElement>((e) => setKitty(e.currentTarget))}>
+      <Card className="stacked" /><Card className="stacked" /><Card className="stacked" />
+    </button>
+  ) : null;
   const seatLabel = doc.mode === "ranked" || !live.code ? t("home.play") : t("watch.takeSeat");
 
   return (
@@ -597,11 +604,11 @@ export default function WatchScreen({ mode, ladder }: {
             {/* the table changes under these on every play, and iOS WebKit
                 holds a tap's click back until it settles: they answer the
                 touch itself (tap.ts) */}
-            <div className="hud-more watch-hands-btn">
+            {ladder ? null : <div className="hud-more watch-hands-btn">
               <button type="button" className="hud-more-btn watch-close" aria-label={t(panel ? "watch.closeHands" : "watch.allHands")}
                       aria-expanded={panel} {...tapHandlers(() => openPanel(!panel))}><Icon d={panel ? ICON.close : ICON.hands} /></button>
-            </div>
-            {panel ? null : doc.rerun ? (
+            </div>}
+            {panel && !ladder ? null : doc.rerun ? (
               // a replay has nothing but Leave there: one tap, no menu
               <div className="hud-more">
                 <button type="button" className="hud-more-btn watch-close" aria-label={t("common.leave")}
@@ -625,7 +632,7 @@ export default function WatchScreen({ mode, ladder }: {
         </div>
       </div>
       <PopLayer />
-      {panel ? <WatchPanel loaded={loaded} at={at} seat={seat} go={goTo} transport={transport}
+      {panel ? <WatchPanel loaded={loaded} at={at} seat={seat} go={goTo} transport={transport} kitty={atEnd ? null : kittyButton}
                            href={ladder ? `/ladder/games/${doc.table}/${doc.round}` : null} /> : <div className="felt">
         {dressed ? <Suspense fallback={null}><TableBoard board={dressed} state={state} watching /></Suspense> : null}
         <TableCompanions key={doc.table} state={state} watch={{ quiet: jumped, fast: speed === 2, cardShown, cheer: big }} />
@@ -657,12 +664,7 @@ export default function WatchScreen({ mode, ladder }: {
                 );
               })}
             </div>
-            <div className="watch-kitty-slot">{kittyShown ? (
-              <button type="button" className="watch-kitty" aria-label={t("watch.kitty")}
-                      aria-haspopup="dialog" {...tapHandlers<HTMLButtonElement>((e) => setKitty(e.currentTarget))}>
-                <Card className="stacked" /><Card className="stacked" /><Card className="stacked" />
-              </button>
-            ) : null}</div>
+            <div className="watch-kitty-slot">{kittyButton}</div>
           </div>
           <div className="watch-hand" key={seat}>
             <Hand hand={hand} selected={lifted} selectable={false} onToggle={noToggle} rects={handRects} />

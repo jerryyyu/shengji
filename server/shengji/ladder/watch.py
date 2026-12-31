@@ -25,8 +25,9 @@ class InvalidReplay(ValueError):
     """The current engine cannot reproduce the recorded result."""
 
 
-def _start(row: GameRow, rounds: list[RoundRow], number: int) -> Game:
-    """Restore levels and the next banker without replaying earlier hands."""
+def game_before(row: GameRow, rounds: list[RoundRow], number: int) -> Game:
+    """The match as round ``number`` begins: its levels and banker, taken from
+    the recorded rounds without replaying their hands."""
     config = TableConfig.from_json(row.config)
     game = Game(random.Random(round_seed(row.seed_secret, row.id, number)),
                 start_level=config.start_level, games_to_win=config.games_to_win)
@@ -52,7 +53,7 @@ def round_listing(row: GameRow, rounds: list[RoundRow]) -> dict[str, Any]:
     them, in a single pass with the replay's level rules. The round that wins
     the match leaves the levels it was played at; a game won before that
     returns both teams to the start, as the engine does."""
-    game = _start(row, [], 1)
+    game = game_before(row, [], 1)
     result: list[dict[str, int | str]] = []
     levels = game.levels
     for r in rounds:
@@ -112,7 +113,7 @@ def replay_round(row: GameRow, rounds: list[RoundRow], actions: list[ActionRow],
                  number: int, names: list[str]) -> dict[str, Any] | None:
     """Replay a finished round from the same log slice for Watch and private review."""
     game_id = row.id
-    game = _start(row, rounds, number)
+    game = game_before(row, rounds, number)
     rnd = game.start_round()
     events: list[dict[str, Any]] = [
         {"e": "round_start", "deck": rnd.deck, "banker": rnd.banker, "trump_rank": rnd.trump_rank,

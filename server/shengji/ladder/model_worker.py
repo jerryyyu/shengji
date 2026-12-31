@@ -295,6 +295,12 @@ class ModelWorker:
                 and os.environ.get("SHENGJI_BOT") == self.identities["r56"])
 
     @property
+    def wanted(self) -> bool:
+        """Whether a decision is running or waiting here, or a human room's
+        search is: background work holds off."""
+        return self._lock.locked() or model_serving.search_busy()
+
+    @property
     def pid(self) -> int | None:
         return self._child.proc.pid if self._child is not None else None
 

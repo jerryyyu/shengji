@@ -48,6 +48,7 @@ from ..api.accounts import RateLimiter, client_ip
 from . import exposure, keys, ratings
 from .config import LadderSettings, load
 from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, house_id, table_config
+from .replays import Replayer
 from .store import Bot, GameRow, LadderStore, NameTaken
 from .summary import Summaries
 from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
@@ -140,6 +141,8 @@ class Ladder:
         self.settings = settings
         self.store = store
         self.mm = mm
+        # None unless the settings turn replays on
+        self.replayer: Replayer | None = None
         self.secret = secret
         self.now = now
         self.limits = Limits.make()
@@ -314,6 +317,9 @@ async def startup(settings: LadderSettings | None = None, *, store: LadderStore 
     mm = Matchmaker(settings, Runtime(store, clock, run_db), engine=await asyncio.to_thread(engine_digest), now=now)
     await mm.start()
     LADDER = Ladder(settings, store, mm, secret=secret, now=now)
+    if settings.replays:
+        LADDER.replayer = Replayer(mm.runtime, mm.worker)
+        LADDER.replayer.start()
     return LADDER
 
 
@@ -322,6 +328,8 @@ async def shutdown() -> None:
     global LADDER
     ladder, LADDER = LADDER, None
     if ladder is not None:
+        if ladder.replayer is not None:
+            await ladder.replayer.stop()
         await ladder.mm.stop()
 
 
@@ -329,7 +337,8 @@ def health() -> dict[str, object]:
     """The ``/healthz`` ladder block: counts and switches, never an id."""
     if LADDER is None:
         return {"enabled": False}
-    return {"enabled": True, **LADDER.mm.health()}
+    replays = {"replays": LADDER.replayer.health()} if LADDER.replayer is not None else {}
+    return {"enabled": True, **LADDER.mm.health(), **replays}
 
 
 # ------------------------------------------------------------- reading

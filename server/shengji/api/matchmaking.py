@@ -276,6 +276,10 @@ CASUAL_BOT_LEVEL = "standard"
 # The only queue messages a seated socket may send: leaving a pair, and
 # asking what the queue holds for it.
 IN_ROOM_MESSAGES = frozenset({"party_leave", "queue_status"})
+# Messages under the move limiter.
+MOVE_LIMITED = frozenset({"table_move", "table_allow_joiners", "table_start_level", "table_bot_level"})
+# Taps that mean Ready from a joiner and Start from an owner.
+ROLE_DEPENDENT = frozenset({"queue_start_bots", "table_start", "table_start_now"})
 # Messages whose news every other lobby socket of the same queue id hears too,
 # as that socket's own ``queue_state``.
 MIRRORED = frozenset({"queue_state", "queue_removed", "match_cancelled"})
@@ -1544,82 +1548,78 @@ class Matchmaker:
                                  "This connection can't queue; reload the page.")
             if conn.in_room and t not in IN_ROOM_MESSAGES:
                 raise QueueError("in_room", "Leave the room before queueing.")
-            now = self.clock()
             e = self._entry(queue_id)
             answered = False
             if e is not None and e.table_id is not None:
-                e.active_at = now          # any message from the table is a tap
-                answered, e.prompted = e.prompted, False
-            if t == "queue_join":
-                if not self.join_limiter.allow(str(queue_id), now):
-                    raise QueueError("rate_limited", "Too many requests; wait a minute.")
-                self._bind(conn, queue_id)
-                await self._join(conn, queue_id, msg)
-            elif t == "party_leave":
-                if not self.party_limiter.allow(str(queue_id), now):
-                    raise QueueError("rate_limited", "Too many requests; wait a minute.")
-                self._bind(conn, queue_id)
-                self._party_leave(queue_id)
-            else:
-                self._bind(conn, queue_id, stopping=t == "queue_leave")
-                if t == "queue_leave":
-                    self._leave(queue_id)
-                elif t == "queue_start_bots" and e is not None and self._table(e) is not None \
-                        and self._owns(e, queue_id):
-                    # the owner's Start with bots at a waiting table
-                    self._check_panel(e, msg, role_dependent=True)
-                    await self._table_start_now(queue_id)
-                elif t == "table_start" or (t == "queue_start_bots" and self._table(e) is not None):
-                    # a joiner's Start with bots at a table is its Ready; an
-                    # owner's table_start is its Start
-                    if e is not None:
-                        self._check_panel(e, msg, role_dependent=True)
-                    await self._table_start(queue_id)
-                elif t == "table_unready":
-                    self._table_unready(queue_id)
-                elif t == "queue_start_bots":
-                    # alone it is the owner's Start; sent a moment ago from a
-                    # table, it may have been a joiner's Ready
-                    if e is not None:
-                        self._check_panel(e, msg, role_dependent=True)
-                    await self._start_bots(queue_id)
-                elif t == "table_start_now":
-                    if e is not None:
-                        self._check_panel(e, msg, role_dependent=True)
-                    await self._table_start_now(queue_id)
-                elif t == "table_move":
-                    if not self.move_limiter.allow(str(queue_id), now):
-                        raise QueueError("rate_limited", "Too many requests; wait a minute.")
-                    self._table_move(queue_id, msg)
-                elif t == "table_here":
-                    if e is None or e.table_id is None:
-                        raise QueueError("not_seated", "You are not at a waiting table.")
-                    answered = True
-                elif t == "table_chat":
-                    if not self.chat_limiter.allow(str(queue_id), now):
-                        raise QueueError("rate_limited", "Too many messages; wait a minute.")
-                    self._table_chat(queue_id, msg)
-                elif t in ("table_allow_joiners", "table_start_level", "table_bot_level"):
-                    if not self.move_limiter.allow(str(queue_id), now):
-                        raise QueueError("rate_limited", "Too many requests; wait a minute.")
-                    await self._table_setting(queue_id, {"table_allow_joiners": "allow",
-                                                         "table_start_level": "level",
-                                                         "table_bot_level": "bots"}[t], msg)
-                elif t in ("queue_wait_players", "queue_allow_bots"):
-                    self._set_bot_fill(queue_id, t == "queue_allow_bots")
-                elif t == "open_table_join":
-                    if e is not None:
-                        self._check_panel(e, msg)
-                    await self._open_join(conn, queue_id, msg)
-                elif t == "open_table_wait":
-                    self._open_wait(queue_id)
-                elif t == "open_table_show":
-                    self._open_show(queue_id, msg)
+                e.active_at = self.clock()          # any message from the table is a tap
+                answered, e.prompted = e.prompted or t == "table_here", False
+            await self._act(conn, queue_id, e, t, msg)
             if answered and e is not None and self.entries.get(e.id) is e:
                 self._send_state(e)        # the "still here?" prompt is gone
         except QueueError as err:
             self._error(conn, err)
         self.ensure_running()
+
+    def _rate_check(self, limiter: accounts.RateLimiter, uid: int, what: str = "requests") -> None:
+        if not limiter.allow(str(uid), self.clock()):
+            raise QueueError("rate_limited", f"Too many {what}; wait a minute.")
+
+    async def _act(self, conn: Conn, uid: int, e: Entry | None, t: str | None, msg: dict) -> None:
+        """Carry out message type ``t`` for ``uid``, whose entry is ``e``."""
+        # a refused join or party leave does not take the queue over from another socket
+        if t == "queue_join":
+            self._rate_check(self.join_limiter, uid)
+        elif t == "party_leave":
+            self._rate_check(self.party_limiter, uid)
+        self._bind(conn, uid, stopping=t == "queue_leave")
+        if t in MOVE_LIMITED:
+            self._rate_check(self.move_limiter, uid)
+        if e is not None and t == "queue_start_bots" and self._table(e) is not None:
+            # at a waiting table, Start with bots is the owner's Start and a joiner's Ready
+            t = "table_start_now" if self._owns(e, uid) else "table_start"
+        if e is not None and (t in ROLE_DEPENDENT or t == "open_table_join"):
+            self._check_panel(e, msg, role_dependent=t in ROLE_DEPENDENT)
+        match t:
+            case "queue_join":
+                await self._join(conn, uid, msg)
+            case "party_leave":
+                self._party_leave(uid)
+            case "queue_leave":
+                self._leave(uid)
+            case "table_start":     # a joiner's is its Ready, an owner's its Start
+                await self._table_start(uid)
+            case "table_unready":
+                self._table_unready(uid)
+            case "queue_start_bots":
+                # alone it is the owner's Start; sent a moment ago from a
+                # table, it may have been a joiner's Ready
+                await self._start_bots(uid)
+            case "table_start_now":
+                await self._table_start_now(uid)
+            case "table_move":
+                self._table_move(uid, msg)
+            case "table_here":
+                if e is None or e.table_id is None:
+                    raise QueueError("not_seated", "You are not at a waiting table.")
+            case "table_chat":
+                self._rate_check(self.chat_limiter, uid, "messages")
+                self._table_chat(uid, msg)
+            case "table_allow_joiners":
+                await self._set_allow_joiners(uid, msg.get("on"))
+            case "table_start_level":
+                self._set_start_level(uid, msg.get("start_level"))
+            case "table_bot_level":
+                self._set_bot_level(uid, msg.get("level"))
+            case "queue_wait_players" | "queue_allow_bots":
+                self._set_bot_fill(uid, t == "queue_allow_bots")
+            case "open_table_join":
+                await self._open_join(conn, uid, msg)
+            case "open_table_wait":
+                self._open_wait(uid)
+            case "open_table_show":
+                self._open_show(uid, msg)
+            case _:
+                pass                    # an unknown type only binds the socket
 
     async def _join(self, conn: Conn, uid: int, msg: dict) -> None:
         # ``code``: a friend's waiting table (its link or typed code). The
@@ -1854,57 +1854,63 @@ class Matchmaker:
         self._sit(t, e, now)
         self._send_table(t)
 
-    async def _table_setting(self, uid: int, kind: str, msg: dict) -> None:
-        """Change your table's Allow joiners, or its starting level or
-        Bots (casual only): the opener's switches, and only its
-        leader's. Every entry at the table takes the change."""
+    # Your table's Allow joiners, and its starting level and Bots (casual
+    # only): the opener's switches, and only its leader's. Every entry at the
+    # table takes the change.
+
+    async def _set_allow_joiners(self, uid: int, on: object) -> None:
         e = self._entry(uid)
-        if e is None:
+        if e is None or e.table is None:
             raise QueueError("not_queued", "Queue first.")
-        if kind == "allow" and (self._opener(e) is not e or e.leader != uid):
+        if self._opener(e) is not e or e.leader != uid:
             raise QueueError("not_opener", "Only the table's opener sets Allow joiners.")
+        if not isinstance(on, bool):
+            raise QueueError("bad_setting", "Allow joiners is on or off.")
+        e.table.allow_joiners = on
+        self._send_table(e.table)
+        self.seat_waiting()
+        self._offer_open_tables(self.clock())
+        await self._start_due()
+
+    def _set_start_level(self, uid: int, level: object) -> None:
+        t = self._casual_table(uid, "the starting level", "ranked_level_fixed", RANKED_LEVEL)
+        if not isinstance(level, str) or level not in RANKS:
+            raise QueueError("bad_start_level", "Unknown starting level.")
+        if level != t.start_level:
+            self._withdraw_ready(t)
+        t.start_level = level
+        self._send_table(t)
+
+    def _set_bot_level(self, uid: int, bots: object) -> None:
+        t = self._casual_table(uid, "Bots", "ranked_bots_fixed", RANKED_BOTS)
+        if bots not in BOT_LEVELS:
+            raise QueueError("bad_setting", "Bots is Beginner, Standard or Advanced.")
+        if bots != t.bot_level:
+            self._withdraw_ready(t)
+        t.bot_level = bots
+        self._send_table(t)
+
+    def _casual_table(self, uid: int, what: str, ranked_code: str, ranked_text: str) -> Table:
+        """The casual table ``uid`` leads as its opener, to change ``what`` of."""
+        e = self._entry(uid)
+        if e is None or e.table is None:
+            raise QueueError("not_queued", "Queue first.")
         if e.leader != uid:
             raise QueueError("not_leader", "Only your Duo's leader can change this.")
-        t = e.table
-        if kind == "allow":
-            on = msg.get("on")
-            if not isinstance(on, bool):
-                raise QueueError("bad_setting", "Allow joiners is on or off.")
-            t.allow_joiners = on
-        elif kind == "bots":
-            if self._opener(e) is not e:
-                raise QueueError("not_opener", "Only the table's opener sets Bots.")
-            if e.mode == "ranked":
-                raise QueueError("ranked_bots_fixed", RANKED_BOTS)
-            bots = msg.get("level")
-            if bots not in BOT_LEVELS:
-                raise QueueError("bad_setting", "Bots is Beginner, Standard or Advanced.")
-            if bots != t.bot_level and t.waiting:
-                t.ready.clear()         # a Ready agreed to the other bots
-                t.forced_by = None
-                for o in t.entries:
-                    o.taps.clear()
-            t.bot_level = bots
-        else:
-            o = self._opener(e)
-            if o is not e:
-                raise QueueError("not_opener", "Only the table's opener sets the starting level.")
-            if e.mode == "ranked":
-                raise QueueError("ranked_level_fixed", RANKED_LEVEL)
-            level = msg.get("start_level")
-            if level not in RANKS:
-                raise QueueError("bad_start_level", "Unknown starting level.")
-            if level != t.start_level and t.waiting:
-                t.ready.clear()         # a Ready agreed to the old level
-                t.forced_by = None
-                for o in t.entries:
-                    o.taps.clear()
-            t.start_level = level
-        self._send_table(t)
-        if kind == "allow":
-            self.seat_waiting()
-            self._offer_open_tables(self.clock())
-            await self._start_due()
+        if self._opener(e) is not e:
+            raise QueueError("not_opener", f"Only the table's opener sets {what}.")
+        if e.mode == "ranked":
+            raise QueueError(ranked_code, ranked_text)
+        return e.table
+
+    @staticmethod
+    def _withdraw_ready(t: Table) -> None:
+        """A waiting table's Ready agreed to the settings it had."""
+        if t.waiting:
+            t.ready.clear()
+            t.forced_by = None
+            for e in t.entries:
+                e.taps.clear()
 
     def _leave(self, uid: int) -> None:
         e = self._entry(uid)

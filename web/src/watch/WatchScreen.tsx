@@ -221,7 +221,7 @@ const ICON = {
  *  tab is selected, four tabs, that player's hand, and the round end. */
 export default function WatchScreen({ mode, ladder }: {
   mode: "ranked" | "casual";
-  ladder?: { round: Loaded; leave: () => void; advance: () => void };
+  ladder?: { round: Loaded; trick?: number; leave: () => void; advance: () => void };
 }) {
   const t = useT();
   const [loaded, setLoaded] = useState<Loaded | null>(ladder?.round ?? null);
@@ -229,7 +229,8 @@ export default function WatchScreen({ mode, ladder }: {
   const loadedRef = useRef<Loaded | null>(null);
   loadedRef.current = loaded;
   const [none, setNone] = useState(false);
-  const [at, setAt] = useState(0);
+  // a shared link names the trick its replay opens on
+  const [at, setAt] = useState(() => Math.max(0, ladder?.round.beats.findIndex((b) => b.trickNo === ladder.trick) ?? 0));
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<Speed>(savedSpeed);
   const [seat, setSeatNow] = useState(ladder?.round.doc.seat ?? 0);

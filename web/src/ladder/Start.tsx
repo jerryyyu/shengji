@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import type { MessageKey } from "../i18n";
+import { useCopy } from "./copied";
 import SiteFrame from "./SiteFrame";
 
 export const REPO = "https://github.com/jerryyyu/open-shengji";
-const COPIED_MS = 2000;
 
 // The commands are the README's own, so a reader can paste them as they stand.
 interface Step { name: MessageKey; note: MessageKey; extra?: MessageKey; code?: string }
@@ -35,17 +34,8 @@ const LINKS: { name: MessageKey; href: string }[] = [
 /** Copy, on the title line of the block it copies. */
 function CopyButton({ text, what }: { text: string; what: string }) {
   const t = useT();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true);
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), COPIED_MS);
-    }, () => undefined);
-  };
-  return <button type="button" className="copy" onClick={copy} aria-label={t("watch.copyWhat", { what })} aria-live="polite">
+  const [copied, copy] = useCopy();
+  return <button type="button" className="copy" onClick={() => copy(text)} aria-label={t("watch.copyWhat", { what })} aria-live="polite">
     {t(copied ? "watch.copied" : "watch.copy")}
   </button>;
 }

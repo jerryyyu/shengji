@@ -11,13 +11,17 @@ import { handAt } from "./playback";
 import "../ladder/live.css";
 import "./panel.css";
 
-/** The round with one frame a beat, so the panel and the table step together. */
+/** The round with one frame a beat, so the panel and the table step together. A trick begins on the lift before
+ *  its lead, as a shared link opens it: the felt is clear there and the leader is next to play. */
 function byBeat({ replay, beats, doc }: Loaded): { shown: ShownRound; tricks: Trick[] } {
-  const frames = beats.map(beat => ({ ...replay.frames[beat.frame], hands: [0, 1, 2, 3].map(seat => handAt(replay, beat, seat)) }));
-  const played = beats.map((beat, i) => ({ i, beat })).filter(({ beat }) => beat.kind === "play");
+  const opens = (i: number) => beats[i].kind === "lift" && beats[i].trickNo !== beats[i - 1]?.trickNo;
+  const frames = beats.map((beat, i) => ({
+    ...replay.frames[beat.frame], hands: [0, 1, 2, 3].map(seat => handAt(replay, beat, seat)),
+    ...(opens(i) && { trick: null, winner: null, trickPoints: null, turn: beat.liftSeat }),
+  }));
   const tricks = tricksOf({ frames: replay.frames, replay }).map(trick => {
-    const own = played.filter(({ beat }) => beat.trickNo === trick.no);
-    return { ...trick, from: own[0].i, at: own[own.length - 1].i };
+    const own = beats.flatMap((beat, i) => beat.trickNo === trick.no && beat.kind !== "end" ? [i] : []);
+    return { ...trick, from: own[0], at: own[own.length - 1] };
   });
   return { shown: { game: doc.table, round: doc.round ?? 0, last: !!doc.last, replay, frames }, tricks };
 }
@@ -43,7 +47,9 @@ export default function WatchPanel({ loaded, at, seat, go, transport, href }: Pa
   const { shown, tricks } = useMemo(() => byBeat(loaded), [loaded]);
   const names = shown.replay.setup.players.map(player => displayName(player.name, player.is_bot));
   const now = tricks.filter(trick => trick.from <= at).pop();
-  const previous = tricks.filter(trick => trick.from < at).pop();
+  // a trick is gone to at its lead, the beat after the lift that begins it
+  const lead = (trick: Trick) => trick.from + 1;
+  const previous = tricks.filter(trick => lead(trick) < at).pop();
   const next = tricks.find(trick => trick.from > at);
   return <div className="lt wp">
     <Felt shown={shown} at={at} bottom={seat} />
@@ -53,10 +59,10 @@ export default function WatchPanel({ loaded, at, seat, go, transport, href }: Pa
           {...tapHandlers(() => setTab(name))}>{t(name === "hands" ? "watch.hands" : "watch.trickList")}</button>)}
       </div>}
       {(!phone || tab === "hands") && <Hands shown={shown} at={at} />}
-      {(!phone || tab === "tricks") && <Tricks names={names} tricks={tricks} at={at} go={go} />}
+      {(!phone || tab === "tricks") && <Tricks names={names} tricks={tricks} at={at} go={from => go(from + 1)} />}
     </aside>
     <div className="wp-bar">
-      <Transport {...transport} back={() => go(previous?.from ?? 0)} forward={() => go(next?.from ?? shown.frames.length - 1)} />
+      <Transport {...transport} back={() => go(previous ? lead(previous) : 0)} forward={() => go(next ? lead(next) : shown.frames.length - 1)} />
       <Timeline frames={shown.frames.length} tricks={tricks} at={at} go={go} />
       {href && <Share href={now ? `${href}#t${now.no}` : href} />}
     </div>

@@ -21,8 +21,8 @@ let root: Root;
 let host: HTMLDivElement;
 let phone: boolean;
 
-const draw = async () => {
-  await act(async () => { root.render(<WatchScreen mode="ranked" ladder={{ round, leave, advance: () => {} }} />); });
+const draw = async (trick = 0) => {
+  await act(async () => { root.render(<WatchScreen mode="ranked" ladder={{ round, trick, leave, advance: () => {} }} />); });
 };
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const press = async (el: HTMLElement) => { await act(async () => { el.click(); }); };
@@ -102,6 +102,29 @@ describe("all hands", () => {
     await press(share);
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/ladder/games/g_1/3#t7`);
     expect(share.textContent).toBe("Copied");
+  });
+
+  it("opens a shared link on its own trick, and shares that trick again", async () => {
+    await press(button("All hands"));
+    act(() => root.unmount());
+    root = createRoot(host);
+    await draw(7);
+    const current = () => host.querySelector(".lt-tricks [aria-current] .no")!.textContent;
+    expect(current()).toBe("7");
+    expect(host.querySelectorAll(".lt-seat .lt-card")).toHaveLength(0);
+    expect(host.querySelectorAll(".lt-hands .turn")).toHaveLength(1);
+    await press([...host.querySelectorAll("button")].find((b) => b.textContent === "Share")!);
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/ladder/games/g_1/3#t7`);
+    await press(button("Next trick"));
+    expect(current()).toBe("8");
+    await press(button("Previous trick"));
+    expect(current()).toBe("7");
+  });
+
+  it("keeps the trick on the table when it opens between two tricks", async () => {
+    for (let i = 0; i < 3; i++) await press(button("Next trick"));
+    await press(button("All hands"));
+    expect(host.querySelector(".lt-tricks [aria-current] .no")!.textContent).toBe("3");
   });
 
   it("closes on Escape first, and only then leaves", async () => {

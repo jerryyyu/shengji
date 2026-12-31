@@ -15,16 +15,20 @@ const doc = (table: string, round: number, last = false) =>
 const asked: string[] = [];
 /** Rounds the server has, by "game/round"; every other one is a 404. */
 let rounds: Record<string, object> = {};
+/** How many rounds a game that has ended finished. */
+let played: Record<string, number> = {};
 let host: HTMLElement;
 let root: Root;
 beforeEach(() => {
   vi.useFakeTimers();
   asked.length = 0;
   rounds = { "g_a/6": doc("g_a", 6) };
+  played = {};
   localStorage.clear();
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const [id, round] = [url.split("/")[4], url.split("/")[6]];
     asked.push(`${id}/${round}`);
+    if (!round) return Response.json({ rounds: Array.from({ length: played[id] ?? 0 }) });
     const body = rounds[`${id}/${round}`];
     return body ? Response.json(body) : Response.json({}, { status: 404 });
   }));
@@ -104,7 +108,8 @@ it("copies a link that opens the replay at this trick", async () => {
 
 it("goes on to the game's next finished round, then its last one, then another game", async () => {
   rounds["g_a/8"] = doc("g_a", 8);
-  rounds["g_a/9"] = doc("g_a", 9, true);
+  rounds["g_a/9"] = doc("g_a", 9);
+  rounds["g_a/10"] = doc("g_a", 10, true);
   rounds["g_b/2"] = doc("g_b", 2);
   const label = () => texts(".sect-head a")[0];
   const end = async () => { await drag(Number(slider()?.max)); await wait(RESULT_MS); };
@@ -115,10 +120,11 @@ it("goes on to the game's next finished round, then its last one, then another g
   await show(game("g_a", 9), game("g_b", 3));
   await wait(RESULT_MS);
   expect([label(), at()]).toEqual(["Round 8", 0]);
-  // the game has ended: its last round is still owed
+  // the game ended two rounds on: its last round is still owed, not the one between
+  played["g_a"] = 10;
   await show(game("g_b", 3));
   await end();
-  expect(label()).toBe("Round 9");
+  expect(label()).toBe("Round 10");
   await end();
   expect([label(), asked.at(-1)]).toEqual(["Round 2", "g_b/2"]);
 });
@@ -135,6 +141,13 @@ it("stays on a paused round, and starts paused where motion is reduced", async (
   expect(texts(".sect-head a")).toEqual(["Round 6"]);
 });
 
+it("plays another game when the first one's round cannot be read", async () => {
+  rounds = { "g_b/2": doc("g_b", 2) };
+  await show(game("g_a", 7), game("g_b", 3));
+  expect(asked).toEqual(["g_a/6", "g_b/2"]);
+  expect(host.querySelector(".sect-head a")?.getAttribute("href")).toBe("/ladder/games/g_b");
+});
+
 it("leaves the scoreboards where no round can be read", async () => {
   rounds = {};
   await show(game("g_a", 7));
@@ -146,8 +159,8 @@ it("leaves the scoreboards where no round can be read", async () => {
 });
 
 it("picks a game with a finished round, a ranked one first", () => {
-  expect(watchable([game("g_new", 1), game("g_show", 4, { exhibition: true }), game("g_ranked", 2)])?.id).toBe("g_ranked");
-  expect(watchable([game("g_new", 1)])).toBeUndefined();
+  expect(watchable([game("g_new", 1), game("g_show", 4, { exhibition: true }), game("g_ranked", 2)]).map(({ id }) => id))
+    .toEqual(["g_ranked", "g_show"]);
 });
 
 it("puts trumps first in a hand, keeps an empty suit, and tiles pairs", async () => {

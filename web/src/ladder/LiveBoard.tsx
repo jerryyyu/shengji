@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { nextSpeed, saveSpeed, savedSpeed, type Speed } from "../watch/playback";
-import Scores, { LEVELS } from "./Live";
-import type { LiveGame } from "./data";
+import { useCopy } from "./copied";
+import Scores from "./Live";
+import { LEVELS, type LiveGame } from "./data";
 import { Felt, Hands, Short } from "./LiveTable";
-import { frameMs, readRound, teamOf, tricksOf, watchable, type ShownRound, type Trick } from "./liveRound";
+import { countRounds, frameMs, readRound, teamOf, tricksOf, watchable, type ShownRound, type Trick } from "./liveRound";
 
 /** How long a finished round's result stays before the next one plays. */
 export const RESULT_MS = 5000;
-const COPIED_MS = 1500;
 /** The attackers' bar runs past the 80 points they need. */
 const BAR_POINTS = 120;
 
@@ -19,10 +19,18 @@ const still = () => typeof matchMedia === "function" && matchMedia("(prefers-red
 async function readNext(shown: ShownRound | null, games: LiveGame[], signal: AbortSignal): Promise<ShownRound | null | "wait"> {
   const game = shown && games.find(({ id }) => id === shown.game);
   if (shown && game) return game.round - 1 > shown.round ? readRound(game.id, game.round - 1, signal) : "wait";
-  const rest = shown && !shown.last ? await readRound(shown.game, shown.round + 1, signal) : null;
-  if (rest) return rest;
-  const other = watchable(games);
-  return other ? readRound(other.id, other.round - 1, signal) : null;
+  const played = shown && !shown.last ? await countRounds(shown.game, signal) : 0;
+  const final = shown && played > shown.round ? await readRound(shown.game, played, signal) : null;
+  return final ?? readFirst(watchable(games), signal);
+}
+
+/** The first game whose newest finished round can be read. */
+async function readFirst(games: LiveGame[], signal: AbortSignal): Promise<ShownRound | null> {
+  for (const { id, round } of games) {
+    const shown = await readRound(id, round - 1, signal).catch(() => null);
+    if (shown || signal.aborted) return shown;
+  }
+  return null;
 }
 
 /** Plays rounds one after another: the frame on the table, and the controls that move it.
@@ -73,14 +81,8 @@ const ICON = {
 
 function Share({ href }: { href: string }) {
   const t = useT();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), COPIED_MS);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  const copy = () => void navigator.clipboard?.writeText(new URL(href, location.href).href).then(() => setCopied(true), () => undefined);
-  return <button type="button" onClick={copy} aria-live="polite">{t(copied ? "watch.copied" : "watch.share")}</button>;
+  const [copied, copy] = useCopy();
+  return <button type="button" onClick={() => copy(new URL(href, location.href).href)} aria-live="polite">{t(copied ? "watch.copied" : "watch.share")}</button>;
 }
 
 /** The round as a line to drag along, a mark where each trick's points were won. */
@@ -178,7 +180,7 @@ export default function LiveBoard({ games }: { games: LiveGame[] }) {
   if (!shown) {
     if (!games.length) return null;
     // the table's place is kept while its round is read, so nothing below it jumps
-    const waiting = !asked && watchable(games);
+    const waiting = !asked && watchable(games).length > 0;
     return <><h2 className="sect">{t("watch.liveNow")}</h2>{waiting ? <div className="lt-felt" aria-busy="true" /> : <Scores games={games} />}</>;
   }
   const tricks = tricksOf(shown);

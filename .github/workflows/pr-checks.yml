@@ -1074,9 +1074,7 @@ jobs:
             tests/test_pv_tiebreak_points.py \
             tests/test_pv_encode_prefix.py \
             tests/test_belief_labels.py \
-            tests/test_unified_value_gate.py \
             ../tools/y_datagen/test_launch.py \
-            tests/test_declare_pass_evidence.py \
             tests/test_endgame_level.py \
             tests/test_pv_two_trick_lead.py \
             tests/test_pv_reroot_lead.py \

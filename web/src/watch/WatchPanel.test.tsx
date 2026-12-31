@@ -13,8 +13,9 @@ vi.mock("../audio", () => ({ prewarmAudio: () => {}, isMuted: () => true, setMut
   subscribeMuted: () => () => {}, play: () => {}, resetAnnouncer: () => {}, announceState: () => {} }));
 
 const banker = (fixture.events.find((e) => e.e === "trump") as { banker: number }).banker;
-const round = load({ table: "g_1", watcher: "", mode: "ranked", live_round: null, code: null, rerun: true, waiting: false,
-  round: 3, seat: banker, players: [], finished: true, last: true, events: fixture.events } as unknown as WatchDoc)!;
+const doc = { table: "g_1", watcher: "", mode: "ranked", live_round: null, code: null, rerun: true, waiting: false,
+  round: 3, seat: banker, players: [], finished: true, last: true, events: fixture.events } as unknown as WatchDoc;
+const round = load(doc)!;
 const leave = vi.fn();
 const writeText = vi.fn(async () => undefined);
 let root: Root;
@@ -23,6 +24,12 @@ let phone: boolean;
 
 const draw = async (trick = 0) => {
   await act(async () => { root.render(<WatchScreen mode="ranked" ladder={{ round, trick, leave, advance: () => {} }} />); });
+};
+/** A people's table on the same screen, which has one seat's view as well. */
+const drawTable = async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(doc)));
+  await act(async () => { root.render(<WatchScreen key="table" mode="ranked" />); });
+  await press(button("Pause"));
 };
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const press = async (el: HTMLElement) => { await act(async () => { el.click(); }); };
@@ -51,8 +58,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("a bots' game", () => {
+  it("has every hand from the start and one way out", async () => {
+    expect(host.querySelector(".watch-hand")).toBeNull();
+    expect(host.querySelectorAll(".lt-hands li")).toHaveLength(4);
+    expect(button("All hands")).toBeNull();
+    expect(button("Close all hands")).toBeNull();
+    await press(button("Leave"));
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the kitty once it is buried, and Escape closes that before it leaves", async () => {
+    expect(button("Kitty")).toBeNull();
+    await press(button("Next trick"));
+    await press(button("Kitty"));
+    expect(host.querySelectorAll(".watch-kitty-cards .card")).toHaveLength(8);
+    const escape = () => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    await escape();
+    expect(host.querySelector(".watch-kitty-peek")).toBeNull();
+    expect(leave).not.toHaveBeenCalled();
+    await escape();
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("all hands", () => {
   it("shows every hand and the tricks in place of one seat's view, and closes back to it", async () => {
+    await drawTable();
     expect(host.querySelector(".watch-hand")).not.toBeNull();
     await press(button("All hands"));
     expect(host.querySelector(".watch-hand")).toBeNull();
@@ -65,20 +97,19 @@ describe("all hands", () => {
   });
 
   it("keeps every player on the side of the table they sit at", async () => {
+    await drawTable();
     const before = ["right", "top", "left"].map((side) => host.querySelector(`.opponent.pos-${side} .opp-name`)!.textContent);
     await press(button("All hands"));
     ["s1", "s2", "s3"].forEach((place, i) => expect(before[i]).toContain(host.querySelector(`.lt-seat.${place} bdi`)!.textContent));
   });
 
   it("holds the banker's hand with the kitty until the bury", async () => {
-    await press(button("All hands"));
     expect(counts()[banker]).toBe(33);
     await press(host.querySelector<HTMLElement>(".lt-tricks button")!);
     expect(counts().reduce((a, b) => a + b)).toBeLessThan(100);
   });
 
   it("goes to a trick by its row, the buttons and the timeline, on that trick's own lead", async () => {
-    await press(button("All hands"));
     const rows = [...host.querySelectorAll<HTMLElement>(".lt-tricks button")];
     await press(rows[4]);
     const fifth = slider().value;
@@ -96,7 +127,6 @@ describe("all hands", () => {
   });
 
   it("shares the replay at the trick on the table", async () => {
-    await press(button("All hands"));
     await press(host.querySelectorAll<HTMLElement>(".lt-tricks button")[6]);
     const share = [...host.querySelectorAll("button")].find((b) => b.textContent === "Share")!;
     await press(share);
@@ -105,7 +135,6 @@ describe("all hands", () => {
   });
 
   it("opens a shared link on its own trick, and shares that trick again", async () => {
-    await press(button("All hands"));
     act(() => root.unmount());
     root = createRoot(host);
     await draw(7);
@@ -122,32 +151,29 @@ describe("all hands", () => {
   });
 
   it("keeps the trick on the table when it opens between two tricks", async () => {
+    await drawTable();
     for (let i = 0; i < 3; i++) await press(button("Next trick"));
     await press(button("All hands"));
     expect(host.querySelector(".lt-tricks [aria-current] .no")!.textContent).toBe("3");
   });
 
-  it("closes on Escape first, and only then leaves", async () => {
-    await press(button("All hands"));
-    const escape = () => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
-    await escape();
-    expect(host.querySelector(".wp")).toBeNull();
-    expect(leave).not.toHaveBeenCalled();
-    await escape();
-    expect(leave).toHaveBeenCalledTimes(1);
-  });
-
-  it("stays open for the next round's screen", async () => {
+  it("closes on Escape before the watch does, and stays as left for the next watch", async () => {
+    await drawTable();
     await press(button("All hands"));
     act(() => root.unmount());
     root = createRoot(host);
-    await draw();
+    await drawTable();
     expect(host.querySelector(".wp")).not.toBeNull();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(host.querySelector(".wp")).toBeNull();
+    expect(host.querySelector(".watch-hand")).not.toBeNull();
   });
 
   it("shows a phone the hands or the tricks, one at a time", async () => {
     phone = true;
-    await press(button("All hands"));
+    act(() => root.unmount());
+    root = createRoot(host);
+    await draw();
     const [hands, tricks] = host.querySelectorAll<HTMLElement>(".wp-seg button");
     expect(hands.getAttribute("aria-selected")).toBe("true");
     expect(host.querySelector(".lt-tricks")).toBeNull();

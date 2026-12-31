@@ -258,12 +258,12 @@ for (const device of ["phone-land-max", "phone-land", "phone-land-se", "phone-la
       const boxes = (sel) => [...document.querySelectorAll(sel)].map((e) => ({ name: `${e.className || e.tagName} ${e.textContent.slice(0, 12)}`, b: e.getBoundingClientRect() })).filter(({ b }) => b.width > 0);
       const over = (a, o) => Math.min(a.b.right, o.b.right) - Math.max(a.b.left, o.b.left) > 0.5 && Math.min(a.b.bottom, o.b.bottom) - Math.max(a.b.top, o.b.top) > 0.5;
       const apart = (list) => list.forEach((a, i) => list.slice(i + 1).forEach((o) => { if (over(a, o)) out.push(`${a.name} x ${o.name}`); }));
-      apart(boxes(".lt-seat, .watch-hud .hud-bar > .hud-group:nth-child(2) > .chip, .wp-bar, .wp-side"));
+      apart(boxes(".lt-seat, .watch-kitty, .watch-hud .hud-bar > .hud-group:nth-child(2) > .chip, .wp-bar, .wp-side"));
       apart(boxes(".wp-seg, .lt-hands li, .lt-tricks, .watch-hands-btn .hud-more-btn"));
       for (const { name, b } of boxes(".wp *:not(.lt-tricks *)")) if (b.left < -0.5 || b.right > innerWidth + 0.5) out.push(`${name} runs past the screen`);
       for (const li of document.querySelectorAll(".lt-hands li")) if (li.scrollWidth > li.clientWidth + 1 || li.scrollHeight > li.clientHeight + 1) out.push(`a hand runs out of its box: ${li.textContent.slice(0, 20)}`);
       const turned = innerHeight > innerWidth && innerWidth < 600;
-      for (const el of document.querySelectorAll(".watch-ctl, .wp-seg button, .watch-hands-btn button, .wp-bar input")) {
+      for (const el of document.querySelectorAll(".watch-ctl, .wp-seg button, .watch-hands-btn button, .wp-kitty button, .wp-bar input")) {
         const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
         let n = 1;
         for (const way of [-1, 1]) for (let i = 1; i < 30 && el.contains(document.elementFromPoint(turned ? x + way * i : x, turned ? y : y + way * i)); i++) n++;

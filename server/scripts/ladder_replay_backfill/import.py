@@ -1,37 +1,88 @@
-"""Add locally made replays to a ladder database: import.py DB ROWS.json [--write].
+"""Add locally made replays to a ladder database, or take exactly those away again. Run on the server with the app's Python.
 
-Run on the server with the app's Python. Without --write it only checks. A row counts only if its round is rated and the
-ladder would replay it itself. A round that already has a replay keeps it. One transaction: all rows or none."""
-import json, os, sqlite3, sys
+  import.py DB ROWS.json                    only looks
+  import.py DB ROWS.json --write ADDED.json     adds them, and lists the rows it really added in ADDED.json
+  import.py DB ADDED.json --undo                removes the rows in ADDED.json that still have the same values
+
+A row is added only if its round is rated at that moment and has no replay. One transaction, which holds the writer lock throughout: all or none.
+"""
+import json, os, sqlite3, sys, time
+from pathlib import Path
 sys.path.insert(0, '/app/server')
 from shengji.ladder import exposure
 
+COLUMNS = 'game_id, round_no, banker, winner_team, level_change'
+MINE = 'game_id = ? AND round_no = ? AND banker = ? AND winner_team = ? AND level_change = ?'
+
+
+def need(ok, *why):
+    """An explicit check, because ``python -O`` drops assertions."""
+    if not ok:
+        raise SystemExit(f'refused: {" ".join(map(str, why))}')
+
+
+def read(path):
+    rows = [tuple(r) for r in json.loads(Path(path).read_text())]
+    need(len({r[:2] for r in rows}) == len(rows), 'the same round twice')
+    for r in rows:
+        gid, no, banker, team, change = r
+        need(isinstance(gid, str) and all(type(x) is int for x in r[1:]) and no > 0 and banker in range(4) and team in (0, 1) and change >= 0, 'bad row', r)
+    return rows
+
+
+def saved(conn):
+    return {tuple(r) for r in conn.execute(f'SELECT {COLUMNS} FROM ladder_replays')}
+
+
+def rated(conn, games):
+    return {(gid, r[0]) for gid, _seats, stop in exposure.rated_games(conn) if gid in games
+            for r in conn.execute('SELECT round_no FROM ladder_rounds WHERE game_id = ? AND (? IS NULL OR round_no < ?)', (gid, stop, stop))}
+
+
+def add(conn, rows, out):
+    """Inside the transaction, so nobody can void a game or add a replay between the checks and the commit."""
+    before, now = saved(conn), rated(conn, {r[0] for r in rows})
+    good, have = [r for r in rows if r[:2] in now], {r[:2] for r in before}
+    print(len(rows), 'rows;', len(rows) - len(good), 'not rated now;', sum(r[:2] in have for r in good), 'already replayed;', len(before), 'replays before')
+    if out is None:
+        return None
+    added = [r for r in good if conn.execute(f'INSERT INTO ladder_replays({COLUMNS}) VALUES (?, ?, ?, ?, ?) ON CONFLICT(game_id, round_no) DO NOTHING', r).rowcount == 1]
+    need({r[:2] for r in added} == {r[:2] for r in good} - have, 'not the rows expected')
+    need(saved(conn) == before | set(added), 'the table is not the old rows plus the new ones')
+    return added
+
+
+def undo(conn, rows):
+    before = saved(conn)
+    gone = [r for r in rows if conn.execute(f'DELETE FROM ladder_replays WHERE {MINE}', r).rowcount == 1]
+    need(saved(conn) == before - set(gone), 'not the rows expected')
+    print(len(gone), 'of', len(rows), 'rows removed')
+
+
 def main():
     os.nice(19)
-    db, rows, write = sys.argv[1], [tuple(r) for r in json.load(open(sys.argv[2]))], '--write' in sys.argv[3:]
-    conn = sqlite3.connect(f'file:{db}?mode={"rw" if write else "ro"}', uri=True, timeout=30, isolation_level=None)
+    db, rows, todo = sys.argv[1], read(sys.argv[2]), sys.argv[3:]
+    need(todo in ([], ['--undo']) or len(todo) == 2 and todo[0] == '--write', 'usage: see the top of this file')
+    out = Path(todo[1]) if todo[:1] == ['--write'] else None
+    need(out is None or not out.exists(), out, 'exists')
+    conn = sqlite3.connect(f'file:{db}?mode={"rw" if todo else "ro"}', uri=True, timeout=30, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA foreign_keys=ON')
-    assert len({r[:2] for r in rows}) == len(rows), 'the same round twice'
-    for gid, no, banker, team, change in rows:
-        assert isinstance(gid, str) and type(no) is int and banker in range(4) and team in (0, 1) and type(change) is int and 0 <= change <= 13, (gid, no)
-    rated = set()
-    for gid, _seats, stop in exposure.rated_games(conn):
-        rated |= {(gid, r[0]) for r in conn.execute('SELECT round_no FROM ladder_rounds WHERE game_id = ? AND (? IS NULL OR round_no < ?)', (gid, stop, stop))}
-    known = {(r[0], r[1]) for r in conn.execute('SELECT game_id, round_no FROM ladder_replays')}
-    good = [r for r in rows if r[:2] in rated]
-    print(len(rows), 'rows;', len(rows) - len(good), 'not rated now;', sum(r[:2] in known for r in good), 'already replayed;', len(known), 'replays before;', len(rated), 'rated rounds')
-    if write:
-        conn.execute('BEGIN IMMEDIATE')
-        try:
-            conn.executemany('INSERT OR IGNORE INTO ladder_replays(game_id, round_no, banker, winner_team, level_change) VALUES (?, ?, ?, ?, ?)', good)
-        except BaseException:
-            conn.execute('ROLLBACK'); raise
+    conn.execute('BEGIN IMMEDIATE' if todo else 'BEGIN')
+    began = time.monotonic()
+    try:
+        added = undo(conn, rows) if todo == ['--undo'] else add(conn, rows, out)
+        if out is not None:   # on disk before the commit: after a crash, some listed rows may not be there, but never the other way round
+            with out.open('x') as f:
+                f.write(json.dumps(added)); f.flush(); os.fsync(f.fileno())
         conn.execute('COMMIT')
-        after = {(r[0], r[1]) for r in conn.execute('SELECT game_id, round_no FROM ladder_replays')}
-        assert {r[:2] for r in good} <= after and known <= after
-        print(len(after), 'replays after;', f'{len(after & rated) / len(rated):.1%} of rated rounds')
+    except BaseException:
+        conn.execute('ROLLBACK')
+        raise
+    if todo:
+        print('held the writer lock for', round(time.monotonic() - began, 2), 's;', len(saved(conn)), 'replays now', *([f'; {len(added)} added'] if out else []))
     conn.close()
+
 
 if __name__ == '__main__':
     main()

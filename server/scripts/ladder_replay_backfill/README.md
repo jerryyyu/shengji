@@ -1,12 +1,16 @@
 # One-time backfill of House R56's ladder replays
 
-Jerry approved replaying past rated rounds on this Mac and adding the results to the live `ladder_replays` table.
+Jerry approved replaying past rated rounds on a Mac and adding the results to the live `ladder_replays` table. Not part of the app.
 
-- `deals.jsonl.gz`: 6,022 rated rounds without a replay, exported read-only from the live server on Dec 31. Deals, levels and bankers only.
-- `tree/`: the live code (branch `claude/deploy-ladder-r56-1229`, `2ab42ead6`), with compiled modules. R56 is the served policy, checked by name and model fingerprints.
-- `job.py`: runs `Replayer.play` on each deal. Its random choices come from a fixed local secret, not the game's, so results are equal in kind to the server's, not identical.
-- `collect.py`: checks the results against the deals and writes `replays.json`.
-- `import.py`: checks rows against the database, and with `--write` adds them in one transaction. `INSERT OR IGNORE` keeps every replay the server already made.
+- `deals.jsonl.gz` (not here): 6,022 rated rounds without a replay, exported read-only from the live server on Dec 31. Deals, levels and bankers only.
+- `tree/` (not here): the live code, `2ab42ead6`, with compiled modules. `inputs.py` fingerprints the deals, that code, R56's settings and its three model files.
+- `job.py`: runs `Replayer.play` on each deal. Its random choices come from a fixed local secret, so results are equal in kind to the server's, not identical.
+  It goes on only if its stored fingerprints match. `same` compares its set-up with the server's own, and `check` plays finished rounds again.
+- `collect.py`: writes `replays.json` only if every exported round is there once and every part has today's fingerprints.
+- `import.py`: checks and adds the rows in one transaction that holds the writer lock, and lists the rows it really added.
+- `check_import.py`: tries `import.py` on a made-up ladder.
 
-Steps: online backup of `/data/ladder.db` beside it, a rehearsal with `--write` on a copy, a check on the live file, then `--write`. The next hourly refit uses them.
-Undo: turn replays off, or delete the added rows, which `replays.json` lists.
+The first parts were started before `job.py` stored fingerprints. `check` ties them to these inputs before they are given any.
+
+Steps: online backup of `/data/ladder.db` beside it, a rehearsal on a copy while another program writes to it, a look at the live file, then `--write`.
+The next refit uses the rows. Undo: `import.py DB ADDED.json --undo`, which removes only rows this import added. Turning replays off doesn't remove rows.

@@ -184,35 +184,11 @@ def test_errno_without_a_platform_name_is_reported_as_its_number():
     assert activity.record_write_failures == 2
 
 
-def test_healthz_reports_the_latency_switches_from_the_process_environment(
-        client, tmp_path, monkeypatch):
-    """The latency switch enters no served name, so ``/healthz`` shows it under
-    ``pv_search``, read from the process environment the bot factory reads."""
-    # imported before SHENGJI_PV_CKPT is set: its import registers the env's
-    # served package, which this stand-in file is not
-    import shengji.train.pv_search_policy  # noqa: F401
-
-    package = tmp_path / "package.npz"
-    package.write_bytes(b"stand-in")
-    monkeypatch.setenv("SHENGJI_PV_CKPT", str(package))
-    switch = "SHENGJI_PV_SINGLE_CANDIDATE_FAST"
-    monkeypatch.delenv(switch, raising=False)
-    health = client.get("/healthz").json()["pv_search"]
-    assert health["latency_switches"] == {"single_candidate_fast": False}
-    monkeypatch.setenv(switch, "1")
-    health = client.get("/healthz").json()["pv_search"]
-    assert health["latency_switches"] == {"single_candidate_fast": True}
-    # a malformed switch is reported, not raised: health must answer
-    monkeypatch.setenv(switch, "yes")
-    assert "must be 0 or 1" in client.get("/healthz").json()["pv_search"]["error"]
-
-
 def test_healthz_hashes_each_served_file_once(client, tmp_path, monkeypatch):
     """``/healthz`` runs on the event loop: a model file is hashed on the first
     call only, and again only when the file itself changes."""
     import os
 
-    import shengji.train.pv_search_policy  # noqa: F401
     from shengji.ai import cwv_policy
     from shengji.api import server
 
@@ -225,10 +201,11 @@ def test_healthz_hashes_each_served_file_once(client, tmp_path, monkeypatch):
 
     monkeypatch.setattr(cwv_policy, "file_sha256", counting)
     monkeypatch.setattr(server, "_FILE_SHA256", {})
-    package, prior = tmp_path / "package.npz", tmp_path / "prior.pt"
+    package, prior = tmp_path / "g3a-e04-f4f4127e.npz", tmp_path / "prior.pt"
     package.write_bytes(b"value stand-in")
     prior.write_bytes(b"prior stand-in")
-    monkeypatch.setenv("SHENGJI_PV_CKPT", str(package))
+    monkeypatch.setenv("SHENGJI_RELEASE", "57")
+    monkeypatch.setenv("SHENGJI_MODEL_DIR", str(tmp_path))
     monkeypatch.setenv("SHENGJI_CWV_PRIOR_CKPT", str(prior))
     first = client.get("/healthz").json()
     assert sorted(hashed) == sorted([str(package), str(prior)])

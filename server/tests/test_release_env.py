@@ -1,7 +1,7 @@
 """Every reader of ``SHENGJI_RELEASE`` takes the same bot from the same files.
 
-The readers are the experiments' (`served_config.fly_env`), the trajectory runner's and the iOS
-payload's; the server refuses what they refuse.
+The readers are the experiments' (`served_config.fly_env`), the iOS payload's and the trajectory
+runner's, which `test_y_trajectory_runner` puts through these cases; the server refuses what they refuse.
 """
 import importlib.util
 import json
@@ -24,11 +24,9 @@ def _module(path: Path):
     return module
 
 
-y_trajectory = _module(REPO / "server" / "scripts" / "y_trajectory.py")
 belief_bundle = _module(REPO / "web" / "ios" / "pybot" / "belief_bundle.py")
 READERS = {
     "experiments": served_config.fly_env,
-    "trajectory": lambda fly: y_trajectory.recipe_environment(fly, fly.parent),
     "ios": lambda fly: belief_bundle.served_settings(fly, fly.parent / "server" / "releases"),
 }
 

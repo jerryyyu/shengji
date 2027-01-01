@@ -134,7 +134,7 @@ def _table(text: str) -> list[list[str]]:
             for row in re.findall(r"<tr[^>]*>(.*?)</tr>", body)]
 
 
-def test_the_standings_are_in_the_page_as_the_script_draws_them(client, monkeypatch):
+def test_the_standings_are_in_the_page_as_the_script_draws_them(ladder, client, monkeypatch):
     """Board.test.tsx holds the script's table to the same rows."""
     reads = []
 
@@ -143,6 +143,7 @@ def test_the_standings_are_in_the_page_as_the_script_draws_them(client, monkeypa
         return {"bots": BOARD["bots"], "fit": None}
 
     monkeypatch.setattr(ratings, "leaderboard", leaderboard)
+    monkeypatch.setattr(ladder.people, "average", lambda: BOARD["top_players"])
     plain = _Page((WEB / "ladder.html").read_text(encoding="utf-8")).scripts
     for _ in range(3):
         text = client.get("/ladder").text

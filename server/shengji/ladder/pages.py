@@ -49,6 +49,11 @@ _STANDINGS = "<!-- standings -->"
 HOUSE_NOTES = {"h_r56": "The app’s Advanced level · Fixed rating", "h_standard": "The app’s Standard level · Fixed rating",
                "h_heuristic": "A hand-written rules bot.", "h_random": "Plays a random legal move."}
 NEW_GROUP = "Not ranked yet · needs 300 rounds and 2 partners"
+PEOPLE_ROW = (
+    '<tr class="people"><td class="rk"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle>'
+    '<path d="M4 20c0-4.4 3.6-7 8-7s8 2.6 8 7z"></path></svg></td><th scope="row" class="name">Top 5 players'
+    '<small>People in ranked games · Average rating</small></th><td class="chart"></td>'
+    '<td class="rate"><b>~{rating}</b></td><td class="win"></td><td class="rwon"></td><td class="last"></td></tr>')
 # fewer than this are too few for a percentage (FEW and FEW_ROUNDS in data.ts)
 FEW_GAMES, FEW_ROUNDS = 5, 20
 
@@ -102,12 +107,16 @@ def _row(bot: dict[str, Any], now: float) -> str:
         f'{f"<small> of {rounds}</small>" if rounds else ""}</td><td class="last">{_ago(bot["last_played"], now)}</td></tr>')
 
 
-def standings_html(bots: list[dict[str, Any]], now: float) -> str:
+def standings_html(bots: list[dict[str, Any]], now: float, top_players: float | None = None) -> str:
     """The standings table as the page's script draws it (``Standings.tsx``),
     with the ranges and the live games left for the script."""
     if not bots:
         return '<p class="ladder-note">No ratings yet.</p>'
-    ranked = "".join(_row(bot, now) for bot in bots if not bot["provisional"])
+    placed = [bot for bot in bots if not bot["provisional"]]
+    rows = [_row(bot, now) for bot in placed]
+    if top_players is not None:
+        rows.insert(sum((bot["rating"] or 0) >= top_players for bot in placed), PEOPLE_ROW.format(rating=_whole(top_players)))
+    ranked = "".join(rows)
     fresh = "".join(_row(bot, now) for bot in bots if bot["provisional"])
     group = (f'<tbody><tr class="grp-tr"><th colspan="7" scope="rowgroup">{NEW_GROUP}</th></tr>{fresh}</tbody>' if fresh else "")
     return ('<table class="st"><thead><tr><th scope="col" class="rk">#</th><th scope="col" class="name">Bot</th>'
@@ -240,7 +249,7 @@ async def ladder_page(ladder: Ladder, shell: Path, path: str) -> Response:
     path = path.rstrip("/")
     if path == "ladder":
         bots = await ladder.standings()
-        table = "" if bots is None else standings_html(bots, ladder.now())      # None: they could not be read
+        table = "" if bots is None else standings_html(bots, ladder.now(), ladder.people.average())      # None: they could not be read
         return HTMLResponse(page.replace(_STANDINGS, table, 1), headers={"Cache-Control": "no-store"})
     return HTMLResponse(retagged(page, await _own_words(ladder, path), path),
                         headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})

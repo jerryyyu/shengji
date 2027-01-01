@@ -225,6 +225,15 @@ export const watch = defineMessages({
     zh: "尚未排名 · 需打满 300 局并有 2 位搭档",
     hant: "尚未排名 · 需打滿 300 局並有 2 位搭檔",
   },
+  "watch.topPlayers": { en: "Top 5 players", zh: "前 5 名玩家", hant: "前 5 名玩家" },
+  "watch.topPlayersNote": {
+    en: "People in ranked games · Average rating", zh: "排位赛真人玩家 · 平均评分", hant: "排位賽真人玩家 · 平均評分",
+  },
+  "watch.peopleNote": {
+    en: "Player ratings are approximate. They come from people’s ranked games, on the same scale as the bots.",
+    zh: "玩家评分仅供参考，来自真人排位赛，与机器人使用同一套评分标准。",
+    hant: "玩家評分僅供參考，來自真人排位賽，與機器人使用同一套評分標準。",
+  },
   "watch.gameNote": {
     en: "A game is many rounds, so a small edge in rounds becomes a big edge in games.",
     zh: "一场有很多局，单局的小优势会变成整场的大优势。",

@@ -30,6 +30,20 @@ function Row({ bot, scale, live }: { bot: Standing; scale: Scale; live: boolean 
   </tr>;
 }
 
+/** Where the best people stand among the bots: a mark to read against, with no rank. */
+function People({ rating, scale }: { rating: number; scale: Scale }) {
+  const t = useT();
+  const left = (x: number) => ({ left: `${at(x, scale)}%` });
+  return <tr className="people">
+    <td className="rk"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20c0-4.4 3.6-7 8-7s8 2.6 8 7z" /></svg></td>
+    <th scope="row" className="name">{t("watch.topPlayers")}<small>{t("watch.topPlayersNote")}</small></th>
+    <td className="chart"><span className="rng" aria-hidden="true">
+      <i className="r56" style={left(scale.benchmark)} /><i className="dot" style={left(rating)} /></span></td>
+    <td className="rate"><b>~{whole(rating)}</b></td>
+    <td className="win" /><td className="rwon" /><td className="last" />
+  </tr>;
+}
+
 /** Who is ahead of House R56, in a sentence. */
 function Verdict({ bots, benchmark }: { bots: Standing[]; benchmark: number }) {
   const t = useT();
@@ -48,8 +62,8 @@ function Verdict({ bots, benchmark }: { bots: Standing[]; benchmark: number }) {
 }
 
 /** The ranked bots' ranges set the scale, so one new bot's wide range cannot flatten them. */
-function scaleOf(ranked: Standing[], benchmark: number): Scale {
-  const ends = ranked.flatMap(bot => bot.ci95 ?? []);
+function scaleOf(ranked: Standing[], benchmark: number, people: number | null): Scale {
+  const ends = [...ranked.flatMap(bot => bot.ci95 ?? []), ...(people === null ? [] : [people])];
   const [low, high] = [Math.min(benchmark, ...ends), Math.max(benchmark, ...ends)];
   const room = Math.max(10, (high - low) * 0.05);
   return { low: low - room, high: high + room, benchmark };
@@ -57,9 +71,11 @@ function scaleOf(ranked: Standing[], benchmark: number): Scale {
 
 function Table({ data, playing }: { data: BoardData; playing: Set<string | undefined> }) {
   const t = useT();
+  const people = data.topPlayers;
   const ranked = data.bots.filter(bot => !bot.provisional);
   const fresh = data.bots.filter(bot => bot.provisional);
-  const scale = scaleOf(ranked, data.benchmark);
+  const scale = scaleOf(ranked, data.benchmark, people);
+  const ahead = people === null ? 0 : ranked.filter(bot => (bot.rating ?? 0) >= people).length;
   const row = (bot: Standing) => <Row key={bot.id} bot={bot} scale={scale} live={playing.has(bot.id)} />;
   return <table className="st">
     <thead><tr>
@@ -68,7 +84,7 @@ function Table({ data, playing }: { data: BoardData; playing: Set<string | undef
       <th scope="col" className="rate">{t("watch.rating")}</th><th scope="col" className="win">{t("watch.gamesWon")}</th>
       <th scope="col" className="rwon">{t("watch.roundShare")}</th><th scope="col" className="last">{t("watch.lastPlayed")}</th>
     </tr></thead>
-    <tbody>{ranked.map(row)}</tbody>
+    <tbody>{ranked.slice(0, ahead).map(row)}{people !== null && <People rating={people} scale={scale} />}{ranked.slice(ahead).map(row)}</tbody>
     {fresh.length > 0 && <tbody>
       <tr className="grp-tr"><th colSpan={7} scope="rowgroup">{t("watch.newGroup")}</th></tr>
       {fresh.map(row)}
@@ -79,7 +95,7 @@ function Table({ data, playing }: { data: BoardData; playing: Set<string | undef
 export default function Standings({ data }: { data: BoardData }) {
   const t = useT();
   const locale = useLocale();
-  const { bots, benchmark, fit } = data;
+  const { bots, benchmark, fit, topPlayers } = data;
   const playing = new Set(data.live.flatMap(game => game.seats.map(seat => seat.bot_id)));
   return <>
     <div className="sect-head"><h2 className="sect">{t("watch.standings")}</h2>
@@ -92,6 +108,7 @@ export default function Standings({ data }: { data: BoardData }) {
         <li><i className="k-dot" />{t("watch.rating")}</li>
       </ul>
       <Table data={data} playing={playing} />
+      {topPlayers !== null && <p className="ladder-note">{t("watch.peopleNote")}</p>}
       <p className="ladder-note">{t("watch.gameNote")} {t("watch.rankNote")}{fit && <> {t("watch.updated", {
         at: new Date(fit.at * 1000).toLocaleString(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) })}</>}</p>
     </>}

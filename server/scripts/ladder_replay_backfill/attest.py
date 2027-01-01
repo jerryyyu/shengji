@@ -18,9 +18,18 @@ def setting(pid, name):
 
 
 def loaded(pid):
-    """Its working folder, and the compiled modules of any copy of the app that it has in memory."""
+    """Its working folder, and every compiled module it has in memory."""
     names = [l[1:] for l in say('lsof', '-a', '-d', 'cwd,txt,mem', '-Fn', '-p', pid).splitlines() if l.startswith('n')]
-    return [n for n in names if Path(n).is_dir()], {n for n in names if n.endswith('.so') and '/shengji/' in n.split('site-packages')[-1] and '/site-packages/' not in n}
+    return [n for n in names if Path(n).is_dir()], sorted({n for n in names if n.endswith('.so')})
+
+
+def app_modules(modules, tree):
+    """Those of any copy of the app, installed ones too: a folder named shengji is in their path. All must be from tree."""
+    app = [m for m in modules if 'shengji' in Path(m).parts]
+    need(app, 'no compiled app code is loaded')
+    strange = [m for m in app if not Path(m).is_relative_to(tree / 'shengji')]
+    need(not strange, 'code from elsewhere is loaded:', strange)
+    return app
 
 
 def start(pid):
@@ -37,8 +46,7 @@ def same_code(part, pid, began):
         need(setting(p, 'PYTHONPATH') == str(B / 'tree'), part, who, 'has another import path')
         cwd, modules = loaded(p)
         need(cwd == [str(MODELS)], part, who, 'has another working folder', cwd)
-        need(modules and all(Path(m).is_relative_to(B / 'tree/shengji') for m in modules), part, who, 'has other code', modules)
-        found[who] = sorted(str(Path(m).relative_to(B)) for m in modules)
+        found[who] = {'app': [str(Path(m).relative_to(B)) for m in app_modules(modules, B / 'tree')], 'other': [Path(m).name for m in modules if 'shengji' not in Path(m).parts]}
     models = {k: v for k, v in env.items() if v.endswith('.npz')}
     need(len(models) == 3 and all(setting(worker, k) == v for k, v in models.items()), part, 'has other models')
     need(setting(worker, 'SHENGJI_BOT') == json.loads(SPEC.read_text())['policy'], part, 'plays another policy')

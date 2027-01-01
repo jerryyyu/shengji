@@ -5,7 +5,7 @@
 import { act, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Hand from "./Hand";
+import Hand, { type HandRects } from "./Hand";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -40,6 +40,34 @@ it("memoized hand cards still update on selection, selectability and hand change
   expect(cards().every((c) => c.tagName === "DIV" && !c.classList.contains("clickable"))).toBe(true);
   act(() => cards()[0].click());
   expect(onToggle).toHaveBeenCalledTimes(1);
+});
+
+it("reuses slot positions on selection but refreshes flight origins and remeasures reorders", () => {
+  mount();
+  const rects: { current: HandRects } = { current: new Map() };
+  const row = hand(Array<string>(25).fill("S5"));
+  const draw = (next: typeof row, selected: number[]) => act(() => root.render(
+    <Hand hand={next} selected={new Set(selected)} selectable rects={rects} onToggle={vi.fn()} />));
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return new DOMRect(0, this.classList.contains("selected") ? 10 : 30, 40, 60);
+  });
+  const slots = () => rect.mock.contexts.filter(el => el instanceof Element && el.matches(".hand-slot")).length;
+  try {
+    draw(row, []);
+    expect(slots()).toBe(25);
+    rect.mockClear();
+    draw([...row], [3]);
+    expect(slots()).toBe(0);
+    expect(rects.current.get(3)?.card.top).toBe(10);
+    draw([...row].reverse(), [3]);
+    expect(slots()).toBe(25);
+    draw(row.slice(1), []);
+    expect(rects.current.get(0)?.departed).toBe(true);
+    draw(row.slice(1), [1]);
+    expect(rects.current.has(0)).toBe(false);
+  } finally {
+    rect.mockRestore();
+  }
 });
 
 /** A pointer event as a finger sends it, `at` along the hand, or at a point [x, y]. */

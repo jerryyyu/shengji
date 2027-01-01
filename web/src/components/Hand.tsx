@@ -232,6 +232,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
   // Slot x within the hand, without any running reflow transform: the FLIP
   // "first" position for the next commit.
   const layoutX = useRef(new Map<number, number>());
+  const lastRow = useRef<string | null>(null);
   // The drawn card width and size class at the last commit: when the hand
   // narrows for the kitty or widens after the bury, each slot also starts at
   // its old size and eases to the new one.
@@ -248,6 +249,18 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
 
   useLayoutEffect(() => {
     const el = handRef.current;
+    // Selection lifts the card inside its slot. The flex row has a uniform
+    // pitch, so its origin, pitch and card width suffice while the ids stay
+    // in order. Use layout offsets, unaffected by an in-flight transform.
+    const first = el?.firstElementChild;
+    const last = el?.lastElementChild;
+    const nowW = drawnCardWidth(el);
+    const row = el && first instanceof HTMLElement && last instanceof HTMLElement
+      ? [isTurned(el), el.offsetWidth, first.offsetLeft, first.offsetWidth, last.offsetLeft, nowW, ...codes.current.keys()].join(",")
+      : null;
+    const unchanged = row !== null && row === lastRow.current;
+    lastRow.current = row;
+    if (unchanged) return;
     const prev = layoutX.current;
     // Snapshot all transforms before starting any reflows, so writes to one
     // slot cannot force another layout read for the next slot.
@@ -255,7 +268,6 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     const next = measureLayout(el, translations);
     layoutX.current = next;
     const wasW = cardW.current;
-    const nowW = drawnCardWidth(el);
     cardW.current = nowW;
     const small = hand.length > FULL_SIZE_MAX;
     const resized = wasSmall.current !== small;
@@ -326,6 +338,11 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     for (const id of [...anims.current.keys()]) {
       if (!next.has(id)) anims.current.delete(id);
     }
+  });
+
+  // A lift can change flight origins even when no slot moved. Age departed
+  // cards on every commit too, so the trick can use each origin only once.
+  useLayoutEffect(() => {
     const reg = rects?.current;
     if (reg) {
       for (const [id, r] of [...reg]) {
@@ -334,7 +351,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
         else r.departed = true;
       }
     }
-    recordCards(el, reg, codes.current);
+    recordCards(handRef.current, reg, codes.current);
   });
 
   // Viewport moves (scroll, resize) and finished selection lifts change where
@@ -342,6 +359,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
   useEffect(() => {
     const el = handRef.current;
     const refresh = () => {
+      lastRow.current = null;
       layoutX.current = measureLayout(el);
       cardW.current = drawnCardWidth(el);
       recordCards(el, rects?.current, codes.current);

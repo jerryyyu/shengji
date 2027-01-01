@@ -446,28 +446,3 @@ def test_archive_retains_targets_without_trajectory_shards(tmp_path):
     refused = subprocess.run([*command[:-1], str(fresh)], capture_output=True, text=True)
     assert refused.returncode and "outcome member digest differs" in refused.stderr
     assert not fresh.exists()
-
-
-def test_another_checkouts_release_is_read_from_that_checkout(tmp_path):
-    fly = tmp_path / "fly.toml"
-    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n")
-    with pytest.raises(FileNotFoundError):
-        runner.recipe_environment(fly, tmp_path)
-    (tmp_path / "server" / "releases").mkdir(parents=True)
-    manifest = json.loads((_PATH.parents[1] / "releases" / "r57.json").read_text())
-    manifest["env"]["SHENGJI_PV_BATCH_SIZE"] = "77"
-    (tmp_path / "server" / "releases" / "r57.json").write_text(json.dumps(manifest))
-    assert runner.recipe_environment(fly, tmp_path)["SHENGJI_PV_BATCH_SIZE"] == "77"
-
-
-def test_a_release_file_under_another_number_is_refused(tmp_path):
-    fly, directory = tmp_path / "fly.toml", tmp_path / "server" / "releases"
-    directory.mkdir(parents=True)
-    (directory / "r57.json").write_bytes((_PATH.parents[1] / "releases" / "r56.json").read_bytes())
-    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n")
-    with pytest.raises(ValueError, match=r"r57\.json holds release 56"):
-        runner.recipe_environment(fly, tmp_path)
-    (directory / "r57.json").write_bytes((_PATH.parents[1] / "releases" / "r57.json").read_bytes())
-    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n  SHENGJI_PV_WORLDS = '64'\n")
-    with pytest.raises(ValueError, match=r"remove SHENGJI_PV_WORLDS"):
-        runner.recipe_environment(fly, tmp_path)

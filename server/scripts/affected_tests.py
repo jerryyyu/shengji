@@ -71,7 +71,7 @@ ENGINE_TESTS = (
     "test_action_semantics", "test_offline_fixture_gen", "test_offline_server_fixture_gen",
     "test_encoder_round_compat",
 )
-RELEASE_IDENTITY_TESTS = ("test_release_manifests", "test_served_config", "test_served_release", "test_deploy_web_only")
+RELEASE_IDENTITY_TESTS = ("test_release_manifests", "test_served_config", "test_served_release", "test_release_env", "test_deploy_web_only")
 
 REPO = Path(__file__).resolve().parents[2]
 

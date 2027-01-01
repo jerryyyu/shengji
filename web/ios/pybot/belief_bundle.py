@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import shutil
@@ -11,6 +12,7 @@ import sys
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 from typing import BinaryIO
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
@@ -127,15 +129,20 @@ def served_settings(config: Path, releases: Path) -> dict[str, str]:
     settings, as ``served_config.fly_env`` gives them, without importing shengji."""
     with config.open("rb") as handle:
         env = {str(k): str(v) for k, v in tomllib.load(handle)["env"].items()}
-    release = env.pop("SHENGJI_RELEASE", None)
-    if release is None:
-        return env
-    manifest = json.loads((releases / f"r{release}.json").read_text())
-    if str(manifest["release"]) != release:
-        raise ValueError(f"r{release}.json holds release {manifest['release']}")
-    if left := sorted(key for key in env if key.startswith(("SHENGJI_BOT", "SHENGJI_PV_", "SHENGJI_CWV_"))):
-        raise ValueError(f"SHENGJI_RELEASE defines the whole bot; remove {', '.join(left)}")
-    return {**manifest["env"], **env}
+    return _release_env().expand(env, releases)
+
+
+def _release_env() -> ModuleType:
+    """``shengji/release_env.py`` by path, in the payload or the checkout: importing the package
+    picks the engine from an environment that is not set up yet."""
+    here = Path(__file__).resolve().parent
+    package = here / "shengji"
+    path = (package if package.is_dir() else here.parents[2] / "server" / "shengji") / "release_env.py"
+    spec = importlib.util.spec_from_file_location("release_env", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def stage_models(env: dict[str, str], manifest: Path, source: Path, *, dest: Path, casual: str) -> None:

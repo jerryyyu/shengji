@@ -547,7 +547,7 @@ from ..ai.belief_numpy import (PREP_SECONDS as BELIEF_PREP_SECONDS, PROPOSAL as 
                                PROPOSAL_FAITHFUL as BELIEF_PROPOSAL_FAITHFUL,
                                SCHEMA as BELIEF_SCHEMA)
 from ..harvest.legal import enumerate_legal
-from ..served_release import TEST_PATH_SUFFIX
+from ..release_env import TEST_PATH_SUFFIX
 from .cwv_prior_admission import (CWVPriorAdmissionBot, load_prior_checked,
                                   prior_encoder_version, root_clone)
 from .policy_value_search import (ADMISSION_DEFAULTS, FORCED_EXTRA_SLOTS,

@@ -28,9 +28,8 @@ import tomllib
 from pathlib import Path
 from collections.abc import Iterable, Mapping
 
-from .. import releases
 from ..native_check import require_all_native
-from ..served_release import RELEASE, refuse_bot_settings, release_number
+from ..release_env import RELEASE, expand
 
 FLY_TOML = Path(__file__).resolve().parents[3] / "fly.toml"
 
@@ -81,12 +80,7 @@ def fly_env(path: str | os.PathLike | None = None) -> dict[str, str]:
     fly = Path(path or FLY_TOML)
     config = tomllib.loads(fly.read_text())
     env = {str(k): str(v) for k, v in config["env"].items()}
-    number = release_number(env)
-    if number is None:
-        return env
-    refuse_bot_settings(env)
-    del env[RELEASE]
-    return {**releases.load_release(number, fly.parent / "server" / "releases")["env"], **env}
+    return expand(env, fly.parent / "server" / "releases")
 
 
 def apply_overrides(env: Mapping[str, str], names: Iterable[str]) -> dict[str, str]:

@@ -11,7 +11,6 @@ hashing is stubbed), so every check here runs without the model files.
 - no module under shengji/ or scripts/ hand-sets a play recipe (a literal with SHENGJI_PV_WORLDS /
   _CANDIDATES / _CAP) except the named historical baselines in `HISTORICAL_RECIPES`.
 """
-import json
 import ast
 from pathlib import Path
 
@@ -274,29 +273,3 @@ def test_singleton_stack_is_named_and_explicitly_registered(monkeypatch, pinned_
     assert base['SHENGJI_BOT'] in registry.REGISTRY
     with pytest.raises(sc.ServedConfigError, match='must be 0 or 1'):
         sc.registry_name({**base, 'SHENGJI_PV_SINGLETON_CHALLENGER': 'invalid'})
-
-
-def test_another_checkouts_release_is_read_from_that_checkout(tmp_path):
-    fly = tmp_path / "fly.toml"
-    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n  OMP_NUM_THREADS = '1'\n")
-    with pytest.raises(FileNotFoundError):
-        sc.fly_env(fly)
-    (tmp_path / "server" / "releases").mkdir(parents=True)
-    manifest = json.loads((sc.FLY_TOML.parent / "server" / "releases" / "r57.json").read_text())
-    manifest["env"]["SHENGJI_PV_BATCH_SIZE"] = "77"
-    (tmp_path / "server" / "releases" / "r57.json").write_text(json.dumps(manifest))
-    assert sc.fly_env(fly)["SHENGJI_PV_BATCH_SIZE"] == "77"
-    assert FLY.get("SHENGJI_PV_BATCH_SIZE") != "77"
-
-
-def test_a_release_file_under_another_number_is_refused(tmp_path):
-    fly, directory = tmp_path / "fly.toml", tmp_path / "server" / "releases"
-    directory.mkdir(parents=True)
-    (directory / "r57.json").write_bytes((sc.FLY_TOML.parent / "server" / "releases" / "r56.json").read_bytes())
-    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n")
-    with pytest.raises(ValueError, match=r"r57\.json holds release 56"):
-        sc.fly_env(fly)
-    (directory / "r57.json").write_bytes((sc.FLY_TOML.parent / "server" / "releases" / "r57.json").read_bytes())
-    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n  SHENGJI_PV_WORLDS = '64'\n")
-    with pytest.raises(ValueError, match=r"remove SHENGJI_PV_WORLDS"):
-        sc.fly_env(fly)

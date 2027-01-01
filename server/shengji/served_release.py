@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import releases
+from .release_env import read_manifest, release_number
 from .train.bot_recipe import (
     BotRecipe,
     HeuristicBury,
@@ -27,12 +28,7 @@ from .train.bot_recipe import (
     read_recipe,
 )
 
-RELEASE = "SHENGJI_RELEASE"
 MODEL_DIR = "SHENGJI_MODEL_DIR"
-#: the settings a release replaces: each is a whole name or the start of one
-BOT_SETTINGS = ("SHENGJI_BOT", "SHENGJI_PV_", "SHENGJI_CWV_")
-#: names with this ending tell the tests where a package file is; they are not settings
-TEST_PATH_SUFFIX = "_PACKAGE_PATH"
 
 
 @dataclass(frozen=True)
@@ -45,21 +41,12 @@ class ServedRelease:
 @lru_cache(maxsize=4)
 def read_release(number: int) -> ServedRelease:
     """Release ``number``, from its files."""
-    manifest = releases.load_release(number, releases.RELEASES_DIR)
+    manifest = read_manifest(number, releases.RELEASES_DIR)
+    releases.validate(manifest)
     recipe = releases.recipe_path(number)
     if not recipe.exists():
         raise RecipeError(f"release {number} has no recipe, so the server cannot play it")
     return ServedRelease(number, manifest["bot_name"], read_recipe(json.loads(recipe.read_text())))
-
-
-def release_number(env: Mapping[str, str]) -> int | None:
-    """The number of the release ``env`` names, or None."""
-    raw = env.get(RELEASE, "")
-    if not raw:
-        return None
-    if not raw.isascii() or not raw.isdigit():
-        raise RecipeError(f"{RELEASE} is a release number such as 57, not {raw!r}")
-    return int(raw)
 
 
 def served_release(env: Mapping[str, str] | None = None) -> ServedRelease | None:
@@ -73,14 +60,6 @@ def served_bot_name(env: Mapping[str, str] | None = None) -> str:
     env = os.environ if env is None else env
     release = served_release(env)
     return env.get("SHENGJI_BOT", "mc") if release is None else release.name
-
-
-def refuse_bot_settings(env: Mapping[str, str]) -> None:
-    """Refuse a bot setting beside a release."""
-    left = sorted(key for key in env if env[key] and not key.endswith(TEST_PATH_SUFFIX) and (
-        key == BOT_SETTINGS[0] or key.startswith(BOT_SETTINGS[1:])))
-    if left:
-        raise RecipeError(f"{RELEASE} defines the whole bot; remove {', '.join(left)}")
 
 
 def model_path(package_file: str, env: Mapping[str, str] | None = None) -> str:

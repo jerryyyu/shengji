@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from shengji import releases, served_release
+from shengji import release_env, releases, served_release
 from shengji.eval import served_config
 from shengji.train import bot_recipe as br
 from shengji.train import bot_recipe_build as build
@@ -38,7 +38,7 @@ def test_a_release_recipe_is_the_bot_its_settings_describe(number):
 
 def test_fly_toml_plays_release_57_from_one_line():
     env = served_config.tomllib.loads(served_config.FLY_TOML.read_text())["env"]
-    served_release.refuse_bot_settings(env)
+    release_env.refuse_bot_settings(env)
     release = served_release.served_release(env)
     assert release is not None and release.number == 57
     assert served_release.served_bot_name(env) == releases.load(57)["bot_name"]
@@ -59,12 +59,6 @@ def test_without_a_release_the_bot_is_the_named_one():
     assert build.register(registry, {"SHENGJI_BOT": "smart"}) is None and registry == {}
 
 
-@pytest.mark.parametrize("raw", ["r57", "57.0", " 57", "-57", "\u0665\u0667"])
-def test_a_release_that_is_not_a_number_is_refused(raw):
-    with pytest.raises(br.RecipeError, match="release number such as 57"):
-        served_release.served_release({"SHENGJI_RELEASE": raw})
-
-
 def test_a_release_without_a_recipe_or_a_file_is_refused():
     with pytest.raises(br.RecipeError, match="release 54 has no recipe"):
         served_release.served_release({"SHENGJI_RELEASE": "54"})
@@ -74,7 +68,7 @@ def test_a_release_without_a_recipe_or_a_file_is_refused():
 
 @pytest.mark.parametrize("key", ["SHENGJI_BOT", "SHENGJI_PV_WORLDS", "SHENGJI_PV_MISSPELLED", "SHENGJI_CWV_PRIOR_CKPT"])
 def test_a_bot_setting_beside_a_release_is_refused(key):
-    with pytest.raises(br.RecipeError, match=f"defines the whole bot; remove {key}$"):
+    with pytest.raises(release_env.ReleaseError, match=f"defines the whole bot; remove {key}$"):
         build.register({}, {"SHENGJI_RELEASE": "57", key: "1"})
 
 
@@ -100,7 +94,7 @@ def test_a_release_is_named_for_its_recipe(tmp_path, monkeypatch):
 
 def test_a_file_that_holds_another_release_is_refused(tmp_path, monkeypatch):
     _release_file(tmp_path, monkeypatch, number=57)
-    with pytest.raises(releases.ManifestError, match=r"r58\.json holds release 57"):
+    with pytest.raises(release_env.ReleaseError, match=r"r58\.json holds release 57"):
         served_release.read_release(58)
 
 

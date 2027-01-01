@@ -8,6 +8,7 @@ from functools import partial
 from typing import Any
 
 from .. import served_release as served
+from ..release_env import refuse_bot_settings
 from . import bot_recipe as br
 from . import pv_search_policy as pv
 from .cwv_bury_policy import CWVBuryConfig
@@ -202,7 +203,7 @@ def register(registry: dict[str, Any], env: Mapping[str, str] | None = None) -> 
     release = served.served_release(env)
     if release is None:
         return None
-    served.refuse_bot_settings(env)
+    refuse_bot_settings(env)
     if release.name not in (long_name(release.recipe), br.short_name(release.number, release.recipe)):
         raise br.RecipeError(f"release {release.number} is named {release.name!r}, which is not its recipe's name")
     registry[release.name] = served_factory(release.recipe, release.name, {

@@ -94,14 +94,6 @@ def load(path_or_release) -> dict:
     return manifest
 
 
-def load_release(number: int, directory: Path) -> dict:
-    """Release ``number``'s manifest in ``directory``; refuses a file that holds another release."""
-    path = directory / f"r{number}.json"
-    manifest = load(path)
-    _require(manifest["release"] == number, f"{path.name} holds release {manifest['release']}")
-    return manifest
-
-
 def _require(condition, message):
     if not condition:
         raise ManifestError(message)

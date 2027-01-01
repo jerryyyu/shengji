@@ -592,16 +592,3 @@ def test_packaged_decisions_match_live_room(tmp_path, level, monkeypatch):
         assert (phone["kind"], phone["level"]) == (room["request"]["kind"], level)
         assert phone["cards"] == room["cards"], (i, room["clock"], phone)
         assert phone["worked"] == room["worked"], (i, room["clock"], phone)
-
-
-def test_a_release_file_under_another_number_is_refused(tmp_path):
-    fly, directory = tmp_path / "fly.toml", tmp_path / "server" / "releases"
-    directory.mkdir(parents=True)
-    (directory / "r57.json").write_bytes((PYBOT.parents[2] / "server" / "releases" / "r56.json").read_bytes())
-    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n")
-    with pytest.raises(ValueError, match=r"r57\.json holds release 56"):
-        belief_bundle.served_settings(fly, directory)
-    (directory / "r57.json").write_bytes((PYBOT.parents[2] / "server" / "releases" / "r57.json").read_bytes())
-    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n  SHENGJI_PV_WORLDS = '64'\n")
-    with pytest.raises(ValueError, match=r"remove SHENGJI_PV_WORLDS"):
-        belief_bundle.served_settings(fly, directory)

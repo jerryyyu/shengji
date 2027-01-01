@@ -80,15 +80,16 @@ describe("the identity sheet's entry points", () => {
     "App.tsx": ["moved"],
     "components/AccountChip.tsx": ["chip"],
     "components/CharacterPage.tsx": ["collection"],
-    "components/CollectionPage.tsx": ["shop"],
+    "store/useBuyLine.ts": ["shop"],
     "components/StoreFoot.tsx": ["shop", "shop", "shop", "shop"],
+    "components/SignInLine.tsx": ["shop", "shop"],
     "components/GuestChip.tsx": ["chip"],
-    "components/MePage.tsx": ["me_row", "me_signin", "me_row"],
+    "components/PlayFoot.tsx": ["play_line"],
+    "components/MePage.tsx": ["me_signin", "me_row", "me_row"],
     "components/Leaderboard.tsx": ["leaderboard_row"],
     "components/RoundEndModal.tsx": ["round_end"],
     "components/GamesStatus.tsx": ["lapsed"],
     "components/OpponentActions.tsx": ["report"],
-    "queue/Ranked.tsx": ["play_line"],
   };
 
   function sources(dir: string): string[] {
@@ -131,6 +132,9 @@ describe("no identifier in any payload", () => {
     t.roundFinish("friend", "closed", 4);
     expect(t.sendOfflineDigest({ rounds_started: 2, rounds_finished: 1, nearby_rounds: 0 })).toBe(true);
     t.howtoStep(4, false);
+    t.offer("sign_in", "companion");
+    t.store("price_shown", "table");
+    t.screenEnd();
     t.flush();
     const text = JSON.stringify(sent);
     // nothing shaped like a JWT, an email, a hex secret, or free text

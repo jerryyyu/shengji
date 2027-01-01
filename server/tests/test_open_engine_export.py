@@ -124,6 +124,13 @@ def test_spec_targets_follow_the_live_rules(monkeypatch):
     assert "| `network_slots` | `5` |" in constants
 
 
+def test_route_table_marks_every_keyed_route():
+    rows = [row.split(" | ") for row in open_spec.render_routes().splitlines()[2:]]
+    keyed = {path.strip("`").removeprefix("/api/ladder") for _, path, auth in rows if auth == "key |"}
+    assert keyed == {"/bots/me", "/bots/{bot_id}/rotate-key", "/queue", "/games/active", "/games/{game_id}/view",
+                     "/games/{game_id}/action"}
+
+
 def test_public_errors_skip_operator_handlers(monkeypatch):
     source = open_spec.inspect.getsource
     original = source(open_spec.routes)

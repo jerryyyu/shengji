@@ -1,48 +1,52 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "../auth";
 import { appStoreUrl } from "../appStore";
-import { COMPANIONS, COMPANION_KINDS, COMPANION_PRODUCTS, FREE_KINDS, lookCatalogue, lookId, parseLook, yoursOrder } from "../companion/look";
+import { COMPANIONS, COMPANION_KINDS, COMPANION_PRODUCTS, FREE_KINDS, SOLD_LOOKS, isKind, lookCatalogue, lookId, parseLook, yoursOrder } from "../companion/look";
 import type { Colour, CompanionKind, LookEntry } from "../companion/look";
-import type { DrawnColour, DrawnKind } from "../companion/kinds";
 import { Companion } from "../companion/Companion";
-import { SOON, soonColour } from "../companion/characters";
-import type { SoonKind } from "../companion/characters";
 import { ownLook } from "../companion/own";
 import { lookAccount, markLooksSeen, markSeen, newLooks } from "../companion/seen";
 import { equip, intend, refreshAccount } from "../companion/writes";
+import { boardsShown } from "../boards/own";
+import { isBoard } from "../boards/registry";
+import { optional } from "../optional";
+import { useOffer } from "../store/usage";
+import { Segmented } from "../home/HomeShell";
 import LargeTitlePage from "../home/LargeTitlePage";
 import { WIDE, settleCollectionItem, useCollectionItem } from "../home/route";
-import { useTabScroll } from "../home/session";
+import { useTabScroll, viewerScope } from "../home/session";
 import { useT } from "../i18n";
 import { isNative } from "../native";
 import { prefersReducedMotion } from "../motion";
 import { useMediaQuery } from "../phoneLayout";
-import { guestName } from "../guestName";
-import { clearDelivery, refusalMessage, reloadShopPrices, useDelivery, useShop } from "../store/shop";
+import { reloadShopPrices, useShop } from "../store/shop";
+import { useBuyLine } from "../store/useBuyLine";
+import { forgetBought } from "../store/keep";
+import { useFirstUse } from "../store/firstUse";
 import { showToast } from "../toast";
 import { telemetry, useScreen } from "../telemetry";
-import CharacterPage, { SHORT_SCREEN, Stage, Tick, ViewSwitch, kindName, stageSize, useStageView } from "./CharacterPage";
+import CharacterPage, { Stage, StatusLine, Tick, ViewSwitch, kindName, useStageSize, useStageView } from "./CharacterPage";
+import { ProfileCircle } from "./ProfileCircle";
+import { Said } from "./SignInLine";
 import { BuyFoot, RestoreRow } from "./StoreFoot";
 import { materialOf } from "../companion/flair";
 import "../companion/collection.css";
 
-type Selected = CompanionKind | SoonKind;
-const isSoon = (k: Selected | null): k is SoonKind => (SOON as readonly string[]).includes(k ?? "");
-const isSelectable = (k: string | null): k is Selected =>
-  k !== null && (Object.prototype.hasOwnProperty.call(COMPANIONS, k) || (SOON as readonly string[]).includes(k));
+// loaded only by a viewer shown the boards who opens them
+const BoardsSection = optional(() => import("./BoardsSection"));
 
 /** How long a smooth scroll back to the stage may take before it is finished at once. */
 const SCROLL_UP_MS = 700;
 
 /** One character's tile in the grid: its figure standing still on felt
  *  (only the stage's figure moves at rest, so a page left open draws no
- *  frames), its name, and in More companions its price or Soon. A tap hops
+ *  frames), its name, and in More companions its price. A tap hops
  *  the tile's figure once. A ring marks the one selected
  *  into the stage, the tick the one in use,
  *  and "New" one with a colour newly unlocked and not yet seen; a tile just
  *  bought rises into Yours (`arrive`). */
 function Tile({ kind, colour, label, sub, gold, dim, worn, isNew, selected, arrive, onOpen, onArrived }: {
-  kind: DrawnKind; colour: DrawnColour; label: string; sub?: string; gold?: boolean; dim?: boolean;
+  kind: CompanionKind; colour: Colour; label: string; sub?: string; gold?: boolean; dim?: boolean;
   worn?: boolean; isNew?: boolean; selected?: boolean; arrive?: boolean; onOpen: () => void; onArrived?: () => void;
 }) {
   const t = useT();
@@ -67,12 +71,14 @@ function Tile({ kind, colour, label, sub, gold, dim, worn, isNew, selected, arri
  *  one in use until a tile is tapped) live on felt: its moves cycle by
  *  themselves and a tap plays its special. Under it, its colours, Try on your
  *  table, the one status line and the one button (Use, In use, the unlock
- *  line, Buy, Sign in to buy, or Soon); then the
+ *  line, Buy, Sign in to buy, or Get the app; before the first Play in the
+ *  app a Use makes its own account, `useFirstUse`); then the
  *  grid. Yours: the free companions and the ones bought, a tick on the one in
  *  use, the one in use first and the rest by last use (`yoursOrder`). Where the store can sell (`useShop`), More companions: the store's
- *  characters with StoreKit's price, or Soon, and Restore purchases as the
- *  last row. Everywhere else (an account the store is off for, a guest, the
- *  website, the China mainland storefront), Coming soon: the store's
+ *  characters with StoreKit's price, and Restore purchases as the
+ *  last row; a guest sees them too, and signs in to buy; on the website they
+ *  have no price, and the button is Get the app. Where nothing is sold (the
+ *  store off, the China mainland storefront), Coming soon: the store's
  *  characters not owned, muted, with no price and no button; selected, the
  *  stage shows the character live with the one status line Coming soon. A
  *  guest on the website also gets one Get the app row. A tap on a tile selects it into the
@@ -88,29 +94,35 @@ export default function CollectionPage() {
   const account = useAuth();
   const user = account.status === "in" ? account.user : null;
   const phone = !useMediaQuery(WIDE);
-  const short = useMediaQuery(SHORT_SCREEN);
+  const size = useStageSize(phone);
   const scroller = useTabScroll("collection", true);
   useScreen("collection");
-  const inUse = lookId(parseLook(ownLook(user)));
-  const looks = lookCatalogue({ rounds: user?.rounds_played ?? 0, ranked_wins: user?.ranked_wins ?? 0, ranked_games: user?.ranked_games ?? 0 },
-                              inUse, user?.looks);
+  // a Use whose account is still being made is shown at once, as any other is
+  const first = useFirstUse();
+  const inUse = lookId(parseLook(first.look ?? ownLook(user)));
   const shop = useShop();
+  // the store's characters are listed as on sale: here, or, on the website, in the app
+  const offered = shop.shown || shop.inApp;
+  const looks = lookCatalogue({ rounds: user?.rounds_played ?? 0, ranked_wins: user?.ranked_wins ?? 0, ranked_games: user?.ranked_games ?? 0 },
+                              inUse, user || !offered ? user?.looks : SOLD_LOOKS);
   const worn = parseLook(inUse);
   // the character the player picked; null follows the one in use
-  const [picked, setPicked] = useState<Selected | null>(null);
+  const [picked, setPicked] = useState<CompanionKind | null>(null);
   const [shown, setShown] = useState<string>(inUse);
   const [arrived, setArrived] = useState<CompanionKind | null>(null);
-  // Buy's answer belongs to the product it was for, Restore's to its row:
-  // each is said on its own line, and a late answer never reaches another stage;
-  // `hide` takes Buy away when another account holds it (a retry is refused the same way)
-  const [bought, setBought] = useState<{ product: string; text: string; hide?: boolean | undefined } | null>(null);
+  // Restore's answer is said on its own row's line, Buy's on the stage's (`useBuyLine`)
   const [restored, setRestored] = useState("");
   const [cheer, setCheer] = useState(0);
+  const [section, setSection] = useState<"companions" | "boards">("companions");
   // a selection the player made swaps the stage with a short crossfade
   const [swaps, setSwaps] = useState(0);
   // every tap on a tile, the selected one's too: each plays its character's way in on the stage
   const [taps, setTaps] = useState(0);
   const who = lookAccount(user);
+  // Restore's answer goes with the session it was for
+  const session = viewerScope(account);
+  useEffect(() => { setRestored(""); }, [session]);
+  useEffect(() => forgetBought, []);
   // the looks new on this visit for this viewer, marked until tapped; another
   // viewer signed in on the open page starts a visit of its own
   const [visit, setVisit] = useState<{ who: string | null; ids: string[] }>(
@@ -127,19 +139,19 @@ export default function CollectionPage() {
   // Where the store cannot sell, its characters show as Coming soon instead:
   // a tile and the stage, with no price and no button.
   // A store character StoreKit did not price is not sold here either.
-  const comingSoon = !shop.shown && shop.settled;
-  const unpriced = (k: Selected): boolean =>
-    shop.shown && !isSoon(k) && !!COMPANION_PRODUCTS[k] && !owns(k) && !shop.prices[COMPANION_PRODUCTS[k]!];
-  const previewed = (k: Selected): boolean =>
-    (comingSoon && (isSoon(k) || (!!COMPANION_PRODUCTS[k] && !owns(k)))) || unpriced(k);
-  const available = (k: Selected): boolean => {
-    if (previewed(k)) return true;
-    if (isSoon(k)) return shop.shown;
-    if (entriesOf(k).length === 0) return false;
-    return !COMPANION_PRODUCTS[k] || owns(k) || shop.shown;
+  const comingSoon = !offered && shop.settled;
+  const unpriced = (k: CompanionKind): boolean => {
+    const product = COMPANION_PRODUCTS[k];
+    return shop.shown && !!product && !owns(k) && !shop.prices[product];
   };
-  const selected: Selected = picked !== null && available(picked) ? picked : worn.kind;
-  const kindShown = isSoon(selected) || previewed(selected) ? null : selected;
+  const previewed = (k: CompanionKind): boolean =>
+    (comingSoon && !!COMPANION_PRODUCTS[k] && !owns(k)) || unpriced(k);
+  const available = (k: CompanionKind): boolean =>
+    previewed(k) || (entriesOf(k).length > 0 && (owns(k) || offered));
+  const selected = picked !== null && available(picked) ? picked : worn.kind;
+  const selectedPreview = previewed(selected);
+  const kindShown = selectedPreview ? null : selected;
+  const buyLine = useBuyLine(selectedPreview || owns(selected) ? undefined : COMPANION_PRODUCTS[selected]);
 
   // The colour shown on the stage. Selecting a character shows its first new
   // colour, else the one in use or its first. Until the player taps a colour
@@ -189,6 +201,7 @@ export default function CollectionPage() {
   }, []);
 
   const show = (entry: LookEntry) => {
+    first.hush();
     manual.current = true;
     setShown(entry.id);
     if (fresh.includes(entry.id)) setVisit({ who, ids: fresh.filter((id) => id !== entry.id) });
@@ -196,9 +209,21 @@ export default function CollectionPage() {
     if (user && entry.id === inUse) intend("look");
   };
   const use = (entry: LookEntry) => {
-    if (!user || entry.id === inUse) return;
+    if (entry.id === inUse) return;
+    if (first.on) {
+      // the stage stays on this look while who is viewing changes
+      setPicked(parseLook(entry.id).kind);
+      manual.current = false;
+      first.use(entry.id, () => putInUse(entry));
+      return;
+    }
+    if (!user) return;
+    first.drop();
     manual.current = false;
     if (who !== null) markSeen(who, [entry.id], looks);
+    putInUse(entry);
+  };
+  const putInUse = (entry: LookEntry) => {
     // a failure puts the confirmed look back on the account, and with it here
     equip(entry.id, entry.unlocked).then((ok) => { if (ok) telemetry.tap("look_use"); }, (err: unknown) => {
       showToast(err instanceof Error ? err.message : String(err));
@@ -206,10 +231,11 @@ export default function CollectionPage() {
   };
 
   // Select a character into the stage, in place.
-  const choose = (k: Selected) => {
-    setBought(null);
+  const choose = (k: CompanionKind) => {
+    buyLine.clear();
+    first.hush();
     setPicked(k);
-    if (!isSoon(k) && !previewed(k)) {
+    if (!previewed(k)) {
       const list = entriesOf(k);
       const id = fresh.find((f) => parseLook(f).kind === k && list.some((e) => e.id === f && e.unlocked))
         ?? (worn.kind === k ? inUse : `${k}/${COMPANIONS[k][0]}`);
@@ -224,7 +250,7 @@ export default function CollectionPage() {
   };
   // a link this viewer may not follow puts the one in use back on the stage
   const backToWorn = () => {
-    setBought(null);
+    buyLine.clear();
     setPicked(null);
     manual.current = false;
     setShown(inUse);
@@ -261,7 +287,7 @@ export default function CollectionPage() {
       el.removeEventListener("wheel", touch);
     };
   }, [scrollUp, scroller]);
-  const select = (k: Selected) => {
+  const select = (k: CompanionKind) => {
     telemetry.tap("collection_tile");
     if (k !== selected) setSwaps((n) => n + 1);
     setTaps((n) => n + 1);
@@ -269,17 +295,20 @@ export default function CollectionPage() {
     setScrollUp((n) => n + 1);
   };
 
-  // A link to a character (`#/collection/<kind>`) selects it and leaves the
-  // plain address. While the account loads, or the store's check is out for a
+  // A link to a character or a board (`#/collection/<id>`) selects it and
+  // leaves the plain address. While the account loads, or the store's check is out for a
   // store character, the address waits; one this viewer may not see puts
   // the one in use back on the stage.
   const item = useCollectionItem();
-  const linked = isSelectable(item) ? item : null;
-  const waiting = linked !== null
-    && (account.status === "loading" || (!shop.settled && (isSoon(linked) || !!COMPANION_PRODUCTS[linked])));
+  const linked = isKind(item) ? item : null;
+  const board = isBoard(item) ? item : null;
+  const [boardPick, setBoardPick] = useState<string | null>(null);
+  const waiting = (linked !== null || board !== null)
+    && (account.status === "loading" || (linked !== null && !shop.settled && !!COMPANION_PRODUCTS[linked]));
   useEffect(() => {
     if (item === null || waiting) return;
-    if (linked !== null && available(linked)) choose(linked);
+    if (board !== null) { setBoardPick(board); setSection("boards"); }
+    else if (linked !== null && available(linked)) choose(linked);
     else backToWorn();
     settleCollectionItem();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -294,70 +323,57 @@ export default function CollectionPage() {
   // the character on the stage has been seen: its tile drops "New" at once
   const hasNew = (k: CompanionKind) => k !== kindShown && unseen.some((id) => parseLook(id).kind === k);
 
-  // a purchase received while the server was out of reach is said from its
-  // delivery, which outlasts a tile change; one that needs a sign-in opens it
-  const selectedProduct = isSoon(selected) || previewed(selected) ? undefined : COMPANION_PRODUCTS[selected];
-  const delivery = useDelivery(selectedProduct);
-  useEffect(() => {
-    if (selectedProduct && delivery?.state === "refused" && refusalMessage(delivery.err, "buy") === null) {
-      clearDelivery(selectedProduct);
-      guestName.open("shop");
-    }
-  }, [delivery, selectedProduct]);
-
-  // the stage's view lasts the visit, whichever character is selected; only a character's own stage (its chips) takes it
+  // the stage's view lasts the visit, whichever character is selected
   const [view, setView] = useStageView();
-  const switchable = !previewed(selected) && !isSoon(selected);
   let stage;
-  if (previewed(selected)) {
-    const colour = isSoon(selected) ? soonColour(selected) : COMPANIONS[selected][0];
+  if (selectedPreview) {
+    const colour = COMPANIONS[selected][0];
     stage = (
       <div className="char-page">
-        <Stage key={selected} kind={selected} colour={colour} size={stageSize(phone, short)} label={kindName(t, selected)} arrives={taps} />
-        <p className="coll-status" role="status">{t("home.comingSoon")}</p>
-      </div>
-    );
-  } else if (isSoon(selected)) {
-    stage = (
-      <div className="char-page">
-        <Stage key={selected} kind={selected} colour={soonColour(selected)} size={stageSize(phone, short)} label={kindName(t, selected)} arrives={taps} />
-        <p className="coll-status" role="status">{kindName(t, selected)}</p>
-        <div className="coll-use-row">
-          <button type="button" className="btn big coll-use done" disabled>{t("home.soon")}</button>
-        </div>
+        <Stage key={selected} kind={selected} colour={colour} size={size} label={kindName(t, selected)} moves arrives={taps} view={view} />
+        <ProfileCircle look={`${selected}/${colour}`} />
+        <StatusLine name={kindName(t, selected)} how={t("home.comingSoon")} />
       </div>
     );
   } else {
     const kind = selected;
     const product = COMPANION_PRODUCTS[kind];
-    const said = product && !owns(kind) && delivery
-      ? (delivery.state === "received" ? "home.shopReceived" : refusalMessage(delivery.err, "buy"))
-      : null;
-    const hidden = (!!bought?.hide && bought.product === product) || said === "home.shopReceived" || said === "home.shopHeldByOther";
-    const price = product && !owns(kind) && !hidden ? (
-      <BuyFoot product={product} shop={shop} onStatus={(text, hide) => setBought({ product, text, hide })}
+    const price = product && !owns(kind) && !buyLine.hidden ? (
+      <BuyFoot product={product} shop={shop} onStatus={buyLine.say}
                onOwned={() => { setArrived(kind); setCheer((n) => n + 1); }} />
     ) : undefined;
     stage = (
-      <CharacterPage key={kind} kind={kind} shown={shown} entries={entriesOf(kind)} inUse={inUse} user={user} phone={phone} short={short}
-                     fresh={fresh} onShow={show} onUse={use} price={price}
-                     status={said ? t(said) : bought && bought.product === product && !owns(kind) ? bought.text : ""} cheer={cheer} arrives={taps} view={view} />
+      <CharacterPage key={kind} kind={kind} shown={shown} entries={entriesOf(kind)} inUse={inUse} user={user} size={size}
+                     fresh={fresh} onShow={show} onUse={use} price={price} own={first.on}
+                     status={first.failed === shown ? t("home.lookNotSaved") : buyLine.text} cheer={cheer} arrives={taps} view={view} />
     );
   }
 
   const yours = yoursOrder(COMPANION_KINDS.filter((k) => (FREE_KINDS as readonly string[]).includes(k) || owns(k)),
                            worn.kind, user?.recent_looks);
   const forSale = COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k) && entriesOf(k).length > 0 && !unpriced(k));
-  const soon: Selected[] = comingSoon ? [...COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k)), ...SOON]
+  const soon = comingSoon ? COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k))
     : COMPANION_KINDS.filter(unpriced);
   const getApp = !isNative() && user === null;
+  const withBoards = boardsShown(account);
+  const boards = withBoards && section === "boards";
+  useOffer("companion", shop, boards ? null : { forSale: offered && forSale.length > 0, soon: soon.length > 0 });
 
   return (
     <LargeTitlePage className="coll-page" scroller={scroller} title={t("home.tabCollection")} phone={phone}
                    onRefresh={() => { reloadShopPrices(); return refreshAccount(); }}>
-      {/* the Stage · Table switch rides over the stage, outside the stage each tile swaps in, so it stays put */}
+      {withBoards ? (
+        <div className="coll-tabs">
+          <Segmented label={t("home.tabCollection")} value={section} onChange={setSection}
+                     options={[{ value: "companions", label: t("home.companions") }, { value: "boards", label: t("home.boards") }]} />
+        </div>
+      ) : null}
+      {boards ? (
+        <Suspense fallback={null}><BoardsSection user={user} shop={shop} start={boardPick} onPick={() => setScrollUp((n) => n + 1)} /></Suspense>
+      ) : <div className="coll-companions">
+      {/* the switch is outside the stage each tile swaps in, so it stays put */}
       <div className="coll-stage-host">
-        {switchable ? <ViewSwitch view={view} onView={setView} /> : null}
+        <ViewSwitch view={view} onView={setView} />
         <div key={selected} className={swaps > 0 ? "coll-swap" : undefined}>{stage}</div>
       </div>
       <h2 className="coll-section">{t("home.yours")}</h2>
@@ -372,13 +388,13 @@ export default function CollectionPage() {
           <h2 className="coll-section">{t("home.comingSoon")}</h2>
           <div className="coll-grid coll-soon">
             {soon.map((k) => (
-              <Tile key={k} kind={k} colour={isSoon(k) ? soonColour(k) : COMPANIONS[k][0]} label={kindName(t, k)} dim
+              <Tile key={k} kind={k} colour={COMPANIONS[k][0]} label={kindName(t, k)} dim
                     selected={selected === k} onOpen={() => select(k)} />
             ))}
           </div>
         </>
       ) : null}
-      {shop.shown ? (
+      {offered && forSale.length > 0 ? (
         <>
           <h2 className="coll-section">{t("home.moreCompanions")}</h2>
           <div className="coll-grid coll-more">
@@ -386,20 +402,17 @@ export default function CollectionPage() {
               <Tile key={k} kind={k} colour={COMPANIONS[k][0]} label={kindName(t, k)} selected={selected === k}
                     sub={shop.prices[COMPANION_PRODUCTS[k]!] ?? ""} gold onOpen={() => select(k)} />
             ))}
-            {SOON.map((k) => (
-              <Tile key={k} kind={k} colour={soonColour(k)} label={kindName(t, k)} sub={t("home.soon")} dim
-                    selected={selected === k} onOpen={() => select(k)} />
-            ))}
           </div>
         </>
       ) : null}
+      </div>}
       {/* Restore follows the storefront and the account, not StoreKit's prices */}
       {shop.restore ? (
         <>
           <ul className="grp coll-restore-row">
             <li><RestoreRow onStatus={setRestored} /></li>
           </ul>
-          <p className="coll-status coll-grid-status" role="status">{restored}</p>
+          <p className="coll-status coll-grid-status" role="status"><Said text={restored} /></p>
         </>
       ) : getApp ? (
         <ul className="grp coll-restore-row">

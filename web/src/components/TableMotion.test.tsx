@@ -7,7 +7,13 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameState, LastTrick, StatePlayer, Trick } from "../protocol";
 import { DUR } from "../motion";
+import { parseBoard } from "../boards/registry";
+import type { TableBoard } from "../boards/registry";
 import Table from "./Table";
+
+/** The board whose art this table draws; none, as a table with no account has it. */
+const dressed = vi.hoisted((): { board: TableBoard | null } => ({ board: null }));
+vi.mock("../boards/use", async (real) => ({ ...(await real<typeof import("../boards/use")>()), useDressed: () => dressed.board }));
 
 interface Call { el: HTMLElement; frames: Keyframe[]; opts: KeyframeAnimationOptions; anim: { cancel: ReturnType<typeof vi.fn> } }
 let calls: Call[] = [];
@@ -291,6 +297,17 @@ describe("deal arrival", () => {
     view.unmount();
   });
 
+  it("flies it from the deck where a layout draws one, with a declaration up too", () => {
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      return this.matches(".deal-deck-stack") ? box(100, 100) : fakeRect.call(this);
+    });
+    const declared: Partial<GameState> = { phase: "deal", current_declaration: { seat: 1, cards: ["H2"] } };
+    const view = renderTable(makeState({ ...declared, hand: [] }));
+    view.rerender(makeState({ ...declared, hand: HAND.slice(0, 1) }));
+    expect(arrivals()[0].frames[0].transform).toBe("translate(100px, -400px) scale(0.6)");
+    view.unmount();
+  });
+
   it("staggers a kitty's worth arriving together and leaves a loaded hand alone", () => {
     const view = renderTable(makeState({ phase: "bury", hand: HAND.slice(0, 1) }));
     expect(arrivals()).toHaveLength(0);   // a page loading mid-round does not fly its cards in
@@ -337,6 +354,37 @@ describe("deal arrival", () => {
     expect(arrivals()).toHaveLength(0);
     view.unmount();
   });
+});
+
+it("keeps the table's mark where it is, under every play and a declaration, from the empty table on", () => {
+  const four: [number, string][] = [[3, "S9"], [0, "S5"], [1, "S2"], [2, "SA"]];
+  const view = renderTable(makeState({ turn: 3 }));
+  const area = view.container.querySelector(".trick-area")!;
+  const mark = area.querySelector(".table-emblem");
+  /** The one mark, still the element it was, drawn before everything else there. */
+  const under = () => area.querySelectorAll(".table-emblem").length === 1 && area.firstElementChild === mark;
+  expect([mark?.textContent !== "", under()]).toEqual([true, true]);
+  for (const n of [1, 2, 4]) {
+    view.rerender(makeState({ trick: trick(3, four.slice(0, n)) }));
+    expect([n, plays(view.container).length, under()]).toEqual([n, n, true]);
+  }
+  view.rerender(makeState({ phase: "declare", trick: null, current_declaration: { seat: 2, cards: ["H2", "H2"] } }));
+  expect([view.container.querySelectorAll(".trick-play.declaration").length, under()]).toEqual([1, true]);
+  view.unmount();
+});
+
+it("a table that draws a board draws no plain mark, from its first frame, while the board's art is still to come", () => {
+  dressed.board = parseBoard("classic");
+  try {
+    const view = renderTable(makeState({ turn: 3 }));
+    const drawn = () => [".table-emblem", ".board-host"].map((sel) => view.container.querySelectorAll(sel).length);
+    expect(drawn()).toEqual([0, 0]);
+    view.rerender(makeState({ trick: trick(3, [[3, "S9"]]) }));
+    expect([plays(view.container).length, ...drawn()]).toEqual([1, 0, 0]);
+    view.unmount();
+  } finally {
+    dressed.board = null;
+  }
 });
 
 describe("trick sweep", () => {

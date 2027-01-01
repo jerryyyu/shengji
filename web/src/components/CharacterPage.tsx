@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AuthUser } from "../auth";
 import { Companion, Portrait, Room } from "../companion/Companion";
+import { Shade } from "../companion/Shade";
 import TableCompanions, { SEAT_SIZE, levelIndex } from "../companion/TableCompanions";
 import type { TablePreview } from "../companion/TableCompanions";
 import { companionSize } from "../companion/rig";
@@ -16,11 +17,13 @@ import type { StageBeat } from "../companion/stageBeats";
 import { parseLook } from "../companion/look";
 import type { Colour, CompanionKind, LookEntry, UnlockCount } from "../companion/look";
 import { guestName } from "../guestName";
+import { haptic } from "../native";
 import { Segmented } from "../home/HomeShell";
+import { KeepLine, Said } from "./SignInLine";
 import { locale, tx, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { STORE_NAMES } from "../companion/characters";
-import type { SoldKind, SoonKind } from "../companion/characters";
+import type { SoldKind } from "../companion/characters";
 
 /** Where a look stands for this viewer, which picks the one button: Use, In
  *  use, the unlock line, Sign in to use, or a store character's price. */
@@ -32,10 +35,10 @@ const KIND_NAME: Partial<Record<CompanionKind, MessageKey>> = {
 
 /** A companion's name: the free ones' from the messages, a store
  *  character's from its own table (characters.ts). */
-export const kindName = (t: ReturnType<typeof useT>, kind: CompanionKind | SoonKind): string => {
-  const key = KIND_NAME[kind as CompanionKind];
+export const kindName = (t: ReturnType<typeof useT>, kind: CompanionKind): string => {
+  const key = KIND_NAME[kind];
   if (key) return t(key);
-  const name = STORE_NAMES[kind as SoldKind | SoonKind];
+  const name = STORE_NAMES[kind as SoldKind];
   const lang = locale();
   return lang === "zh-Hant" ? name.hant : lang === "zh-Hans" ? name.zh : name.en;
 };
@@ -98,7 +101,7 @@ const DATE_LOCALE = { en: undefined, "zh-Hans": "zh-CN", "zh-Hant": "zh-TW" } as
  *  companion was bought (the year only when it is not this one), Gift for one given to the account, or the
  *  count that unlocked its colour. "" for a look free from the start, and for one kept in use from before
  *  its count was reached. */
-export function provenanceLine(t: ReturnType<typeof useT>, entry: LookEntry, user: AuthUser | null, today = new Date()): string {
+export function provenanceLine(t: ReturnType<typeof useT>, entry: Pick<LookEntry, "product" | "unlocked" | "needs">, user: AuthUser | null, today = new Date()): string {
   if (!user || !entry.unlocked) return "";
   const bought = entry.product ? user.purchased_on?.[entry.product] : undefined;
   if (bought) {
@@ -115,25 +118,34 @@ export function provenanceLine(t: ReturnType<typeof useT>, entry: LookEntry, use
 }
 
 /** The stage's one status line, in two parts: the colour's name and how it was got ("Russet",
- *  "Purchased Nov 27"), or what unlocks a locked one; a look with nothing to add names the look alone. */
+ *  "Purchased Nov 27"); a look with nothing to add names the look alone, and a locked one says only what
+ *  unlocks it, a line as long as a phone is wide. */
 export function statusParts(t: ReturnType<typeof useT>, entry: LookEntry, inUse: string, user: AuthUser | null,
   today = new Date()): { name: string; how: string } {
   const { kind, colour } = parseLook(entry.id);
-  const how = ownershipOf(entry, inUse, user) === "locked" ? unlockLine(t, entry, user) : provenanceLine(t, entry, user, today);
+  if (ownershipOf(entry, inUse, user) === "locked") return { name: unlockLine(t, entry, user), how: "" };
+  const how = provenanceLine(t, entry, user, today);
   return how ? { name: colourName(kind, colour), how } : { name: lookName(t, entry.id), how: "" };
 }
 
-/** The status line's two parts on one line: the name gives way to an ellipsis before the line wraps. */
-function StatusLine({ name, how }: { name: string; how: string }) {
-  if (!how) return <span className="coll-status-name">{name}</span>;
-  return <>{tx("home.statusLine", { name: <span className="coll-status-name">{name}</span>, how: <span className="coll-status-how">{how}</span> })}</>;
+/** The one status line of a companion or a table: `text` while something is said, else the two parts on
+ *  one line, whose name gives way to an ellipsis before the line wraps. */
+export function StatusLine({ text = "", name, how }: { text?: string | undefined; name: string; how: string }) {
+  const shown = <span className="coll-status-name">{name}</span>;
+  return (
+    <p className={text ? "coll-status" : "coll-status coll-status-look"} role="status">
+      {text ? <Said text={text} /> : (how ? tx("home.statusLine", { name: shown, how: <span className="coll-status-how">{how}</span> }) : shown)}
+    </p>
+  );
 }
 
-/** What the one button may do for `entry` when `inUse` is worn. */
-export function ownershipOf(entry: LookEntry, inUse: string, user: AuthUser | null): Ownership {
+/** What the one button may do for `entry` when `inUse` is worn. With `own`
+ *  someone with no account yet is answered as the app's own new account is. */
+export function ownershipOf(entry: LookEntry, inUse: string, user: AuthUser | null, own = false): Ownership {
   if (entry.product && !entry.unlocked) return "store";
-  if (!user) return "guest";
+  // signing in does not unlock a colour, so a guest too is told what does
   if (!entry.unlocked) return "locked";
+  if (!user && !own) return entry.id === inUse ? "equipped" : "guest";
   return entry.id === inUse ? "equipped" : "owned";
 }
 
@@ -190,7 +202,7 @@ export function Swatches({ entries, shown, inUse, user, size, className = "", fr
 
 /** The one button, one size whatever it says: Use, In use (inert), Use
  *  inert for a locked look (what unlocks it is the status line's), or for a
- *  guest Sign in to use. */
+ *  guest Sign in to use on any other but the one in use. */
 export function UseButton({ ownership, onUse, price }: {
   ownership: Ownership; onUse: () => void; price?: ReactNode;
 }) {
@@ -223,13 +235,13 @@ export function UseButton({ ownership, onUse, price }: {
  *  draws it. The Collection page holds the choice, above the character
  *  selected, so it lasts the visit whichever tile is tapped; each new visit
  *  opens on the stage. */
-export type StageView = "stage" | "table";
+export type StageView = "closeUp" | "inGame";
 /** Where a choice was once kept on the device; never read, only cleared. */
 const OLD_VIEW_KEY = "shengji.collectionView";
 
 /** The stage's view for this visit, from the stage. */
 export function useStageView(): [StageView, (v: StageView) => void] {
-  const [view, setView] = useState<StageView>("stage");
+  const [view, setView] = useState<StageView>("closeUp");
   useEffect(() => {
     try {
       window.localStorage.removeItem(OLD_VIEW_KEY);
@@ -240,15 +252,16 @@ export function useStageView(): [StageView, (v: StageView) => void] {
   return [view, setView];
 }
 
-/** The stage's two-way switch, over its top right: the app's segmented
- *  control, labels only. The page draws it outside the stage it switches,
- *  so a new character or view leaves it (and its focus) in place, and the
- *  stage's clipped corner never trims its tap area. */
+/** The two-way switch of both the Collection's stages, a companion's and a
+ *  table's, centred under it: the app's segmented control, labels only. The
+ *  page draws it outside the stage it switches, over the space the chips
+ *  leave for it, so a new item or view leaves it (and its focus) in place. */
 export function ViewSwitch({ view, onView }: { view: StageView; onView: (v: StageView) => void }) {
   const t = useT();
-  const options = [{ value: "stage" as const, label: t("home.viewStage") }, { value: "table" as const, label: t("home.viewTable") }];
+  const options = [{ value: "closeUp" as const, label: t("home.viewCloseUp") }, { value: "inGame" as const, label: t("home.viewInGame") }];
   return (
     <div className="char-view">
+      <div className="coll-stage-space" />
       <Segmented label={options.map((o) => o.label).join(" · ")} options={options} value={view} onChange={onView} />
     </div>
   );
@@ -285,19 +298,19 @@ interface StageProps {
  *  its own animation's length, while it is on screen; off screen its figure
  *  is paused. Every tap plays its special from the start. With `moves`, one
  *  row of chips under it plays Hop, Cheer, Big play or the special once,
- *  then the cycle resumes, and `view` "table" shows the figure as the table
+ *  then the cycle resumes, and `view` "inGame" shows the figure as the table
  *  draws it instead (`TableView`). Under Reduce Motion it stands still, and a
  *  tap or a chip shows that pose drawn still. A change of view keeps the
  *  character and draws it settled: the taps and the cheer before it are not
  *  played again. */
-export function Stage({ arrives = 0, cheer = 0, moves = false, view = "stage", ...rest }: StageProps & { view?: StageView }) {
-  const shown = moves ? view : "stage";
+export function Stage({ arrives = 0, cheer = 0, moves = false, view = "closeUp", ...rest }: StageProps & { view?: StageView }) {
+  const shown = moves ? view : "closeUp";
   // the taps and cheers counted as the view last changed
   const [since, setSince] = useState({ view: shown, arrives: 0, cheer: 0 });
   if (since.view !== shown) setSince({ view: shown, arrives, cheer });
   const base = since.view === shown ? since : { arrives, cheer };
   const props = { ...rest, moves, arrives: Math.max(0, arrives - base.arrives), cheer: Math.max(0, cheer - base.cheer) };
-  return shown === "table" ? <TableView {...props} /> : <StageFelt {...props} />;
+  return shown === "inGame" ? <TableView {...props} /> : <StageFelt {...props} />;
 }
 
 function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrives = 0 }: StageProps) {
@@ -306,25 +319,29 @@ function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrive
   const beat = useRef<{ stop: () => void } | null>(null);
   const walkBox = useRef<HTMLSpanElement>(null);
   const faceBox = useRef<HTMLSpanElement>(null);
+  const shade = useRef<HTMLSpanElement>(null);
+  const shadeSide = useRef<HTMLSpanElement>(null);
   const flairBack = useRef<HTMLCanvasElement>(null);
   const flairFront = useRef<HTMLCanvasElement>(null);
   const live = useLivePose(kind, PAGE_CYCLE, felt);
   const { play } = live;
   const flair = useStageFlair(kind, colour, size, live.pose, live.key, live.paused,
-    { felt, walk: walkBox, face: faceBox, move: moveBox, back: flairBack, front: flairFront }, arrives, live.tap);
+    { felt, walk: walkBox, face: faceBox, move: moveBox, shade, shadeSide, back: flairBack, front: flairFront }, arrives, live.tap);
   useEffect(() => () => beat.current?.stop(), []);
   // the table's big play: the box jumps while the figure holds the cheer
   const playBeat = (b: StageBeat) => {
+    haptic("board");
     flair.yield();
     beat.current?.stop();
     // the figure keeps the beat's pose for the whole beat
     play(STAGE_BEATS[b].pose, stageBeatMs(b));
     const top = felt.current?.getBoundingClientRect().top ?? 0;
     const at = moveBox.current?.getBoundingClientRect().top ?? top;
-    beat.current = playStageBeat(moveBox.current, b, { px: size, up: Math.max(0, at - top) });
+    beat.current = playStageBeat({ box: moveBox, shade }, b, { px: size, up: Math.max(0, at - top) });
     flair.big();
   };
   const playPose = (p: "hop" | "cheer" | "react") => {
+    haptic("board");
     flair.yield();
     beat.current?.stop();
     beat.current = null;
@@ -335,15 +352,16 @@ function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrive
     if (cheer > 0) play("cheer");
   }, [cheer, play]);
   const stage = (
-    <div ref={felt} className={`coll-felt char-stage${live.paused ? " live-paused" : ""}`} onClick={flair.onFelt}>
+    <div ref={felt} className={`coll-felt coll-stage-space char-stage${live.paused ? " live-paused" : ""}`} onClick={flair.onFelt}>
       {flair.material ? <canvas className="char-flair" data-depth="back" ref={flairBack} aria-hidden="true" /> : null}
       <div className="char-figures" style={{ height: size }}>
         <span className="char-walk" ref={walkBox}>
+          <Shade kind={kind} size={size} dir={flair.dir} hidden={live.pose === "react"} side={shadeSide} box={shade} pose={live.pose} run={live.key} />
           <span className="char-face" ref={faceBox}>
             <button type="button" className="coll-figure" aria-label={label} onClick={() => playPose("react")}>
               <span className="char-box" ref={moveBox}>
                 <Room size={size}>
-                  <Companion key={live.key} kind={kind} colour={colour} size={size} state={live.pose}
+                  <Companion key={live.key} kind={kind} colour={colour} size={size} state={live.pose} grounded blink={flair.blink}
                              onPoseEnd={live.onPoseEnd} />
                 </Room>
               </span>
@@ -410,7 +428,7 @@ function TableView({ kind, colour, size, label, cheer = 0, arrives = 0 }: StageP
     let frame = window.requestAnimationFrame(() => { frame = window.requestAnimationFrame(() => setSeated(true)); });
     return () => window.cancelAnimationFrame(frame);
   }, [arrives]);
-  const move = (m: "hop" | "cheer" | "big") => setCue({ move: m, n: ++n.current });
+  const move = (m: "hop" | "cheer" | "big") => { haptic("board"); setCue({ move: m, n: ++n.current }); };
   useEffect(() => {
     if (cheer > 0) setCue({ move: "cheer", n: ++n.current });
   }, [cheer]);
@@ -418,7 +436,7 @@ function TableView({ kind, colour, size, label, cheer = 0, arrives = 0 }: StageP
   const special = () => seat.current?.querySelector<HTMLElement>(".tc-walk.tc-mine")?.click();
   return (
     <>
-      <div className="coll-felt char-stage char-table">
+      <div className="coll-felt coll-stage-space char-stage char-table">
         <div className="felt char-table-felt" aria-hidden="true" />
         <div className="char-seat" ref={seat}>
           <TableCompanions state={state} preview={preview} />
@@ -431,14 +449,19 @@ function TableView({ kind, colour, size, label, cheer = 0, arrives = 0 }: StageP
   );
 }
 
-/** A screen this short or shorter draws a smaller stage, so the stage, its
- *  colours and its one button fit above a phone's tab bar on the first view
- *  (375x667, an iPhone SE, is the smallest supported). */
-export const SHORT_SCREEN = "(max-height: 700px)";
+/** A screen this short or shorter draws a smaller figure. */
+const SHORT_SCREEN = "(max-height: 700px)";
+/** One this short held upright (375x667, an iPhone SE, is the smallest supported) draws a shorter stage too
+ *  (collection.css), so the stage, two rows of colours and the one button fit above the tab bar on the first view. */
+const SHORT_UPRIGHT = "(max-height: 700px) and (orientation: portrait)";
 
-/** The stage's figure size: a phone's, a short phone's, or a wide layout's. */
-export function stageSize(phone: boolean, short: boolean): number {
-  return phone ? (short ? 132 : 176) : 208;
+/** The stage's figure size: a wide layout's, a phone's, a short phone's, and an upright short phone's, whose stage
+ *  leaves 102 px over the figure's feet: the highest any companion reaches, cheering as it walks, is 1.31 of its size. */
+export function useStageSize(phone: boolean): number {
+  const short = useMediaQuery(SHORT_SCREEN), upright = useMediaQuery(SHORT_UPRIGHT);
+  if (!phone) return 208;
+  if (upright) return 76;
+  return short ? 132 : 160;
 }
 
 /** The selected character at the top of the Collection's one page (a tile
@@ -447,33 +470,34 @@ export function stageSize(phone: boolean, short: boolean): number {
  *  locked one, else the look shown) and the one button, or for a
  *  store character not owned `price` (Buy, Sign in to buy). A tap on a colour
  *  only shows it; the button puts it in use. "New" marks the colours in `fresh`. */
-export default function CharacterPage({ kind, shown, entries, inUse, user, phone, short = false, strip, fresh, onShow, onUse, price,
-  status = "", cheer = 0, arrives = 0, view = "stage" }: {
+export default function CharacterPage({ kind, shown, entries, inUse, user, size, strip, fresh, onShow, onUse, price,
+  status = "", cheer = 0, arrives = 0, view = "closeUp", own = false }: {
   /** The taps that selected it (`Stage`). */
   arrives?: number;
   /** What the stage shows (`useStageView`). */
   view?: StageView;
-  kind: CompanionKind; shown: string; entries: readonly LookEntry[]; inUse: string; user: AuthUser | null; phone: boolean;
-  /** A short screen (`SHORT_SCREEN`): a smaller stage, so its colours and button fit above the tab bar. */
-  short?: boolean;
+  kind: CompanionKind; shown: string; entries: readonly LookEntry[]; inUse: string; user: AuthUser | null;
+  /** The stage's figure size (`useStageSize`). */
+  size: number;
   strip?: ReactNode; fresh?: readonly string[]; onShow: (entry: LookEntry) => void; onUse: (entry: LookEntry) => void; price?: ReactNode;
   /** Replaces the status line while set (a purchase waiting or refused). */
   status?: string;
   /** Each new value plays the cheer (a purchase granted). */
   cheer?: number;
+  /** Nobody is signed in, and a Use makes the app's own account (`useFirstUse`). */
+  own?: boolean;
 }) {
   const t = useT();
   const entry = entries.find((e) => e.id === shown) ?? entries[0];
   const { colour } = parseLook(entry.id);
   return (
     <div className="char-page">
-      <Stage kind={kind} colour={colour} size={stageSize(phone, short)} label={lookName(t, entry.id)} cheer={cheer} moves arrives={arrives} view={view} />
+      <Stage kind={kind} colour={colour} size={size} label={lookName(t, entry.id)} cheer={cheer} moves arrives={arrives} view={view} />
       {strip}
       <Swatches entries={entries} shown={entry.id} inUse={inUse} user={user} size={56} className="char-swatches" fresh={fresh} onPick={onShow} />
-      <p className={status ? "coll-status" : "coll-status coll-status-look"} role="status">
-        {status || <StatusLine {...statusParts(t, entry, inUse, user)} />}
-      </p>
-      <UseButton ownership={ownershipOf(entry, inUse, user)} onUse={() => onUse(entry)} price={price} />
+      <StatusLine text={status} {...statusParts(t, entry, inUse, user)} />
+      <UseButton ownership={ownershipOf(entry, inUse, user, own)} onUse={() => onUse(entry)} price={price} />
+      <KeepLine product={entry.product} />
     </div>
   );
 }

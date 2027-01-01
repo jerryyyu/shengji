@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { TOAST_MS, useToast } from "../toast";
 import { Portrait } from "../companion/Companion";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 import { shownAtTable, useCompanionMode } from "../companion/mode";
 import { useAuth } from "../auth";
 
@@ -20,7 +20,7 @@ export default function Toast({ place = "page" }: { place?: "page" | "table" }) 
   // companions are on at the table (Show companions at the table); the words stay
   const account = useAuth();
   const mode = useCompanionMode(account.status === "in" ? account.user : null);
-  const portraits = useCollection() && shownAtTable(mode);
+  const portraits = useCompanions() && shownAtTable(mode);
   if (toast === null) return null;
   const style = { "--toast-ms": `${toast.leaving ?? TOAST_MS}ms` } as CSSProperties;
   const hold = toast.held ? " held" : toast.leaving !== undefined ? " leaving" : "";

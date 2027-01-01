@@ -402,7 +402,8 @@ export class QueueStore {
         this.set({ presence: { tables: msg.tables, playing: msg.playing, waiting: msg.waiting,
                                ranked: msg.ranked, casual: msg.casual,
                                // the watch keys only from a server with its feed on
-                               ...(typeof msg.watch === "number" ? { watch: msg.watch, rerun: msg.rerun === true } : {}) } });
+                               ...(typeof msg.watch === "number" ? { watch: msg.watch, rerun: msg.rerun === true,
+                                 playing_ranked: msg.playing_ranked ?? 0, playing_casual: msg.playing_casual ?? 0 } : {}) } });
         break;
       case "table_chat_history": {
         const lines = msg.messages.slice(-100).map((m): ChatMsg => ({ ...m, type: "chat", room: msg.table ?? "" }));

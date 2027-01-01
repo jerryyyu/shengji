@@ -3,6 +3,8 @@ title: "Card games around the world: the game 8 countries play"
 description: "A card game from each of 8 countries: Sheng Ji, China; Durak, Russia; Scopa, Italy; Mus, Spain; Truco, Argentina; Skat, Germany; Koi-Koi, Japan; Spades, USA."
 slug: card-games-around-the-world
 order: 23
+section: games
+short: "Card games around the world"
 related: [best-trick-taking-card-games, card-game-tier-list, underrated-card-games, how-to-play, names-and-variants]
 updated: 2026-11-29
 published: 2026-11-29

@@ -3,19 +3,21 @@
 // guide can hold no raw HTML; links may only point at a site path or https.
 //
 // Blocks: # to ### headings, paragraphs, - and 1. lists, pipe tables,
-// > notes, and ```cards fences (cards.ts; the play, ladder and quiz kinds are
-// interactive.ts). Inline: **bold**, *italic*,
-// `code`, [text](href). A red suit sign with its rank (♥K, ♦10) is coloured.
+// > notes, ```cards fences (cards.ts; the quiz kind is interactive.ts, the step
+// and fullhand kinds howto.ts), and ```python, ```sh and ```json fences shown as written. Inline: **bold**, *italic*,
+// `code`, [text](href). A heading may end in {#id} to fix its anchor. A red suit sign with its rank (♥K, ♦10) is coloured.
 
 import { esc, parseBlock, renderBlock, type Lang } from "./cards.ts";
-import { renderLadder, renderPlay, renderQuiz } from "./interactive.ts";
-import { renderFollow, renderSeats, renderSlider, renderTimeline, renderVerdicts } from "./howto.ts";
+import { renderQuiz } from "./interactive.ts";
+import { renderFullHand, renderStep, stepText } from "./howto.ts";
 
 export interface FrontMatter {
   title: string;
   /** The whole <title> and the share title, written to the search phrasing; without it the page's is the title. The H1 stays the title. */
   seotitle?: string;
   description: string;
+  /** The line under the title, when it is not the description. */
+  lead?: string;
   slug: string;
   order: number;
   related: string[];
@@ -34,18 +36,29 @@ export interface FrontMatter {
   trust?: boolean;
   /** `toc: yes` puts a table of contents of the ## headings before the first one. */
   toc?: boolean;
+  /** `copy: yes` gives the page and its code Copy buttons, and a Markdown file beside it (copyPage.ts). */
+  copy?: boolean;
   /** A puzzle's favoured option letters, e.g. "A" or "B C D" (puzzle.ts). */
   answer?: string;
+  /** The hub section the guide is listed under (SECTIONS). */
+  section: Section;
+  /** The guide's row title on the hub and in related lists; without it, the title. */
+  short?: string;
 }
+
+/** The hub's sections, in their order on the page. */
+export const SECTIONS = ["learn", "better", "tough", "bots", "games"] as const;
+export type Section = (typeof SECTIONS)[number];
 
 export class GuideError extends Error {}
 
-const REQUIRED = ["title", "description", "slug", "order", "related", "updated", "published", "author", "lang"] as const;
+const REQUIRED = ["title", "description", "slug", "order", "related", "updated", "published", "author", "lang", "section"] as const;
 
-export function parseFrontMatter(src: string, where: string): { meta: FrontMatter; body: string } {
+/** The front matter and the body; `defaults` stands in for keys a page of its kind leaves out. */
+export function parseFrontMatter(src: string, where: string, defaults: Readonly<Record<string, string>> = {}): { meta: FrontMatter; body: string } {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(src);
   if (!m) throw new GuideError(`${where}: no front matter`);
-  const raw: Record<string, string> = {};
+  const raw: Record<string, string> = { ...defaults };
   for (const line of m[1].split("\n")) {
     if (!line.trim()) continue;
     const kv = /^([a-z]+):\s*(.*)$/.exec(line);
@@ -66,12 +79,14 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
   if (raw.toc !== undefined && raw.toc !== "yes") throw new GuideError(`${where}: toc may only be yes`);
   if (raw.langs !== undefined && raw.langs !== "en") throw new GuideError(`${where}: langs may only be en`);
   if (raw.langs === "en" && raw.lang !== "en") throw new GuideError(`${where}: an English-only guide has lang en`);
+  const section = SECTIONS.find((s) => s === raw.section);
+  if (!section) throw new GuideError(`${where}: section must be one of ${SECTIONS.join(", ")}`);
   const langs: Lang[] = raw.langs === "en" ? ["en"] : ["en", "zh", "hant"];
   return {
     meta: {
-      title: raw.title, seotitle: raw.seotitle, description: raw.description, slug: raw.slug, order, related,
+      title: raw.title, seotitle: raw.seotitle, description: raw.description, lead: raw.lead, slug: raw.slug, order, related,
       updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang as Lang, schema: raw.schema, answer: raw.answer,
-      langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes",
+      langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes", copy: raw.copy === "yes", section, short: raw.short,
     },
     body: src.slice(m[0].length),
   };
@@ -120,6 +135,15 @@ function slugId(text: string, used: Set<string>): string {
   return id;
 }
 
+/** An id the heading names itself, which no other heading may have taken. */
+function fixedId(id: string, used: Set<string>): string {
+  if (used.has(id)) throw new GuideError(`two headings share the id ${id}`);
+  used.add(id);
+  return id;
+}
+
+const CODE_FENCES: ReadonlySet<string> = new Set(["python", "sh", "json"]);
+
 export interface Heading {
   level: number;
   text: string;
@@ -142,6 +166,27 @@ function tableHtml(rows: string[]): string {
   return `<div class="table"><table>\n<thead><tr>${th}</tr></thead>\n<tbody>\n${body}\n</tbody>\n</table></div>`;
 }
 
+/** The figures with a renderer of their own; cards.ts draws every other kind. */
+const FIGURES: ReadonlyMap<string, typeof renderQuiz> = new Map([
+  ["quiz", renderQuiz], ["step", renderStep], ["fullhand", (_, lang) => renderFullHand(lang)],
+]);
+
+/** A fence's HTML: a figure for ```cards, the text itself for code. */
+function fenceHtml(kind: string, src: string, lang: Lang): string {
+  if (CODE_FENCES.has(kind)) return `<pre class="code"><code>${esc(src)}</code></pre>`;
+  if (kind !== "cards") throw new GuideError(`unknown fence ${JSON.stringify(kind)}`);
+  const { kind: figure, fields } = parseBlock(src);
+  const draw = FIGURES.get(figure);
+  return draw ? draw(fields, lang, inline) : renderBlock(src, lang, inline);
+}
+
+/** A step's section is described by what its table says. */
+function nameStep(heading: Heading | undefined, kind: string, src: string, lang: Lang): void {
+  if (!heading || heading.firstParagraph || kind !== "cards") return;
+  const { kind: figure, fields } = parseBlock(src);
+  if (figure === "step") heading.firstParagraph = stepText(fields, lang);
+}
+
 /** Markdown body to HTML. The page's h1 comes from the front matter, so a
  *  `#` heading in the body is refused. */
 export function render(body: string, lang: Lang): Rendered {
@@ -155,11 +200,11 @@ export function render(body: string, lang: Lang): Rendered {
   while (i < lines.length) {
     const line = lines[i];
     if (isBlank(line)) { i += 1; continue; }
-    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    const h = /^(#{1,6})\s+(.*?)(?:\s+\{#([a-z][a-z0-9-]*)\})?$/.exec(line);
     if (h) {
       const level = h[1].length;
       if (level === 1 || level > 3) throw new GuideError(`only ## and ### headings: ${JSON.stringify(line)}`);
-      const id = slugId(h[2], used);
+      const id = h[3] ? fixedId(h[3], used) : slugId(h[2], used);
       headings.push({ level, text: h[2], id, firstParagraph: "" });
       html.push(`<h${level} id="${id}">${inline(h[2])}</h${level}>`);
       i += 1;
@@ -171,18 +216,9 @@ export function render(body: string, lang: Lang): Rendered {
       let end = start;
       while (end < lines.length && !lines[end].startsWith("```")) end += 1;
       if (end >= lines.length) throw new GuideError("unclosed fence");
-      if (kind !== "cards") throw new GuideError(`unknown fence ${JSON.stringify(kind)}`);
       const src = lines.slice(start, end).join("\n");
-      const { kind: figure, fields } = parseBlock(src);
-      if (figure === "play") html.push(renderPlay(fields, lang, inline));
-      else if (figure === "ladder") html.push(renderLadder(fields, lang, inline));
-      else if (figure === "quiz") html.push(renderQuiz(fields, lang, inline));
-      else if (figure === "seats") html.push(renderSeats(fields, lang, inline));
-      else if (figure === "verdicts") html.push(renderVerdicts(fields, lang, inline));
-      else if (figure === "slider") html.push(renderSlider(fields, lang, inline));
-      else if (figure === "follow") html.push(renderFollow(fields, lang, inline));
-      else if (figure === "timeline") html.push(renderTimeline(fields, lang, inline));
-      else html.push(renderBlock(src, lang, inline));
+      html.push(fenceHtml(kind, src, lang));
+      nameStep(headings.at(-1), kind, src, lang);
       i = end + 1;
       continue;
     }

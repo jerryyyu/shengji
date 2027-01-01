@@ -3,6 +3,8 @@ title: Toughest decisions 2: partner's throw stands, so pile your points on it
 description: Partner threw five clubs; you have none. Add 45 points or five blanks? In 256 test deals you always won the trick, and feeding was 0.9 levels a hand better.
 slug: tough-feed-partners-throw
 order: 12
+section: tough
+short: "2. Partner throws five clubs"
 related: [toughest-decisions, pairs-tractors-throws, counting-cards, scoring-and-levels]
 updated: 2026-11-25
 published: 2026-11-25

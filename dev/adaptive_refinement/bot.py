@@ -186,7 +186,7 @@ class AdaptiveRefinementMixin:
         refusals = self._refusals.observe(rnd) if getattr(self, "refusal_constraints", False) else ()
         if getattr(self, "belief_declarations", False):
             pin_prior_declarations(mem, rnd, seat)
-        complete = world_completion(self.sampler, rnd, seat) if getattr(self, "world_fast", False) else None
+        complete = world_completion(self.sampler, rnd, seat)
         worlds, _, _ = sample_worlds_history_legal(
             self.sampler, rnd, seat, self.worlds, refusals,
             mem=mem, check_budget=check_budget, propose=self._ref_proposal, constrain=True,
@@ -276,16 +276,11 @@ class AdaptiveRefinementMixin:
         check_budget: Callable[[], None] | None,
     ) -> tuple[np.ndarray, np.ndarray, int]:
         base_mat = np.full((len(worlds), len(actions)), np.nan, dtype=np.float64)
-        if getattr(self, "_leaf_greedy_top_applies", None) and self._leaf_greedy_top_applies(actions):
-            base_sums, base_batches = self._leaf_greedy_top_sums(
-                rnd, seat, actions, worlds, check_budget, capture=base_mat,
-            )
-        else:
-            if getattr(self, "leaf_greedy_finish", False) and not getattr(self, "_leaf_greedy_exact_skipped", False):
-                self._greedy_prefill(rnd, seat, actions, worlds, check_budget)
-            base_sums, base_batches = self._score_leaves(
-                rnd, seat, actions, worlds, check_budget, capture=base_mat,
-            )
+        if getattr(self, "leaf_greedy_finish", False) and not getattr(self, "_leaf_greedy_exact_skipped", False):
+            self._greedy_prefill(rnd, seat, actions, worlds, check_budget)
+        base_sums, base_batches = self._score_leaves(
+            rnd, seat, actions, worlds, check_budget, capture=base_mat,
+        )
         if not np.isfinite(base_mat).all():
             raise PVSearchPolicyError("base score matrix has non-finite entries", stage="refinement_base")
         return base_mat, base_sums / len(worlds), int(base_batches)

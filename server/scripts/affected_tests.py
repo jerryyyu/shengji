@@ -5,6 +5,7 @@ Some tests guard files they do not import: the offline-server parity fixture
 holds ``server/shengji/api/server.py`` to what the web client replays, and the
 release-identity tests read ``fly.toml``.  Running only the touched module's
 own tests misses them, so this script turns a diff into the full command list.
+An API module's change also runs the test modules that import it.
 
 Usage::
 
@@ -121,39 +122,45 @@ WEB_PATH = re.compile(r"""['"/]web/|['"]web['"]""")
 WEB_READERS_WHY = "server test modules that read web/ files run for any web change"
 
 
-def imported_test_modules(name: str, root: Path = Path(".")) -> set[str]:
-    """Test modules ``server/tests/<name>.py`` imports, by its syntax tree:
-    ``import test_x``, ``from test_x import ...``, ``import tests.test_x``,
-    ``from tests.test_x import ...`` and ``from tests import test_x``."""
-    tests = root / "server" / "tests"
-    tree = ast.parse((tests / f"{name}.py").read_text())
+# An API module's change also runs every test module that imports it, wherever
+# the import sits, and every one that borrows a fixture or a helper from such a
+# module: tests/test_ratings.py builds old databases from accounts.SCHEMA, and
+# tests/test_boards.py takes its store from tests/test_accounts.py. server.py is
+# left to its rules and to CI, because most API tests reach it.
+IMPORTERS_RUN = "server/shengji/api/*.py"
+IMPORTERS_SKIPPED = ("server/shengji/api/server.py", "server/shengji/api/__init__.py")
+IMPORTERS_WHY = "server test modules that import a changed API module, or a helper from one that does"
+
+
+def imported_names(source: str) -> set[str]:
+    """The dotted names a source imports, at any depth: ``import a.b`` gives
+    ``a.b``; ``from a import b`` gives ``a`` and ``a.b``."""
     found = set()
-    for node in ast.walk(tree):
+    for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
-            modules = [alias.name for alias in node.names]
+            found |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            modules = [node.module]
-            if node.module == "tests":
-                modules = [f"tests.{alias.name}" for alias in node.names]
-        else:
-            continue
-        for module in modules:
-            leaf = module.removeprefix("tests.")
-            if "." not in leaf and leaf.startswith("test_"):
-                found.add(leaf)
-    return {leaf for leaf in found if (tests / f"{leaf}.py").exists()}
+            found |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names)}
+    return found
 
 
-def with_helpers(names, root: Path = Path(".")) -> set[str]:
-    """``names`` plus every test module they import, transitively."""
-    names = set(names)
-    todo = list(names)
+def imports_by_test(repo: Path = REPO) -> dict[str, set[str]]:
+    """What each server test module (top level of ``server/tests``) imports; a
+    test module it imports is named without the ``tests.`` package."""
+    return {path.stem: {name.removeprefix("tests.") for name in imported_names(path.read_text())}
+            for path in sorted((repo / "server" / "tests").glob("test_*.py"))}
+
+
+def importing_tests(module: str, imports: dict[str, set[str]]) -> list[str]:
+    """Test modules that import ``module``, or import one that does."""
+    found: set[str] = set()
+    todo = [module]
     while todo:
-        for name in imported_test_modules(todo.pop(), root):
-            if name not in names:
-                names.add(name)
-                todo.append(name)
-    return names
+        target = todo.pop()
+        users = {name for name, names in imports.items() if target in names} - found
+        found |= users
+        todo += users
+    return sorted(found)
 
 
 def web_reading_tests(repo: Path = REPO) -> set[str]:
@@ -219,6 +226,7 @@ def _own_tests(path: str, repo: Path) -> list[str]:
 def plan_for(paths: list[str], repo: Path = REPO) -> Plan:
     plan = Plan([], [], [], [], [])
     web_readers: list[str] | None = None
+    imports: dict[str, set[str]] | None = None
     for path in paths:
         if path.startswith("web/"):
             if web_readers is None:
@@ -233,6 +241,12 @@ def plan_for(paths: list[str], repo: Path = REPO) -> Plan:
                 _add(plan.checks, rule.checks)
                 _add(plan.reasons, [rule.why])
         _add(plan.pure, _own_tests(path, repo))
+        if fnmatch.fnmatchcase(path, IMPORTERS_RUN) and path not in IMPORTERS_SKIPPED:
+            if imports is None:
+                imports = imports_by_test(repo)
+            module = path.removeprefix("server/").removesuffix(".py").replace("/", ".")
+            _add(plan.pure, importing_tests(module, imports))
+            _add(plan.reasons, [IMPORTERS_WHY])
     plan.web = [w for w in plan.web if WEB_SUBSUMED_BY.get(w) not in plan.web]
     return plan
 

@@ -149,4 +149,9 @@ export const howto = defineMessages({
     zh: "顶栏记着盘数。登录后打完整的一局排位才计入积分，休闲局不计。",
     hant: "畫面上方記著盤數。登入後打完整的一局排位才計入積分，休閒局不計。",
   },
+  "howto.win.captionRated": {
+    en: "The top bar keeps the games score. A full Ranked round counts toward your rating; Casual rounds don't.",
+    zh: "顶栏记着盘数。打完整的一局排位才计入积分，休闲局不计。",
+    hant: "畫面上方記著盤數。打完整的一局排位才計入積分，休閒局不計。",
+  },
 });

@@ -104,6 +104,11 @@ export const PANDA_COLOURS = {
 
 export type PandaColourId = keyof typeof PANDA_COLOURS;
 
+type Triple = readonly [string, string, string];
+const CINNABAR: Tones = ["#f4675f", "#da3e43", "#a81d2c", "#6d0f1c"];
+const JADE: Tones = ["#49a797", "#2f7d70", "#1b5a52", "#0b332f"];
+const INDIGO: Tones = ["#7f93d6", "#4257a6", "#27356e", "#141a4a"];
+
 export interface RabbitColour {
   fur: Tones;
   earIn: string;
@@ -111,24 +116,37 @@ export interface RabbitColour {
   foot: Pair;
   blush: string;
   nose: string;
-  /** The mooncake, and the pressed flower on it. */
+  lid: string;
+  /** The mooncake, and the pressed osmanthus on it. */
   cake: Tones;
   cakeLine: string;
+  /** The neck ribbon and its gold line. */
+  ribbon: Tones;
+  trim: string;
+  /** The osmanthus sprig behind the ear: its leaves light to dark, a floret's petals and its heart. */
+  leaf: Pair;
+  bloom: Pair;
+  /** The crescent on its brow. */
+  moon: string;
   disc: Pair;
   name: Name;
 }
 
 const CAKE: Tones = ["#fbe09a", "#e9ad4e", "#b97420", "#7e480f"];
+const SPRIG: Pair = ["#8fd3a0", "#2f7a52"];
 
 export const RABBIT_COLOURS = {
-  moon: { fur: ["#ffffff", "#f8f4ee", "#e4dad0", "#b9aac6"], earIn: "#ffb9b0", foot: ["#fbe9d2", "#e3c29e"], blush: "#f08f84", nose: "#e88a80",
-          cake: CAKE, cakeLine: "#8a5514", disc: ["#34418f", "#121738"], name: { en: "Moon white", zh: "月白", hant: "月白" } },
-  osmanthus: { fur: ["#fff8d9", "#fbe094", "#e9b752", "#b47a1e"], earIn: "#ffd2a8", foot: ["#fdeab4", "#e2b765"], blush: "#f08f84", nose: "#d97f72",
-               cake: ["#f4b87a", "#cc7a3e", "#8f4318", "#5e260a"], cakeLine: "#5e260a", disc: ["#1f6157", "#0b2a28"],
-               name: { en: "Osmanthus gold", zh: "桂花金", hant: "桂花金" } },
-  jade: { fur: ["#f7fff9", "#dbf1e4", "#abd7c1", "#6aa893"], earIn: "#f7c6bd", foot: ["#e6f4ea", "#b6d6c4"], blush: "#f0a08e", nose: "#e88a80",
-          cake: CAKE, cakeLine: "#8a5514", disc: ["#b42a31", "#5e0d18"], name: { en: "Pale jade", zh: "玉色", hant: "玉色" } },
+  moon: { fur: ["#ffffff", "#f8f4ee", "#e4dad0", "#b9aac6"], earIn: "#ffb9b0", foot: ["#fbe9d2", "#e3c29e"], blush: "#f08f84", nose: "#e88a80", lid: "#2b1713",
+          cake: CAKE, cakeLine: "#8a5514", ribbon: CINNABAR, trim: "#f2d27c", leaf: SPRIG, bloom: ["#ffbe6e", "#e0762a"], moon: "#e2a93c",
+          disc: ["#34418f", "#121738"], name: { en: "Moon white", zh: "月白", hant: "月白" } },
+  osmanthus: { fur: ["#fff8d9", "#fbe094", "#e9b752", "#b47a1e"], earIn: "#ffd2a8", foot: ["#fdeab4", "#e2b765"], blush: "#f08f84", nose: "#d97f72", lid: "#2b1713",
+               cake: ["#f4b87a", "#cc7a3e", "#8f4318", "#5e260a"], cakeLine: "#5e260a", ribbon: JADE, trim: "#fff3c0", leaf: ["#7fc79a", "#1f6a45"], bloom: ["#fffaf0", "#e0762a"], moon: "#a8541a",
+               disc: ["#1f6157", "#0b2a28"], name: { en: "Osmanthus gold", zh: "桂花金", hant: "桂花金" } },
+  jade: { fur: ["#f7fff9", "#dbf1e4", "#abd7c1", "#6aa893"], earIn: "#f7c6bd", foot: ["#e6f4ea", "#b6d6c4"], blush: "#f0a08e", nose: "#e88a80", lid: "#2b1713",
+          cake: CAKE, cakeLine: "#8a5514", ribbon: GOLD, trim: "#8a5516", leaf: ["#5fb98c", "#1b5a52"], bloom: ["#ffbe6e", "#e0762a"], moon: "#e2a93c",
+          disc: ["#b42a31", "#5e0d18"], name: { en: "Pale jade", zh: "玉色", hant: "玉色" } },
   lotus: { fur: ["#fff5f5", "#ffdbde", "#f5b0ba", "#c9788f"], earIn: "#ff8fa2", foot: ["#ffe8e8", "#efb5bd"], blush: "#f0708a", nose: "#e0607a",
+           lid: "#2b1713", ribbon: JADE, trim: "#fff3c0", leaf: SPRIG, bloom: ["#ffbe6e", "#e0762a"], moon: "#e2a93c",
            cake: CAKE, cakeLine: "#8a5514", disc: ["#2f7a52", "#123a26"], name: { en: "Lotus pink", zh: "荷粉", hant: "荷粉" } },
 } as const satisfies Record<string, RabbitColour>;
 
@@ -156,7 +174,6 @@ export interface CatColour {
   name: Name;
 }
 
-const CINNABAR: Tones = ["#f4675f", "#da3e43", "#a81d2c", "#6d0f1c"];
 
 export const CAT_COLOURS = {
   white: { fur: ["#ffffff", "#faf5ea", "#e8dccb", "#bcaac4"], earIn: "#ffb9b0", collar: CINNABAR, bell: GOLD, bellInk: "#7a4a12",
@@ -240,15 +257,23 @@ export type SparrowColourId = keyof typeof SPARROW_COLOURS;
 
 export interface FoxColour {
   fur: Tones;
-  /** The cheek mask and chest. */
+  /** The cheek mask, the ruff and the belly. */
   cream: string;
-  /** The ear tips and paws. */
+  /** The ear tips and the socks. */
   dark: string;
   earIn: string;
   /** The tail's tip. */
   tip: string;
-  envelope: Tones;
-  seal: Tones;
+  /** The neckerchief and its gold line. */
+  scarf: Tones;
+  trim: string;
+  /** The maple leaf it carries, lit side to shade side, and its veins. */
+  leaf: Triple;
+  vein: string;
+  /** The foxfire: heart, body, edge. */
+  fire: Triple;
+  /** The flower mark on its brow. */
+  mark: string;
   /** The open eye's fill when it is not the rig's dark eye, and its slit pupil. */
   eye?: string;
   pupil?: string;
@@ -259,18 +284,25 @@ export interface FoxColour {
   name: Name;
 }
 
+const MAPLE: Triple = ["#ff9a62", "#e2472f", "#a3221c"];
+const BLUE_FIRE: Triple = ["#ffffff", "#bfe0ff", "#5f96e6"];
+
 export const FOX_COLOURS = {
   orange: { fur: ["#ffba78", "#f08a3c", "#cf5f1e", "#8f3a10"], cream: "#fff6e6", dark: "#4a2a1a", earIn: "#5e3320", tip: "#fff6e6",
-            envelope: CINNABAR, seal: GOLD, lid: "#2b1713", blush: "#f0806a", nose: "#3a2018", disc: ["#1f6157", "#0b2a28"],
+            scarf: INDIGO, trim: "#f2d27c", leaf: MAPLE, vein: "#ffd9a0", fire: BLUE_FIRE, mark: "#fff3c0",
+            lid: "#2b1713", blush: "#f0806a", nose: "#3a2018", disc: ["#1f6157", "#0b2a28"],
             name: { en: "Orange", zh: "赤狐", hant: "赤狐" } },
   snow: { fur: ["#ffffff", "#f6f2ec", "#e0d6ca", "#b9aac6"], cream: "#ffffff", dark: "#a9b1c0", earIn: "#ffb9b0", tip: "#dfe6f6",
-          envelope: CINNABAR, seal: GOLD, lid: "#2b1713", blush: "#f08f84", nose: "#3a2018", disc: ["#34418f", "#121738"],
+          scarf: CINNABAR, trim: "#f2d27c", leaf: MAPLE, vein: "#ffd9a0", fire: BLUE_FIRE, mark: "#da3e43",
+          lid: "#2b1713", blush: "#f08f84", nose: "#3a2018", disc: ["#34418f", "#121738"],
           name: { en: "Snow", zh: "雪狐", hant: "雪狐" } },
   silver: { fur: ["#dfe3ea", "#a9b0bd", "#737c8c", "#454d5c"], cream: "#f6f8fb", dark: "#2e343f", earIn: "#2e343f", tip: "#f6f8fb",
-            envelope: CINNABAR, seal: GOLD, lid: "#2b1713", blush: "#f08f84", nose: "#1c2028", disc: ["#b42a31", "#5e0d18"],
+            scarf: GOLD, trim: "#8a5516", leaf: ["#ffc27a", "#f08a3c", "#b9541a"], vein: "#fff3c0", fire: ["#f8f2ff", "#cdb8ff", "#8a6be0"], mark: "#da3e43",
+            lid: "#2b1713", blush: "#f08f84", nose: "#1c2028", disc: ["#b42a31", "#5e0d18"],
             name: { en: "Silver", zh: "银狐", hant: "銀狐" } },
   black: { fur: ["#716b77", "#403b46", "#231f29", "#0c0a10"], cream: "#77717e", dark: "#0c0a10", earIn: "#9a6470", tip: "#f2c25a",
-           envelope: CINNABAR, seal: GOLD, eye: "#f8d76e", pupil: "#231709", lid: "#f8d76e", blush: "#d9707a", nose: "#0c0a10", disc: ["#f0c25a", "#b06f1a"],
+           scarf: CINNABAR, trim: "#f2d27c", leaf: ["#ff7a6a", "#d8323c", "#8a1723"], vein: "#f2c25a", fire: ["#fff6d6", "#ffc56a", "#e2622f"], mark: "#f2c25a",
+           eye: "#f8d76e", pupil: "#231709", lid: "#f8d76e", blush: "#d9707a", nose: "#0c0a10", disc: ["#f0c25a", "#b06f1a"],
            name: { en: "Black and gold", zh: "玄狐", hant: "玄狐" } },
 } as const satisfies Record<string, FoxColour>;
 
@@ -278,25 +310,43 @@ export type FoxColourId = keyof typeof FOX_COLOURS;
 
 export interface DragonColour {
   body: Tones;
-  /** The belly, the muzzle and the patch behind each eye. */
+  /** The belly plates, the muzzle and the patch behind each eye. */
   belly: string;
+  /** The antlers, the back fins and the tail's flame. */
   horn: Tones;
-  mane: string;
+  /** The crest, the cheek mane and the brows. */
+  mane: Tones;
   whisker: string;
+  /** The scale marks on the body, and how solid they are drawn. */
+  scale: string;
+  scaleOpacity: number;
+  /** The pearl, and the flames that lick it: inner, outer. */
+  pearl: Tones;
+  flame: Pair;
+  /** The cloud it rides in its special: lit, shade, and the scroll line. */
+  cloud: Pair;
+  cloudInk: string;
   blush: string;
   disc: Pair;
   name: Name;
 }
 
+const PEARL: Tones = ["#ffffff", "#fff3dc", "#f0d6a6", "#c49a5e"];
+
 export const DRAGON_COLOURS = {
-  red: { body: ["#ff8a78", "#e2474a", "#b3212b", "#6d0f1c"], belly: "#fff3dc", horn: GOLD,
-         mane: "#fff6e6", whisker: "#f2c25a", blush: "#ffc0a8", disc: ["#1f6157", "#0b2a28"], name: { en: "Red and cream", zh: "朱红", hant: "朱紅" } },
-  jade: { body: ["#a3ecd0", "#3fae90", "#1b6b5c", "#0f4a40"], belly: "#f6ffe8", horn: GOLD,
-          mane: "#fff6e6", whisker: "#e2474a", blush: "#f0a08e", disc: ["#b42a31", "#5e0d18"], name: { en: "Jade and gold", zh: "青龙", hant: "青龍" } },
+  red: { body: ["#ff8a78", "#e2474a", "#b3212b", "#6d0f1c"], belly: "#fff3dc", horn: GOLD, mane: SNOW, whisker: "#f2c25a",
+         scale: "#7a1220", scaleOpacity: 0.4, pearl: PEARL, flame: ["#f2c25a", "#f08a3c"], cloud: ["#ffffff", "#f1e4cf"], cloudInk: "#e2a93c",
+         blush: "#ffc0a8", disc: ["#1f6157", "#0b2a28"], name: { en: "Red and gold", zh: "朱红", hant: "朱紅" } },
+  jade: { body: ["#a3ecd0", "#3fae90", "#1b6b5c", "#0f4a40"], belly: "#f6ffe8", horn: GOLD, mane: SNOW, whisker: "#e2474a",
+          scale: "#0f4a40", scaleOpacity: 0.4, pearl: PEARL, flame: ["#f2c25a", "#e2474a"], cloud: ["#ffffff", "#e3f0e6"], cloudInk: "#e2a93c",
+          blush: "#f0a08e", disc: ["#b42a31", "#5e0d18"], name: { en: "Jade and gold", zh: "青龙", hant: "青龍" } },
   indigo: { body: ["#9db2ff", "#4f63c2", "#2a3580", "#141a4a"], belly: "#eef2fc", horn: ["#ffffff", "#dfe6f6", "#a9b8dc", "#5f6f9c"],
-            mane: "#ffffff", whisker: "#dfe6f6", blush: "#f0a0b8", disc: ["#f0c25a", "#b06f1a"], name: { en: "Indigo and silver", zh: "靛蓝", hant: "靛藍" } },
-  lacquer: { body: ["#716b77", "#403b46", "#231f29", "#0c0a10"], belly: "#f6e2a8", horn: GOLD,
-             mane: "#f6e2a8", whisker: "#f2c25a", blush: "#d9707a", disc: ["#b42a31", "#5e0d18"], name: { en: "Black lacquer", zh: "玄漆", hant: "玄漆" } },
+            mane: ["#ffffff", "#f1f4fb", "#d3dcf0", "#a3b0d6"], whisker: "#dfe6f6",
+            scale: "#141a4a", scaleOpacity: 0.4, pearl: ["#ffffff", "#eef2fc", "#c3cff0", "#7f8fc4"], flame: ["#eef2fc", "#9db2ff"], cloud: ["#ffffff", "#dfe6f6"], cloudInk: "#7f8fc4",
+            blush: "#f0a0b8", disc: ["#f0c25a", "#b06f1a"], name: { en: "Indigo and silver", zh: "靛蓝", hant: "靛藍" } },
+  lacquer: { body: ["#716b77", "#403b46", "#231f29", "#0c0a10"], belly: "#f6e2a8", horn: GOLD, mane: ["#fff3c0", "#f6e2a8", "#d9b76a", "#a07a2e"], whisker: "#f2c25a",
+             scale: "#f2c25a", scaleOpacity: 0.55, pearl: ["#ffb3a6", "#e4504a", "#b01f26", "#7c0f16"], flame: ["#f6e2a8", "#f2c25a"], cloud: ["#fff6e6", "#ecd9b0"], cloudInk: "#c4852a",
+             blush: "#d9707a", disc: ["#b42a31", "#5e0d18"], name: { en: "Black lacquer", zh: "玄漆", hant: "玄漆" } },
 } as const satisfies Record<string, DragonColour>;
 
 export type DragonColourId = keyof typeof DRAGON_COLOURS;

@@ -18,6 +18,11 @@ export const DEVICES = {
   "phone-land-se": { w: 667, h: 375, touch: true, kb: 200 },  // iPhone SE, table
   // The iOS app, sideways: the notch and the home indicator take the safe areas.
   "phone-land-app": { w: 844, h: 390, touch: true, kb: 210, safe: { t: 0, r: 59, b: 21, l: 59 } },
+  // ...on the iPhones since: 15 and 16, 16 Pro, 16 Plus and Pro Max
+  "phone-land-812": { w: 812, h: 375, touch: true, kb: 200, safe: { t: 0, r: 50, b: 21, l: 50 } },
+  "phone-land-852": { w: 852, h: 393, touch: true, kb: 210, safe: { t: 0, r: 59, b: 21, l: 59 } },
+  "phone-land-874": { w: 874, h: 402, touch: true, kb: 210, safe: { t: 0, r: 62, b: 21, l: 62 } },
+  "phone-land-932": { w: 932, h: 430, touch: true, kb: 220, safe: { t: 0, r: 59, b: 21, l: 59 } },
   // Mobile Safari, sideways. Its toolbar (about 64 px) either floats over the page's
   // top (the page is told through the top safe area) or takes the height away; its
   // keyboard brings an accessory bar, so it is taller than the app's.
@@ -403,6 +408,8 @@ export class Report {
   /** `partial`: only some checks ran (a filter was given), so an unmatched known issue proves nothing. */
   constructor(suite, { partial = false } = {}) {
     this.suite = suite; this.rows = []; this.t0 = Date.now(); this.partial = partial;
+    /** The screens and sections there are, and those of them this run was for. */
+    this.asked = new Set(); this.ran = new Set();
     // Open findings the suite already fails on: [{ suite, match, why, platform? }]. A known failure
     // does not fail the run; a known entry that no longer fails does, so the list only ever shrinks.
     // `platform` (a process.platform value) scopes an entry to the fonts of that OS: elsewhere the
@@ -412,6 +419,14 @@ export class Report {
       .filter((k) => k.suite === suite && (!k.platform || k.platform === process.platform))
       .map((k) => ({ ...k, re: new RegExp(k.match), hits: 0 }));
   }
+  /** Whether the filter `only` takes the screen or section `name`; noted, so that no part of a suite is left out unseen. */
+  takes(only, name) {
+    this.asked.add(name);
+    const yes = !only || only.test(name);
+    if (yes) this.ran.add(name);
+    return yes;
+  }
+  /** Each violation is judged on its own: pass them as a list, never as one string. */
   async check(id, violations, page = null) {
     const bad = (Array.isArray(violations) ? violations : violations ? [violations] : []).filter(Boolean);
     const row = { id, ok: bad.length === 0, violations: bad };
@@ -433,7 +448,9 @@ export class Report {
     const stale = this.partial || process.env.NO_KNOWN ? [] : this.known.filter((k) => k.hits === 0);
     for (const k of stale) console.log(`FIXED? known issue no longer fails, remove it from e2e/known.json: ${k.match} (${k.why})`);
     const file = path.join(OUT, `${this.suite}.json`);
-    fs.writeFileSync(file, JSON.stringify({ suite: this.suite, seconds: (Date.now() - this.t0) / 1000, checks: this.rows.length, failed: failed.length, known: known.length, stale: stale.map((k) => k.match), rows: this.rows }, null, 1));
+    fs.writeFileSync(file, JSON.stringify({ suite: this.suite, seconds: (Date.now() - this.t0) / 1000, checks: this.rows.length, failed: failed.length, known: known.length, stale: stale.map((k) => k.match), rows: this.rows,
+      // for parts.mjs, which puts a suite run in parts together again
+      hits: this.known.map((k) => [k.match, k.hits]), asked: [...this.asked], ran: [...this.ran] }, null, 1));
     console.log(`\n${this.suite}: ${this.rows.length} checks, ${failed.length} failed, ${known.length} known, ${((Date.now() - this.t0) / 1000).toFixed(0)} s -> ${file}`);
     return failed.length || stale.length ? 1 : 0;
   }

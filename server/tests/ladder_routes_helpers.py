@@ -4,7 +4,7 @@ only when a test drives it."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,8 @@ from tests.ladder_table_helpers import VirtualClock, drive, inline_db, seeded_po
 
 ADMIN = "admin-secret"
 SETTINGS = LadderSettings(enabled=True, admin_token=ADMIN, tag_secret=b"t" * 32)
+# with as many tables as bots, each bot gets its own
+ONE_TABLE, TWO_TABLES = replace(SETTINGS, max_tables=1), replace(SETTINGS, max_tables=2)
 # the wall clock the store and limits read, at the virtual clock's zero
 EPOCH = 1_900_000_000.0
 
@@ -123,3 +125,19 @@ async def answer_until(env: Env, table: LadderTable, stop: Callable[[], bool],
                 return
         if not env.clock.advance():
             raise AssertionError("nothing left to wake")
+
+
+def check_summary(summary, replays, rounds) -> None:
+    """The log's summary against the rounds played again by the engine."""
+    tricks = [(n, k, e["winner"], e["points"]) for n, doc in enumerate(replays, 1)
+              for k, e in enumerate((e for e in doc["events"] if e["e"] == "trick"), 1)]
+    assert summary["seats"] == [{"tricks": sum(t[2] == seat for t in tricks),
+                                 "points": sum(t[3] for t in tricks if t[2] == seat)} for seat in range(4)]
+    moments = {m["kind"]: m for m in summary["moments"]}
+    trick = moments["trick"]
+    assert (trick["round"], trick["trick"], trick["seat"], trick["points"]) in tricks
+    assert trick["points"] == max(t[3] for t in tricks)
+    assert moments["gain"]["levels"] == max(r["level_change"] for r in rounds)
+    close = moments["close"]
+    assert rounds[close["round"] - 1]["attacker_points"] == close["points"]
+    assert abs(close["points"] - 80) == min(abs(r["attacker_points"] - 80) for r in rounds)

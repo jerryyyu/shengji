@@ -22,7 +22,7 @@ from shengji.engine.cards import total_points
 from shengji.train import bury_kitty_charge as bkc
 from shengji.train import bury_wide_value as bwv
 from shengji.train import pv_search_policy as pv
-from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, SWAPS1_TAPE_SHA256,
+from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, WIDE_TAPE_SHA256,
                                       CountingPredict, TrickEvaluator, SMALL, bury_state,
                                       decide, fly_env, without_timing)  # noqa: F401
 from test_pv_admission_rules import PRODUCTION_ENV, names, production_package  # noqa: F401
@@ -33,8 +33,8 @@ ROOTS = tuple(range(60, 72))
 
 
 def served_bury(evaluator=None, bury_budget=60.0, seed=17, **rules):
-    wide = {k: rules.pop(k) for k in ("bury_wide_value", "bury_wide_k", "bury_wide_swaps",
-                                      "bury_two_stage", "bury_kitty_charge") if k in rules}
+    wide = {k: rules.pop(k) for k in ("bury_wide_value", "bury_wide_k", "bury_kitty_charge")
+            if k in rules}
     config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, **SMALL, **rules)
     return pv.PVSearchBuryBot(CountingPredict(), evaluator=evaluator or TrickEvaluator(),
                               version=2, config=config, checkpoint="/dev/null", seed=seed,
@@ -90,7 +90,7 @@ def test_off_decisions_and_records_reproduce_the_frozen_tape(monkeypatch):
             wv = {key: v for key, v in record[bwv.RECORD_KEY].items() if key != "seconds"}
             tape.append([index, k, chosen, without_timing({**record, bwv.RECORD_KEY: wv})])
     digest = hashlib.sha256(json.dumps(tape, sort_keys=True).encode()).hexdigest()
-    assert digest == SWAPS1_TAPE_SHA256
+    assert digest == WIDE_TAPE_SHA256
 
 
 # ------------------------------------------------------------ (b) on
@@ -164,8 +164,6 @@ def test_the_token_follows_bwv_and_the_identity_carries_the_factors(production_p
     play = RELEASE44_BWV64[:RELEASE44_BWV64.index("-bury-")]
     assert on.startswith(play + "-bury-hybrid-bwv-bkc-") and on != RELEASE44_BWV64
     assert len(on) == len(play) + len("-bury-hybrid-bwv-bkc-") + 12
-    swaps2, = names({**fly_env(), **WIDE, "SHENGJI_PV_BURY_WIDE_SWAPS": "2", FLAG: "1"})
-    assert "-bury-hybrid-bwv2-bkc-" in swaps2
     entries = pv.pv_registry_entries(**pv.pv_env_recipe({**fly_env(), **WIDE, FLAG: "1"}))
     assert list(entries) == [on]
     assert bkc.identity() == {"p_attackers_last": 0.38, "multiplier": 3.0,
@@ -181,9 +179,6 @@ def test_env_parses_the_flag_and_refuses_bad_values():
             pv.pv_env_recipe({**PRODUCTION_ENV, **WIDE, FLAG: bad})
     with pytest.raises(pv.PVSearchPolicyError, match="needs bury_wide_value"):
         pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "1"})
-    with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
-        pv.pv_registry_entries(**pv.pv_env_recipe(
-            {**PRODUCTION_ENV, **WIDE, FLAG: "1", "SHENGJI_PV_BURY_TWO_STAGE": "1"}))
 
 
 def test_the_constructor_refusals():
@@ -191,10 +186,6 @@ def test_the_constructor_refusals():
         served_bury(bury_wide_value=True, bury_kitty_charge=1)
     with pytest.raises(pv.PVSearchPolicyError, match="needs bury_wide_value"):
         served_bury(bury_kitty_charge=True)
-    from shengji.train import bury_two_stage as bts
-    with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
-        served_bury(bury_wide_value=True, bury_kitty_charge=True,
-                    bury_two_stage=bts.TwoStageConfig())
     with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
         served_bury(bury_wide_value=True, bury_kitty_charge=True, value_declare=True,
                     value_declare_served_bury=True)

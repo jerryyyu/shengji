@@ -1,5 +1,5 @@
 """The OPTIONAL kitty charge of the wide value-only bury (``SHENGJI_PV_BURY_KITTY_CHARGE``,
-bury-name token ``bkc`` after ``bwv``/``bwv2``).  OFF BY DEFAULT.
+bury-name token ``bkc`` after ``bwv``).  OFF BY DEFAULT.
 
 When the attackers (the non-banker team) win the last trick they add the kitty's
 points times ``2 x`` the last lead's card count (`engine.round`, the house rule)

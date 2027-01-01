@@ -280,7 +280,7 @@ def test_a_confirmed_merge_moves_games_drops_the_device_rating_and_deletes_it(
     day = 20_000 * 86400 + 18 * 3600            # 13:00 EST on Eastern day 20000
     for uid, days in ((device, (1, 2, 4)), (target, (0, 2))):
         for k in days:
-            store.record_play_days(
+            store.record_round_finish(
                 linking.RoundFinish(at=day + k * 86400, accounts=frozenset({uid})))
 
     resp = _google(client, keypair, cookie=cookie, confirm=True, sub="g-old")

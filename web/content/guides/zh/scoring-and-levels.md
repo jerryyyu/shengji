@@ -3,6 +3,8 @@ title: 升级怎么算分：分牌、扣底抠底翻倍和升几级
 description: 分怎么数，扣底的分怎么算、抠底怎么翻倍，闲家多少分对应升降几级，用实际的数一步步算给你看。
 slug: scoring-and-levels
 order: 6
+section: learn
+short: "算分和升级"
 related: [score-calculator, burying-the-kitty, how-to-play, names-and-variants, toughest-decisions]
 updated: 2026-11-29
 published: 2026-11-23
@@ -105,4 +107,4 @@ caption: 从 K 升到 A。再守住一局 A，这一盘就赢了。
 
 ## 别处常见的算法
 
-各地规矩差得最多的就是算分。本站用上面这张表，抠底按首家出牌张数翻倍。别处有的按最后一手里最大的那一部分算，一对加一张单牌算 ×4 而不是 ×6。有的牌桌规定 5、10、K 必打，不能跳过。还有的规定打 A 失败几次就退回 2。常见规矩都列在[叫法与玩法](/zh/guides/names-and-variants)里。
+各地规矩差得最多的就是算分。本站用上面这张表，抠底看最后一轮首家出几张：一张乘 2，两张乘 4，三张乘 6。别处有的按最后一手里最大的那一部分算，一对加一张单牌算 ×4 而不是 ×6。有的牌桌规定 5、10、K 必打，不能跳过。还有的规定打 A 失败几次就退回 2。常见规矩都列在[叫法与玩法](/zh/guides/names-and-variants)里。

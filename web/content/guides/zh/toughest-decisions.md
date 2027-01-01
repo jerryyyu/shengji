@@ -3,6 +3,8 @@ title: 难题精选：五个升级实战局面，逐一模拟检验
 description: 从我们 AI 的对局里挑出的五个升级（拖拉机）难题：一次扣底、四次出牌。每种出法都模拟打完 256 局，每篇给出数字和道理。
 slug: toughest-decisions
 order: 10
+section: tough
+short: "五个局面，逐一检验"
 related: [counting-cards, pairs-tractors-throws, burying-the-kitty, scoring-and-levels]
 updated: 2026-11-25
 published: 2026-11-25

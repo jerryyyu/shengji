@@ -3,6 +3,8 @@ title: 难题精选 2：对家的甩牌稳了，把分垫上去
 description: 对家甩了五张梅花，你一张梅花都没有。垫 45 分，还是垫五张空牌？模拟 256 局，你方每局都赢下这一轮，垫分平均每局多 0.9 级。
 slug: tough-feed-partners-throw
 order: 12
+section: tough
+short: "2. 对家甩了五张梅花"
 related: [toughest-decisions, pairs-tractors-throws, counting-cards, scoring-and-levels]
 updated: 2026-11-29
 published: 2026-11-25

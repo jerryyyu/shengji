@@ -1,5 +1,6 @@
 import { RANKS } from "../protocol";
 import type { GameState, RoundResult } from "../protocol";
+import { SITE_ORIGIN } from "../siteOrigin";
 import { conn } from "../ws";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -17,7 +18,7 @@ import { guestName } from "../guestName";
 import { displayName, t, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { Portrait } from "../companion/Companion";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 import { refreshAccount } from "../companion/writes";
 
 /** Leave beside Next round (Next game), the same in every room. It asks through the one
@@ -95,7 +96,7 @@ function teamTitle(team: 0 | 1, state: GameState, outcome: Outcome): string {
 function TeamFaces({ team, state, replay }: { team: 0 | 1; state: GameState; replay: boolean }) {
   // a watched replay is another table's round: it carries no looks and says
   // nothing about the watcher's own counts
-  const companions = useCollection() && !replay;
+  const companions = useCompanions() && !replay;
   // a round just counted: what it unlocks shows on the Collection's dot
   useEffect(() => {
     if (companions) void refreshAccount();
@@ -226,6 +227,15 @@ function RankLane({ team, label, from, to, crown, live }: {
     </div>
   );
 }
+
+/** The game's name and address under the card, there all the time so that a
+ *  screenshot of a result says where it is from. Not a control, and nothing a
+ *  screen reader needs; the same in every language. */
+const APP_MARK = (
+  <div className="app-mark" aria-hidden="true">
+    <p><b lang="zh-Hans">升级</b> {new URL(SITE_ORIGIN).host}</p>
+  </div>
+);
 
 /** The attackers' points on a bar to 160, the 80 that takes the deal
  *  marked at its middle, in the attackers' colour. */
@@ -421,6 +431,7 @@ export default function RoundEndModal({ state, result, clock = null, clockEnd = 
           )}
         </div>
       </div>
+      {APP_MARK}
     </ResultDialog>
   );
 }

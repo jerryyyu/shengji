@@ -12,8 +12,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { SHORT_VIEWPORT, TABLET_SCREEN, TABLET_UPRIGHT } from "./phoneLayout";
 
-// tokens.css first, as index.css imports it
-const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8") + readFileSync(new URL("./index.css", import.meta.url), "utf8");
+// tokens.css first, as index.css imports it; pageSize.css's two names as the page's size
+const css = (readFileSync(new URL("./tokens.css", import.meta.url), "utf8") + readFileSync(new URL("./index.css", import.meta.url), "utf8")).replace(/var\(--page-([hw])\)/g, "100v$1");
 
 const PHONE_BLOCK = ":where(.phone-landscape) {";
 const TABLET_BLOCK = "\n.tablet-table {";
@@ -660,6 +660,32 @@ describe("phone controls", () => {
     expect(rule(block, ".phase-play.showing-last .you-row").visibility).toBe("hidden");
   });
 
+  it("keeps the deal's deck and count up whoever declares: in the middle, and aside for the two slots that take it", () => {
+    expect(block).not.toMatch(/:has\(\.declaration\)[^{]*\.deal-deck/);
+    const deck = rule(block, ".deal-deck");
+    const count = rule(block, ".deal-deck-count");
+    const aside = rule(block, ".trick-area:has(.declaration:is(.pos-top, .pos-bottom)) .deal-deck").translate;
+    expect([deck.left, deck.top, deck.translate]).toEqual(["50%", "50%", "-50% calc(-50% + var(--side-dy))"]);
+    expect([count.position, rule(block, ".deal-deck-stack").height]).toEqual(["absolute", "var(--trick-ch)"]);
+    const [, dx, dy] = /^calc\(-50% - (.*)\) calc\(-50% - (.*)\)$/.exec(aside)!;
+    for (const [name, vp] of FRAMES) {
+      const L = (expr: string) => evalLength(expr, vp, tokens);
+      const g = geometry(vp, tokens, "setup");
+      const half = Math.max(L("var(--trick-cw)") / 2 + 3, px(count["min-width"]) / 2);
+      const tall = L("var(--trick-ch)") / 2;
+      const boxAt = (x: number, y: number): Rect => ({ x0: x - half, x1: x + half, y0: y - tall, y1: y + tall + 3 });
+      const middle = boxAt(g.cx, g.cy + g.sideDy);
+      const stepped = boxAt(g.cx - L(dx.replace("+", "-")), g.cy - L(dy));
+      for (const [pos, at] of [["left", middle], ["right", middle], ["top", stepped], ["bottom", stepped]] as const) {
+        expect(gap(at, g.cards[pos]), `${name} ${pos} pair`).toBeGreaterThanOrEqual(4);
+        // over the tag line, so a name of any length clears it
+        expect(at.y1, `${name} ${pos} tag`).toBeLessThanOrEqual(g.tags[pos].y0);
+        expect(at.y0).toBeGreaterThanOrEqual(g.header);
+        expect(at.y1).toBeLessThanOrEqual(g.row.y0);
+      }
+    }
+  });
+
   it("puts felt text on the dark pill", () => {
     for (const sel of [".lead-tag", ".declare-tag", ".deal-deck-count"]) {
       expect(rule(block, sel).background).toMatch(/^rgba\(var\(--felt-ink-rgb\), 0\.7\d\)$/);
@@ -792,13 +818,13 @@ describe("the table's frame", () => {
   it("turns a portrait phone's table a quarter turn into a landscape frame, safe areas with it", () => {
     const r = rule(css, ".app.rotated");
     expect([r.position, r.width, r.height, r["transform-origin"], r.transform])
-      .toEqual(["fixed", "100dvh", "100dvw", "top left", "translateX(100dvw) rotate(90deg)"]);
+      .toEqual(["fixed", "100vh", "100vw", "top left", "translateX(100vw) rotate(90deg)"]);
     // the frame's left edge lies along the screen's top, its right along the bottom
     expect(r["--frame-safe-l"]).toBe("env(safe-area-inset-top, 0px)");
     expect(r["--frame-safe-r"]).toBe("env(safe-area-inset-bottom, 0px)");
     expect(r["--frame-safe-t"]).toBe("env(safe-area-inset-right, 0px)");
     expect(r["--frame-safe-b"]).toBe("env(safe-area-inset-left, 0px)");
-    expect([r["--frame-w"], r["--frame-h"]]).toEqual(["100dvh", "100dvw"]);
+    expect([r["--frame-w"], r["--frame-h"]]).toEqual(["100vh", "100vw"]);
     // no rotate card any more
     expect(css.includes(".rotate-hint")).toBe(false);
   });
@@ -849,7 +875,7 @@ describe("the one toast at the table", () => {
 describe("overlays in a turned portrait game", () => {
   it("turns top-layer dialogs and the seat portal with the table and keeps report actions reachable", () => {
     const sheet = readFileSync(new URL("./components/OpponentActions.css", import.meta.url), "utf8");
-    const overlays = rule(css, "body:has(.app.rotated) > .opp-actions-scrim, .app.rotated dialog.conn-lost:modal, .app.rotated dialog.modal-backdrop:modal");
+    const overlays = rule(css, "body:has(.app.rotated) > .opp-actions-scrim, .app.rotated dialog.conn-lost[data-modal], .app.rotated dialog.modal-backdrop[data-modal]");
     const app = rule(css, ".app.rotated");
     for (const key of ["transform", "width", "height", "transform-origin", "--frame-w", "--frame-h"]) {
       expect(overlays[key]).toBe(app[key]);

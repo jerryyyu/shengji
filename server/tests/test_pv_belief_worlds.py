@@ -10,8 +10,6 @@ production draw on any error; the model is shared across a bot snapshot.
 """
 import copy
 import json
-import time
-from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -142,18 +140,15 @@ def test_served_draw_is_belief_proposed_and_history_legal(package):
     assert again == worlds
 
 
-@pytest.mark.parametrize("telemetry", [False, True])
-def test_any_error_falls_back_to_the_history_legal_draw(package, monkeypatch, telemetry):
+def test_any_error_falls_back_to_the_history_legal_draw(package, monkeypatch):
     _, now, seat = fixture()
-    bot = belief_bot(package, belief_prep_telemetry=telemetry)
+    bot = belief_bot(package)
     monkeypatch.setattr(bn.BeliefNumpy, "marginals",
                         lambda self, inp: (_ for _ in ()).throw(RuntimeError("boom")))
     worlds, _ = bot._worlds(copy.deepcopy(now), seat)
     assert len(worlds) == W
     assert bot._last_sampling["belief_fallback"] == 1
     assert bot._last_sampling["belief_error"] == "RuntimeError"
-    if telemetry:
-        assert bot._last_sampling["belief_error_stage"] == "preparation"
     assert all(HL.history_legal(now, seat, hands) for hands, _ in worlds)
     unbound = served(world_history_legal=True, world_history_draw=True, belief_worlds=True,
                      belief_sha256=package["sha256"])
@@ -161,7 +156,7 @@ def test_any_error_falls_back_to_the_history_legal_draw(package, monkeypatch, te
     assert len(worlds) == W and unbound._last_sampling["belief_fallback"] == 1
 
 
-def test_draw_exception_is_still_a_belief_fallback_with_telemetry(package, monkeypatch):
+def test_draw_exception_is_still_a_belief_fallback(package, monkeypatch):
     _, now, seat = fixture()
     sample = pv.sample_worlds_history_legal
 
@@ -171,12 +166,11 @@ def test_draw_exception_is_still_a_belief_fallback_with_telemetry(package, monke
         return sample(*args, **kwargs)
 
     monkeypatch.setattr(pv, "sample_worlds_history_legal", fail_proposal)
-    bot = belief_bot(package, belief_prep_telemetry=True)
+    bot = belief_bot(package)
     worlds, _ = bot._worlds(now, seat)
     assert len(worlds) == W
     assert bot._last_sampling["belief_fallback"] == 1
     assert bot._last_sampling["belief_error"] == "RuntimeError"
-    assert bot._last_sampling["belief_error_stage"] == "draw"
     assert all(HL.history_legal(now, seat, hands) for hands, _ in worlds)
 
 
@@ -198,106 +192,6 @@ def test_decision_record_distinguishes_slow_preparation_from_missing_model(
     assert record["worlds"] == W
 
 
-def test_slow_preparation_telemetry_keeps_the_same_worlds_and_move(package, monkeypatch):
-    from scripts import belief_debug
-    from shengji.harvest.trajectory import pv_fields_from_record
-    from shengji.api.debug_play import play_analysis
-    from shengji.harvest.room_log import _allocation_from_decision
-
-    _, now, seat = fixture()
-    clock = 100.0
-    delay = 0.0
-    original = bn.BeliefNumpy.marginals
-
-    def delayed(self, inputs):
-        nonlocal clock
-        result = original(self, inputs)
-        clock += delay
-        return result
-
-    monkeypatch.setattr(time, "perf_counter", lambda: clock)
-    monkeypatch.setattr(bn.BeliefNumpy, "marginals", delayed)
-
-    def play(enabled):
-        bot = belief_bot(package, belief_prep_telemetry=enabled)
-        draws = []
-        original_worlds = bot._worlds
-
-        def capture(*args, **kwargs):
-            worlds, attempts = original_worlds(*args, **kwargs)
-            draws.extend(worlds)
-            return worlds, attempts
-
-        monkeypatch.setattr(bot, "_worlds", capture)
-        move = bot.decide_play(copy.deepcopy(now), seat)
-        return bot, move, draws, bot.last_decision_record
-
-    _, idle_move, idle_worlds, idle = play(True)
-    assert idle["belief_prep_slow"] == 0 and idle["belief_prep_ms"] == 0
-    delay = 0.26
-    candidate, delayed_move, delayed_worlds, slow = play(True)
-    assert len(delayed_worlds) == W
-    assert delayed_worlds == idle_worlds and delayed_move == idle_move
-    assert all(HL.history_legal(now, seat, hands) for hands, _ in delayed_worlds)
-    assert slow["belief_prep_slow"] == 1 and slow["belief_prep_ms"] == pytest.approx(260)
-    assert slow["belief_fallback_any"] == 0 and slow["belief_proposed"] >= W
-    monkeypatch.setattr(candidate.evaluator, "identity", dict, raising=False)
-    _, debug = play_analysis(candidate, delayed_move, is_attacker=True, elapsed=0.26)
-    allocation = _allocation_from_decision(slow)
-    for key in ("belief_prep_slow", "belief_prep_ms"):
-        assert debug["stages"]["belief"][key] == allocation[key] == slow[key]
-
-    for record in (idle, slow):
-        allocation, _, values = pv_fields_from_record(record, record["admitted"])
-        stored = belief_debug.shard_fields({"allocation": allocation, "action_values": values})
-        replay = belief_debug.report(now, seat, stored, model=candidate.belief_model)
-        assert replay["snapshot_diff"] == replay["fill"] == 0
-        assert replay["worlds"] == idle_worlds
-
-    _, _, legacy_worlds, legacy = play(False)
-    assert len(legacy_worlds) == W
-    assert legacy["belief_fallback_any"] == 1
-    assert legacy["belief_error"] == "BeliefPreparationTimeout"
-    assert {"belief_prep_slow", "belief_prep_ms"}.isdisjoint(legacy)
-    assert {"belief_prep_slow", "belief_prep_ms"}.isdisjoint(_allocation_from_decision(legacy))
-
-
-def test_prep_telemetry_is_an_opt_in_served_identity(monkeypatch):
-    from shengji.ai import cwv_policy
-    from shengji.eval import served_config
-    from shengji.train import unified_serving
-    from release_fixtures import (PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA, VALUE_VOLUME_PATH, release_env, RELEASE55,
-                                  RT4_BELIEF_SHA, RT4_BELIEF_VOLUME_PATH)
-
-    by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
-               RT4_BELIEF_VOLUME_PATH: RT4_BELIEF_SHA}
-    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
-    monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
-    flag = "SHENGJI_PV_BELIEF_PREP_TELEMETRY"
-    env = release_env(55)
-
-    def name(recipe_env):
-        singleton, = pv.singleton_registry_entries(**pv.pv_env_recipe(recipe_env))
-        _, sha = unified_serving.unified_env(recipe_env)
-        return unified_serving.unified_name(singleton, sha, fast=unified_serving.unified_fast(recipe_env))
-
-    assert name(env) == name({**env, flag: "0"}) == RELEASE55
-    modified = served_config.apply_overrides(env, ["bwpt"])
-    assert modified == {**env, flag: "1"}
-    assert "-bw-bwpt-tb-" in name(modified)
-    with pytest.raises(pv.PVSearchPolicyError, match="must be 0 or 1"):
-        pv.pv_env_recipe({**env, flag: "true"})
-
-    base = pv.PVSearchConfig(checkpoint_sha256=VALUE_SHA, world_history_legal=True,
-                             world_history_draw=True, belief_worlds=True, belief_sha256=RT4_BELIEF_SHA)
-    enabled = replace(base, belief_prep_telemetry=True)
-    assert pv.recipe_digest(base) != pv.recipe_digest(enabled)
-    assert "belief_prep_telemetry" not in pv.recipe_payload(base)
-    enabled_payload = pv.recipe_payload(enabled)
-    assert enabled_payload["belief_worlds_package"]["prep_slow_seconds"] == bn.PREP_SECONDS
-    assert "prep_seconds" not in enabled_payload["belief_worlds_package"]
-
-
 def test_budget_expiry_is_not_swallowed(package):
     _, now, seat = fixture()
     bot = belief_bot(package)
@@ -310,10 +204,9 @@ def test_budget_expiry_is_not_swallowed(package):
 
 @pytest.mark.parametrize('stage', ['entry', 'features', 'model'])
 @pytest.mark.parametrize('error', [pv.PVSearchBudgetExceeded, pv._AdaptiveWorldsExpired])
-@pytest.mark.parametrize('telemetry', [False, True])
-def test_expired_belief_preparation_stops_before_next_stage(package, monkeypatch, stage, error, telemetry):
+def test_expired_belief_preparation_stops_before_next_stage(package, monkeypatch, stage, error):
     _, now, seat = fixture()
-    bot = belief_bot(package, belief_prep_telemetry=telemetry)
+    bot = belief_bot(package)
     expired = stage == 'entry'
     calls = []
     rng_before = bot.sampler.rng.getstate()

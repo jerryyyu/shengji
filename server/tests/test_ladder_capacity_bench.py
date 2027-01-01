@@ -566,3 +566,132 @@ def test_window_selects_starts_and_preserves_late_tails(tmp_path, event, duratio
         assert len(room["declarations"]) == (2 if event == "completed" else 1)
         if event == "completed":
             assert room["declarations"][-1]["start_s"] == pytest.approx(599.98)
+
+
+def test_phase_compute_preserves_acted_samples_and_pools_each_arm(tmp_path):
+    from shengji.api.server import Room
+
+    room = Room(log_dir=tmp_path, code="ABCD")
+    for phase, seconds, acted in (("bury", 0.45, True), ("play", 0.08, False), ("play", 0.12, True)):
+        room.log_event("bot_timing", phase=phase, compute_seconds=seconds, acted=acted)
+    first = json.loads((tmp_path / "ABCD.jsonl").read_text().splitlines()[0])
+    data = bench.room_timings(tmp_path, "ABCD", first["t"] - 1, elapsed=2)
+    assert data["timing_phases"] == ["bury", "play"]
+    assert data["timings"] == [0.45, 0.12]
+    off, on, boxes = _runs()
+    assert bench.compare(off, on, boxes)["phase_compute_s"] == {"off": None, "on": None}
+    for report in off + on:
+        for human in report["per_room"]:
+            human["timings"] = (data["timings"] if report["arm"] == "on" else [0.46, 0.11]) * 100
+            human["timing_phases"] = data["timing_phases"] * 100
+    result = bench.compare(off, on, boxes)
+    assert result["verdict"] == "PASS"
+    assert result["phase_compute_s"]["on"]["play"]["p99"] == 0.12
+    assert result["phase_compute_s"]["off"]["bury"]["p99"] == 0.46
+    assert result["phase_compute_s"]["off"]["play"]["p99"] == 0.11
+    assert result["phase_compute_s"]["on"]["bury"]["n"] == 400
+    for labels in (["play"], ["play"] * 200, ["play", "other"] * 100):
+        for report in on:
+            for human in report["per_room"]:
+                human["timing_phases"] = labels
+        assert bench.compare(off, on, boxes)["phase_compute_s"]["on"] is None
+
+
+@pytest.mark.parametrize("fault", ["move", "ping", "next_round", "server", "shutdown"])
+def test_room_failures_reach_report_and_comparison(tmp_path: Path, fault: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import random
+
+    class Socket:
+        async def send(self, data: str) -> None:
+            assert json.loads(data)["type"] == fault
+            raise ConnectionError("failed write")
+
+    def fail_choice(_state: object, _rng: object) -> None:
+        raise ValueError("invalid hand")
+
+    async def exercise() -> list[str]:
+        room = bench.HumanRoom("", 0, 0, 0, random.Random(0))
+        socket = Socket()
+        if fault == "server":
+            room._on(socket, {"type": "error", "code": "invalid_play"})
+        elif fault == "ping":
+            room._spawn(room._ping(socket, asyncio.Event()))
+        elif fault == "move":
+            monkeypatch.setattr(bench, "choose", fail_choice)
+            room._on_state(socket, {"phase": "play", "turn": 0, "you": 0, "hand": []})
+        else:
+            room._on_state(socket, {"phase": "round_end", "you": 0})
+        pending = list(room._tasks)
+        if fault == "shutdown":
+            for task in pending:
+                task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        assert not room._tasks
+        return room.errors
+
+    off, on, boxes = _runs()
+    report = off[0]
+    report["per_room"][0]["errors"] = asyncio.run(exercise())
+    comparison = bench.compare(off, on, boxes)
+    code, saved = _judge(report, tmp_path)
+    if fault == "shutdown":
+        assert comparison["verdict"] == "PASS" and code == 0
+    else:
+        assert code == 3 and saved["verdict"] == "REFUSED"
+        assert comparison["verdict"] == "REFUSED"
+        expected = {"server": "invalid_play", "move": "ValueError"}.get(fault, "ConnectionError")
+        assert saved["per_room"][0]["errors"] == [expected]
+
+
+def test_paced_turn_start_selects_samples_without_charging_pacing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from shengji.api import server
+
+    room = server.Room(log_dir=tmp_path, code="ABCD")
+    for logged, phase, compute in (
+        (100.5, "play", 0.1),  # warmup turn
+        (101.0, "bury", 0.2),  # starts at the lower bound
+        (700.5, "play", 0.3),  # finishes during drain
+        (701.0, "bury", 0.4),  # starts at the excluded upper bound
+    ):
+        monkeypatch.setattr(server, "time", SimpleNamespace(time=lambda t=logged: t))
+        snapshot = SimpleNamespace(seat=1, phase=phase, mode="bot", bot_copy=object())
+        decision = SimpleNamespace(snapshot=snapshot)
+        prepared = server._PreparedBotTurn(decision, compute, 1 - compute, 1.0)
+        server._log_bot_timing(room, prepared, acted=True)
+
+    data = bench.room_timings(tmp_path, "ABCD", 100, elapsed=600)
+    assert data["timing_phases"] == ["bury", "play"]
+    assert data["timings"] == [0.2, 0.3]
+
+
+@pytest.mark.parametrize("duration", [False, None, -1, 0.05, float("inf")])
+def test_invalid_turn_clock_cannot_hide_a_sample(tmp_path, duration):
+    row = {"e": "bot_timing", "acted": True, "t": 102, "compute_seconds": 0.1, "turn_seconds": duration}
+    (tmp_path / "ABCD.jsonl").write_text(json.dumps(row) + "\n")
+    with pytest.raises(ValueError, match="invalid acted turn duration"):
+        bench.room_timings(tmp_path, "ABCD", 100, elapsed=600)
+
+
+@pytest.mark.parametrize(("first", "seat", "expected"), [
+    (12, 1, "REFUSED"),
+    (12, 2, "PASS"),
+    (-1, 1, "PASS"),
+])
+def test_requeue_cannot_hide_unfinished_declaration(tmp_path, first, seat, expected):
+    off, on, boxes = _capped_runs()
+    room = on[0]["per_room"][0]
+    base = {"e": "model_search", "phase": "declare", "room": room["room"], "final": False, "queue_seconds": 0}
+    rows = [
+        dict(base, event="queued", seat=1, t=first),
+        dict(base, event="queued", seat=seat, t=13),
+        dict(base, event="completed", seat=seat, t=13.1, elapsed_seconds=0.1),
+    ]
+    if seat != 1:
+        rows.append(dict(base, event="completed", seat=1, t=13.2, elapsed_seconds=1.2))
+    (tmp_path / f"{room['room']}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    data = bench.room_timings(tmp_path, room["room"], 0, elapsed=600)
+    room["declarations"] = data["declarations"]
+    assert bench.compare(off, on, boxes)["verdict"] == expected

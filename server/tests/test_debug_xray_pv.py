@@ -745,3 +745,34 @@ def test_a_wide_bury_over_the_listing_bound_keeps_the_incumbent_and_the_choice()
     assert len(rows) == debug.BURY_TOP + 1 and view["candidates_truncated"] is True
     assert rows[0]["bot_buries"] and rows[0]["rank"] == 1
     assert rows[-1]["incumbent"] and rows[-1]["rank"] == 40 and rows[-1]["margin_to_next"] is None
+
+
+@pytest.mark.parametrize("stage", ["lead_confirm", "adaptive_worlds"])
+@pytest.mark.parametrize("field", ["history_unchecked_worlds", "history_fill_worlds"])
+def test_history_warning_includes_later_draws_once(stage, field):
+    from shengji.train.pv_search_policy import DRAW_STAGES, DRAW_TALLY_FIELDS, PVSearchBot
+
+    bot = object.__new__(PVSearchBot)
+    bot.world_history_legal = True
+    bot.belief_worlds = True
+    bot._draw_tally = {name: dict.fromkeys(DRAW_TALLY_FIELDS, 0) for name in DRAW_STAGES}
+    bot._last_sampling = {}
+    bot._tally_draw("base")
+    bot._last_sampling = {field: 2}
+    bot._tally_draw(stage)
+    record = _pv_record(history_fallback_worlds=0, **bot._draw_tally_record())
+    _, info = play_analysis(_bot(record), ["SK"], is_attacker=True, elapsed=0.3)
+    verdict = info["verdict"]
+    assert verdict["degraded"]
+    warnings = [w for w in verdict["warnings"] if w["code"] == "history_fallback_worlds"]
+    assert len(warnings) == 1 and warnings[0]["text"].startswith("2 worlds")
+    assert info["draws"][field + "_by_stage"][stage] == 2
+
+
+@pytest.mark.parametrize("totals", [{}, {"history_unchecked_worlds_all_draws": 2,
+                                         "history_fill_worlds_all_draws": 1}])
+def test_history_warning_keeps_legacy_count_without_adding_base_twice(totals):
+    record = _pv_record(history_fallback_worlds=3, **totals)
+    _, info = play_analysis(_bot(record), ["SK"], is_attacker=True, elapsed=0.3)
+    warnings = [w for w in info["verdict"]["warnings"] if w["code"] == "history_fallback_worlds"]
+    assert len(warnings) == 1 and warnings[0]["text"].startswith("3 worlds")

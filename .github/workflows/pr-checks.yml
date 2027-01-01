@@ -3,22 +3,24 @@ name: PR checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches:
+      - main
+      - 'deploy/**'
+      - '**/deploy-*'
+      - '**/webdeploy-*'
+      - '**/*-deploy'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A pull request's newer push cancels its older run. Pushes to main share one
-# group: the run in flight finishes, and a newer merge replaces the one still
-# waiting, so a waiting merge's checks are covered by the newer run on its
-# descendant. A manual dispatch keeps its own sha group and runs to completion.
+# Keep every manual and deploy run independent, including pending runs.
 concurrency:
-  group: pr-checks-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'push' && 'main' || github.sha) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ ((github.event_name == 'pull_request' && !contains(github.head_ref, 'deploy') && !contains(github.base_ref, 'deploy')) || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !contains(github.head_ref, 'deploy') && !contains(github.base_ref, 'deploy')) || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
-  # Test selection for the heavy jobs. A push to main (or a manual dispatch)
+  # Test selection for the heavy jobs. A push to main or a deploy branch (or a manual dispatch)
   # runs every module. On a pull request, server/scripts/ci/select_tests.py
   # maps the changed paths through the import graph of server/ and tools/ to
   # the test modules they can reach (`selected`, space-separated; `all` when a
@@ -52,10 +54,11 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
+          DEPLOY: ${{ contains(github.head_ref, 'deploy') || contains(github.base_ref, 'deploy') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$DEPLOY" != "true" ]; then
             python3 server/scripts/ci/select_tests.py --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
           else
             python3 server/scripts/ci/select_tests.py --all --github-output "$GITHUB_OUTPUT"
@@ -129,6 +132,7 @@ jobs:
         run: python -m pip install ruff==0.17.6
       - name: Check Python lint debt against the baseline
         env:
+          DEPLOY: ${{ contains(github.head_ref, 'deploy') || contains(github.base_ref, 'deploy') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python server/scripts/check_lint_ratchet.py ${BASE_SHA:+--base "$BASE_SHA"}
       # Tensor.norm(dtype=) raises on MPS and passes on CPU, so CPU tests miss it; training, AI and
@@ -138,11 +142,16 @@ jobs:
         run: python server/scripts/check_mps_unsafe.py
       # basedpyright analyses against exactly the locked dev environment, as on a developer's
       # checkout, so the counted type errors depend on the code alone.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install the locked dev environment and basedpyright
         working-directory: server
         run: python -m pip install uv==0.10.4 basedpyright==1.40.2 && uv sync --frozen --group dev
       - name: Check type errors against the baseline
         env:
+          DEPLOY: ${{ contains(github.head_ref, 'deploy') || contains(github.base_ref, 'deploy') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python server/scripts/check_lint_ratchet.py --tool basedpyright ${BASE_SHA:+--base "$BASE_SHA"}
 
@@ -225,6 +234,7 @@ jobs:
           tests/test_test_checkout_reexec.py
           tests/test_release_ladder.py
           tests/test_engine_parity.py
+          tests/test_pybot_ballot.py
           tests/test_pybot_inputs.py
           tests/test_ios_flavor_guard.py
           tests/test_ios_privacy_manifests.py
@@ -264,6 +274,15 @@ jobs:
           tests/test_health_activity.py
           tests/test_accounts.py
           tests/test_look.py
+          tests/test_app_update.py
+          tests/test_boards.py
+          tests/test_guest_store.py
+          tests/test_device_store.py
+          tests/test_device_buy.py
+          tests/test_device_restore.py
+          tests/test_gifts.py
+          tests/test_rings.py
+          tests/test_leaderboard_rings.py
           tests/test_companion_share.py
           tests/test_purchases.py
           tests/test_apple_signin.py
@@ -274,13 +293,20 @@ jobs:
           tests/test_table_frame.py
           tests/test_table_view_frames.py
           tests/test_ladder_view.py
+          tests/test_ladder_burial.py
+          tests/test_ladder_slack.py
           tests/test_ladder_actions.py
           tests/test_ladder_store.py
           tests/test_ladder_table.py
           tests/test_ladder_table_resume.py
           tests/test_ladder_routes.py
+          tests/test_ladder_pages.py
+          tests/test_ladder_liveness.py
+          tests/test_ladder_queue_order.py
+          tests/test_ladder_rating_honesty.py
           tests/test_ladder_matchmaker.py
           tests/test_ladder_house.py
+          tests/test_ladder_heuristic.py
           tests/test_ladder_capacity_bench.py
           tests/test_open_engine_export.py
           tests/test_ladder_ratings.py
@@ -311,13 +337,17 @@ jobs:
           tests/test_action_semantics.py
           tests/test_game.py
           tests/test_guide_examples.py
+          tests/test_howto_rules.py
           tests/test_seo_calc_cases.py
           tests/test_memory.py
           tests/test_banker_sampler.py
           tests/test_ratings.py
+          tests/test_ratings_new_label.py
           tests/test_table_router.py
           tests/test_telemetry.py
           tests/test_telemetry_heard.py
+          tests/test_telemetry_screenshot.py
+          tests/test_telemetry_store.py
           tests/test_deploy_web_only.py
           tests/test_room_bot_seed.py
           tests/test_relaxed_bots.py
@@ -345,6 +375,7 @@ jobs:
           tests/test_relaxed_bots.py
           tests/test_ranked_bots.py
           tests/test_engine_parity.py
+          tests/test_pybot_ballot.py
           tests/test_fast_parity.py
           tests/test_search_perf_fastpath.py
           tests/test_heuristic_follow_native.py
@@ -356,6 +387,7 @@ jobs:
           tests/test_action_semantics.py
           tests/test_game.py
           tests/test_guide_examples.py
+          tests/test_howto_rules.py
           tests/test_seo_calc_cases.py
           tests/test_banker_sampler.py
           tests/test_bot_scheduler.py
@@ -373,12 +405,19 @@ jobs:
           tests/test_native_check.py
           tests/test_table_view_frames.py
           tests/test_ladder_view.py
+          tests/test_ladder_burial.py
+          tests/test_ladder_slack.py
           tests/test_ladder_actions.py
           tests/test_ladder_table.py
           tests/test_ladder_table_resume.py
           tests/test_ladder_routes.py
+          tests/test_ladder_pages.py
+          tests/test_ladder_liveness.py
+          tests/test_ladder_queue_order.py
+          tests/test_ladder_rating_honesty.py
           tests/test_ladder_matchmaker.py
           tests/test_ladder_house.py
+          tests/test_ladder_heuristic.py
           tests/test_ladder_capacity_bench.py
           tests/test_open_engine_export.py
           tests/test_ladder_ratings.py
@@ -587,8 +626,7 @@ jobs:
           tests/test_pv_exact_follow.py
           tests/test_debug_xray_pv.py
           tests/test_pv_belief_log.py
-          tests/test_pv_belief_capacity_release48.py
-          tests/test_pv_leaf_greedy_top_release48.py
+          tests/test_belief_debug_pins.py
           tests/test_pv_lead_confirm_release48.py
           tests/test_pv_release55_variants.py
           tests/test_unified_serving.py
@@ -604,7 +642,6 @@ jobs:
           tests/test_pv_two_trick_lead.py
           tests/test_pv_reroot_lead.py
           tests/test_lead_capture_collector.py
-          tests/test_pv_point_leaks.py
       # The release manifests' wiring witness on the same pinned packages: the stage tables
       # of releases 49 to 55 must be what their served bots do (fails, never skips, here).
       # It syncs the RL group, so it runs after the steps above.
@@ -629,9 +666,10 @@ jobs:
           uv run --frozen --group rl python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider
           tests/test_release_manifests.py
           tests/test_y_trajectory_runner.py
-      # The served release-56 bot, built by a Room from the manifest env, plays seeded rounds
-      # through run_deal and pump_bots (the snapshot and commit path) and must decide as its
-      # recording for each engine does. A changed recording is uploaded below.
+      # The served release-57 bot, built by a Room from the manifest env, plays seeded rounds
+      # through run_deal and pump_bots (the snapshot and commit path) and must decide as release
+      # 56's recording for each engine does, digests included, with only the bot's name mapped.
+      # A changed recording is uploaded below.
       - name: Replay the served bot's decisions through the server path, compiled engine
         if: matrix.kind == 'compiled' && matrix.shard == 1
         env:
@@ -669,8 +707,6 @@ jobs:
           retention-days: 30
 
   import-walk:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -693,8 +729,14 @@ jobs:
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
       - name: Build compiled engine
         run: uv run python setup.py build_ext --inplace
-      - name: Import every shengji module
-        run: uv run python -P -B -m pytest -q tests/test_import_walk.py
+      - name: Import every shengji module and check encoder identity
+        run: >-
+          uv run python scripts/test_checkout.py --engine pure -- -q
+          tests/test_import_walk.py tests/test_encoder_identity.py tests/test_encoder_bytes_golden.py
+      - name: Check encoder bytes with the compiled engine
+        run: >-
+          uv run python scripts/test_checkout.py --engine compiled -- -q
+          tests/test_encoder_identity.py tests/test_encoder_bytes_golden.py
 
   # The training-pipeline suites. train-cwv runs both engine modes of the
   # CWV consumers side by side (one session per mode per job), each mode's
@@ -742,9 +784,9 @@ jobs:
         run: python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, "."); from review_ledger_guard import enforce_pr_head_extends_base; enforce_pr_head_extends_base(Path.cwd().parents[1])'
       - parallel:
           - name: Test CWV consumers in pure mode
-            run: env -u SHENGJI_FAST python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=20 tests/test_*cwv*.py tests/test_encoder_bytes_golden.py
+            run: env -u SHENGJI_FAST python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=20 tests/test_*cwv*.py
           - name: Test CWV consumers in compiled mode
-            run: SHENGJI_FAST=1 python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=20 tests/test_*cwv*.py tests/test_encoder_bytes_golden.py
+            run: SHENGJI_FAST=1 python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=20 tests/test_*cwv*.py
       - name: Upload recorded test durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -956,7 +998,6 @@ jobs:
             tests/test_pv_lead_confirm.py \
             tests/test_belief_history.py \
             tests/test_world_history_legal.py \
-            tests/test_pv_lead_tiebreak_prior.py \
             tests/test_pv_search_bury.py \
             tests/test_pv_sampler_telemetry.py \
             tests/test_pv_leaf_greedy_deadline.py \
@@ -964,51 +1005,43 @@ jobs:
             tests/test_belief_eval.py \
             tests/test_pv_single_candidate_fast.py \
             tests/test_pv_declare_first_round.py \
-            tests/test_pair_resource_admission.py \
             tests/test_world_history_draw.py \
             tests/test_world_history_throws.py \
-            tests/test_pv_adaptive_worlds_leads.py \
             tests/test_pv_declare_pass_worlds.py \
             tests/test_optional_stage_contract.py \
-            tests/test_pv_wide_lead_admission.py \
             tests/test_belief_seq_eval_rows.py \
             tests/test_pv_belief_log.py \
+            tests/test_belief_debug_pins.py \
             tests/test_pv_value_declare.py \
             tests/test_xmtj_throw_regressions.py \
             tests/test_pv_tree_search.py \
-            tests/test_pv_leaf_greedy_top.py \
             tests/test_degradation_telemetry_identity.py \
-            tests/test_pv_partner_declare_margin.py \
             tests/test_endgame.py \
             tests/test_endgame_compact.py \
             tests/test_pv_admission_rules.py \
+            tests/test_pv_settings_names.py \
             tests/test_pv_encode_batch_fast.py \
             tests/test_lead_capture_collector.py \
             tests/test_pv_refusal_event_complete.py \
-            tests/test_pv_doomed_throw_swap.py \
             tests/test_pv_leaf_greedy_finish.py \
             tests/test_lead_root_capture.py \
             tests/test_pv_search_serving.py \
             tests/test_pv_doomed_throw_reselect_exact_guard.py \
             tests/test_pv_public_forced_singleton.py \
             tests/test_pv_search_hooks.py \
-            tests/test_pv_small_joker_lead.py \
             tests/test_pv_lead_anchor.py \
             tests/test_pv_leaf_greedy_stream.py \
             tests/test_pv_native.py \
             tests/test_pv_reply_native.py \
             tests/test_pv_finish_lead.py \
             tests/test_tactical_public_observations.py \
-            tests/test_pv_declare_wait.py \
             tests/test_model_ids_stamp.py \
-            tests/test_pv_adaptive_k.py \
             tests/test_pv_declare_served_bury.py \
             tests/test_pv_belief_worlds.py \
             tests/test_pv_exact_lead_variants.py \
             tests/test_pv_search_prior_package.py \
             tests/test_belief_seq_speed.py \
             tests/test_pv_doomed_throw_reselect.py \
-            tests/test_pv_adaptive_worlds.py \
             tests/test_r50_flag_off_parity.py \
             tests/test_rules_profile.py \
             tests/test_rules_profile_r50.py \
@@ -1037,15 +1070,10 @@ jobs:
             tests/test_pv_leaf_greedy_finish_exact_skip.py \
             tests/test_pv_lgf_reply_prefix.py \
             tests/test_degradation_telemetry.py \
-            tests/test_pair_resource_pipeline.py \
             tests/test_pv_tiebreak_points.py \
-            tests/test_pv_point_leaks.py \
             tests/test_pv_encode_prefix.py \
             tests/test_belief_labels.py \
-            tests/test_unified_value_gate.py \
             ../tools/y_datagen/test_launch.py \
-            tests/test_pv_exact_world_subset.py \
-            tests/test_declare_pass_evidence.py \
             tests/test_endgame_level.py \
             tests/test_pv_two_trick_lead.py \
             tests/test_pv_reroot_lead.py \
@@ -1060,7 +1088,6 @@ jobs:
             tests/test_encode_banker_kitty_corrected.py \
             tests/test_encode_versions.py \
             tests/test_encoder_default_version.py \
-            tests/test_encoder_identity.py \
             tests/test_encoder_v4_opponent_pairs.py \
             tests/test_encoder_v5_banker_kitty.py \
             tests/test_eval_block_skip.py \
@@ -1150,27 +1177,11 @@ jobs:
         run: >-
           python3 scripts/ci/parallel.py --sessions 2 --shard ${{ matrix.shard }} --shards 2 --
           uv run python -B -m pytest -q -p no:cacheprovider --durations=10
-          tests/test_panel_rank_root.py
           tests/test_observation_partial_evidence.py
           tests/test_public_refusal_history.py
           tests/test_observation_opportunity_integration.py
-          tests/test_ballot_matrix.py
-          tests/test_ballot_full_pool.py
-          tests/test_ballot_points_selection.py
-          tests/test_fixed_tape_capture.py
-          tests/test_fixed_tape_policy.py
-          tests/test_fixed_tape_panel.py
-          tests/test_public_fixture_panel.py
-          tests/test_m9_replay_binding.py
-          tests/test_m9_panel_plan.py
-          tests/test_observation_queue_m9.py
-          tests/test_m9_panel_worker.py
-          tests/test_m9_panel_readout.py
-          tests/test_m9_panel_completion.py
           tests/test_tactical_public_observations.py
           tests/test_ops_hostinfo.py
-          tests/test_observation_lease.py
-          tests/test_observation_queue.py
       - name: Upload recorded test durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -1201,63 +1212,6 @@ jobs:
         run: python3 ../server/scripts/check_lint_ratchet.py --tool oxlint
       - run: npm test
       - run: npm run build
+      - name: Check the build against the oldest iOS the app installs on
+        run: node scripts/check_ios_support.mjs
       - run: node scripts/audit.mjs
-
-  # The interaction suites (web/e2e: the table-state matrix and the scripted-socket
-  # client checks) drive the built app in headless Chromium, and the Collection
-  # suite's lower-tile taps also in WebKit. Non-blocking while its
-  # known list, made on macOS, settles on Linux fonts: a failure shows as a warning
-  # and the job summary, and the screenshots are uploaded. The live flows need the
-  # game server and are not run here (`npm run e2e:full` locally).
-  e2e:
-    needs: changes
-    if: needs.changes.outputs.web == 'true'
-    # Playwright 1.58 ships no Chromium build for the newer ubuntu-latest image.
-    runs-on: ubuntu-24.04
-    # The suites take 23-24 min. The step's own limit ends a slow run as a
-    # warning inside the job, so the job finishes rather than being cancelled.
-    timeout-minutes: 50
-    continue-on-error: true
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(node -p 'require("playwright-core/package.json").version')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ms-playwright-shell-webkit-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      # WebKit too: the Collection suite repeats its lower-tile taps in the iOS app's engine
-      - name: Install headless Chromium, WebKit and their system libraries
-        run: npx playwright-core install --with-deps --only-shell chromium && npx playwright-core install --with-deps webkit
-      - run: npm run build
-      - name: Interaction suites (matrix + client)
-        id: e2e
-        continue-on-error: true
-        timeout-minutes: 40
-        run: npm run e2e
-      - name: Summary
-        if: always()
-        run: |
-          echo "e2e outcome: ${{ steps.e2e.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-          for f in e2e/out/matrix.json e2e/out/client.json e2e/out/collection.json e2e/out/figures.json e2e/out/menus.json; do
-            [ -f "$f" ] || continue
-            node -e 'const r=require("./"+process.argv[1]); console.log(`- ${r.suite}: ${r.checks} checks, ${r.failed} failed, ${r.known} known, ${r.stale.length} stale known, ${Math.round(r.seconds)} s`)' "$f" >> "$GITHUB_STEP_SUMMARY"
-          done
-      - uses: actions/upload-artifact@v4
-        if: steps.e2e.outcome == 'failure'
-        with:
-          name: e2e-out
-          path: web/e2e/out
-          retention-days: 14

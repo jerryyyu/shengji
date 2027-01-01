@@ -15,6 +15,9 @@ export interface LeaderRow {
   visible?: boolean;
   /** The player's companion, `"<companion>/<colour>"`; absent from older servers. */
   look?: string;
+  /** The board whose ring is round their picture; there only for a player
+   *  with one, to a viewer shown the boards. */
+  ring?: string;
   /** A rated round in the last seven days; absent from older servers. */
   active_this_week?: boolean;
   /** Consecutive US Eastern days the player finished an online round, ending

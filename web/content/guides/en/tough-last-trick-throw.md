@@ -3,6 +3,8 @@ title: Toughest decisions 5: last six cards, three diamond pairs, throw them all
 description: Attacker on 20 points, on lead with ♦3♦3 ♦6♦6 ♦8♦8: lead one diamond, a pair, or all six? Only ♦J♦J beats your pairs. Tested on 256 simulated deals.
 slug: tough-last-trick-throw
 order: 15
+section: tough
+short: "5. The last six cards"
 related: [toughest-decisions, pairs-tractors-throws, scoring-and-levels, counting-cards]
 updated: 2026-11-25
 published: 2026-11-25

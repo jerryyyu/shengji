@@ -4,6 +4,8 @@ seotitle: "Card Game Tier List: 100 Card Games Ranked From S Tier to D"
 description: "100 card games ranked, from Sheng Ji, Bridge, Dou Dizhu and Euchre in S tier to War and Beggar-my-neighbour in D, with each game's origin and player count."
 slug: card-game-tier-list
 order: 21
+section: games
+short: "Card game tier list"
 related: [card-games-like-euchre, best-trick-taking-card-games, underrated-card-games, card-games-around-the-world, card-games-for-4-players]
 updated: 2026-12-04
 published: 2026-11-29

@@ -1,8 +1,7 @@
 """`shengji.train.optional_stage`: the shared transaction for an optional
 serving stage after a finalized base decision, and the reusable contract
 (`optional_stage_contract.CONTRACT`) applied to every stage that uses it:
-``adaptive_worlds`` (#936), ``doomed_throw_reselect`` (#946) and
-``value_declare`` (its nested step is `PVSearchBot._value_declare_means`) and
+``doomed_throw_reselect`` (#946) and ``value_declare`` (its nested step is `PVSearchBot._value_declare_means`) and
 ``lead_confirm`` (its nested step is `PVSearchBot._score_leaves`).
 
 A NEW optional stage adds a `StageCase` to ``CASES`` below.
@@ -17,41 +16,14 @@ from optional_stage_contract import CONTRACT, Deadline, StageCase
 from shengji.ai.heuristic import HeuristicBot
 from shengji.train.optional_stage import OptionalStage, OptionalStageTripped
 from shengji.train.pv_search_policy import PVSearchBot, PVSearchBudgetExceeded
-from test_policy_world_search import state
-from test_pv_adaptive_worlds import (RELEASE42_RULES, NoisyEvaluator, _comparable,
-                                     served as aw_served)
 from test_pv_doomed_throw_reselect import (DECISIONS, draw, served as dtr_served, tail,
                                            yjqj)
 from test_pv_value_declare import NT_CASE, NTEvaluator, served as vd_served, state_at
-from test_pv_declare_wait import WAIT_CASE, OtherDeclarerEvaluator, bot as vdw_bot
-from test_pv_exact_follow import search_case as ef_search, disagreement
-from test_pv_admission_rules import predict, ZeroEvaluator
-from shengji.train.pv_search_policy import PVSearchConfig
+from test_pv_exact_follow import search_case as ef_search
 from shengji.train import pv_exact_follow
 
 
 # ------------------------------------------------------- the stages under the contract
-
-def _aw_run(deadline, adaptive=True):
-    """One served `_search` (release 42 + ``adaptive_worlds``) on a near-tie,
-    under ``deadline``; the budget is set (so the stage is guarded) and far."""
-    bot = aw_served(NoisyEvaluator(), budget=1e6, adaptive_worlds=adaptive, **RELEASE42_RULES)
-    rnd = state()
-    seat = rnd.turn
-    anchor = HeuristicBot.decide_play(bot, copy.deepcopy(rnd), seat)
-    played = bot._search(copy.deepcopy(rnd), seat, anchor, time.perf_counter(), deadline)
-    record = bot.last_decision_record
-    if adaptive:
-        assert record["adaptive_worlds_triggered"] is True
-    return bot, (list(played), _comparable(record))
-
-
-def _aw_abandon(bot):
-    record = bot.last_decision_record
-    if not record.get("adaptive_worlds_abandoned"):
-        return None
-    return record["adaptive_worlds_abandon_reason"], record["adaptive_worlds_abandon_error"]
-
 
 _DTR = DECISIONS["SJ"]
 _DTR_ADMITTED = [_DTR["throw"], ["CA"], ["S4", "S4"]]
@@ -65,7 +37,7 @@ def _dtr_run(deadline, reselect=True):
     bot = dtr_served(doomed_throw_reselect=reselect, tiebreak_points=True)
     winner, played = tail(bot, rnd, _DTR, worlds, check_budget=deadline,
                           admitted=_DTR_ADMITTED, means=[0.9, 0.5, 0.49], priors=[0.0] * 3)
-    return bot, (winner, list(played), bot._tiebreak, bot._lead_tiebreak)
+    return bot, (winner, list(played), bot._tiebreak)
 
 
 def _dtr_abandon(bot):
@@ -98,32 +70,10 @@ def _vd_abandon(bot):
     return record["fallback_reason"], record["fallback_error"]
 
 
-def _vdw_run(deadline, on=True):
-    """Seat 0 at the 49th card of deal 11: the value declaration declares DK; a
-    head that prefers another seat's declaration makes waiting win (a
-    replacement: PASS now)."""
-    rnd, seat = state_at(*WAIT_CASE)
-    now = HeuristicBot().decide_declare(rnd, seat)
-    bot = vdw_bot(OtherDeclarerEvaluator())
-    bot.wait_record = None
-    if not on:
-        return bot, now
-    played, bot.wait_record = bot._declare_wait_decision(rnd, seat, now, deadline)
-    return bot, played
-
-
-def _vdw_abandon(bot):
-    record = bot.wait_record
-    if record is None or record["fallback_reason"] is None:
-        return None
-    assert record["evaluated"] is False and record["waited"] is False
-    return record["fallback_reason"], record["fallback_error"]
-
-
 def _exact_run(deadline, on=True, **variants):
     from test_pv_finish_lead import root, bot as lead_bot
     rnd = root(2)
-    bot = lead_bot(False, exact_lead_endgame=True, **variants)
+    bot = lead_bot(exact_lead_endgame=True, **variants)
     actions = [[rnd.hands[rnd.turn][0]]]
     worlds = [(copy.deepcopy(rnd.hands), list(rnd.buried))]
     base = (np.array([-100.0]), 1, 0, actions[0], 1)
@@ -167,30 +117,7 @@ def _lcc_abandon(bot):
     return record["lead_confirm_abandon_reason"], record["lead_confirm_abandon_error"]
 
 
-def _follow_points_run(deadline):
-    rnd = disagreement()
-    rnd.attacker_points = 5
-    admitted = [['D3'], ['HJ'], ['S8']]
-    worlds = [(copy.deepcopy(rnd.hands), [])]
-    primary = pv_exact_follow.rerank_follow(
-        rnd, 1, admitted, worlds, max_nodes=10_000, retain_world_scores=True)
-    assert primary.winner == 0 and len(set(primary.scores)) == 1
-    bot = PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2,
-        config=PVSearchConfig(checkpoint_sha256='f' * 64, exact_follow=True,
-            exact_follow_points=True, exact_follow_max_nodes=10_000),
-        checkpoint='/dev/null', seed=7)
-    winner, record = bot._exact_follow_points_stage(
-        rnd, 1, admitted, worlds, primary, check_budget=deadline, soft_deadline=None)
-    bot.last_decision_record = record
-    return bot, winner
-
-
 CASES = [
-    StageCase("exact_follow_points", run=_follow_points_run, base=lambda: 0,
-              abandon=lambda bot: (
-                  bot.last_decision_record.get('exact_follow_points_abandoned'),
-                  bot.last_decision_record.get('exact_follow_points_error')),
-              abandons_errors=True, nested=(pv_exact_follow, 'rerank_follow_points')),
     StageCase("lead_confirm", run=_lcc_run,
               base=lambda: _lcc_run(Deadline(), on=False)[1],
               abandon=_lcc_abandon, abandons_errors=True,
@@ -213,9 +140,6 @@ CASES = [
                   bot.last_decision_record.get('exact_follow_abandoned'),
                   bot.last_decision_record.get('exact_follow_error')),
               abandons_errors=True, nested=(pv_exact_follow, 'rerank_follow')),
-    StageCase("adaptive_worlds", run=_aw_run,
-              base=lambda: _aw_run(Deadline(), adaptive=False)[1],
-              abandon=_aw_abandon, abandons_errors=True),
     StageCase("doomed_throw_reselect", run=_dtr_run,
               base=lambda: _dtr_run(Deadline(), reselect=False)[1],
               abandon=_dtr_abandon, abandons_errors=False),
@@ -223,10 +147,6 @@ CASES = [
               base=lambda: _vd_run(Deadline(), on=False)[1],
               abandon=_vd_abandon, abandons_errors=True,
               nested=(PVSearchBot, "_value_declare_means")),
-    StageCase("value_declare_wait", run=_vdw_run,
-              base=lambda: _vdw_run(Deadline(), on=False)[1],
-              abandon=_vdw_abandon, abandons_errors=True,
-              nested=(PVSearchBot, "_declare_wait_values")),
 ]
 
 

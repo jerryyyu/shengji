@@ -4,6 +4,8 @@ seotitle: "Card Games Like Euchre and Spades: 10 Partnership Games to Try"
 description: "Ten partnership games for Euchre or Spades fans: Five Hundred, Pinochle, Twenty-Nine, Jass, Sueca, Bid Whist, Tarneeb, Bridge, Sheng Ji and Tichu."
 slug: card-games-like-euchre
 order: 25
+section: games
+short: "Games like Euchre and Spades"
 related: [card-game-tier-list, best-trick-taking-card-games, card-games-for-4-players, underrated-card-games, how-to-play]
 updated: 2026-12-04
 published: 2026-12-04

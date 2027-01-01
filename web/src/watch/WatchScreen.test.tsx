@@ -16,7 +16,7 @@ import { forgetWatcherToken } from "./api";
 import { setLanguageChoice } from "../i18n";
 
 // a watcher shown the Collection: companions on the felt, no portrait on the round end
-vi.mock("../companion/feature", () => ({ useCollection: () => true }));
+vi.mock("../companion/feature", () => ({ useCompanions: () => true }));
 
 const joined: string[] = [];
 vi.mock("../audio", () => ({ prewarmAudio: () => {}, isMuted: () => true, setMuted: () => {},
@@ -180,12 +180,12 @@ describe("a replay", () => {
     expect(chip.closest(".hud")).not.toBeNull();
   });
 
-  it("has no menu: the top right is one Leave control", async () => {
+  it("has no menu: the top right is All hands and one Leave control", async () => {
     await open();
     expect(host.querySelector("button[aria-label='More']")).toBeNull();
     expect(host.querySelector("[aria-haspopup=menu], [role=menu], [role=menuitem]")).toBeNull();
-    const close = host.querySelector<HTMLButtonElement>(".watch-hud .hud-more-btn")!;
-    expect(close.getAttribute("aria-label")).toBe("Leave");
+    const [hands, close] = host.querySelectorAll<HTMLButtonElement>(".watch-hud .hud-more-btn");
+    expect([hands, close].map((b) => b.getAttribute("aria-label"))).toEqual(["All hands", "Leave"]);
     expect(close.querySelector("svg")).not.toBeNull();
   });
 
@@ -209,7 +209,7 @@ describe("a replay", () => {
       setLanguageChoice(choice);
       try {
         await open();
-        expect(host.querySelector(".watch-hud .hud-more-btn")!.getAttribute("aria-label")).toBe(label);
+        expect(host.querySelector(".watch-hud .hud-more:last-child .hud-more-btn")!.getAttribute("aria-label")).toBe(label);
       } finally {
         setLanguageChoice("system");
       }

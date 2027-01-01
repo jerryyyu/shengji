@@ -18,8 +18,14 @@ from tests.test_cwv_shortlist_registry import _load_script
 
 
 def _dev_checkpoint(path: Path, width: int) -> str:
+    """A tiny MLP checkpoint exported to the NumPy package the shortlist serves,
+    written over ``path`` (the export itself never overwrites)."""
+    source = path.with_name(f"{path.stem}-w{width}.pt")
+    staged = path.with_name(f"{path.stem}-w{width}.npz")
     _load_script("cwv_dev_checkpoint").build_dev_checkpoint(
-        str(path), rounds=2, architecture="mlp", width=width, max_epochs=2, quiet=True)
+        str(source), rounds=2, architecture="mlp", width=width, max_epochs=2, quiet=True)
+    _load_script("export_cwv_numpy").export_cwv_numpy(source, staged)
+    path.write_bytes(staged.read_bytes())
     return str(path)
 
 
@@ -32,7 +38,7 @@ def test_replacing_the_checkpoint_file_under_a_registered_name_is_refused(tmp_pa
     path is replaced in between, the old name would serve the new weights and a
     resume would continue a run with a different teacher, silently.
     """
-    path = tmp_path / "teacher.pt"
+    path = tmp_path / "teacher.npz"
     _dev_checkpoint(path, width=16)
     names = register_cwv_shortlist_policies(str(path), [32])
     try:
@@ -47,7 +53,7 @@ def test_replacing_the_checkpoint_file_under_a_registered_name_is_refused(tmp_pa
 
 def test_an_unchanged_checkpoint_file_still_builds(tmp_path):
     """The guard must not fire on the ordinary path."""
-    path = tmp_path / "teacher.pt"
+    path = tmp_path / "teacher.npz"
     _dev_checkpoint(path, width=16)
     names = register_cwv_shortlist_policies(str(path), [32])
     try:

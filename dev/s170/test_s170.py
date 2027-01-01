@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import arms
@@ -470,3 +471,11 @@ def test_declare_details_keep_skipped_calls_and_the_original_stage_evidence():
     assert declares[0]["call"] == 1 and declares[0]["gate"] == "final"
     assert declares[0]["served_bury"] == {"applied": False}
     assert declares[0]["leaf_first_trick"] == "policy" and declares[0]["leaf_first_trick_fallbacks"] == 0
+
+
+@pytest.mark.parametrize("deals,reps", [(1, 3), (37, 257), (3920, 129)])
+def test_bootstrap_preserves_every_resample(deals, reps):
+    values = np.arange(deals, dtype=float) / 7 - 2
+    indices = np.random.default_rng(1).integers(0, deals, size=(reps, deals))
+    expected = values[indices].mean(axis=1)
+    np.testing.assert_array_equal(readout._bootstrap_means(values, reps), expected)

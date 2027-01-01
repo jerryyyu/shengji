@@ -4,9 +4,12 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { APP_STORE_URL, SITE_ORIGIN } from "../siteOrigin";
-import { DiagramError, renderBlock, type Lang } from "./cards";
-import { inline, render } from "./markdown";
-import { CONTENT_DIRS, GUIDE_CSS, GUIDE_DIRS, HREFLANGS, LANGS, alternateLinks, buildSite, earlyToken, type Source } from "./site";
+import { DiagramError, esc, renderBlock, type Lang } from "./cards";
+import { inline, plain, render } from "./markdown";
+import { BOT_GUIDE_PATH } from "../site/links";
+import { RULES_PATHS } from "../site/pages";
+import { TOC_JS } from "../site/tocCurrent";
+import { CONTENT_DIRS, GUIDE_CSS, GUIDE_DIRS, HREFLANGS, LANGS, SITE_AUTHOR, alternateLinks, buildSite, earlyToken, type Source } from "./site";
 import { CAMPAIGN_TOKEN_MAX } from "../appStore";
 import { CALCULATOR_SLUG } from "./calculator";
 import { PUZZLE_HUB } from "./puzzle";
@@ -15,6 +18,7 @@ import { SIMPLIFIED_ONLY } from "../i18n/scriptChars";
 
 const WEB = new URL("../..", import.meta.url).pathname;
 const CONTENT = join(WEB, "content", "guides");
+const RULES = join(WEB, "content", "rules");
 const PUBLIC = join(WEB, "public");
 
 function sources(): Source[] {
@@ -34,6 +38,8 @@ const slugs = sources().filter((s) => s.path.startsWith("en/")).map((s) => s.pat
 /** Guides written in English only (`langs: en`): no zh page, no zh-Hans alternate. */
 const englishOnly = new Set(sources().filter((s) => /^langs: en$/m.test(s.text)).map((s) => s.path.slice(3, -3)));
 const translated = slugs.filter((s) => !englishOnly.has(s));
+/** The one guide the site signs itself. */
+const BOT_GUIDE = "build-a-sheng-ji-bot";
 const slugOf = (p: string) => p.replace(/^zh(-hant)?\//, "").replace(/^guides\/?/, "").replace(/\/?index\.html$/, "");
 /** A built page's language, from its path under web/public/. */
 const langOf = (p: string): Lang => (p.startsWith("zh-hant/") ? "hant" : p.startsWith("zh/") ? "zh" : "en");
@@ -54,6 +60,7 @@ title: A <b>bold</b> "title"
 description: Desc & more
 slug: test
 order: 1
+section: learn
 related: []
 updated: 2026-01-01
 published: 2026-01-01
@@ -68,6 +75,10 @@ const chineseOf = (en: string, slug = "test"): Source[] => [
   { path: `zh-hant/${slug}.md`, text: en.replace("lang: en", "lang: hant") },
 ];
 
+const rulesSources: Source[] = readdirSync(RULES).map((name) => ({ path: name, text: readFileSync(join(RULES, name), "utf8") }));
+const withRules = buildSite(sources(), readFileSync(join(PUBLIC, "sitemap.xml"), "utf8"), readFileSync(join(PUBLIC, "llms.txt"), "utf8"), rulesSources);
+const rulesPages = LANGS.map((lang) => [lang, `${RULES_PATHS[lang].slice(1)}/index.html`, withRules.get(`${RULES_PATHS[lang].slice(1)}/index.html`)!] as const);
+
 describe("the committed guide pages", () => {
   it("match their sources (npm run guides:check)", () => {
     for (const [p, text] of built) {
@@ -80,7 +91,8 @@ describe("the committed guide pages", () => {
     for (const base of Object.values(GUIDE_DIRS)) {
       for (const name of readdirSync(join(PUBLIC, base))) {
         if (name === "index.html") continue;
-        expect(built.has(`${base}/${name}/index.html`), `${base}/${name}`).toBe(true);
+        const file = name.endsWith(".md") ? name : `${name}/index.html`;
+        expect(built.has(`${base}/${file}`), `${base}/${name}`).toBe(true);
       }
     }
   });
@@ -149,8 +161,11 @@ describe("each page's metadata", () => {
   it("names an author and dates on every guide's Article, and shows the byline", () => {
     for (const [p, html] of guidePages) {
       const article = ld(html)["@graph"][0];
-      expect(article.author, p).toEqual({ "@type": "Person", name: "Jerry Yu" });
-      expect(html, p).toMatch(/<p class="sub byline">(By |作者：)Jerry Yu<\/p>/);
+      const site = slugOf(p) === BOT_GUIDE;
+      expect(article.author, p).toEqual(site
+        ? { "@type": "Organization", name: "Sheng Ji 升级", url: `${SITE_ORIGIN}/` } : { "@type": "Person", name: "Jerry Yu" });
+      const byline = /<p class="byline">(?:By |作者：)(.+) · (?:Updated|更新于|更新於) \d{4}-\d{2}-\d{2}<\/p>/.exec(html);
+      expect(byline?.[1], p).toBe(site ? SITE_AUTHOR : "Jerry Yu");
       expect(article.dateModified, p).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(html, p).toContain(`${article.dateModified}`);
       // datePublished is the first-publish date from the source, not the last edit
@@ -173,10 +188,16 @@ describe("each page's metadata", () => {
       expect(early, p).toBeGreaterThan(0);
       // after the intro and the first section: past the first body heading and
       // before the second; with fewer headings, past the first body paragraph
-      const body = html.indexOf('class="sub byline"');
+      const body = html.indexOf('class="byline"');
       const h2s = [...html.slice(body).matchAll(/<h2 id="/g)].map((m) => m.index! + body);
       const firstP = html.indexOf("<p>", body);
       if (slugOf(p) === CALCULATOR_SLUG) continue; // its widget, above the guide text, has headings of its own
+      if (html.includes('class="hp-scene"')) {
+        // the steps run on to the invitation to play, and the card stands under it
+        expect(early, p).toBeGreaterThan(html.indexOf('class="btn gold hp-go"'));
+        expect(early, p).toBeLessThan(html.indexOf('<h2 id="more"'));
+        continue;
+      }
       if (h2s.length >= 2) {
         expect(early, p).toBeGreaterThan(h2s[0]);
         expect(early, p).toBeLessThan(h2s[1]);
@@ -195,7 +216,7 @@ describe("each page's metadata", () => {
 
   it("carry the card sprite once on a page with an interactive figure, and point every figure's cards at it", () => {
     for (const [p, html] of pages) {
-      const interactive = /data-gi-(play|ladder|quiz)/.test(html);
+      const interactive = /data-gi-quiz|class="hp-scene"/.test(html);
       expect(html.split('<svg class="gi-defs"').length - 1, p).toBe(interactive ? 1 : 0);
       for (const [, code] of html.matchAll(/<use href="#gic-(\w+)"/g)) expect(html, p).toContain(`<g id="gic-${code}">`);
     }
@@ -213,19 +234,22 @@ describe("each page's metadata", () => {
 
   it("links the rules, the other language and related guides that exist", () => {
     for (const [p, html] of guidePages) {
-      const zh = langOf(p) !== "en";
-      expect(html, p).toContain(`href="${zh ? "/rules/zh" : "/rules"}"`);
+      expect(html, p).toContain(`href="${RULES_PATHS[langOf(p)]}"`);
       for (const [, href] of html.matchAll(/href="(\/(?:zh(?:-hant)?\/)?guides\/[^"#]+)"/g)) {
         expect(built.has(`${href.slice(1)}/index.html`), `${p} links ${href}`).toBe(true);
       }
     }
   });
 
-  it("loads no script or stylesheet from anywhere; only designated interactive pages run one inline script", () => {
-    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", "underrated-card-games", ...slugs.filter((s) => s.startsWith("tough-"))];
+  it("loads no script or stylesheet from anywhere; only designated interactive pages run an inline script beside the contents list's", () => {
+    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", "underrated-card-games", BOT_GUIDE, ...slugs.filter((s) => s.startsWith("tough-"))];
     for (const [p, html] of pages) {
       const scripts = html.match(/<script(?![^>]*application\/ld\+json)[^>]*>/g) ?? [];
-      expect(scripts, p).toEqual(scripted.some((s) => p.includes(`/${s}/`)) ? ["<script>"] : []);
+      // the steps also mark the page before anything is drawn (howto.ts STEPS_FIRST)
+      const steps = Number(p.endsWith("/how-to-play/index.html"));
+      const inline = steps + Number(scripted.some((s) => p.includes(`/${s}/`))) + Number(html.includes('class="site-side"'));
+      expect(scripts, p).toEqual(Array(inline).fill("<script>"));
+      expect(html.split(TOC_JS), p).toHaveLength(html.includes('class="site-side"') ? 2 : 1);
       expect(html, p).not.toMatch(/<link[^>]+stylesheet/);
     }
   });
@@ -241,12 +265,83 @@ describe("each page's metadata", () => {
   });
 });
 
+describe("how to play", () => {
+  const texts = LANGS.map((l) => [l, built.get(`${GUIDE_DIRS[l]}/how-to-play/index.html`)!] as const);
+
+  it("has the same steps, sections and links in all three languages, and keeps the ids older links use", () => {
+    const shape = texts.map(([lang, html]) => {
+      const article = /<article[\s\S]*<\/article>/.exec(html)![0];
+      return { ids: [...article.matchAll(/<h[23] id="([^"]+)"/g)].map((m) => m[1])
+        // the glossary is for readers of English
+        .filter((id) => id !== "the-words-you-ll-hear-at-the-table"), scenes: article.match(/class="hp-scene/g)!.length,
+        asks: article.match(/class="hp-try"/g)!.length, sentences: article.match(/<li class="hp-(?:now|later)">/g)!.length,
+        links: [...article.matchAll(/href="(\/[^"]*)"/g)].map((m) => m[1].replace(GUIDE_DIRS[lang], "guides").replace(RULES_PATHS[lang], "/rules")).sort() };
+    });
+    expect(shape[1]).toEqual(shape[0]);
+    expect(shape[2]).toEqual(shape[0]);
+    for (const [, html] of texts) {
+      for (const id of ["deal-and-call-trump", "learn-which-cards-are-trump", "the-banker-takes-the-kitty-and-buries-8", "lead-follow-win-the-trick",
+        "pairs-and-tractors", "points-are-5s-10s-and-kings", "ruff-when-you-re-out-of-a-suit", "throws-step-by-step", "when-a-throw-fails", "following-a-throw",
+        "a-throw-in-trump", "the-last-trick-and-the-kitty", "count-the-score-and-move-the-levels", "if-your-table-plays-differently", "your-turn", "what-this-hand-teaches"]) {
+        expect(html.split(` id="${id}"`), id).toHaveLength(2);
+      }
+    }
+  });
+
+  it("describes its nine steps to search engines in the page's own sentences", () => {
+    for (const [lang, html] of texts) {
+      const steps = ld(html)["@graph"].find((n) => n["@type"] === "HowTo")!.step as { name: string; text: string }[];
+      expect(steps, lang).toHaveLength(9);
+      for (const s of steps) expect(s.text.length, `${lang} ${s.name}`).toBeGreaterThan(lang === "en" ? 60 : 15);
+    }
+  });
+
+  it("asks nobody to play before it has shown them how: one invitation, to the site's own table", () => {
+    for (const [, html] of texts) expect(html.match(/<a class="btn gold hp-go" href="\/">/g)).toHaveLength(1);
+  });
+});
+
+describe("the bot guide", () => {
+  const texts = LANGS.map((l) => [l, built.get(`${GUIDE_DIRS[l]}/${BOT_GUIDE}/index.html`)!] as const);
+
+  it("and the ladder link each other, in the reader's language, and each hub lists it", () => {
+    for (const [lang, html] of texts) {
+      const locale = { en: "en", zh: "zh-Hans", hant: "zh-Hant" } as const;
+      const path = BOT_GUIDE_PATH[locale[lang]];
+      expect(`${path.slice(1)}/index.html`).toBe(`${GUIDE_DIRS[lang]}/${BOT_GUIDE}/index.html`);
+      expect(/<article[\s\S]*<\/article>/.exec(html)![0]).toContain('href="/ladder"');
+      expect(built.get(`${GUIDE_DIRS[lang]}/index.html`)).toContain(`href="${path}"`);
+    }
+  });
+
+  it("shows code as written, escaped, with its look on no other page", () => {
+    expect(render('```python\nif a < b: print("**x**")\n```\n', "en").html)
+      .toBe('<pre class="code"><code>if a &lt; b: print(&quot;**x**&quot;)</code></pre>');
+    for (const [p, html] of pages) expect(html.includes("pre.code"), p).toBe(slugOf(p) === BOT_GUIDE);
+  });
+
+  it("copies as Markdown that sends an AI to the repo's own files, with no figure source or site-relative link", () => {
+    for (const [lang, html] of texts) {
+      const path = `/${GUIDE_DIRS[lang]}/${BOT_GUIDE}`;
+      const md = built.get(`${path.slice(1)}.md`)!;
+      expect(html).toContain(`data-copy="${path}.md"`);
+      for (const file of ["README.md", "SPEC.md"]) expect(md).toContain(`https://raw.githubusercontent.com/jerryyyu/open-shengji/main/${file}`);
+      expect(md).toContain(`Source: ${SITE_ORIGIN}${path}\n`);
+      expect(md).toContain("class MyBot:");
+      expect(md).not.toMatch(/```cards|\]\(\/|^slug:/m);
+      const blocks = html.match(/<pre class="code">/g)!.length;
+      expect(html.match(/class="copy"/g)).toHaveLength(blocks);
+    }
+    expect(built.get("llms.txt")).toContain(`${SITE_ORIGIN}/guides/${BOT_GUIDE}.md`);
+  });
+});
+
 describe("the guide visuals", () => {
   it("give every guide at least two diagrams and one animation, each with a text alternative", () => {
     for (const [p, html] of guidePages) {
-      const figures = html.match(/<figure class="gv"/g) ?? [];
+      const figures = html.match(/<figure class="gv"|class="hp-svg"/g) ?? [];
       expect(figures.length, p).toBeGreaterThanOrEqual(2);
-      expect(html, p).toMatch(/class="gv-svg gv-anim/);
+      expect(html, p).toMatch(/class="gv-svg gv-anim|class="hp-beats"/);
       for (const [, svg] of html.matchAll(/(<svg class="gv-svg[\s\S]*?<\/svg>)/g)) {
         expect(svg, p).toMatch(/role="img" aria-labelledby="(gv\d+)"[\s\S]*<title id="\1">[^<]{10,}<\/title>/);
       }
@@ -276,19 +371,15 @@ describe("the guide visuals", () => {
     for (const [p, html] of guidePages) expect(html, p).toContain(GUIDE_CSS);
   });
 
-  it("draw Play now in the app's one gold, at its 52px action size", () => {
-    const play = /\.play \{([^}]*)\}/.exec(GUIDE_CSS)![1].replace(/\s+/g, " ");
-    const face = "linear-gradient(180deg, #8a6a22, #6b5219)";
-    expect(play).toContain(`background: ${face};`);
-    expect(play).toContain("border: 1.5px solid #f2c14e;");
-    expect(play).toContain("color: #fff3cf;");
-    expect(play).toContain("min-height: 52px;");
-    expect(play).toContain("border-radius: 14px;");
-    expect(play).toContain("font-size: 17px; font-weight: 700;");
-    // the app's shared gold rule draws the same face and label, from the tokens the guides mirror
-    const app = readFileSync(join(WEB, "src", "index.css"), "utf8");
-    expect(app).toContain("background: linear-gradient(180deg, var(--gold-face-hi), var(--gold-face-lo));");
-    expect(app).toContain("color: var(--gold-ink);");
+  it("draw Play in the app's one gold, the page's only gold button, at the app's small control size", () => {
+    for (const [p, html] of pages) expect(html.match(/class="btn gold"/g), p).toEqual(['class="btn gold"']);
+    // the pages inline the app's own shared gold rule and the tokens it reads
+    expect(GUIDE_CSS).toContain(".btn.gold,");
+    expect(GUIDE_CSS).toContain("background: linear-gradient(180deg, var(--gold-face-hi), var(--gold-face-lo));");
+    expect(GUIDE_CSS).toContain("border-color: var(--gold);");
+    expect(GUIDE_CSS).toContain("color: var(--gold-ink);");
+    expect(/\.site-top > \.btn\.gold \{([^}]*)\}/.exec(GUIDE_CSS)![1]).toContain("min-height: var(--ctl-h-sm);");
+    for (const decl of ["--gold-face-hi: #8a6a22;", "--gold-face-lo: #6b5219;", "--gold-ink: #fff3cf;", "--ctl-h-sm: 44px;"]) expect(GUIDE_CSS).toContain(decl);
     const tokens = readFileSync(join(WEB, "src", "tokens.css"), "utf8");
     for (const decl of ["--gold-face-hi: #8a6a22;", "--gold-face-lo: #6b5219;", "--gold-ink: #fff3cf;"]) expect(tokens).toContain(decl);
     const lum = (hex: string) => {
@@ -341,7 +432,7 @@ describe("the Markdown converter", () => {
     expect(html).toContain("<title>A &lt;b&gt;bold&lt;/b&gt; &quot;title&quot;</title>");
     expect(html).toContain("&lt;img src=x&gt;");
     expect(html).not.toContain("<img src=x");
-    expect(html).toContain('<p class="sub byline">By A &lt;i&gt;writer&lt;/i&gt;</p>');
+    expect(html).toContain('<p class="byline">By A &lt;i&gt;writer&lt;/i&gt; · Updated 2026-01-01</p>');
   });
 
   it("uses a seotitle as the whole <title> and share title, keeping the title as the H1", () => {
@@ -351,7 +442,7 @@ describe("the Markdown converter", () => {
     expect(html).toContain("<title>Search &amp; share title</title>");
     expect(html).toContain('<meta property="og:title" content="Search &amp; share title" />');
     expect(html).toContain('<meta name="twitter:title" content="Search &amp; share title" />');
-    expect(html).toContain("<h1>A &lt;b&gt;bold&lt;/b&gt; &quot;title&quot;</h1>");
+    expect(html).toContain("<h1 class=\"large-title long\">A &lt;b&gt;bold&lt;/b&gt; &quot;title&quot;</h1>");
   });
 
   it("keeps </script> out of JSON-LD", () => {
@@ -398,15 +489,15 @@ describe("English-only guides", () => {
 
   it("switch language to the Chinese hubs, since no Chinese page exists", () => {
     for (const slug of englishOnly) {
-      expect(built.get(`guides/${slug}/index.html`)).toContain('<a class="lang" href="/zh/guides" hreflang="zh-Hans"');
-      expect(built.get(`guides/${slug}/index.html`)).toContain('<a class="lang" href="/zh-hant/guides" hreflang="zh-Hant"');
+      expect(built.get(`guides/${slug}/index.html`)).toContain('<a href="/zh/guides" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>');
+      expect(built.get(`guides/${slug}/index.html`)).toContain('<a href="/zh-hant/guides" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>');
     }
     const [, html] = [...buildSite([{ path: "en/test.md", text: enOnly() }, enPair, ...zhPair], "<urlset>\n</urlset>", LLMS_STUB)]
       .find(([p]) => p === "guides/test/index.html")!;
     expect(html).not.toContain('hreflang="zh-Hans" href="https://');
     expect(html).not.toContain('hreflang="zh-Hant" href="https://');
-    expect(html).toContain('<a class="lang" href="/zh/guides" hreflang="zh-Hans"');
-    expect(html).toContain('<a class="lang" href="/zh-hant/guides" hreflang="zh-Hant"');
+    expect(html).toContain('<a href="/zh/guides" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>');
+    expect(html).toContain('<a href="/zh-hant/guides" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>');
   });
 
   it("refuse a Chinese source for an English-only slug, and a guide with neither langs: en nor all three", () => {
@@ -441,10 +532,12 @@ describe("FAQPage guides", () => {
     for (const [p, html] of faq) {
       const node = ld(html)["@graph"].find((n) => n["@type"] === "FAQPage")!;
       const qs = node.mainEntity as { name: string; acceptedAnswer: { text: string } }[];
-      const h3 = [...html.matchAll(/<h3 id="[^"]+">([^<]+\?)<\/h3>\n<p>/g)].map((m) => m[1]);
+      const h3 = [...html.matchAll(/<h3 id="[^"]+">([^<]+[?？])<\/h3>\n<p>/g)].map((m) => m[1]);
       expect(qs.map((q) => q.name), p).toEqual(h3);
       expect(qs.length, p).toBeGreaterThanOrEqual(3);
-      for (const q of qs) expect(q.acceptedAnswer.text.length, `${p}: ${q.name}`).toBeGreaterThan(40);
+      // a Chinese answer says as much in about half the characters
+      const least = langOf(p) === "en" ? 40 : 20;
+      for (const q of qs) expect(q.acceptedAnswer.text.length, `${p}: ${q.name}`).toBeGreaterThan(least);
     }
   });
 
@@ -532,7 +625,175 @@ describe("llms.txt", () => {
         else expect(line, `${base}/${slug}`).toMatch(/^- \[[^\]]+\]\([^)]+\): .{20,}$/);
       }
     }
-    expect(text).toContain(`${SITE_ORIGIN}/rules)`);
-    expect(text).toContain(`${SITE_ORIGIN}/rules/zh)`);
+    for (const path of Object.values(RULES_PATHS)) expect(text).toContain(`${SITE_ORIGIN}${path})`);
+  });
+});
+
+describe("the site frame", () => {
+  it("heads every page with the mark home, the three tabs with Guides lit, and Play; no visible breadcrumbs", () => {
+    for (const [p, html] of pages) {
+      const lang = langOf(p);
+      const hub = HUBS.includes(p);
+      expect(html, p).toContain(`<body class="site">\n<header class="site-top">\n<a class="site-mark" href="/">`);
+      const tabs = /<nav class="topbar-tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(html)![1];
+      const guides = { en: "/guides", zh: "/zh/guides", hant: "/zh-hant/guides" }[lang];
+      expect([...tabs.matchAll(/<a class="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]]), p)
+        .toEqual([["topbar-tab on", guides], ["topbar-tab", RULES_PATHS[lang]], ["topbar-tab", "/ladder"]]);
+      expect(tabs.includes('aria-current="page"'), p).toBe(hub);
+      expect(html, p).not.toContain('class="crumbs"');
+      // the breadcrumb trail stays for search engines
+      expect(ld(html)["@graph"][1]["@type"], p).toBe("BreadcrumbList");
+    }
+  });
+
+  it("ends every page with the footer: pages, policies, each language, and the bot note with its ladder exception", () => {
+    for (const [p, html] of pages) {
+      const foot = /<footer class="site-foot">([\s\S]*?)<\/footer>/.exec(html)![1];
+      const navs = [...foot.matchAll(/<nav[^>]*>([\s\S]*?)<\/nav>/g)].map((m) => [...m[1].matchAll(/href="([^"]+)"/g)].map((h) => h[1]));
+      expect(navs[0].slice(0, 1).concat(navs[0].slice(3)), p).toEqual(["/", "/ladder"]);
+      expect(navs[1], p).toEqual(["/privacy", "/terms"]);
+      expect(navs[2], p).toHaveLength(3);
+      expect(foot, p).toContain('href="/ladder"');
+      expect(foot, p).toContain('href="/llms.txt"');
+      expect(html.indexOf("</footer>"), p).toBeGreaterThan(html.lastIndexOf('data-cta="app"'));
+    }
+  });
+
+  it("titles each page with the guide's own H1 wording", () => {
+    for (const [p, html] of guidePages) {
+      const title = plain(/^title: "?(.*?)"?$/m.exec(sourceOf(p))![1]);
+      expect(html, p).toMatch(new RegExp(`<h1 class="large-title long"[^>]*>${esc(title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("Sheng Ji", "Sheng&nbsp;Ji")}</h1>`));
+    }
+  });
+
+  it("lists every section beside an article on a desktop, and none beside a puzzle", () => {
+    let listed = 0;
+    for (const [p, html] of guidePages) {
+      const side = /<nav class="site-side"[\s\S]*?<\/nav>/.exec(html)?.[0];
+      expect(html.includes('class="site-col wide read"'), p).toBe(side !== undefined);
+      if (/^answer:/m.test(sourceOf(p).split("\n---")[0])) expect(side, p).toBeUndefined();
+      if (!side) continue;
+      listed += 1;
+      for (const [, id] of side.matchAll(/href="#([^"]+)"/g)) expect(html, p).toMatch(new RegExp(`<h[23] id="${id}"`));
+    }
+    expect(listed).toBeGreaterThan(0);
+  });
+
+  it("keeps gold for links inside the prose", () => {
+    expect(GUIDE_CSS).toMatch(/\.prose h2 \{[^}]*color: var\(--text-strong\);/);
+    expect(GUIDE_CSS).toMatch(/\.prose a \{[^}]*color: var\(--gold\);/);
+    expect(GUIDE_CSS).not.toMatch(/(^|\n)\s*(h1|h2|a) \{[^}]*--gold\b/);
+  });
+
+  it("groups the hub into its sections, one row per guide with its short title and one dim line", () => {
+    for (const lang of LANGS) {
+      const html = built.get(`${GUIDE_DIRS[lang]}/index.html`)!;
+      const mine = sources().filter((s) => s.path.startsWith(`${CONTENT_DIRS[lang]}/`));
+      const heads = [...html.matchAll(/<h2 class="grp-head">([^<]+)<\/h2>/g)].map((m) => m[1]);
+      expect(heads.length, lang).toBe(new Set(mine.map((s) => /^section: (\w+)$/m.exec(s.text)![1])).size);
+      const rows = [...html.matchAll(/<a class="grp-row two" href="[^"]+"><span class="grp-label">([^<]+)<small>/g)].map((m) => m[1]);
+      expect(rows.length, lang).toBe(mine.length + 3);   // the report's and the benchmark's two
+      for (const s of mine) expect(rows, s.path).toContain(esc(/^short: "(.*)"$/m.exec(s.text)![1]));
+    }
+  });
+
+  it("lists the tech report and the benchmark's two pages under the bot guide, in the rows and to search engines, and says when a page is in another language", () => {
+    for (const [lang, report] of [["en", "/report"], ["zh", "/zh/report"], ["hant", "/zh/report"]] as const) {
+      const html = built.get(`${GUIDE_DIRS[lang]}/index.html`)!;
+      const rows = [...html.matchAll(/<a class="grp-row two" href="([^"]+)">/g)].map((m) => m[1]);
+      const page = ld(html)["@graph"][0] as unknown as { mainEntity: { itemListElement: { position: number; url: string }[] } };
+      const items = page.mainEntity.itemListElement;
+      const listed = items.map((i) => i.url.replace(SITE_ORIGIN, ""));
+      const pages = [report, "/bench", "/bench-results"], after = `/${GUIDE_DIRS[lang]}/build-a-sheng-ji-bot`;
+      for (const list of [rows, listed]) expect(list.slice(list.indexOf(after) + 1).slice(0, 3), lang).toEqual(pages);
+      expect([[...listed].sort(), items.map((i) => i.position)], lang).toEqual([[...rows].sort(), rows.map((_, i) => i + 1)]);
+      for (const dir of pages) expect(existsSync(join(PUBLIC, dir, "index.html")), dir).toBe(true);
+      expect([html.includes("（簡體）"), html.includes("（英文）")], lang).toEqual([lang === "hant", lang !== "en"]);
+    }
+  });
+
+  it("lists related guides, the rules and the bot ladder as rows with chevrons", () => {
+    for (const [p, html] of guidePages) {
+      const list = html.split('<h2 class="grp-head">')[1].split("</ul>")[0];
+      const hrefs = [...list.matchAll(/<a class="grp-row" href="([^"]+)"><span class="grp-label">[^<]+<\/span><span class="grp-value chev"><\/span>/g)].map((m) => m[1]);
+      const related = /^related: \[(.*)\]$/m.exec(sourceOf(p))![1].split(",").map((s) => s.trim()).filter(Boolean);
+      expect(hrefs, p).toEqual([...related.map((s) => `${GUIDE_DIRS[langOf(p)].replace(/^/, "/")}/${s}`), RULES_PATHS[langOf(p)], "/ladder"]);
+    }
+  });
+});
+
+describe("the rules pages", () => {
+  it("match their sources and carry the site frame with Rules lit", () => {
+    for (const [lang, p, html] of rulesPages) {
+      expect(readFileSync(join(PUBLIC, p), "utf8") === html, `${p} is stale: run npm run guides`).toBe(true);
+      expect(html, p).toContain(GUIDE_CSS);
+      expect(html, p).toContain(`<a class="topbar-tab on" href="${RULES_PATHS[lang]}" aria-current="page">`);
+      expect(html.match(/class="btn gold"/g), p).toHaveLength(1);
+      const foot = html.slice(html.indexOf('<footer class="site-foot">'));
+      for (const path of Object.values(RULES_PATHS)) expect(foot, p).toContain(`href="${path}"`);
+    }
+  });
+
+  it("open with the four answers a table argues about, one tap from an open contents list", () => {
+    const quick = ["card-order", "points", "scoring", "beats"];
+    const ids = rulesPages.map(([, , html]) => [...html.matchAll(/<h2 id="([^"]+)"/g)].map((m) => m[1]));
+    for (const [i, [, p, html]] of rulesPages.entries()) {
+      expect(ids[i].slice(0, 4), p).toEqual(quick);
+      expect(ids[i], p).toEqual(ids[0]);
+      const contents = /<nav class="toc open"[^>]*><details open>([\s\S]*?)<\/nav>/.exec(html)!;
+      expect(contents.index, p).toBeLessThan(html.indexOf('<h2 id="card-order"'));
+      expect([...contents[1].matchAll(/href="#([^"]+)"/g)].map((m) => m[1]), p).toEqual(ids[i]);
+    }
+  });
+
+  it("send a new player to the guide in their language, and that guide sends a lookup back", () => {
+    for (const [lang, p, html] of rulesPages) {
+      const guide = `/${GUIDE_DIRS[lang]}/how-to-play`;
+      expect(html.slice(0, html.indexOf('<h2 id="card-order"')), p).toContain(`href="${guide}"`);
+      expect(built.get(`${guide.slice(1)}/index.html`)!.split("<article")[1].split("</article>")[0], guide).toContain(`href="${RULES_PATHS[lang]}"`);
+    }
+  });
+
+  it("link only to pages and sections that exist", () => {
+    const all = [...pages, ...rulesPages.map(([, p, html]) => [p, html] as const)];
+    const byPath = new Map(all.map(([p, html]) => [`/${p.replace(/\/index\.html$/, "")}`, html]));
+    for (const [p, html] of all) {
+      for (const [, path, id] of html.matchAll(/href="(\/(?:rules|(?:zh(?:-hant)?\/)?guides)[^"#]*)?(?:#([^"]+))?"/g)) {
+        const target = path ? byPath.get(path) : html;
+        expect(target, `${p} links ${path}`).toBeDefined();
+        if (id) expect(target, `${p} links ${path ?? ""}#${id}`).toContain(`id="${id}"`);
+      }
+    }
+  });
+
+  it("name the same alternates as each other and the sitemap", () => {
+    const want = [["en", "/rules"], ["zh-Hans", "/rules/zh"], ...HREFLANGS.hant.map((h) => [h, "/rules/zh-hant"]), ["x-default", "/rules"]]
+      .map(([h, path]) => `${h} ${SITE_ORIGIN}${path}`);
+    const map = built.get("sitemap.xml")!;
+    for (const [lang, p, html] of rulesPages) {
+      expect([...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => `${m[1]} ${m[2]}`), p).toEqual(want);
+      const entry = map.split("<url>").find((u) => u.includes(`<loc>${SITE_ORIGIN}${RULES_PATHS[lang]}</loc>`))!;
+      expect([...entry.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => `${m[1]} ${m[2]}`), p).toEqual(want);
+    }
+  });
+
+  it("link the App Store only from two shared app cards, below the quick answers and at the end", () => {
+    for (const [lang, p, html] of rulesPages) {
+      const cards = [...html.matchAll(/<aside class="app-card"[\s\S]*?<\/aside>/g)];
+      expect(cards.map((m) => m[0]), p).toEqual([appCard(lang, `rules-${lang}-top`), appCard(lang, `rules-${lang}`)]);
+      expect(html.split(APP_STORE_URL).length - 1, p).toBe(2);
+      expect(cards[0].index, p).toBeGreaterThan(html.indexOf('<h2 id="beats"'));
+      expect(cards[0].index, p).toBeLessThan(html.indexOf('<h2 id="players"'));
+    }
+  });
+
+  it("write no Simplified-only character on the Traditional page", () => {
+    const [, p, html] = rulesPages[2];
+    const text = html.replaceAll("Sheng Ji 升级", "").replace(/>简体中文<\/a>/, "");
+    expect([...new Set([...text].filter((c) => SIMPLIFIED_ONLY.has(c)))].join(""), p).toBe("");
+  });
+
+  it("refuse two headings with one id", () => {
+    expect(() => render("## A {#x}\n\n## B {#x}\n", "en")).toThrow(/share the id/);
   });
 });

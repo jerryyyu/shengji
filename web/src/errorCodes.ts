@@ -104,6 +104,6 @@ const JOIN: ErrorRoute = { says: "join" };
 /** Who says this error. */
 export function routeOf(msg: { code?: string; peek?: string }): ErrorRoute {
   if (msg.peek !== undefined) return JOIN;
-  if (!msg.code || !Object.hasOwn(ERROR_ROUTES, msg.code)) return TOAST;
+  if (!msg.code || !Object.prototype.hasOwnProperty.call(ERROR_ROUTES, msg.code)) return TOAST;
   return ERROR_ROUTES[msg.code as ErrorCode];
 }

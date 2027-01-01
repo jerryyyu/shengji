@@ -1,0 +1,123 @@
+name: Web interaction checks
+
+on:
+  schedule:
+    - cron: '27 7 * * *'
+  push:
+    branches:
+      - 'deploy/**'
+      - '**/deploy-*'
+      - '**/webdeploy-*'
+      - '**/*-deploy'
+      - 'claude/e2e-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The interaction suites (web/e2e) drive the built app in headless Chromium, and the Collection
+  # suite's lower-tile taps also in WebKit. One job a part, so that each finishes inside its limit:
+  # a failed check, a crash or a timeout turns its job red. A part counts only once its suite has
+  # printed its own summary, which the last step looks for. The live flows need the game server and
+  # are not run here (`npm run e2e:full` locally).
+  e2e:
+    # Playwright 1.58 ships no Chromium build for the newer ubuntu-latest image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    name: e2e (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: tables, suites: "matrix phases actions client menus" }
+          - { part: watch-figures, suites: "watch figures" }
+          - { part: collection, suites: "collection" }
+          - { part: gift, suites: "gift" }
+          - { part: boards-land-852, suites: "boards", devices: "^phone-land-852$" }
+          - { part: boards-port, suites: "boards", devices: "^phone-port$" }
+          - { part: boards-land-app, suites: "boards", devices: "^phone-land-app$" }
+          - { part: boards-land, suites: "boards", devices: "^phone-land(-se)?$" }
+          - { part: boards-land-large, suites: "boards", devices: "^phone-land-(874|932|max|safari-short)$" }
+          - { part: boards-ipad-land, suites: "boards", devices: "^ipad(11|13|-mini)-land$" }
+          - { part: boards-ipad-port, suites: "boards", devices: "^(ipad(11|13|-mini)-port|phone-port-se)$" }
+          - { part: boards-desktop, suites: "boards", devices: "^desktop" }
+          - { part: boards-mark, suites: "boards", devices: "^mark$" }
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p 'require("playwright-core/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-shell-webkit-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      # WebKit too: the Collection suite repeats its lower-tile taps in the iOS app's engine
+      - name: Install headless Chromium, WebKit and their system libraries
+        run: npx playwright-core install --with-deps --only-shell chromium && npx playwright-core install --with-deps webkit
+      - run: npm run build
+      - name: Suites
+        id: e2e
+        timeout-minutes: 40
+        env:
+          SUITES: ${{ matrix.suites }}
+          DEVICES: ${{ matrix.devices }}
+        run: |
+          rc=0
+          for s in $SUITES; do node e2e/run.mjs "$s" ${DEVICES:+"$DEVICES"} || rc=1; done
+          exit $rc
+      - name: Every suite finished, and what each found
+        if: always()
+        env:
+          SUITES: ${{ matrix.suites }}
+        run: |
+          rc=0
+          for s in $SUITES; do
+            if [ ! -f "e2e/out/$s.json" ]; then echo "- $s: DID NOT FINISH" | tee -a "$GITHUB_STEP_SUMMARY"; rc=1; continue; fi
+            node -e 'const r=require("./"+process.argv[1]); console.log(`- ${r.suite}: finished, ${r.checks} checks, ${r.failed} failed, ${r.known} known, ${r.stale.length} stale known, ${Math.round(r.seconds)} s`); for (const x of r.rows) if (!x.ok && !x.known) console.log(`  - ${x.id}: ${JSON.stringify(x.violations).slice(0, 400)}`)' "e2e/out/$s.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report-${{ matrix.part }}
+          path: web/e2e/out/*.json
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.e2e.outcome != 'success'
+        with:
+          name: e2e-out-${{ matrix.part }}
+          path: web/e2e/out
+          retention-days: 14
+
+  # The parts put together again: no suite, screen or section was left out of all of them, and
+  # every finding in known.json still fails somewhere.
+  whole:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-report-*
+          path: reports
+      - run: node web/e2e/parts.mjs reports | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
+        shell: bash

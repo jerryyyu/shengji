@@ -4,6 +4,8 @@ seotitle: 纸牌游戏排行榜：全世界100种扑克牌玩法，S 级到 D �
 description: 把全世界 100 种纸牌游戏按 S、A、B、C、D 排了一遍：升级、桥牌、斗地主、掼蛋在 S 级，红心大战、锄大地在 A 级，德州扑克只排到 C 级。每种写清哪国的、几个人玩、为什么排在这。
 slug: card-game-tier-list
 order: 21
+section: games
+short: "纸牌游戏排行榜"
 related: [card-games-for-4-players, how-to-play, names-and-variants]
 updated: 2026-12-04
 published: 2026-12-04

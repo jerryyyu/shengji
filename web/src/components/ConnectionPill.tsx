@@ -4,6 +4,7 @@ import { conn } from "../ws";
 import { useNearbySession } from "../offlineMode";
 import { offlineGame, offlineOffered } from "./offlineGame";
 import { lastInputModality } from "../inputModality";
+import { closeModal, inertAllOutside, openModal } from "../modalDialog";
 import { trapTab } from "../queue/Sheet";
 import { isStalled, subscribeStalled } from "../link";
 import { useT } from "../i18n";
@@ -95,23 +96,6 @@ export function SeatHeldPill({ onBack }: { onBack: () => void }) {
   );
 }
 
-/** Makes every element outside `keep` inert, up to the body, other modal
- *  layers included: nothing behind this screen can take focus or a tap.
- *  Returns the undo. */
-function inertAllOutside(keep: HTMLElement): () => void {
-  const made: HTMLElement[] = [];
-  for (let n: HTMLElement | null = keep; n && n !== document.body; n = n.parentElement) {
-    const parent: HTMLElement | null = n.parentElement;
-    if (!parent) break;
-    for (const sib of Array.from(parent.children)) {
-      if (sib === n || !(sib instanceof HTMLElement) || sib.hasAttribute("inert")) continue;
-      sib.setAttribute("inert", "");
-      made.push(sib);
-    }
-  }
-  return () => { for (const el of made) el.removeAttribute("inert"); };
-}
-
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), "
   + "select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
@@ -152,14 +136,12 @@ function ConnectionLost({ inGame, onRetry, ended = null }: { inGame: boolean; on
     const dialog = ref.current!;
     const previous = document.activeElement;
     // opened last, it sits in the top layer above any dialog already open
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
+    openModal(dialog);
     const undoInert = inertAllOutside(dialog);
     retryRef.current?.focus({ focusVisible: lastInputModality() === "keyboard" });
     return () => {
       undoInert();
-      if (typeof dialog.close === "function") dialog.close();
-      else dialog.removeAttribute("open");
+      closeModal(dialog);
       restoreFocus(previous);
     };
   }, []);

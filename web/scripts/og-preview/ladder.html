@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bot ladder preview</title>
+<meta name="viewport" content="width=1200, height=630">
+<!-- The game's own stylesheet: card faces, felt and colour tokens are the app's. -->
+<link rel="stylesheet" href="../../src/index.css">
+<style>
+  html, body { width: 1200px; height: 630px; margin: 0; overflow: hidden; background: var(--chrome); }
+  .stage {
+    position: relative; width: 1200px; height: 630px; overflow: hidden; --cw: 158px;
+    background: radial-gradient(ellipse 130% 100% at 50% 30%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
+    box-shadow: inset 0 0 160px rgba(0, 0, 0, 0.5);
+    font-family: system-ui, -apple-system, "PingFang SC", sans-serif; color: #fff;
+  }
+  .words { position: absolute; left: 76px; top: 0; bottom: 0; width: 620px; display: flex; flex-direction: column; justify-content: center; }
+  .mark { font-size: 46px; font-weight: 700; color: var(--gold); letter-spacing: 0.06em; }
+  h1 { margin: 10px 0 22px; font-size: 104px; line-height: 1; font-weight: 800; letter-spacing: -0.02em; }
+  p { margin: 0; font-size: 42px; line-height: 1.25; font-weight: 600; opacity: 0.92; }
+  .fan .card { position: absolute; left: 930px; top: 372px; transform-origin: 50% 170%; box-shadow: 0 12px 26px rgba(0, 0, 0, 0.36), 0 2px 6px rgba(0, 0, 0, 0.3); }
+  .fan .card.win { box-shadow: 0 0 0 4px var(--gold), 0 0 34px rgba(242, 193, 78, 0.65), 0 16px 30px rgba(0, 0, 0, 0.4); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="words"><div class="mark">升级 · Sheng Ji</div><h1>Bot Ladder</h1><p>Build a bot in Python.<br>Play rated games.</p></div>
+  <div class="fan" id="fan"></div>
+</div>
+<script>
+// Card face markup as rendered by web/src/components/Card.tsx.
+const SUIT = { S: "♠", H: "♥", D: "♦", C: "♣" };
+const face = (code) => {
+  if (code === "BJ") return ["joker red", '<span class="joker-text">JOKER</span><span class="joker-star">★</span>'];
+  const sym = SUIT[code[0]], rank = code.slice(1);
+  const corner = (pos) => `<span class="corner ${pos}"><span class="corner-rank">${rank}</span><span class="corner-suit">${sym}</span></span>`;
+  return ["HD".includes(code[0]) ? "red" : "black", `${corner("tl")}<span class="pip">${sym}</span>${corner("br")}`];
+};
+document.getElementById("fan").innerHTML = ["C2", "H10", "SA", "BJ"].map((code, i) => {
+  const [cls, inner] = face(code);
+  return `<div class="card ${cls}${code === "BJ" ? " win" : ""}" style="transform: translate(-50%, -50%) rotate(${(i - 1.5) * 13}deg)">${inner}</div>`;
+}).join("");
+</script>
+</body>
+</html>

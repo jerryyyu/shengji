@@ -54,6 +54,7 @@ from pathlib import Path
 SCHEMA = "release45-bury-smoke-v2"
 #: the served recipe this gate binds
 EXPECTED_CHOOSER = "wide-value"
+#: single-card swaps: what a bot or record that names no swap count uses
 EXPECTED_SWAPS = 1
 EXPECTED_RECORD_SCHEMA = "cwv-bury-policy-v1"
 EXPECTED_KITTY = 8
@@ -156,7 +157,7 @@ async def _one_round(srv, bot, deal_seed: int, plays: int, log_dir: Path,
                                               else "arm"),
         "candidates": wide.get("candidates"),
         "wide_k": wide.get("k"),
-        "wide_swaps": wide.get("swaps", 1) if wide else None,
+        "wide_swaps": wide.get("swaps", EXPECTED_SWAPS) if wide else None,
         "ballot_count": wide.get("ballot_count"),
         "pre_bury_hand_size": len(pre_bury_hand),
         "pool_size": pool_size, "pool_size_exact": pool_exact,
@@ -456,7 +457,7 @@ def run(env: dict[str, str], *, rounds: int, plays: int, first_seed: int, receip
                         "env_bury_wide_k": env.get("SHENGJI_PV_BURY_WIDE_K"),
                         "bot_bury_wide_value": getattr(bot, "bury_wide_value", None),
                         "bot_bury_wide_k": getattr(bot, "bury_wide_k", None),
-                        "bot_bury_wide_swaps": getattr(bot, "bury_wide_swaps", None),
+                        "bot_bury_wide_swaps": getattr(bot, "bury_wide_swaps", EXPECTED_SWAPS),
                         "latency_switches": bot_latency_switches(bot),
                         "compiled_engine": bool(fast.HAVE_FAST and combos.decompose is fast.decompose),
                         "files": {k: {"path": v, "sha256": file_sha256(v)} for k, v in env.items()

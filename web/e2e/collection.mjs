@@ -3,9 +3,9 @@
 // stays #/collection, no history entry, the tile ringed); on a phone, a tablet
 // and a desktop a tile tapped further down scrolls the page back up to the stage; a link to
 // #/collection/<kind> selects that character and leaves the plain address;
-// the phone's sideways tab swipe still works on the page. The stage's Stage ·
-// Table switch sits at its top right, clear of the title and the figure, and
-// Table draws the figure centred on the felt at the size a table seats yours there. Real touch input
+// the phone's sideways tab swipe still works on the page. The Close-up ·
+// In game switch sits centred under the stage, clear of it and of the chips, and
+// In game draws the figure centred on the felt at the size a table seats yours there. Real touch input
 // (CDP Input.dispatchTouchEvent) lets the browser's own hit testing pick
 // targets. A guest, who cannot buy, sees the store characters as Coming soon.
 //   node e2e/collection.mjs [device-regex]
@@ -280,7 +280,7 @@ try {
         };
       });
       await rep.check(`${device} a Coming soon tile selects its character with the status Coming soon and no button`,
-        got.tiles === 7 && got.rabbit && got.status === "Coming soon" && !got.button && !got.price && (got.inView || !phone)
+        got.tiles === 7 && got.rabbit && got.status === "Jade Rabbit · Coming soon" && !got.button && !got.price && (got.inView || !phone)
           ? null : JSON.stringify(got), page);
     });
 
@@ -288,12 +288,12 @@ try {
     // its two canvases, its entrance, and a stroll by itself that leaves its trail under the figure
     await scenario(rep, `${device} a store character's stage`, page, async () => {
       const foil = await page.evaluate(() => ({
-        foil: [...document.querySelectorAll(".coll-tile.foil svg.cmp")].map((s) => [...s.classList].find((c) => /^cmp-(lamb|panda|cat|lion)$/.test(c)) ?? "other").sort(),
+        foil: [...document.querySelectorAll(".coll-tile.foil svg.cmp")].map((s) => [...s.classList].find((c) => /^cmp-(lamb|panda|cat|lion|rabbit|fox|dragon)$/.test(c)) ?? "other").sort(),
         plain: document.querySelectorAll(".coll-yours .coll-tile.foil").length,
         edge: getComputedStyle(document.querySelector(".coll-tile.foil")).borderTopWidth,
       }));
       await rep.check(`${device} the store characters' tiles wear the foil edge, and no free one does`,
-        foil.foil.join() === "cmp-cat,cmp-lamb,cmp-lion,cmp-panda" && foil.plain === 0 && foil.edge === "2px" ? null : JSON.stringify(foil), page);
+        foil.foil.join() === "cmp-cat,cmp-dragon,cmp-fox,cmp-lamb,cmp-lion,cmp-panda,cmp-rabbit" && foil.plain === 0 && foil.edge === "2px" ? null : JSON.stringify(foil), page);
       await page.locator(".coll-soon .coll-tile.foil", { hasText: "Spring Lamb" }).tap();
       await until(page, () => document.querySelector(".char-stage svg.cmp-lamb") !== null, { timeout: 5000 });
       const drawn = await page.evaluate(() => {
@@ -431,42 +431,45 @@ try {
       await ctx.close();
     }
   }
-  // the Stage · Table switch on a phone each way up, a tablet and a desktop window: at the stage's top right,
-  // tappable, clear of the title and of the stage's figure; Table puts the figure wholly on the felt, centred
+  // the Close-up · In game switch on a phone each way up, a tablet and a desktop window: centred under the stage,
+  // tappable, clear of the stage and of the chips; In game puts the figure wholly on the felt, centred
   // across it, at the size a real table (a scripted socket) seats yours on the same screen, within 1 px
   for (const device of ["phone-port", "phone-land", "ipad11-land", "desktop"].filter((d) => !only || only.test(d))) {
     const page = await open(browser, device, { url: "#/collection", setup, fakeSocket: fakeSocketScript([]),
       storage: { "shengji.coach": "off", "shengji.muted": "1" } });
-    await scenario(rep, `${device} Stage · Table`, page, async () => {
+    await scenario(rep, `${device} Close-up · In game`, page, async () => {
       await until(page, () => document.querySelector(".char-view .segmented-btn") !== null);
       const press = (loc) => (page.qa.d.touch === false ? loc.click() : loc.tap());
       const rect = (sel) => page.evaluate((sel) => { const e = document.querySelector(sel); if (!e) return null;
         const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom }; }, sel);
       const meets = (a, b) => a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b;
-      const sw = await rect(".char-view"), st = await rect(".char-stage"), title = await rect(".large-title"), fig = await rect(".char-figures svg.cmp");
-      const top = sw && st && sw.y - st.y <= 12 && st.r - sw.r <= 12 && sw.y >= st.y && sw.r <= st.r;
-      await rep.check(`${device} the switch sits at the stage's top right`, top ? null : JSON.stringify({ sw, st }), page);
-      await rep.check(`${device} the switch overlaps neither the title nor the figure`,
-        sw && (!title || !meets(sw, title)) && fig && !meets(sw, fig) ? null : JSON.stringify({ sw, title, fig }), page);
+      const sw = await rect(".char-view .segmented"), st = await rect(".char-stage"), chips = await rect(".char-poses");
+      const under = sw && st && Math.abs(sw.x + sw.r - st.x - st.r) <= 2 && sw.y >= st.b && sw.y - st.b <= 16;
+      await rep.check(`${device} the switch sits centred under the stage`, under ? null : JSON.stringify({ sw, st }), page);
+      await rep.check(`${device} the switch overlaps neither the stage nor the chips`,
+        sw && st && chips && !meets(sw, st) && !meets(sw, chips) ? null : JSON.stringify({ sw, st, chips }), page);
       const hit = await page.evaluate(() => { const b = [...document.querySelectorAll(".char-view .segmented-btn")][1].getBoundingClientRect();
         return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest(".segmented-btn")?.textContent ?? null; });
-      await rep.check(`${device} Table is the topmost thing under its own centre`, hit === "Table" ? null : `hit ${hit}`, page);
+      await rep.check(`${device} In game is the topmost thing under its own centre`, hit === "In game" ? null : `hit ${hit}`, page);
       // each segment answers a tap over its full 44 px of height, nothing of it clipped by the stage
-      const reach = () => page.evaluate(() => [...document.querySelectorAll(".char-view .segmented-btn")].map((b) => {
+      const reach = () => page.evaluate(() => [...document.querySelectorAll(".char-view .segmented-btn, .char-move")].map((b) => {
         const r = b.getBoundingClientRect(), x = r.left + r.width / 2, mid = r.top + r.height / 2;
         const miss = [];
         for (let dy = -21.5; dy <= 21.5; dy += 1) {
-          if (document.elementFromPoint(x, mid + dy)?.closest(".segmented-btn") !== b) miss.push(dy);
+          if (document.elementFromPoint(x, mid + dy)?.closest("button") !== b) miss.push(dy);
         }
         return miss.length ? `${b.textContent}: missed at ${miss.join(",")}` : null;
       }).filter(Boolean));
+      // a phone held sideways has the switch below its first screen: brought up as a player would, clear of the tab bar
+      await page.evaluate(() => document.querySelector(".char-view .segmented").scrollIntoView({ block: "center" }));
+      await sleep(300);
       const missed = await reach();
-      await rep.check(`${device} each segment is hit-testable over 44 px`, missed.length ? missed.join("; ") : null, page);
-      await press(page.locator(".char-view .segmented-btn", { hasText: "Table" }));
+      await rep.check(`${device} each segment and each chip is hit-testable over 44 px`, missed.length ? missed.join("; ") : null, page);
+      await press(page.locator(".char-view .segmented-btn", { hasText: "In game" }));
       await until(page, () => document.querySelector(".char-seat .tc-move svg.cmp") !== null, { timeout: 6000 });
       await sleep(600);
       const missedTable = await reach();
-      await rep.check(`${device} in Table each segment is still hit-testable over 44 px`, missedTable.length ? missedTable.join("; ") : null, page);
+      await rep.check(`${device} in In game each segment is still hit-testable over 44 px`, missedTable.length ? missedTable.join("; ") : null, page);
       const on = await page.evaluate(() => {
         const f = document.querySelector(".char-table").getBoundingClientRect(), s = document.querySelector(".char-seat .tc-move svg.cmp").getBoundingClientRect();
         return { inside: s.left >= f.left && s.right <= f.right && s.top >= f.top && s.bottom <= f.bottom, w: s.width, h: s.height,
@@ -474,7 +477,7 @@ try {
           cards: document.querySelectorAll(".char-table .card, .char-table .opponent").length,
           you: document.querySelector(".char-table .tc-you")?.textContent ?? null };
       });
-      await rep.check(`${device} Table puts the figure wholly on the felt, tagged You, centred across it (within 4 px)`,
+      await rep.check(`${device} In game puts the figure wholly on the felt, tagged You, centred across it (within 4 px)`,
         on.inside && on.you === "You" && Math.abs(on.off) <= 4 && on.fromFoot < on.h && on.cards === 0 ? null : JSON.stringify(on), page);
       // a tap on the felt either side walks it there, and a tap under the felt's middle walks it back to the centre
       const seated = () => page.evaluate(() => {
@@ -501,14 +504,19 @@ try {
         look: s === 0 ? "tractor/red" : null, is_bot: s !== 0, controller: s === 0 ? "human" : "bot" })) })]),
         storage: { "shengji.coach": "off", "shengji.muted": "1", "shengji.companions": "individual" } });
       await until(table, () => document.querySelector('.tc-seat[data-pos="bottom"] .tc-move svg.cmp') !== null, { timeout: 8000 });
+      // it grows into its seat as it arrives, so its size is read once nothing moves it
+      const settled = await until(table, () => {
+        const move = document.querySelector('.tc-seat[data-pos="bottom"] .tc-move');
+        return move !== null && move.getAnimations().length === 0;
+      }, { timeout: 8000, every: 100 });
       const seat = await table.evaluate(() => { const b = document.querySelector('.tc-seat[data-pos="bottom"] .tc-move svg.cmp').getBoundingClientRect();
         return Math.max(b.width, b.height); });
       await table.context().close();
       await rep.check(`${device} the figure is the table's bottom seat's size (${seat} px) within 1 px`,
-        Math.abs(Math.max(on.w, on.h) - seat) <= 1 ? null : `stage ${Math.max(on.w, on.h)} vs table ${seat}`, page);
-      await press(page.locator(".char-view .segmented-btn", { hasText: "Stage" }));
+        !settled ? "the table's figure never came to rest" : Math.abs(Math.max(on.w, on.h) - seat) <= 1 ? null : `stage ${Math.max(on.w, on.h)} vs table ${seat}`, page);
+      await press(page.locator(".char-view .segmented-btn", { hasText: "Close-up" }));
       await sleep(300);
-      await rep.check(`${device} Stage brings the stage back`, (await rect(".char-figures svg.cmp")) && !(await rect(".char-table")) ? null : "still the table", page);
+      await rep.check(`${device} Close-up brings the stage back`, (await rect(".char-figures svg.cmp")) && !(await rect(".char-table")) ? null : "still the table", page);
     });
     await page.context().close();
   }
@@ -543,20 +551,23 @@ try {
       await ctx.close();
     }
     // the Table view in the iOS app's engine, with an iPhone's safe areas (the probe the table reads them by is
-    // given the status bar's and the home indicator's): each store character, the Lucky Cat and the Dancing Lion
-    // for sale and the Spring Lamb and Baby Panda owned, and a free one, tapped from far down the page with
+    // given the status bar's and the home indicator's): each store character (Spring Lamb and Baby Panda
+    // owned, the rest for sale) and a free one, tapped from far down the page with
     // Table already on, stands wholly on the felt, centred; its special, at the table and on the stage, draws
     // inside the room its move box gives it, so nothing of it is cut at the box; and a tap on the felt walks it
     // there and back to the centre
     if (!only || only.test("webkit store table")) {
-      const ids = ["lamb", "panda", "cat", "lion"].map((k) => `com.jerryyu.shengji.companion.${k}`);
+      const product = (k) => `com.jerryyu.shengji.companion.${k}`;
       const COLOURS = { tractor: ["red"], lamb: ["newyear", "jade", "ink", "lacquer"], panda: ["classic", "russet", "ink", "gilded"],
-        cat: ["white", "black", "gold", "calico"], lion: ["red", "yellow", "black", "green"] };
+        cat: ["white", "black", "gold", "calico"], lion: ["red", "yellow", "black", "green"],
+        rabbit: ["moon", "osmanthus", "jade", "lotus"], fox: ["orange", "snow", "silver", "black"],
+        dragon: ["red", "jade", "indigo", "lacquer"] };
+      const ids = Object.keys(COLOURS).filter((k) => k !== "tractor").map(product);
       const owned = new Set(["lamb", "panda"]);
       const me = { name: "J", email: "j@x", picture: null, display_name: null, name_shown: "J", rounds_played: 1200, ranked_wins: 2000,
-        ranked_games: 300, look: "tractor/red", companions: "individual", products: ids, features: { collection: true, store: true },
+        ranked_games: 300, look: "tractor/red", companions: "individual", products: [...owned].map(product), features: { collection: true, store: true },
         purchased_on: {}, gifts: [], looks: Object.entries(COLOURS).flatMap(([k, cs]) => cs.map((c) => ({ id: `${k}/${c}`,
-          unlocked: k === "tractor" || owned.has(k), needs: null, product: k === "tractor" ? null : `com.jerryyu.shengji.companion.${k}` }))) };
+          unlocked: k === "tractor" || owned.has(k), needs: null, product: k === "tractor" ? null : product(k) }))) };
       const ctx = await wk.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 });
       const page = await ctx.newPage();
       await page.addInitScript(() => { try { localStorage.setItem("shengji.coach", "off"); localStorage.setItem("shengji.muted", "1"); localStorage.setItem("shengji.automated", "1"); } catch {} });
@@ -600,11 +611,11 @@ try {
           }
           return worst;
         }, sel);
-        await view("Table");
+        await view("In game");
         const bad = [];
-        for (const name of ["Dancing Lion", "Lucky Cat", "Spring Lamb", "Baby Panda", "Tractor"]) {
+        for (const name of ["Little Dragon", "Spirit Fox", "Jade Rabbit", "Dancing Lion", "Lucky Cat", "Spring Lamb", "Baby Panda", "Tractor"]) {
           await page.evaluate(() => { document.querySelector(".coll-page").scrollTop = 0; });
-          await view("Table");
+          await view("In game");
           await page.locator(".coll-tile", { hasText: name }).first().scrollIntoViewIfNeeded();
           await sleep(200);
           await page.locator(".coll-tile", { hasText: name }).first().tap();
@@ -615,7 +626,7 @@ try {
           const t = await spill(".char-table .tc-move svg.cmp");
           if (t !== 0 && !(t <= 1)) bad.push(`${name} table special spills ${t} px past its room`);
           await sleep(1500);
-          await view("Stage");
+          await view("Close-up");
           await sleep(600);
           await page.locator(".char-poses .char-move").nth(3).tap();
           const s = await spill(".char-stage .char-box svg.cmp");
@@ -625,7 +636,7 @@ try {
         await rep.check("webkit store table: every store character (owned and for sale) stands centred on the felt with the iPhone's safe areas, its special inside its room",
           bad.length ? bad.join("; ") : null, page);
         // a tap on the felt walks yours there and back to the centre
-        await view("Table");
+        await view("In game");
         await sleep(800);
         const f = await page.evaluate(() => { const b = document.querySelector(".char-table").getBoundingClientRect(); return { x: b.right - 40, y: b.bottom - 30 }; });
         await page.touchscreen.tap(f.x, f.y);
@@ -635,6 +646,60 @@ try {
         for (const t0 = Date.now(); Date.now() - t0 < 6000; await sleep(200)) { back = await geo(); if (back && Math.abs(back.off) <= 4 && Date.now() - t0 > 1000) break; }
         await rep.check("webkit store table: a tap walks it there and back to the centre, on the felt throughout",
           away && away.inside && Math.abs(away.off) > 30 && back && back.inside && Math.abs(back.off) <= 4 ? null : JSON.stringify({ away, back }), page);
+      });
+      await ctx.close();
+    }
+    // on an iPhone SE held upright, with the Companions and Tables tabs over the stage: for each of the eleven the
+    // one button stands above the tab bar on the first view, and nothing of the figure is cut at the stage's top
+    // through a cheer, its special or a walk
+    for (const [engine, b] of [["chromium", browser], ["webkit", wk]]) {
+      if (only && !only.test(`${engine} phone-port-se eleven`)) continue;
+      const FREE = ["tractor", "bun", "chick", "sparrow"], SOLD = ["lamb", "panda", "rabbit", "cat", "fox", "lion", "dragon"];
+      const COLOURS = { tractor: ["red", "green", "blue", "yellow", "orange", "jade", "porcelain", "ink"], bun: ["plain"], chick: ["yellow"], sparrow: ["tree"],
+        lamb: ["newyear", "jade", "ink", "lacquer"], panda: ["classic", "russet", "ink", "gilded"], cat: ["white", "black", "gold", "calico"],
+        lion: ["red", "yellow", "black", "green"], rabbit: ["moon", "osmanthus", "jade", "lotus"], fox: ["orange", "snow", "silver", "black"], dragon: ["red", "jade", "indigo", "lacquer"] };
+      const product = (k) => (FREE.includes(k) ? null : `com.jerryyu.shengji.companion.${k}`);
+      const me = { name: "J", email: "j@x", picture: null, display_name: null, name_shown: "J", rounds_played: 1200, ranked_wins: 2000, ranked_games: 300,
+        look: "bun/plain", companions: "individual", products: SOLD.map(product), features: { collection: true, boards: true }, purchased_on: {}, gifts: [],
+        looks: [...FREE, ...SOLD].flatMap((k) => COLOURS[k].map((c) => ({ id: `${k}/${c}`, unlocked: true, needs: null, product: product(k) }))) };
+      const ctx = await b.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true, deviceScaleFactor: 2 });
+      const page = await ctx.newPage();
+      await page.addInitScript(() => { try { localStorage.setItem("shengji.coach", "off"); localStorage.setItem("shengji.muted", "1"); localStorage.setItem("shengji.automated", "1"); } catch {} });
+      await page.route("**/api/**", (r) => r.fulfill({ status: 404, json: { detail: "none" } }));
+      await page.route("**/api/auth/config", (r) => r.fulfill({ json: { google_client_id: "test.apps", device_accounts: false, collection: true } }));
+      await page.route("**/api/me", (r) => r.fulfill({ json: me }));
+      await page.addInitScript(fakeSocketScript([]));
+      await page.goto(new URL("#/collection", BASE).href);
+      await scenario(rep, `${engine} phone-port-se eleven`, page, async () => {
+        await page.waitForSelector(".coll-yours .coll-tile");
+        const under = [], cut = [];
+        const tiles = await page.locator(".coll-yours .coll-tile").count(), tabs = await page.locator(".coll-tabs .segmented-btn").count();
+        for (let i = 0; i < tiles; i++) {
+          const tile = page.locator(".coll-yours .coll-tile").nth(i), name = (await tile.innerText()).trim();
+          await tile.tap();
+          await sleep(700);
+          const fit = await page.evaluate(() => ({ foot: Math.round(document.querySelector(".char-page .coll-use").getBoundingClientRect().bottom),
+            limit: Math.round(document.querySelector(".tabbar").getBoundingClientRect().top), top: document.querySelector(".coll-page").scrollTop }));
+          if (fit.foot > fit.limit || fit.top !== 0) under.push(`${name} ${JSON.stringify(fit)}`);
+          for (const n of [1, 3]) {
+            await page.locator(".char-poses .char-move").nth(n).tap();
+            if (n === 1) await page.evaluate(() => { const r = document.querySelector(".char-stage").getBoundingClientRect(); document.querySelector(".char-stage").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.x + 50, clientY: r.y + 60 })); });
+            const over = await page.evaluate(async (ms) => {
+              const top = document.querySelector(".char-stage").getBoundingClientRect().top;
+              let least = Infinity;
+              for (const t0 = performance.now(); performance.now() - t0 < ms;) {
+                await new Promise((r) => requestAnimationFrame(r));
+                const body = document.querySelector(".char-stage svg.cmp .cmp-body");
+                if (body) least = Math.min(least, body.getBoundingClientRect().top - top);
+              }
+              return Math.round(least * 10) / 10;
+            }, n === 1 ? 1300 : 2500);
+            if (over < 0) cut.push(`${name} ${n === 1 ? "cheer" : "special"} ${over}px`);
+          }
+        }
+        await rep.check(`${engine} phone-port-se eleven: with the tabs on, the one button sits above the tab bar for each companion`,
+          tiles === 11 && tabs === 2 && under.length === 0 ? null : `${tiles} tiles, ${tabs} tabs; ${under.join("; ")}`, page);
+        await rep.check(`${engine} phone-port-se eleven: no companion is cut at the stage's top as it cheers, walks and plays its special`, cut.length ? cut.join("; ") : null, page);
       });
       await ctx.close();
     }

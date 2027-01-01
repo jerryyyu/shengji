@@ -190,23 +190,23 @@ export function puzzleHubHtml(lang: Lang, firstPath: string): string {
 }
 
 export const PUZZLE_CSS = `
-  .pz-state { list-style: none; margin: 12px 0; padding: 12px 14px; border: 1px solid ${TOK.edgeRaised}; border-radius: 14px; background: ${TOK.page}; }
+  .pz-state { list-style: none; margin: 12px 0; padding: 12px 14px; border-radius: 14px; background: ${TOK.raised}; }
   .pz-state li { margin: 0; padding: 4px 0; }
-  .pz-state li + li { border-top: 1px solid ${TOK.edgeRaised}; }
-  .pz-state strong { color: ${TOK.gold}; }
+  .pz-state li + li { border-top: 0.5px solid ${TOK.edgeRaised}; }
+  .pz-state strong { color: ${TOK.text}; }
   .pz-js .pz-opts { list-style: none; padding: 0; display: grid; gap: 10px; }
   .pz-js .pz-opts li { margin: 0; }
   .pz-opt { box-sizing: border-box; display: block; width: 100%; min-height: 52px; padding: 12px 14px; text-align: left;
-            font: inherit; color: ${TOK.guideLabel}; background: ${TOK.page}; border: 1.5px solid ${TOK.edgeRaised}; border-radius: 14px; cursor: pointer; }
+            font: inherit; color: ${TOK.guideLabel}; background: ${TOK.raised}; border: 1.5px solid ${TOK.edgeRaised}; border-radius: 14px; cursor: pointer; }
   .pz-opt strong { color: ${TOK.text}; }
   .pz-opt:hover { border-color: ${TOK.textDim}; }
-  .pz-opt:active { background: ${TOK.ground}; }
+  .pz-opt:active { background: ${TOK.page}; }
   .pz-opt:focus-visible { outline: 3px solid ${TOK.gold}; outline-offset: 2px; }
   .pz-opt[aria-pressed="true"] { border-color: ${TOK.gold}; }
   .pz-opt.pz-good { border-color: ${TOK.guideGood}; box-shadow: inset 4px 0 0 ${TOK.guideGood}; }
   .pz-opt.pz-bad { border-color: ${TOK.guideBad}; box-shadow: inset 4px 0 0 ${TOK.guideBad}; }
-  .pz-verdict { margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid ${TOK.gold}; background: ${TOK.page}; border-radius: 0 8px 8px 0;
-                font-weight: 700; color: ${TOK.gold}; }
+  .pz-verdict { margin: 16px 0 0; padding: 12px 16px; background: ${TOK.raised}; border-radius: 14px;
+                font-weight: 700; color: ${TOK.text}; }
   .pz-reveal tr.pz-row-good td { background: ${alpha(TOK.guideGood, 0.16)}; }
   .pz-reveal tr.pz-row-pick td:first-child { box-shadow: inset 3px 0 0 ${TOK.gold}; }
   .pz-next { margin: 28px 0 0; font-size: 18px; font-weight: 700; }

@@ -9,7 +9,7 @@ import TablePanel, { JoinCodePanel, OfflinePanel, TableAnnouncer } from "../queu
 import { movedNote } from "../queue/store";
 import type { QueueView } from "../queue/store";
 import { tableFrameFor } from "../queue/testFrames";
-import { firstJoinerText, presenceParts } from "../queue/tableText";
+import { firstJoinerText } from "../queue/tableText";
 import { ERROR_ROUTES } from "../errorCodes";
 import type { CodeJoin } from "../codeJoin";
 import type { RoomSeats } from "../protocol";
@@ -142,7 +142,6 @@ describe("the table panel in zh-Hans", () => {
     expect(ERROR_ROUTES.seat_taken.text.map((k) => t(k))).toEqual(["这个位置刚被人坐了。", "换一个吧。"]);
     expect(firstJoinerText({ name: "Li", move_secs: 30, round_end: false }))
       .toBe("Li 加入了牌桌。现在出牌限时，每步 30 秒。");
-    expect(presenceParts(null).map((p) => p.text).join("")).toBe("现在没人在玩");
   });
 });
 

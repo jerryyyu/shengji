@@ -3,6 +3,8 @@ title: Counting cards in Sheng Ji: trumps, points, voids and the kitty
 description: What to track in Sheng Ji (Tractor), and how: trumps out, points out, voids and the kitty. A checklist, and a real hand where one count decided the trick.
 slug: counting-cards
 order: 9
+section: better
+short: "Counting cards"
 related: [toughest-decisions, pairs-tractors-throws, scoring-and-levels, burying-the-kitty]
 updated: 2026-11-29
 published: 2026-11-25

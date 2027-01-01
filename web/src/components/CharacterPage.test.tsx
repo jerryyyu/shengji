@@ -26,11 +26,11 @@ afterEach(() => setLanguageChoice("system"));
 describe("the stage's one status line", () => {
   it.each([
     ["en", "Ink wash · Purchased Nov 27", "Ink wash · Purchased Nov 27, 2025", "Ink wash · Gift", "Lantern orange · 25 ranked rounds won",
-      "Lantern orange · A ranked round won", "Lantern orange · 1,000 rounds played", "Jade · Win 50 ranked rounds to unlock · 30 of 50", "Tractor · Enamel blue"],
+      "Lantern orange · A ranked round won", "Lantern orange · 1,000 rounds played", "Win 50 ranked rounds to unlock · 30 of 50", "Tractor · Enamel blue"],
     ["zh-Hans", "水墨 · 11月27日购买", "水墨 · 2025年11月27日购买", "水墨 · 赠送", "灯笼橙 · 赢 25 局排位",
-      "灯笼橙 · 赢一局排位", "灯笼橙 · 打满 1,000 局", "翡翠 · 赢 50 局排位解锁 · 30/50", "拖拉机 · 搪瓷蓝"],
+      "灯笼橙 · 赢一局排位", "灯笼橙 · 打满 1,000 局", "赢 50 局排位解锁 · 30/50", "拖拉机 · 搪瓷蓝"],
     ["zh-Hant", "水墨 · 11月27日購買", "水墨 · 2025年11月27日購買", "水墨 · 贈送", "燈籠橙 · 贏 25 局排位",
-      "燈籠橙 · 贏一局排位", "燈籠橙 · 打滿 1,000 局", "翡翠 · 贏 50 局排位解鎖 · 30/50", "拖拉機 · 搪瓷藍"],
+      "燈籠橙 · 贏一局排位", "燈籠橙 · 打滿 1,000 局", "贏 50 局排位解鎖 · 30/50", "拖拉機 · 搪瓷藍"],
   ] as const)("in %s: the colour's name, then how it was got or what unlocks it", (lang, paid, paidLastYear, gift, ranked, rankedWin, rounds, lock, plain) => {
     setLanguageChoice(lang);
     expect(line(lamb, user({ purchased_on: { [LAMB]: "2026-11-27" } }))).toBe(paid);

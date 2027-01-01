@@ -5,8 +5,8 @@ stream is unchanged), and the selection rules and the doomed-throw
 finalization still run on them.
 
 Torch-free and package-free.  Witnesses: (a) a sole doomed throw is finalized
-to its forced component exactly as with the pass, under the swap and under the
-re-select, and the decision after it is the flag-off decision with the same
+to its forced component exactly as with the pass under the re-select, and the
+decision after it is the flag-off decision with the same
 sampler state; (b) over seeded rounds with release 46's rules every decision
 (played cards, record, sampler state) is the flag-off one, the only record
 differences being the skipped pass's own fields; (c) where it does not apply
@@ -21,13 +21,11 @@ import pytest
 
 from shengji.train import pv_search_policy as pv
 from test_pv_admission_rules import ZeroEvaluator, predict
-from test_pv_adaptive_worlds import RELEASE42_RULES
 from test_pv_doomed_throw_reselect import DECISIONS, DTR_RULES, HashNoiseEvaluator, SEAT, yjqj
 from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
 from test_pv_leaf_greedy_finish import R46_RULES
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 from test_pv_tree_search import endgame
-from native_switches import NATIVE_OFF
 
 FLAG = "SHENGJI_PV_SINGLE_CANDIDATE_FAST"
 #: the fields a skipped pass leaves out: its value, batches and evaluations, and the marker
@@ -95,10 +93,8 @@ class SoleThrow(pv.PVSearchBot):
         return [next(i for i, a in enumerate(actions) if tuple(sorted(a)) == key)]
 
 
-@pytest.mark.parametrize("rule", ["swap", "reselect"])
-def test_a_sole_doomed_throw_is_finalized_and_the_next_decision_is_unchanged(rule):
-    rules = (dict(RELEASE42_RULES) if rule == "swap"
-             else dict(DTR_RULES, doomed_throw_reselect=True))
+def test_a_sole_doomed_throw_is_finalized_and_the_next_decision_is_unchanged():
+    rules = dict(DTR_RULES, doomed_throw_reselect=True)
     d = DECISIONS["SJ"]
     rnd = yjqj(d["plays"])
     off = bot(False, rules, CountingEvaluator(), worlds=16, cls=SoleThrow)
@@ -115,8 +111,7 @@ def test_a_sole_doomed_throw_is_finalized_and_the_next_decision_is_unchanged(rul
     doomed = {k: v for k, v in record.items() if k.startswith("doomed_throw_")}
     assert doomed and doomed == {k: v for k, v in off.last_decision_record.items()
                                  if k.startswith("doomed_throw_")}
-    assert (doomed.get("doomed_throw_swap_applied") is True
-            or doomed.get("doomed_throw_reselect_fallback_forced") is True)
+    assert doomed.get("doomed_throw_reselect_fallback_forced") is True
     # the second decision of the sequence: the next seat, the full ballot again
     rnd.play(SEAT, played)
     off.sole = on.sole = None
@@ -186,10 +181,7 @@ def test_an_exact_lead_stage_that_starts_keeps_the_pass():
 def test_the_switch_is_off_by_default_and_enters_no_name():
     assert pv.PVSearchBot.single_candidate_fast is False
     assert "single_candidate_fast" not in vars(bot(False, SERVED_RULES))
-    assert pv.latency_switches({FLAG: "1"}) == {"encode_prefix_cache": False,
-                                                "single_candidate_fast": True,
-                                                "leaf_greedy_stream": False,
-                                                "encode_batch_fast": False, **NATIVE_OFF}
+    assert pv.latency_switches({FLAG: "1"}) == {"single_candidate_fast": True}
     with pytest.raises(pv.PVSearchPolicyError, match=FLAG):
         pv.latency_switches({FLAG: "true"})
     env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
@@ -199,6 +191,19 @@ def test_the_switch_is_off_by_default_and_enters_no_name():
     off.decide_play(copy.deepcopy(rnd), rnd.turn)
     assert "single_candidate_fast" not in off.last_decision_record
     assert np.isfinite(off.last_decision_record["value_means"]).all()
+
+
+@pytest.mark.parametrize("raw", ["0", "1", "yes"])
+def test_env_keys_of_the_unconditional_fast_paths_are_ignored(raw):
+    """The release manifests' env names these keys; a server that has no such
+    switch takes the same recipe whatever they say."""
+    keys = [f"SHENGJI_PV_{name}" for name in (
+        "ENCODE_PREFIX_CACHE", "LEAF_GREEDY_STREAM", "ENCODE_BATCH_FAST", "LEGAL_NATIVE",
+        "ENCODE_NATIVE", "LEAF_CACHE_RELEASE", "LEAF_CLONE_FAST", "LEAF_TRICK_CACHE", "WORLD_FAST")]
+    env = {**R46_ENV, "SHENGJI_PV_CKPT": "/x.npz", "SHENGJI_PV_SHA256": "f" * 64}
+    named = {**env, **dict.fromkeys(keys, raw)}
+    assert pv.latency_switches(named) == pv.latency_switches(env) == {"single_candidate_fast": False}
+    assert pv.pv_env_recipe(named) == pv.pv_env_recipe(env)
 
 
 # ------------------------------------------------- (e) numeric-value consumers refuse the switch
@@ -261,19 +266,3 @@ def test_producer_to_consumer_without_the_switch_harvests_finite_means(monkeypat
     assert on.last_decision_record["value_means"] == [None]
     with pytest.raises(trajectory.TrajectoryError, match="unpriced"):
         trajectory.pv_fields_from_record(on.last_decision_record, on.last_decision_record["admitted"])
-
-
-def test_the_m9_panel_refuses_the_switch(monkeypatch):
-    from shengji.eval import m9_panel_worker
-    rnd, seat = _single_root()
-    calls = []
-    monkeypatch.setenv(FLAG, "1")
-    with pytest.raises(ValueError, match=FLAG):
-        m9_panel_worker.collect_m9_panels({}, [], lambda seed: calls.append(seed),
-                                          on_panel=lambda panel: None)
-    assert calls == []
-    from shengji.eval.m9_panel_plan import _validated_ballot
-    on = bot(True, SERVED_RULES)
-    on.decide_play(copy.deepcopy(rnd), seat)
-    with pytest.raises(ValueError, match="finite"):
-        _validated_ballot(on.last_decision_record, "decision", 1)

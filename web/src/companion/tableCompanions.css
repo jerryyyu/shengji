@@ -1,9 +1,18 @@
 /* The companions by their players' nameplates. They sit under everything
    else on the felt and take no taps. */
 .table-companions { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+/* the table's own colour, coming back off it onto a figure's shaded edge (`ball` and `edge` in rig.ts) */
+.table-companions { --cmp-bounce: #5fae7c; }
+[data-board="parlour"] .table-companions { --cmp-bounce: #8ea6ff; }
+[data-board="newyear"] .table-companions { --cmp-bounce: #ff8f63; }
+[data-board="market"] .table-companions { --cmp-bounce: #6cc3c9; }
+[data-board="koi"] .table-companions { --cmp-bounce: #58b4dc; }
+[data-board="teahouse"] .table-companions { --cmp-bounce: #d9a066; }
+[data-board="moon"] .table-companions { --cmp-bounce: #9b7de0; }
+[data-board="inkwash"] .table-companions { --cmp-bounce: #cbc4b2; }
 
 /* A figure's hop, cheer and fidget are Web Animations of this box (`MOVES`
-   in TableCompanions.tsx) round a still drawing. It is its own layer from
+   in tableMoves.ts) round the drawing. It is its own layer from
    the start, so a move repaints nothing as it starts or ends; a jump and its
    confetti may leave the box, so nothing clips it. */
 .tc-move { display: flow-root; line-height: 0; transform-origin: 50% 100%; will-change: transform; }
@@ -36,7 +45,7 @@
 }
 
 /* A level gained: the new level flashes by the figure's head as it pops and
-   cheers (`LEVEL_UP_MS` in TableCompanions.tsx), clear of the "You" tag.
+   cheers (`LEVEL_UP_MS` in tableMoves.ts), clear of the "You" tag.
    Under Reduce Motion it stands still for the same time. */
 .tc-level {
   position: absolute;

@@ -680,3 +680,31 @@ def test_parallel_runs_every_session_and_reports_failure():
     bad = subprocess.run([sys.executable, script, "--sessions", "2", "--shard", "2", "--shards", "3", "--",
                           sys.executable, "-c", probe], capture_output=True, text=True)
     assert bad.returncode == 1 and "[2.1] 3/6" in bad.stdout and "[2.2] 4/6" in bad.stdout
+
+
+def test_reader_matrix_follows_cross_suite_imports_and_local_fixtures(tmp_path):
+    graph = make_tree(tmp_path, {
+        ".github/workflows/dev-reader-checks.yml": "        suite: [a, b, c/sub, other]\n",
+        "dev/a/source.py": "FLAG = True\n",
+        "dev/b/helper.py": "from source import FLAG\n",
+        "dev/b/test_reader.py": "import helper\n",
+        "dev/c/sub/conftest.py": "from dev.a.source import FLAG\n",
+        "dev/other/test_other.py": "",
+    })
+    plan = select_tests.reader_matrix
+    assert plan(["dev/a/source.py"], tmp_path, graph) == ([{"suite": "other"}], False)
+    assert plan(["dev/other/test_other.py"], tmp_path, graph)[0] == [
+        {"suite": name} for name in ("a", "b", "c/sub")]
+    assert plan(["dev/conftest.py"], tmp_path, graph) == ([], False)
+    assert plan(["dev/notes.md"], tmp_path, graph)[1]
+    for paths in (None, [], ["dev/a/source.py", "server/setup.py"]):
+        assert plan(paths, tmp_path, graph) == ([], False)
+
+
+def test_reader_matrix_keeps_transfer_and_seed_consumers(real_graph):
+    paths = ["dev/s171/c2_transfer.py", "server/runs/seed_windows.d/s217-c2-3217020000.json"]
+    excluded, skip = select_tests.reader_matrix(paths, ROOT, real_graph)
+    assert not skip and excluded and {"suite": "s171"} not in excluded
+    reached, _ = select_tests.select(paths, ROOT, real_graph)
+    assert reached and {"server/tests/test_seed_windows.py", "server/tests/test_seed_windows_dir.py",
+                        "server/tests/test_belief_labels.py"} <= reached

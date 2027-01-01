@@ -3,13 +3,14 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthUser } from "../auth";
 
-const { updated, updateDisplayName } = vi.hoisted(() => ({
+const { updated, updateDisplayName, state } = vi.hoisted(() => ({
+  state: { status: "in", clientId: "cid", user: null as { email: string } | null },
   updated: vi.fn(),
   updateDisplayName: vi.fn(),
 }));
 vi.mock("../auth", async (importOriginal) => {
   const real = await importOriginal<typeof import("../auth")>();
-  return { ...real, updateDisplayName, auth: { updated } };
+  return { ...real, updateDisplayName, auth: { updated, state } };
 });
 
 import NameEditForm from "./NameEditForm";
@@ -43,7 +44,7 @@ async function submit() {
   });
 }
 
-beforeEach(() => { updated.mockClear(); updateDisplayName.mockReset(); onDone.mockClear(); });
+beforeEach(() => { state.user = JERRY; updated.mockClear(); updateDisplayName.mockReset(); onDone.mockClear(); });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
 describe("the display-name form", () => {
@@ -92,6 +93,17 @@ describe("the display-name form", () => {
     await submit();
     expect(updateDisplayName).not.toHaveBeenCalled();
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("a name saved as somebody else signed in is not shown as theirs", async () => {
+    let answer: (u: AuthUser) => void = () => {};
+    updateDisplayName.mockImplementation(() => new Promise((r) => { answer = r; }));
+    render();
+    type("Cap");
+    await submit();
+    state.user = { ...JERRY, email: "ann@example.com" };
+    await act(async () => { answer({ ...JERRY, display_name: "Cap" }); });
+    expect(updated).not.toHaveBeenCalled();
   });
 
   it("shows the server's refusal and stays open", async () => {

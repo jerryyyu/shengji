@@ -39,8 +39,9 @@ from shengji.engine.game import Game
 from shengji.train import bury_wide_value as bwv
 from shengji.train import cwv_bury_policy as bury_policy
 from shengji.train import declare_served_bury as dsb
+from shengji.train import pv_native
 from shengji.train import pv_search_policy as pv
-from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, SWAPS1_TAPE_SHA256,
+from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, WIDE_TAPE_SHA256,
                                       CountingPredict, TrickEvaluator, SMALL, bury_state,
                                       fly_env, jumping_clock, without_timing)  # noqa: F401
 from test_pv_admission_rules import PRODUCTION_ENV, names, production_package  # noqa: F401
@@ -73,8 +74,7 @@ MODEL = random_belief_model()
 
 
 def served_bury(evaluator=None, bury_budget=60.0, seed=17, belief=True, model=MODEL, **rules):
-    wide = {k: rules.pop(k) for k in ("bury_wide_value", "bury_wide_k", "bury_wide_swaps",
-                                      "bury_two_stage", "bury_kitty_charge",
+    wide = {k: rules.pop(k) for k in ("bury_wide_value", "bury_wide_k", "bury_kitty_charge",
                                       "bury_belief_worlds") if k in rules}
     config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, **SMALL,
                                **(BELIEF_RULES if belief else {}), **rules)
@@ -147,7 +147,7 @@ def test_off_decisions_and_records_reproduce_the_frozen_tape(monkeypatch):
             wv = {key: v for key, v in record[bwv.RECORD_KEY].items() if key != "seconds"}
             tape.append([index, k, chosen, without_timing({**record, bwv.RECORD_KEY: wv})])
     digest = hashlib.sha256(json.dumps(tape, sort_keys=True).encode()).hexdigest()
-    assert digest == SWAPS1_TAPE_SHA256
+    assert digest == WIDE_TAPE_SHA256
 
 
 @pytest.mark.parametrize("index", ROOTS[:4])
@@ -260,7 +260,6 @@ def test_a_failed_draw_falls_back_to_the_flag_off_worlds_and_is_counted(index, b
                 return hands, list(buried[1:]) + ["SJ"]
         monkeypatch.setattr(bn, "BeliefProposal", InvalidWorld)
     bot = bbw(model=None) if break_it == "model" else bbw()
-    bot.world_fast = break_it == "deck"
     before = bot.sampler.rng.getstate()
     chosen, record = decide(bot, index)
     assert record.pop("model_ids") == bot.model_ids("bury")
@@ -272,39 +271,25 @@ def test_a_failed_draw_falls_back_to_the_flag_off_worlds_and_is_counted(index, b
     assert bot.sampler.rng.getstate() == before
 
 
-def test_slow_bury_preparation_keeps_the_same_worlds_and_choice(monkeypatch):
+def test_slow_bury_preparation_falls_back(monkeypatch):
     clock = 100.0
-    delay = 0.0
     original = bn.BeliefNumpy.marginals
 
     def delayed(self, inputs):
         nonlocal clock
         result = original(self, inputs)
-        clock += delay
+        clock += 0.26
         return result
 
     monkeypatch.setattr(time, "perf_counter", lambda: clock)
     monkeypatch.setattr(bn.BeliefNumpy, "marginals", delayed)
-    observed_worlds = spy_worlds(monkeypatch)
-    idle, idle_record = decide(bbw(belief_prep_telemetry=True), 63)
-    assert idle_record["bury_belief_prep_slow"] == 0
-    delay = 0.26
-    slow, slow_record = decide(bbw(belief_prep_telemetry=True), 63)
-    idle_worlds, slow_worlds = observed_worlds
-    assert len(slow_worlds) == BURY.model_worlds and slow_worlds == idle_worlds
-    assert slow == idle and slow_record["model_means"] == idle_record["model_means"]
-    assert slow_record["bury_belief_prep_slow"] == 1
-    assert slow_record["bury_belief_prep_ms"] == pytest.approx(260)
-    assert slow_record["bury_belief_fallbacks"] == 0
-
-    _, legacy_record = decide(bbw(), 63)
-    assert legacy_record["bury_belief_fallbacks"] == 1
-    assert legacy_record["bury_belief_error"] == "BeliefPreparationTimeout"
-    assert {"bury_belief_prep_slow", "bury_belief_prep_ms"}.isdisjoint(legacy_record)
+    _, record = decide(bbw(), 63)
+    assert record["bury_belief_fallbacks"] == 1
+    assert record["bury_belief_error"] == "BeliefPreparationTimeout"
+    assert {"bury_belief_prep_slow", "bury_belief_prep_ms"}.isdisjoint(record)
 
 
-@pytest.mark.parametrize("telemetry", [False, True])
-def test_a_budget_expiry_inside_the_draw_is_the_heuristic_fallback(jumping_clock, monkeypatch, telemetry):
+def test_a_budget_expiry_inside_the_draw_is_the_heuristic_fallback(jumping_clock, monkeypatch):
     real = bn.BeliefProposal
 
     class Expiring(real):
@@ -313,7 +298,7 @@ def test_a_budget_expiry_inside_the_draw_is_the_heuristic_fallback(jumping_clock
             super().__init__(*a, **k)
     monkeypatch.setattr(bn, "BeliefProposal", Expiring)
     monkeypatch.setattr(bwv, "_worlds", lambda *a, **k: pytest.fail("fell back to the sampler"))
-    bot = bbw(bury_budget=2.0, belief_prep_telemetry=telemetry)
+    bot = bbw(bury_budget=2.0)
     before = bot.sampler.rng.getstate()
     rnd = bury_state(61)
     incumbent = list(super(bury_policy.CWVBuryMixin, bot).decide_bury(copy.deepcopy(rnd),
@@ -348,8 +333,6 @@ def test_the_token_follows_bwv_and_bkc_and_the_identity_carries_the_source(belie
     both, = names(belief_env({**fly_env(), **WIDE, FLAG: "1",
                               "SHENGJI_PV_BURY_KITTY_CHARGE": "1"}))
     assert "-bury-hybrid-bwv-bkc-bbw-" in both
-    swaps2, = names(belief_env({**fly_env(), **WIDE, "SHENGJI_PV_BURY_WIDE_SWAPS": "2", FLAG: "1"}))
-    assert "-bury-hybrid-bwv2-bbw-" in swaps2
     (name, factory), = pv.pv_registry_entries(
         **pv.pv_env_recipe(belief_env({**fly_env(), **WIDE, FLAG: "1"}))).items()
     assert name == on
@@ -389,12 +372,9 @@ def test_env_parses_the_flag_and_refuses_bad_values():
         pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "1"})
 
 
-def test_the_registry_refuses_without_the_belief_proposal_and_with_choosers_it_misses(
-        production_package, belief_package):
+def test_the_registry_refuses_without_the_belief_proposal(production_package, belief_package):
     with pytest.raises(pv.PVSearchPolicyError, match="needs bury_wide_value and belief_worlds"):
         names({**fly_env(), **WIDE, FLAG: "1"})
-    with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
-        names(belief_env({**fly_env(), **WIDE, FLAG: "1", "SHENGJI_PV_BURY_TWO_STAGE": "1"}))
 
 
 def test_the_constructor_refusals():
@@ -404,10 +384,6 @@ def test_the_constructor_refusals():
         served_bury(bury_belief_worlds=True)
     with pytest.raises(pv.PVSearchPolicyError, match="needs bury_wide_value and belief_worlds"):
         served_bury(bury_wide_value=True, bury_belief_worlds=True, belief=False)
-    from shengji.train import bury_two_stage as bts
-    with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
-        served_bury(bury_wide_value=True, bury_belief_worlds=True,
-                    bury_two_stage=bts.TwoStageConfig())
     bot = bbw(value_declare=True, value_declare_served_bury=True)
     assert bot.bury_belief_worlds and bot.value_declare_served_bury
     with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
@@ -448,7 +424,7 @@ def test_the_served_recipe_with_the_flag_buries_on_belief_worlds(
 
 # ------------------------------------------------------------ (f) the room log
 
-@pytest.mark.parametrize("mode", ["off", "clean", "fallback", "telemetry"])
+@pytest.mark.parametrize("mode", ["off", "clean", "fallback"])
 def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, mode):
     """Through the server's own snapshot, commit and timing log: a ``bbw`` bury
     that fell back (no package bound) logs ``bury_belief_fallbacks`` 1; any
@@ -458,8 +434,7 @@ def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, m
         game = Game(random.Random(7))
         game.round = rnd
         player = (served_bury(bury_wide_value=True, bury_wide_k=64) if mode == "off" else
-                  bbw(model=None if mode == "fallback" else MODEL,
-                      belief_prep_telemetry=mode == "telemetry"))
+                  bbw(model=None if mode == "fallback" else MODEL))
         room = server.Room(code="BBWTEST", game=game, bot=player,
                            seats=[server.Seat(str(i), is_bot=True) for i in range(4)],
                            log_dir=tmp_path)
@@ -483,11 +458,7 @@ def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, m
         assert timing["bury_belief_fallbacks"] == int(mode == "fallback")
     else:
         assert "bury_belief_fallbacks" not in timing
-    if mode == "telemetry":
-        assert timing["bury_belief_prep_ms"] >= 0
-        assert timing["bury_belief_prep_slow"] in (0, 1)
-    else:
-        assert {"bury_belief_prep_ms", "bury_belief_prep_slow"}.isdisjoint(timing)
+    assert {"bury_belief_prep_ms", "bury_belief_prep_slow"}.isdisjoint(timing)
     assert measured["failures"] == (["bury_belief_fallback_or_missing"]
                                     if mode == "fallback" else [])
 
@@ -495,6 +466,10 @@ def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, m
 
 @pytest.mark.parametrize("fast", [False, True])
 def test_nested_chooser_reuses_the_banker_view_and_served_selection(monkeypatch, fast):
+    if not fast:
+        monkeypatch.setattr(pv_native, "_pv_fast", None)
+        monkeypatch.setattr(pv_native, "world_completion", lambda *args: None)
+
     def refuse_split(*args, **kwargs):
         pytest.fail("a successful belief draw must not invoke the split sampler")
     monkeypatch.setattr(bwv, "_worlds", refuse_split)
@@ -510,7 +485,6 @@ def test_nested_chooser_reuses_the_banker_view_and_served_selection(monkeypatch,
     assert hidden_variant.hands != rnd.hands
 
     bot = bbw(value_declare=True, value_declare_served_bury=True)
-    bot.world_fast = fast
     bot.bury_wide_k = dsb.K_DEFAULT
     bot.bury_config = replace(bot.bury_config, model_worlds=dsb.MODEL_WORLDS_DEFAULT)
     served_worlds = spy_worlds(monkeypatch)
@@ -584,12 +558,9 @@ def test_failed_nested_belief_draw_is_counted_before_using_the_split_sampler(mon
     assert served["bury_belief_fallbacks"] == served["bury_completed"] == dsb.WORLDS_DEFAULT * dsb.OUTCOMES
 
 
-def test_world_fast_validates_each_bury_draw_on_the_original_deck(monkeypatch):
-    from shengji.train import pv_native
-
+def test_the_fast_completion_validates_each_bury_draw_on_the_original_deck(monkeypatch):
     seen = spy_worlds(monkeypatch)
     bot = bbw()
-    bot.world_fast = True
     prepare = pv_native.world_completion
     completed = []
 

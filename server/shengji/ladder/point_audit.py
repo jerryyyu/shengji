@@ -2,6 +2,8 @@
 
 Run python -m shengji.ladder.point_audit DATABASE --day YYYY-MM-DD.
 The window is the UTC day of game completion. Output goes to private stdout.
+Banker pins count potential conflicts with a nonbanker’s belief inputs,
+not observed model decisions. The denominator includes every validated round.
 A review flag is descriptive. Forced follows, skill and deal mix can all
 move the rate, so the report cannot establish intent or impose sanctions.
 """
@@ -63,10 +65,39 @@ class Sample:
 
 
 @dataclass
+class BankerPins:
+    rounds: int = 0
+    banker_calls: int = 0
+    conflict_rounds: int = 0
+    missing_copies: int = 0
+
+    def record(self, banker: int, events: list[dict[str, Any]]) -> None:
+        self.rounds += 1
+        # Memory pins only the final declaration. A buried twin is harmless
+        # if the banker can still play every copy the declaration promised.
+        call = next((e for e in reversed(events) if e["e"] == "declare"), None)
+        if call is None or call["seat"] != banker:
+            return
+        self.banker_calls += 1
+        played = Counter(c for e in events if e["e"] == "play" and e["seat"] == banker for c in e["cards"])
+        missing = Counter(call["cards"]) - played
+        if missing:
+            self.conflict_rounds += 1
+            self.missing_copies += missing.total()
+
+    def add(self, other: BankerPins) -> None:
+        self.rounds += other.rounds
+        self.banker_calls += other.banker_calls
+        self.conflict_rounds += other.conflict_rounds
+        self.missing_copies += other.missing_copies
+
+
+@dataclass
 class GameSample:
     bot_ids: list[str]
     seats: list[Sample]
     winners: list[int]
+    pins: BankerPins = field(default_factory=BankerPins)
     clocks: list[PlayClock] = field(default_factory=lambda: [PlayClock() for _ in range(4)])
     automatic: set[tuple[str, str]] = field(default_factory=set)
 
@@ -89,6 +120,7 @@ def _sample(conn: sqlite3.Connection, game: GameRow) -> GameSample | None:
         doc = replay_round(game, rounds, actions, number=number, names=[""] * 4)
         if doc is None or not _record_plays(sample, actions, doc["events"]):
             return None
+        sample.pins.record(row.banker, doc["events"])
         for action in actions:
             sample.clocks[action.seat].record(action, deadline_ms)
             if action.auto != AUTO_NONE:
@@ -160,6 +192,7 @@ def report(path: Path, day: date) -> dict[str, Any]:
     start = int(datetime.combine(day, time.min, tzinfo=UTC).timestamp())
     engine = engine_digest()
     automatic: dict[str, Counter[str]] = {}
+    pins = BankerPins()
     pairs = PairAudit()
     timing = TimingAudit()
     houses: dict[str, Sample] = {}
@@ -170,11 +203,10 @@ def report(path: Path, day: date) -> dict[str, Any]:
         conn.execute("BEGIN")
         kinds = dict(conn.execute("SELECT id, kind FROM ladder_bots"))
         policies = dict(conn.execute("SELECT id, house_policy FROM ladder_bots WHERE kind = 'house'"))
-        for row in conn.execute(
+        for game in map(_game, conn.execute(
             "SELECT * FROM ladder_games WHERE status = 'finished' AND ended_at >= ? AND ended_at < ?",
             (start, start + DAY_SECONDS),
-        ):
-            game = _game(row)
+        )):
             if skip := _skip(game, engine):
                 counts[skip] += 1
                 continue
@@ -187,9 +219,11 @@ def report(path: Path, day: date) -> dict[str, Any]:
                 continue
             counts["included"] += 1
             _record_activity(timing, automatic, kinds=kinds, game=validated)
+            pins.add(validated.pins)
             pairs.add(game.seats, kinds, validated.winners)
             _aggregate(policies, validated, houses=houses, players=players)
         return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts),
+                "banker_pins": asdict(pins),
                 "activity": activity(conn, start), "timing": timing.report(),
                 "pairs": pairs.report(), "automatic_games": automatic, "baseline": "random",
                 "house_excess_by_policy": {k: v.excess() for k, v in houses.items()},

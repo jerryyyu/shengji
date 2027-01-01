@@ -2,10 +2,10 @@
 // table draws the table turned a quarter turn (the phone layout applies to it
 // through the root's class), never a "rotate your phone" card; the lobby and
 // the room stay upright.
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PHONE_CLASS, PORTRAIT_PHONE, SHORT_VIEWPORT, TABLET_CLASS, TABLET_SCREEN, TABLET_UPRIGHT, phoneLayout } from "./phoneLayout";
+import { PHONE_CLASS, PORTRAIT_PHONE, SHORT_VIEWPORT, TABLET_CLASS, TABLET_SCREEN, TABLET_UPRIGHT, phoneLayout, usePhoneLayout } from "./phoneLayout";
 
 class FakeWS {
   static all: FakeWS[] = [];
@@ -172,4 +172,19 @@ it("sizes the table to the screen only on a screen large enough for the tablet t
   expect(phoneLayout(false, true, true, true).tablet).toBe(false);
   // the lobby has one design
   expect(phoneLayout(false, false, false, true).tablet).toBe(false);
+});
+
+it.each([[PHONE_CLASS, true, false], [TABLET_CLASS, false, true]] as const)("what the table measures as it first shows already has its layout (%s)", (name, short, large) => {
+  viewport({ portrait: false, short, large });
+  let seen: boolean | null = null;
+  // a child's layout effect, as the companions', runs before its parent's
+  const Measures = () => {
+    useLayoutEffect(() => { seen = document.documentElement.classList.contains(name); }, []);
+    return null;
+  };
+  const Table = () => { usePhoneLayout(true); return <Measures />; };
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  act(() => root.render(<Table />));
+  expect(seen).toBe(true);
 });

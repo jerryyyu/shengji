@@ -46,6 +46,7 @@ const SURFACES = [
   "components/LastTrickPanel.tsx", // the last trick played, over the table
   "components/OpponentActions.tsx", // a player's options at the table
   "components/ResultDialog.tsx", // the round end's modal frame
+  "gift/GiftSheet.tsx", // Winter Pines' gift, once per account after a round played
   "queue/Sheet.tsx", // the queue sheet frame every Sheet uses
   "queue/TablePanel.tsx", // the chat sheet
   "watch/WatchScreen.tsx", // the kitty peek: a watcher's look at the eight buried cards
@@ -149,6 +150,7 @@ const TOAST_SITES = [
   "App.tsx", // the server's errors and notices
   "components/Hud.tsx", // a failed throw and the engine's table messages
   "codeJoin.ts", // a code that names nothing, or past the peek limit
+  "components/BoardsSection.tsx", // a table board that could not be put in use
   "components/CollectionPage.tsx", // a colour or companion the server did not take
   "components/SettingsList.tsx", // Show companions at the table, when the server did not take it
   "components/Table.tsx", // Coach on/off, a newcomer joining the table

@@ -146,10 +146,6 @@ def test_recipe_carries_the_rule_only_when_on():
         with pytest.raises(pv.PVSearchPolicyError, match="two_trick_max_seconds must be"):
             pv.recipe_payload(pv.PVSearchConfig(**base, two_trick_lead=True,
                                                 two_trick_max_seconds=bad))
-    from shengji.train.pv_tree_config import PVTreeConfig
-    with pytest.raises(pv.PVSearchPolicyError, match="does not combine with the tree"):
-        pv._check_two_trick(pv.PVSearchConfig(**base, two_trick_lead=True,
-                                              tree=PVTreeConfig(sims=8)))
     assert "two_trick_lead" not in pv.RULE_FLAGS.values()
     assert pv.PVSearchBot.two_trick_lead is False and pv.PVSearchBot._two_trick is None
 
@@ -398,12 +394,10 @@ def test_leaf_copy_is_distinct_and_equal(release50_packages, monkeypatch):
 
 def test_prefix_rows_play_the_reference_rows_tricks(release50_packages, monkeypatch):
     bot = on_bot(release50_packages, monkeypatch)
-    assert bot.encode_prefix_cache
     rnd, seat, actions, worlds = setup_pass(bot, MIDGAME_LEAD)
     leaves = [bot._scored_leaf(rnd, seat, hands, buried, action, wi)
               for wi, (hands, buried) in enumerate(worlds) for action in actions]
-    prefix = pv_encode_prefix.HistoryPrefix.of(rnd, batched=bot.encode_batch_fast,
-                                               native=bot.encode_native)
+    prefix = pv_encode_prefix.HistoryPrefix.of(rnd, batched=True, native=True)
     target = len(rnd.history) + 2
     fast = [tt2.leaf_copy(leaf) for leaf in leaves]
     reference = [tt2.leaf_copy(leaf) for leaf in leaves]

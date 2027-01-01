@@ -46,6 +46,10 @@ class BeliefDebugError(ValueError):
     pass
 
 
+class PinConflict(BeliefDebugError):
+    """A pinned receiver holds fewer copies than the decision requires."""
+
+
 def refusals_of(fields) -> list[Refusal]:
     return [Refusal(int(s), tuple(a), tuple(f), int(t))
             for s, a, f, t in fields.get("belief_refusals") or []]
@@ -107,13 +111,10 @@ def shard_fields(record):
     if "belief_proposal" not in belief and "policy" in record:
         belief["policy"] = record["policy"]
     if "worlds" not in belief:
-        # Exact search may price only a prefix of the base proposal draw.
+        # the belief draw width: the widest selection pass, else the priced worlds
         allocation = record.get("allocation") or {}
         width = max(allocation.get("selection_worlds") or [], default=0)
         if not width:
-            exact = av.get("exact_search") or {}
-            if exact.get("exact_lead_status") == "complete" and exact.get("exact_lead_subset_worlds"):
-                raise BeliefDebugError("exact subset recorded without the base belief draw width")
             width = av.get("worlds")
         belief["worlds"] = width
     return belief
@@ -143,8 +144,12 @@ def _unknown_counts(hands, buried, seat, inp):
         for code in buried or ():
             T[CARD_INDEX[code], 3] += 1
     U = T - np.asarray(inp["K"], np.int64)
-    if (U < 0).any() or not np.array_equal(U.sum(-1), np.asarray(inp["n_c"])):
+    if not np.array_equal(U.sum(-1), np.asarray(inp["n_c"])):
         raise BeliefDebugError("the deal does not match the decision's hidden copies")
+    if (U < 0).any():
+        missing = int(-U[U < 0].sum())
+        label = "pinned copy" if missing == 1 else "pinned copies"
+        raise PinConflict(f"the deal contradicts {missing} {label}")
     return U
 
 
@@ -382,6 +387,25 @@ def report(rnd, seat: int, fields, *, model=None, out=None) -> dict:
     return result
 
 
+def _list_log(path: str) -> int:
+    status = 0
+    for round_no, ply, rnd, seat, d in room_log_decisions(path):
+        truth = {}
+        if "belief_snapshot" in d:
+            inp = _inputs_for_fields(rnd, seat, d)
+            snapshot = bn.decode_snapshot(d["belief_snapshot"])
+            try:
+                counts = truth_counts(rnd, seat, inp)
+            except PinConflict as exc:
+                print(f"round {round_no} ply {ply} seat {seat} unscorable ({exc})")
+                status = 1
+                continue
+            truth = truth_report(snapshot, counts)
+        print(f"round {round_no} ply {ply} seat {seat} entropy {d.get('belief_entropy_bits')} "
+              f"p(truth) {truth.get('true_mass')} xent {truth.get('cross_entropy_bits')}")
+    return status
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     src = ap.add_mutually_exclusive_group(required=True)
@@ -390,22 +414,14 @@ def main(argv=None) -> int:
     ap.add_argument("--round", type=int, help="room log: the round number")
     ap.add_argument("--ply", type=int, help="room log: the play's index within the round (0-based)")
     ap.add_argument("--line", type=int, help="shard: the row's line (0-based)")
-    ap.add_argument("--list", action="store_true", help="room log: list the logged belief decisions")
+    ap.add_argument("--list", action="store_true", help="list room decisions and exit 1 if any pins contradict the deal")
     ap.add_argument("--belief-package", help="the belief package, to regenerate the worlds")
     ap.add_argument("--belief-sha256", help="its sha256 (checked when given)")
     args = ap.parse_args(argv)
     if args.list:
         if not args.log:
             ap.error("--list reads a room log")
-        for round_no, ply, rnd, seat, d in room_log_decisions(args.log):
-            truth = {}
-            if "belief_snapshot" in d:
-                inp = _inputs_for_fields(rnd, seat, d)
-                truth = truth_report(bn.decode_snapshot(d["belief_snapshot"]),
-                                     truth_counts(rnd, seat, inp))
-            print(f"round {round_no} ply {ply} seat {seat} entropy {d.get('belief_entropy_bits')} "
-                  f"p(truth) {truth.get('true_mass')} xent {truth.get('cross_entropy_bits')}")
-        return 0
+        return _list_log(args.log)
     if args.log:
         if args.round is None or args.ply is None:
             ap.error("--log needs --round and --ply (or --list)")

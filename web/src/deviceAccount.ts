@@ -26,12 +26,16 @@ import {
   auth, deviceAccountsAvailable, deviceAuth, deviceSecretOutstanding, forgetDeviceSecret, identityChanging, identityTurn,
   keepDeviceSecret, settleKeychain,
 } from "./auth";
-import { chosenGuestName } from "./guestName";
+import type { AuthState } from "./auth";
+import { ownLook } from "./companion/own";
+import { guestName } from "./guestName";
 import { locale } from "./i18n/locale";
 import { keychainGet } from "./keychain";
 import { telemetry } from "./telemetry";
 import { deviceIdiom } from "./native";
 import { useT } from "./i18n";
+import { holdAccount } from "./forAccount";
+import type { AccountHold, Moment, Sent } from "./forAccount";
 import { conn } from "./ws";
 
 /** How long a Play, Duo or Join waits for the device's sign-in. */
@@ -73,10 +77,12 @@ async function signInDeviceOnce(): Promise<SetupOutcome> {
     // an unreadable Keychain may hold a secret: never make a second account over it
     return "read_failed";
   }
-  // a new account starts under the name the guest chose, when the server
-  // allows it; else the server draws one in a Chinese interface's language
+  // a new account keeps the name and companion on the screen; with no name it
+  // can keep, the server draws one in a Chinese interface's language
   const loc = locale();
-  const got = await deviceAuth(token, token ? null : chosenGuestName(), token || loc === "en" ? null : loc);
+  const got = await deviceAuth(token, token ? null : {
+    name: guestName.name.trim() || undefined, look: ownLook(null), lang: loc === "en" ? undefined : loc,
+  });
   if (got.status === 404 || got.status === 403) {
     off = true;
     auth.noDeviceAccounts?.();
@@ -173,6 +179,33 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
   return end;
 }
 
+/** Nobody has an account here yet, and a tap may make the app's own. One that
+ *  could not be read may exist, so none is made over it. */
+export const accountToMake = (state: AuthState): boolean => deviceAccountPending(state) && !state.accountUnread;
+
+/** Runs `send` for the app's own account, for a tap in the Collection: signed
+ *  in or made as the first Play makes it, in the same turns, and waited for as
+ *  long. Nothing is sent when no account could be made, the wait ran out (also
+ *  with the sign-in done and its socket still opening), or somebody else has
+ *  signed in since. `hold` is for what follows later in that account's name. A
+ *  Play tapped meanwhile joins the same sign-in. */
+export async function forOwnAccount<T>(send: (as: Moment, hold: AccountHold) => T): Promise<Sent<T>> {
+  if (!deviceAccountsAvailable()) return { sent: false };
+  let timer = 0;
+  const late = new Promise<null>((resolve) => { timer = window.setTimeout(resolve, INTENT_MS, null); });
+  const ready = identity().then(async (outcome) => {
+    // taken as the sign-in ends: whoever signs in while the socket opens is not this account
+    const hold = holdAccount();
+    await auth.settled();
+    return { outcome, hold };
+  });
+  const got = await Promise.race([ready, late]);
+  window.clearTimeout(timer);
+  lastOutcome = got?.outcome ?? "timed_out";
+  if (got?.outcome !== "signed_in" && got?.outcome !== "unsaved") return { sent: false };
+  return got.hold.now((as) => send(as, got.hold));
+}
+
 /** The one line saying where the app's own account lives, by the device the
  *  shell reports: "On this iPad only" on an iPad, else "On this iPhone only". */
 export function useOnThisDeviceLine(): string {
@@ -184,6 +217,19 @@ export function useOnThisDeviceLine(): string {
     return () => { live = false; };
   }, []);
   return t(pad ? "me.onDevice.ipad" : "me.onDevice.iphone");
+}
+
+/** The app before its first online Play, with device accounts on: the
+ *  player is not yet an account, but is about to be one. */
+export function deviceAccountPending(state: AuthState): boolean {
+  return state.deviceAccounts === true && (state.status === "out" || state.status === "off");
+}
+
+/** Whether playing Ranked is known to rate this player with no sign-in first:
+ *  an account (the app's own among them), or an app whose first Play makes
+ *  one. Not while who this is could not be read: they then play as a guest. */
+export function playingRates(state: AuthState): boolean {
+  return state.status === "in" || deviceAccountPending(state);
 }
 
 /** Test seam: forget what this page learned. */

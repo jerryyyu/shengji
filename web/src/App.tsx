@@ -30,6 +30,9 @@ import HomeShell from "./home/HomeShell";
 import CollectionPage from "./components/CollectionPage";
 import { IdentitySheet } from "./components/GuestChip";
 import { HeardAsk } from "./components/HeardSheet";
+import { GiftAsk } from "./gift/GiftAsk";
+import { UpdateNeeded } from "./components/AppUpdate";
+import { useJoinUnderWay } from "./joinUnderWay";
 import { openTab, useHomeRoute } from "./home/route";
 import { noteReceipt } from "./stateReceipt";
 import { haptic, hideSplash, lockFor, setBackGesture, setGameMode, startShell } from "./native";
@@ -41,7 +44,7 @@ import QueueLayer from "./queue/QueueLayer";
 import { queue, useQueue } from "./queue/store";
 import type { QueueView } from "./queue/store";
 import { queueLeaveContext } from "./queue/tableModel";
-import { firstJoinerText } from "./queue/tableText";
+import { firstJoinerText, panelKind } from "./queue/tableText";
 import { offlineGame, startName } from "./components/offlineGame";
 import { codes, useCodes } from "./codeJoin";
 import { isZh, t, tIn, useLocale } from "./i18n";
@@ -50,6 +53,9 @@ import { MESSAGES } from "./i18n/messages";
 import { useNearbyHostLeft, useNearbyUi } from "./nearbyGate";
 import { setSeatSafe, startReloadGate } from "./reloadGate";
 import { rounds } from "./roundTelemetry";
+import { countScreenshots, screenshotScreen } from "./screenshots";
+import { useBoardSounds } from "./boards/sounds/access";
+import { boardUsage } from "./boards/usage";
 import { companionUsage } from "./companion/usage";
 import WatchScreen from "./watch/WatchScreen";
 import { watch, useWatching } from "./watch/store";
@@ -92,6 +98,9 @@ export default function App() {
   const seededRef = useRef(false);
   // True from an automatic resume of the saved room until the server answers it.
   const resumingRef = useRef(false);
+  // the same, for what is drawn: from the ask to its answer
+  const [resuming, noteResuming] = useState(false);
+  const setResuming = (on: boolean) => { resumingRef.current = on; noteResuming(on); };
   // A refused move already asked for the seat back once since the last state.
   const reaskedRef = useRef(false);
   // A saved game and its replays, How to play, the info pages and the
@@ -136,13 +145,15 @@ export default function App() {
         savedRoom: getSavedRoom(), savedName: getSavedName() || "Player", savedToken: getResumeToken(),
       }));
       if (!join) return false;
-      resumingRef.current = true;
+      setResuming(true);
       conn.send(join);
       return true;
     };
 
     const unsubStatus = conn.subscribeStatus((s) => {
       setStatus(s);
+      // an answer still out died with the socket; the next one asks again
+      if (s !== "open") noteResuming(false);
       if (s !== "open") return;
       // the on-device server knows no saved room and no link: Play starts there
       if (OFFLINE) return;
@@ -171,12 +182,12 @@ export default function App() {
       });
       if (intent.kind !== "resume") return;   // Lobby owns invite + pending
       const join = intentToJoin(intent);
-      if (join) { resumingRef.current = true; conn.send(join); }
+      if (join) { setResuming(true); conn.send(join); }
     });
     const unsubMsg = conn.subscribe((msg) => {
       switch (msg.type) {
         case "room":
-          resumingRef.current = false;
+          setResuming(false);
           setRoom(msg);
           // "room" comes once, as the room's game starts and ahead of its
           // first state, so any game still rendered is an older one
@@ -184,7 +195,7 @@ export default function App() {
           saveRoom(msg.room);
           break;
         case "state":
-          resumingRef.current = false;
+          setResuming(false);
           reaskedRef.current = false;
           // A seat taken in a game already on gets no "room" frame: its first
           // state is what the device remembers it by, so a reconnect resumes it.
@@ -202,7 +213,7 @@ export default function App() {
           // answer: the flag stays up until that answer arrives
           if (msg.code === "no_room" && resumingRef.current) break;
           const wasResuming = resumingRef.current;
-          resumingRef.current = false;
+          setResuming(false);
           // a link to the seat this answer refused goes on to its peek
           if (wasResuming) codes.resumeRefused();
           // the one ask for a lost seat was refused: the table it showed is
@@ -237,7 +248,7 @@ export default function App() {
             // A silent resume of a room that expired or was dropped by a restart is not news to the
             // player; only a join they asked for gets told.
             if (!wasResuming) showToast(t("roundend.toastGameEnded"));
-            resumingRef.current = false;
+            setResuming(false);
           } else if (msg.code === "ranked_queue_only" && wasResuming) {
             // A saved ranked seat belongs to an account; this socket is a guest
             // (signed out mid-game). The table goes for Play, and the saved
@@ -316,6 +327,7 @@ export default function App() {
   useEffect(() => { startShell(); }, []);
   // the audio context costs a long task to create: make it before any tap
   useEffect(() => { prewarmAudio(); }, []);
+  useBoardSounds();
   // Offline is a state of this page: the socket swaps servers in place.
   const offline = useOffline();
   // one config + me round trip, once the page is online; a server without
@@ -332,8 +344,16 @@ export default function App() {
   const inRoom = room !== null || game !== null;
   // every state and room frame, shown or not, for the round telemetry
   useEffect(() => { rounds.noteRoom(room); }, [room]);
-  useEffect(() => { rounds.observe(game); companionUsage.observe(game); }, [game]);
+  useEffect(() => { rounds.observe(game); companionUsage.observe(game); boardUsage.observe(game); }, [game]);
   const q = useQueue();
+  // the screen a screenshot taken now would show, for the iOS app's count
+  const shown = screenshotScreen({
+    info: infoRoute !== null, howto: howtoRoute !== null, games: gamesRoute, home: homeRoute,
+    watching: watchShown, game, waiting: room !== null || panelKind(q) !== "play",
+  });
+  const shownRef = useRef(shown);
+  useEffect(() => { shownRef.current = shown; }, [shown]);
+  useEffect(() => countScreenshots(() => shownRef.current), []);
   const account = useAuth();
   // A sign-in config read that failed is asked again when the socket opens
   // and when the app comes back to the foreground: once per event, never in
@@ -348,6 +368,10 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", back);
   }, [offline, account.status]);
   const seatedAnywhere = inRoom || q.queued;
+  // online with nothing going on: no table, no queue, no way to one under
+  // way, no seat being asked back. The one rule for what Play may ask or offer.
+  const underWay = useJoinUnderWay();
+  const idle = status === "open" && !offline && !seatedAnywhere && !underWay && !resuming;
   // a newer page build loads only off every table and queue: a closed
   // socket at a round's end leaves the ready quorum, and the next round can
   // start without this player
@@ -424,11 +448,13 @@ export default function App() {
     playNoTable = !seatedAnywhere && account.status !== "error";
     screen = (
       <HomeShell active="play">
-        <Lobby status={status} room={room} />
+        <Lobby status={status} room={room} idle={idle} />
       </HomeShell>
     );
   }
 
+  // the moment for an ask of the page's own
+  const calm = playNoTable && idle;
   return (
     <div className={`app${rotated ? " rotated" : ""}${offline ? " offline" : ""}`}>
       {screen}
@@ -441,7 +467,11 @@ export default function App() {
       {/* the one identity sheet: a guest's chip, Edit name and every Sign in */}
       <IdentitySheet />
       {/* the one install-source ask, on the Play tab after a new player's first finished round */}
-      <HeardAsk calm={playNoTable && status === "open" && !offline && linkPrompt === null} />
+      <HeardAsk calm={calm} />
+      {/* an app too old to work asks for its update, and nothing goes on without it */}
+      <UpdateNeeded calm={calm} />
+      {/* a gift the server says waits for this account, there after a round played */}
+      <GiftAsk calm={calm} />
       {linkPrompt && status === "open" && seatedAnywhere ? (
         // a link to another table while seated: the leave sheet, asked about the link
         <LeaveSheet context={linkLeaveContext(game, q)} title={t("roundend.leaveToJoin", { code: linkPrompt })}

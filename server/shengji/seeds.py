@@ -10,8 +10,8 @@ registry a file (``server/runs/seed_windows.json``, committed, append-only)
 and the check a refusal that every run performs BEFORE it deals anything.
 
 Covered entry points (each calls ``check_and_register`` before it deals):
-``shengji.harvest.trajectory.generate`` (``scripts/trajectory.py``),
-``scripts/cwv_duel.py calibrate`` and ``run``.  NOT wired yet:
+``shengji.harvest.trajectory.generate`` (``scripts/trajectory.py``).
+NOT wired yet:
 ``oracle_screen`` and ``shengji.train.search_screen`` (its ``--seed0``) --
 their windows are neither checked nor registered.  The registry is a file
 local to this checkout /

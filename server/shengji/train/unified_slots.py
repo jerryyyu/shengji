@@ -501,7 +501,7 @@ def _framed_search(self, rnd, seat, anchor, started, check_budget=None):
         self.unified_frame = None
 
 
-def _install_frame(bot, keep_prefix: bool = False):
+def _install_frame(bot):
     if "unified_frame" not in vars(bot):
         if not callable(getattr(type(bot), "_search", None)):
             raise UnifiedSlotError("the bot has no play search to frame")
@@ -509,10 +509,6 @@ def _install_frame(bot, keep_prefix: bool = False):
         bot.unified_trunk_shared = 0
         bot.unified_trunk_forwards = 0
         bot._search = types.MethodType(_framed_search, bot)
-    # the leaves must reach the evaluator as states: the prefix encoder hands it rows instead, unless
-    # `readout_score_leaves` stands in for ``pv_encode_prefix.score_leaves`` (``keep_prefix``)
-    if not keep_prefix and getattr(bot, "encode_prefix_cache", False):
-        bot.encode_prefix_cache = False
 
 
 def readout_evaluator(evaluator, bot, model):
@@ -531,10 +527,7 @@ def readout_evaluator(evaluator, bot, model):
                     # a site's leaves never reach the served evaluator, so no decision mixes scales
                     return site_values(self, positions, seats, site)
                 bot.unified_value_served += len(positions)
-                if (type(self) is ReadoutEvaluator and not kw
-                        and getattr(bot, "encode_prefix_cache", False)
-                        and getattr(bot, "encode_batch_fast", False)
-                        and getattr(bot, "encode_native", False)):
+                if type(self) is ReadoutEvaluator and not kw:
                     from .pv_encode_prefix import score_bury_leaves
                     values = score_bury_leaves(self, base, positions, seats)
                     if values is not None:
@@ -659,7 +652,7 @@ def readout_score_leaves(served_score_leaves):
     return score_leaves
 
 
-def install_value_readout(bot, model, keep_prefix: bool = False):
+def install_value_readout(bot, model):
     """Replace ``bot``'s value slot on play decisions with ``model``'s readout (the leaves of the
     decision's own trick; bury and declare values stay the served evaluator's unless
     `install_site_values` moves them);
@@ -671,7 +664,7 @@ def install_value_readout(bot, model, keep_prefix: bool = False):
         raise UnifiedSlotError("a unified value readout is already installed")
     if not callable(getattr(getattr(bot, "evaluator", None), "score_many", None)):
         raise UnifiedSlotError("the bot has no served value evaluator to replace")
-    _install_frame(bot, keep_prefix)
+    _install_frame(bot)
     bot.unified_value_model = model
     bot.unified_value_rows = 0
     bot.unified_value_served = 0
@@ -845,7 +838,7 @@ def install_site_values(bot, sites):
     return bot
 
 
-def install_reply_readout(bot, model, keep_prefix: bool = False):
+def install_reply_readout(bot, model):
     """Mark ``bot`` to take its greedy-finish reply prior from ``model``'s readout
     (`readout_reply_ply` must stand in for ``pv_tree_search.greedy_reply_ply``); returns ``bot``."""
     sha = getattr(model, "package_sha256", None)
@@ -853,7 +846,7 @@ def install_reply_readout(bot, model, keep_prefix: bool = False):
         raise UnifiedSlotError("the model is not a hashed unified readout package")
     if getattr(bot, "unified_reply_model", None) is not None:
         raise UnifiedSlotError("a unified reply readout is already installed")
-    _install_frame(bot, keep_prefix)
+    _install_frame(bot)
     bot.unified_reply_model = model
     bot.unified_reply_rows = 0
     bot.unified_reply_served = 0

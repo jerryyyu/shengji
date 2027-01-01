@@ -82,12 +82,12 @@ there. **Guide pages** render static HTML; they read the values from `src/tokens
 
 ## 4. Components
 
-- **Buttons** (`index.css:168-280`): actions 52 tall, switches 44, radius `--ctl-r` 14 (`:53-56`).
+- **Buttons** (`site/chrome.css`, with the large title, grouped rows, leaderboard rows, stat tiles and the top bar's tabs): actions 52 tall, switches 44, radius `--ctl-r` 14 (`:53-56`).
   A screen has one gold main action (`.btn.gold`); the second action is the raised neutral
   (`.btn.secondary`); a way out that undoes something is red-labelled (`.btn.danger`). The main action
   sits on the right; leave, cancel and other exits sit on the left. Press is
-  `scale(0.97)` (`:271`); disabled is 40% opacity. Bury fills gold from the left as cards are picked and
-  stays full contrast (`:206-219`).
+  `scale(0.97)`; disabled is 40% opacity. Bury fills gold from the left as cards are picked and
+  stays full contrast.
 - **Table panel** (`.tp`, `:6717`, `queue/TablePanel.tsx`): one inline green card, Play's place while you
   are at a table: the title, the Us / Them seat columns, one status line, the primary button in a fixed
   place. Seats are 52-tall rows (`.tp-seat`); an open seat is a dashed green box with one "+". Its data
@@ -126,6 +126,16 @@ there. **Guide pages** render static HTML; they read the values from `src/tokens
   `--lift`. Read those before adding a fixed size to anything on the table.
 - **A page is one layer** on its ground; real surfaces (the table panel, sheets, dialogs, grouped rows,
   stat tiles) keep theirs (`FLOWS.md` "Section 5").
+- **Site pages** (the guides, the rules and the bot ladder) share one frame (`site/site.css`, drawn by
+  `site/pages.ts` for the static pages): the 升级 mark goes home, the tabs are Guides · Rules · Bot ladder
+  in the top bar's glass pill (two rows on a phone, the top bar's shape from 700px), and Play is the page's
+  one gold. The page ground is `--page`, the column 560 with `max(16px, safe-area)` gutters. From 1000px
+  they use the desktop's width, capped at 1080: the ladder puts its standings beside a 340px rail, the guides
+  hub sets three cards a row, and an article keeps a 720px line with its contents list in view beside it,
+  the section being read marked in `--text-strong` with a short gold bar on the list's line. Titles are
+  `.large-title` in white; lists are `.grp` rows (a title, at most one dim line, a chevron); gold appears
+  only on links inside prose. The lit tab is the way up, so there are no visible breadcrumbs. The footer
+  holds the site's pages, the policies, the language links and the bot note.
 
 ## 6. Depth and elevation
 
@@ -165,7 +175,7 @@ Four levels, darkest shadow highest:
 
 - **Phone first at every width:** each chrome component is built from its phone-portrait layout; wider
   screens centre and cap the column, with no side columns or desktop-only arrangements. The felt is the
-  exception.
+  exception, and so are the site pages (section 5), which are mostly read on a desktop.
 - **Home shell** (`home/route.ts:29`): below 700 wide (or 500 tall) a phone's bottom tab bar; from 700 × 501
   a top bar.
 - **Table layouts** (`phoneLayout.ts:6-23`): `phone-landscape` for a short screen; `tablet-table` from

@@ -3,6 +3,8 @@ title: "Card games for 4 players: 8 of the best, and how long each takes to lear
 description: "Eight card games for 4 players: Spades, Hearts, Euchre, Sheng Ji, Big Two, Durak, Jass and Bridge, with teams, decks and how long each takes to learn."
 slug: card-games-for-4-players
 order: 24
+section: games
+short: "Games for 4 players"
 related: [underrated-card-games, card-game-tier-list, card-games-around-the-world, best-trick-taking-card-games, how-to-play]
 updated: 2026-12-18
 published: 2026-12-03

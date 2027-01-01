@@ -45,6 +45,8 @@ const read = (page, sel) => page.evaluate(async ([sel]) => {
   const live = document.querySelector(sel);
   const team = /cmp-(us|them)/.test(live.getAttribute("class") ?? "") || live.querySelector('[class*="cmp-team"]') !== null;
   const svg = live.cloneNode(true);
+  // the table keeps the shadow on the felt, outside the drawing (Shade.tsx); the stage's is in it
+  for (const el of svg.querySelectorAll(".cmp-shadow, [id^='shadow-'], [id^='contact-']")) el.remove();
   const id = /url\(#[a-z]+-([A-Za-z0-9]+)\)/.exec(svg.innerHTML)?.[1] ?? "";
   const norm = svg.innerHTML.split(id).join("ID");
   const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${norm}</svg>`, "image/svg+xml");

@@ -16,11 +16,14 @@ const web = fileURLToPath(new URL("../", import.meta.url));
 const guard = readFileSync(join(web, "ios/flavor_guard.sh"), "utf8");
 const markers = [...(guard.match(/SOAK_MARKERS=\(([\s\S]*?)\)/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 
-/** Every emitted file's text (not the .br/.gz copies), by name. */
+/** Output paths, with text for scripts, styles and pages only. */
 function emitted(dir: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const f of readdirSync(dir, { recursive: true }).map(String)) {
-    if (!/\.(js|html|css)$/.test(f)) continue;
+    if (!/\.(js|html|css)$/.test(f)) {
+      out.set(f, "");
+      continue;
+    }
     out.set(f, readFileSync(join(dir, f), "utf8"));
   }
   return out;
@@ -83,6 +86,24 @@ describe("the App Store's bundled page", () => {
     expect([...store.keys()].some((f) => /spike/.test(f))).toBe(false);
 
     const served = await buildPage(false);
+    for (const name of ["sounds/BJ.mp3", "icons.svg", "favicon.svg", "apple-touch-icon.png", "badges/app-store-en.svg"]) {
+      expect(store.has(name), name).toBe(true);
+    }
+    for (const name of ["guides/index.html", "zh/guides/index.html", "zh-hant/guides/index.html",
+      "rules/index.html", "robots.txt", "sitemap.xml", "llms.txt", "og/preview.mp4"]) {
+      expect(store.has(name), name).toBe(false);
+      expect(served.has(name), name).toBe(true);
+    }
+    for (const suffix of [".br", ".gz"]) {
+      expect([...store.keys()].some((f) => f.endsWith(suffix))).toBe(false);
+      expect([...served.keys()].some((f) => f.endsWith(suffix))).toBe(true);
+    }
+    const framework = [...served.keys()].filter((f) => /^assets\/framework-.*\.js$/.test(f));
+    expect(framework).toHaveLength(1);
+    for (const page of ["index.html", "ladder.html"]) {
+      expect(served.get(page)).toContain(framework[0]);
+    }
+    expect(served.get(framework[0])).not.toContain("watch.playingNow");
     expect(store.has("ladder.html")).toBe(false);
     expect(served.has("ladder.html")).toBe(true);
     // every marker is in the build that carries its tool: the spike's in the spike's build

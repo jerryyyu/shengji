@@ -1,18 +1,25 @@
 // Friendly random lobby names, an adjective and a card or game word
 // ("Lucky Spades", "Quiet Tractor"), for a guest who has not picked a name;
 // in a Chinese interface a mood and a game word ("淡定的庄家").
-// Every combination fits the display-name rules (see randomName.test.ts).
+// Every combination fits the display-name rules (see randomName.test.ts). The
+// lists are the server's too (server/shengji/api/device_names.py): an account
+// keeps the name drawn here, and a longer list needs fewer numbers.
 import { locale } from "./i18n/locale";
 
 export const NAME_ADJECTIVES = [
   "Lucky", "Bold", "Sly", "Quiet", "Steady", "Clever", "Brave", "Swift", "Calm", "Merry",
   "Witty", "Jolly", "Daring", "Nimble", "Plucky", "Sunny", "Gentle", "Keen", "Patient", "Cheerful",
   "Crafty", "Mighty", "Noble", "Curious", "Dapper", "Breezy", "Humble", "Shrewd", "Spry", "Wise",
+  "Happy", "Bright", "Eager", "Fearless", "Friendly", "Gallant", "Glad", "Hardy", "Honest", "Kind",
+  "Lively", "Loyal", "Mellow", "Modest", "Polite", "Proud", "Quick", "Ready", "Sharp", "Smart",
+  "Snappy", "Spirited", "Tidy", "Trusty", "Upbeat", "Valiant", "Vivid", "Warm", "Zesty", "Peppy",
 ] as const;
 
 export const NAME_NOUNS = [
   "Spades", "Hearts", "Diamonds", "Clubs", "Joker", "Tractor", "Ace", "King", "Queen", "Jack",
   "Deuce", "Kitty", "Banker", "Trick", "Pair", "Deck", "Shuffle", "Level", "Throw", "Ten",
+  "Partner", "Round", "Suit", "Card", "Hand", "Score", "Points", "Ruff", "Combo", "Single",
+  "Triple", "Streak", "Winner", "Player", "Rally", "Match", "Table", "Draw", "Seven", "Nine",
 ] as const;
 
 /** A Chinese interface's names: a mood and a game word joined by 的
@@ -40,17 +47,6 @@ function namePool(loc: string): { firsts: readonly string[]; seconds: readonly s
   const zh = ZH_NAMES[loc];
   return zh ? { firsts: zh.moods, seconds: zh.words, join: "的" }
     : { firsts: NAME_ADJECTIVES, seconds: NAME_NOUNS, join: " " };
-}
-
-/** Every name the random fill could give in any language. */
-export function isRandomName(name: string): boolean {
-  return [" ", "的"].some((join) => {
-    const parts = name.split(join);
-    if (parts.length !== 2) return false;
-    const [a, b] = parts;
-    const pools = join === " " ? [namePool("en")] : Object.keys(ZH_NAMES).map(namePool);
-    return pools.some((p) => p.firsts.includes(a) && p.seconds.includes(b));
-  });
 }
 
 /** A random name in the interface's language (`loc`, the current locale by

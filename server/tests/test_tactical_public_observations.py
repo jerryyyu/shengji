@@ -400,8 +400,7 @@ def test_diversity_can_admit_available_alternative_but_cannot_create_it(cases):
 
 
 @pytest.mark.parametrize("fill_seed", [0, 1])
-@pytest.mark.parametrize("finish_admission", [False, True])
-def test_real_pv_candidate_stage_keeps_pair_preserving_follow(cases, fill_seed, finish_admission):
+def test_real_pv_candidate_stage_keeps_pair_preserving_follow(cases, fill_seed):
     from shengji.ai.heuristic import HeuristicBot
     from shengji.engine.legal import validate_follow
     from shengji.harvest.legal import enumerate_legal
@@ -415,7 +414,6 @@ def test_real_pv_candidate_stage_keeps_pair_preserving_follow(cases, fill_seed, 
     # serving hook may call other PV methods; a namespace is not that owner.
     candidate_bot = object.__new__(PVSearchBot)
     candidate_bot.cap = 4000
-    candidate_bot.finish_lead_admission = finish_admission
     legal = candidate_bot._legal(rnd, fx.seat, [anchor])
     assert legal.complete and legal.count == len(legal.actions) == 712
     # Independent small combinatorial oracle: actor is void in ordinary hearts.

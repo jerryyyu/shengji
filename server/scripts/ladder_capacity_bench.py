@@ -17,26 +17,19 @@ Use --at-caps on both arms to require the configured table limits on every
 on-arm sample. The clients queue for one game at a time, three at most
 waiting together. They leave the queue when seated, as a single-game SDK
 client does. Use an isolated server with only R56 configured as house.
-Both capped arms require declaration completions per room. Select acted
-decisions and declarations by start time, including late finishes. Count
-shutdown cancellations up to 150 ms separately. Longer cuts and errors
-refuse the comparison. Report completed declarations'
-elapsed, queue and execution times separately from the acted bot timings,
-pooled and split by mid-deal and final call. These are local measurements;
-the comparison thresholds below apply to the original decision and echo
-metrics only.
+Both capped arms require completed declarations per room. Select by turn
+or declaration start, including late finishes. Report only compute for
+acted turns. Split declaration elapsed, queue and execution times by
+mid-deal and final call. Count shutdown cancellations up to 150 ms
+separately. Longer cuts and errors refuse the comparison.
 
-It then reads each room's ``bot_timing`` records from ``--logs`` (the
-server's ``SHENGJI_LOG_DIR``, mounted out of the container) and writes a
-report with every raw sample. The report is VALID only when the evidence
-covers the arm it claims (``refusals``): the elapsed time, every room
-present in every ``/healthz`` sample and holding enough bot timings and
-echoes, the served bot's name throughout, and on the ``on`` arm a model
-table and the same live worker in every sample, enough decisions the worker
-answered, and no house decision the tables substituted (the tables' own
-count in ``/healthz``, apart from the worker's answers). A REFUSED report
-exits 3. Each report carries its ``--run-id``, which the runner also writes
-into the container's end record.
+Mount the server's ``SHENGJI_LOG_DIR`` at ``--logs``. The report includes raw
+samples and requires enough time, decisions and echoes per room. Every
+``/healthz`` sample must show all human rooms and the expected bot. With
+``--arm on``, each sample must also show a model table and the same live
+worker, with enough answers overall and no house substitutions. A refusal
+exits 3.
+The runner links the container end record by ``--run-id``.
 
 ``compare`` takes exactly the declared runs, ``RUNS_PER_ARM`` per arm, each
 VALID, with distinct run ids, one workload and duration among them all, and
@@ -186,7 +179,12 @@ class HumanRoom:
     def _spawn(self, coro: Any) -> None:  # noqa: ANN401 - any coroutine
         task = asyncio.ensure_future(coro)
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(self._finished)
+
+    def _finished(self, task: asyncio.Future[None]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            self.errors.append(type(error).__name__)
 
     def _on(self, ws: ClientConnection, msg: Frame) -> None:
         kind = msg.get("type")
@@ -325,34 +323,44 @@ class LadderClient:
 
 
 # ------------------------------------------------------------ the evidence
-def _terminal_declare(rec: Frame, pending: dict[int, float]) -> bool:
+def _terminal_declare(rec: Frame, pending: dict[int, list[float]]) -> bool:
     if rec.get("e") != "model_search" or rec.get("phase") != "declare":
         return False
     seat = rec.get("seat", -1)
     if rec.get("event") == "queued":
-        pending[seat] = rec["t"]
+        pending.setdefault(seat, []).append(rec["t"])
         return False
     if rec.get("event") in ("running", "heartbeat"):
         return False
-    pending.pop(seat, None)
+    if pending.get(seat):
+        pending[seat].pop()
     return True
+
+
+def _turn_start(rec: Frame) -> float:
+    # The log follows pacing. Older compute-only logs lack the whole turn duration.
+    seconds = rec["compute_seconds"]
+    turn = rec.get("turn_seconds", seconds)
+    if not _duration(turn) or not _duration(seconds) or turn < seconds:
+        raise ValueError("invalid acted turn duration")
+    return rec["t"] - turn
 
 
 def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) -> Frame:
     """Select by start so slow completions cannot disappear at the right edge."""
     timings: list[float] = []
+    phases: list[str | None] = []
     declares: list[Frame] = []
-    pending: dict[int, float] = {}
+    pending: dict[int, list[float]] = {}
     cut = 0
     path = logs / f"{room}.jsonl"
     if not room or not path.exists():
-        return {"timings": timings, "declarations": declares, "cut_at_shutdown": cut}
+        return {"timings": timings, "timing_phases": phases, "declarations": declares, "cut_at_shutdown": cut}
     for line in path.read_text().splitlines():
         rec = json.loads(line)
-        if rec.get("e") == "bot_timing" and rec.get("acted"):
-            seconds = rec["compute_seconds"]
-            if since <= rec["t"] - seconds < since + elapsed:
-                timings.append(seconds)
+        if rec.get("e") == "bot_timing" and rec.get("acted") and since <= _turn_start(rec) < since + elapsed:
+            timings.append(rec["compute_seconds"])
+            phases.append(rec.get("phase"))
         if not _terminal_declare(rec, pending):
             continue
         seconds = rec.get("elapsed_seconds")
@@ -367,10 +375,26 @@ def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) 
             continue
         declares.append({"event": rec.get("event"), "room": rec.get("room"), "start_s": start,
                          "final": rec.get("final"), "elapsed_s": seconds, "queue_s": rec.get("queue_seconds")})
-    # A still-pending search at log collection has no measurable upper bound.
-    if any(since <= queued < since + elapsed for queued in pending.values()):
+    # Searches serialize per seat. A later call cannot complete an earlier missing terminal.
+    if any(since <= queued < since + elapsed for starts in pending.values() for queued in starts):
         declares.append({"event": "unfinished"})
-    return {"timings": timings, "declarations": declares, "cut_at_shutdown": cut}
+    return {"timings": timings, "timing_phases": phases, "declarations": declares, "cut_at_shutdown": cut}
+
+
+def phase_compute(reports: list[Frame]) -> Frame | None:
+    """Pool the same acted samples by phase. Legacy or incomplete labels cannot support a split."""
+    samples: dict[str, list[float]] = {"play": [], "bury": []}
+    rooms = (room for report in reports for room in report["per_room"])
+    for room in rooms:
+        phases = room.get("timing_phases")
+        timings = room["timings"]
+        if not isinstance(phases, list) or len(phases) != len(timings):
+            return None
+        for phase, seconds in zip(phases, timings, strict=True):
+            if not isinstance(phase, str) or phase not in samples or not _duration(seconds):
+                return None
+            samples[phase].append(seconds)
+    return {phase: summary(values) for phase, values in samples.items()} if all(samples.values()) else None
 
 
 def _duration(value: object) -> bool:
@@ -515,9 +539,13 @@ def _work_refusals(report: Frame, floors: Floors) -> list[str]:
     return out
 
 
+def _room_errors(report: Frame) -> list[str]:
+    return [f"room {r['room']}: client error" for r in report["per_room"] if r.get("errors")]
+
+
 def refusals(report: Frame, floors: Floors) -> list[str]:
     """Why ``report`` is not evidence for its arm; empty when it is."""
-    out = _cap_refusals(report) + _declare_refusals(report)
+    out = _cap_refusals(report) + _declare_refusals(report) + _room_errors(report)
     out += [f"a client stopped: {c}" for c in report["crashed"]]
     if report["elapsed_s"] < max(floors.min_seconds, 0.95 * report["seconds"]):
         out.append(f"measured {report['elapsed_s']:.0f} s of {report['seconds']:.0f}")
@@ -538,7 +566,8 @@ def finish(report: Frame, floors: Floors, out: Path) -> int:
     report["verdict"], report["refusals"] = ("REFUSED", why) if why else ("VALID", [])
     timings = [x for r in report["per_room"] for x in r["timings"]]
     echoes = [x for r in report["per_room"] for x in r["echoes"]]
-    report["summary"] = {"bot_compute_s": summary(timings), "ws_echo_s": summary(echoes)}
+    report["summary"] = {"bot_compute_s": summary(timings), "ws_echo_s": summary(echoes),
+                         "phase_compute_s": phase_compute([report])}
     out.write_text(json.dumps(report, indent=1))
     print(json.dumps({k: report[k] for k in ("arm", "verdict", "refusals", "summary", "model")}, indent=1))
     return REFUSED_EXIT if why else 0
@@ -670,6 +699,7 @@ def _comparison_refusals(off: list[Frame], on: list[Frame], containers: list[Fra
     why = [f"{r.get('arm')} report {r.get('run_id')} is {r.get('verdict')}" for r in reports
            if r.get("verdict") != "VALID"]
     for report in reports:
+        why.extend(_room_errors(report))
         why.extend(_declare_refusals(report))
     for report in on:
         why.extend(_cap_refusals(report))
@@ -720,6 +750,7 @@ def compare(off: list[Frame], on: list[Frame], containers: list[Frame]) -> Frame
                                                        for room in r["per_room"])
     return {"verdict": "PASS" if all(checks.values()) else "FAIL", "checks": checks,
             "declarations": declarations,
+            "phase_compute_s": {"off": phase_compute(off), "on": phase_compute(on)},
             "worker_answers_per_minute": [60 * r["model"]["answered"] / r["elapsed_s"] for r in on],
             "bot_compute_s": {"off": bot_off, "on": bot_on, "p99_ratio": bot_on["p99"] / bot_off["p99"]},
             "ws_echo_s": {"off": echo_off, "on": echo_on, "p99_ratio": echo_on["p99"] / echo_off["p99"]},

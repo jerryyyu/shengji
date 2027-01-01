@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 from hashlib import file_digest, sha256
 import json
+import os
 from pathlib import Path
 from random import Random
 from time import perf_counter
@@ -156,6 +157,11 @@ def compare(rnd, seat, recorded, max_attempts, *, worlds=WORLDS, faithful_native
     )
 
 
+def file_identity(stat: os.stat_result) -> tuple[int, int, int, int, int]:
+    """A read may advance access time without changing the input."""
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--log", type=Path, required=True)
@@ -166,11 +172,11 @@ def main(argv=None):
     parser.add_argument("--faithful-native", action="store_true")
     args = parser.parse_args(argv)
     with args.log.open("rb") as stream:
-        stamp = args.log.stat()
+        stamp = file_identity(os.fstat(stream.fileno()))
         if file_digest(stream, "sha256").hexdigest() != args.log_sha256:
             raise ValueError("saved room log differs from the pinned input")
         rnd, seat, recorded = debug.room_log_decision(args.log, args.round_no, args.ply)
-        if args.log.stat() != stamp:
+        if file_identity(args.log.stat()) != stamp:
             raise ValueError("saved room log changed during read")
     row = compare(rnd, seat, recorded, args.max_attempts, faithful_native=args.faithful_native)
     print(json.dumps(dict(row, room=args.log.stem, round=args.round_no, ply=args.ply,

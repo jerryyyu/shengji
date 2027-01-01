@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetNativeForTests } from "../native";
 import { resetNativeAuthForTests } from "../nativeAuth";
+import { SignInError } from "../refusal";
 
 const { gis, loginWithApple, loginWithGoogle, signedIn } = vi.hoisted(() => ({
   gis: { initialize: vi.fn(), renderButton: vi.fn(), disableAutoSelect: vi.fn() },
@@ -241,15 +242,46 @@ describe("sign-in telemetry", () => {
     for (const secret of ["jwt.tok", "j@example.com", "Jerry", "bad_audience", ...nonces]) expect(text).not.toContain(secret);
   });
 
+  it("an error says why in one fixed word: the sheet, no token, the server's no, no answer, or other", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const real = await vi.importActual<typeof import("../auth")>("../auth");
+    const token = { provider: "google", result: { idToken: "jwt.tok" } };
+    const login = vi.fn()
+      .mockRejectedValueOnce(new Error("Unable to open Safari."))
+      .mockResolvedValueOnce({ provider: "google", result: { idToken: null } })
+      .mockResolvedValue(token);
+    const initialize = vi.fn().mockRejectedValueOnce(new Error("No provider was initialized")).mockResolvedValue(undefined);
+    fakeShell({ initialize, login, logout: vi.fn() });
+    const answer = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: "Sign-in rejected (nonce)." }), { status: 401 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 429 }))
+      .mockRejectedValueOnce(new TypeError("Load failed"));
+    loginWithGoogle.mockImplementation(real.loginWithGoogle);
+    await render();
+    const button = host.querySelector<HTMLButtonElement>(".google-signin-native")!;
+    const tap = () => act(async () => { button.click(); await new Promise((r) => setTimeout(r, 0)); });
+    for (let i = 0; i < 6; i += 1) await tap();
+    loginWithGoogle.mockRejectedValueOnce(new Error("Something else"));
+    await tap();
+    const errors = telemetry.pending().filter((e) => e.e === "signin" && e.step === "error");
+    expect(errors.map((e) => (e as { why?: string }).why)).toEqual([
+      "sheet_failed", "sheet_failed", "no_token", "refused", "refused", "no_connection", "other"]);
+    expect(answer).toHaveBeenCalledTimes(3);
+    const text = JSON.stringify(telemetry.pending());
+    for (const secret of ["Safari", "initialized", "nonce", "Load failed", "Something", "jwt.tok"]) expect(text).not.toContain(secret);
+    vi.restoreAllMocks();
+  });
+
   it("the website's button sends done or error when Google hands back a credential", async () => {
     const user = { name: "Jerry Yu", email: "j@example.com", picture: null, display_name: null, name_shown: "Jerry" };
-    loginWithGoogle.mockResolvedValueOnce(user).mockRejectedValueOnce(new Error("Sign-in failed. Try again."));
+    loginWithGoogle.mockResolvedValueOnce(user).mockRejectedValueOnce(new SignInError("refused", "Sign-in failed. Try again."));
     await render();
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const { callback } = gis.initialize.mock.calls[0][0] as { callback: (r: { credential: string }) => void };
     await act(async () => { callback({ credential: "eyJ.web.tok" }); await new Promise((r) => setTimeout(r, 0)); });
     await act(async () => { callback({ credential: "eyJ.web.tok" }); await new Promise((r) => setTimeout(r, 0)); });
     expect(steps()).toEqual(["done:google", "error:google"]);
+    expect(telemetry.pending().at(-1)).toMatchObject({ e: "signin", step: "error", why: "refused" });
     const text = JSON.stringify(telemetry.pending());
     for (const secret of ["eyJ", "j@example.com", "Jerry", "nonce"]) expect(text).not.toContain(secret);
   });

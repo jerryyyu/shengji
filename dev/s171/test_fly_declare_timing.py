@@ -263,3 +263,21 @@ def test_student_wave_requires_opt_in_and_exact_owned_guests():
         admit(dict(wave, owned_ids=ids, machines=guests), ids[0], digest, student_wave=True)
     with pytest.raises(ValueError, match="owned guests"):
         admit(dict(wave, owned_ids=[*ids[:7], ids[8]]), ids[0], digest, student_wave=True)
+
+
+def test_scored_room_retains_first_play_through_round_end(monkeypatch, tmp_path):
+    monkeypatch.setattr(timing.srv, "DEAL_DELAY", 0)
+    monkeypatch.setattr(timing.srv, "BOT_DELAY", 0)
+    defender = SimpleNamespace(name="r57", make=lambda seed: Stub("r57"))
+    candidate = SimpleNamespace(name="candidate", make=lambda seed: Stub("candidate"))
+    events = []
+
+    def observe(kind, fields, bot):
+        events.append(kind)
+
+    # Give each continuation event a distinct timestamp without changing the server clock.
+    monkeypatch.setattr(timing, "time", SimpleNamespace(perf_counter=lambda: float(len(events))))
+    row = asyncio.run(timing.timed_mirror(timing.dev.SEED0, 1, defender, candidate, tmp_path,
+                                          continuation=observe))
+    assert events[-1] == "round_end" and events.count("play") > 1
+    assert row["first_card_to_play"] == events.index("play") + 1

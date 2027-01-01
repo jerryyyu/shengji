@@ -3,6 +3,8 @@ title: 升级算分器：谁升级、升几级、下局谁坐庄
 description: 填上闲家得分、底牌分数和最后一轮的出牌，马上算出这一局的结果：哪方赢、升几级、下局谁坐庄、这一盘是不是赢了。
 slug: score-calculator
 order: 7
+section: learn
+short: "算分器"
 related: [scoring-and-levels, burying-the-kitty, sheng-ji-by-the-numbers]
 updated: 2026-11-29
 published: 2026-11-24

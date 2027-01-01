@@ -30,15 +30,13 @@ _SAMPLER_DELTA_FIELDS = (
     "rejected_worlds",
     "impossible_worlds",
 )
-#: the declaration record fields the overlay shows (``pv-value-declare-decision-v1``
-#: and ``pv-declare-asap-decision-v1``): cards as text, means, counts and the
-#: gate; never a sampled deal
+#: the declaration record fields the overlay shows (``pv-value-declare-decision-v1``):
+#: cards as text, means, counts and the gate; never a sampled deal
 _DECLARE_RECORD_FIELDS = (
     "schema", "final", "cards_dealt", "gate", "evaluated", "heuristic", "value_choice",
     "played", "changed", "worlds", "worlds_completed", "fallback_reason", "outcomes",
     "outcome_means", "heuristic_mean", "best_mean", "margin", "seconds",
     "leaf_first_trick", "leaf_first_trick_fallbacks",
-    "options", "chosen", "strength", "overcall", "overcall_self",
 )
 
 
@@ -260,9 +258,8 @@ def _bury_verdict(view, raw) -> dict:
     ids = model_ids(raw)
     if raw is not None and ids is None:
         warnings.append(_warning("no_model_ids", "the record names no package ids", "info"))
-    for key in ("two_stage", "kitty_charge"):
-        if isinstance(raw, dict) and key in raw:
-            warnings.append(_warning(key, f"the record carries a {key} block (not rendered)", "info"))
+    if isinstance(raw, dict) and "kitty_charge" in raw:
+        warnings.append(_warning("kitty_charge", "the record carries a kitty_charge block (not rendered)", "info"))
     cards = " ".join(view.get("chosen") or [])
     if decided_by == "wide_value":
         worlds = (view.get("work") or {}).get("worlds_used")

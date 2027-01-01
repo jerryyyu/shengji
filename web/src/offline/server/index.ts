@@ -4,7 +4,7 @@
 import { legalPlays } from "../engine/round";
 import { viewFor } from "../bot";
 import { LocalSocket, localServer } from "./socket";
-import { deviceLook } from "../../companion/own";
+import { deviceWorn } from "./worn";
 
 export { LocalSocket, localServer };
 
@@ -104,7 +104,7 @@ export function nearbyJoinSocket(code: string, onState: (state: LinkState, detai
                                  greet: (() => Record<string, unknown> | null) | null = null): NearbySocket {
   endingHost?.stop();
   endingHost = null;
-  return new NearbySocket(transport(), code, onState, realClock, greet, deviceLook);
+  return new NearbySocket(transport(), code, onState, realClock, greet, deviceWorn);
 }
 
 /** Calls `fn` with each change of the phone's network path (the plugin's

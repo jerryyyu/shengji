@@ -1,0 +1,14 @@
+/* Ink-wash Mountains, the one pale mat. No card has an outline there: a shadow and the damp
+   under each play close its edge, the ring on a play or a chosen card is a darker gold, and
+   the tap marks are ink. */
+[data-board="inkwash"] .felt .card {
+  --elev-1: 0 0.5px 1px rgba(38, 30, 16, 0.6), 0 2px 4px rgba(38, 30, 16, 0.36), 0 7px 16px rgba(38, 30, 16, 0.24);
+  --gold: #99600c;
+  --gold-rgb: 153, 96, 12;
+}
+[data-board="inkwash"] .felt .card:not(.back) { border-color: transparent; }
+[data-board="inkwash"] .felt .trick-play.winning .card { box-shadow: 0 0 0 2px var(--gold), var(--elev-1); }
+[data-board="inkwash"] .trick-cards { box-shadow: 0 2px 17px 4px rgba(var(--felt-ink-rgb), 0.5); border-radius: 9px; }
+/* a plain button is light words on the table itself, which this one is too pale for */
+[data-board="inkwash"] .felt .btn.subtle { background: rgba(var(--felt-ink-rgb), var(--board-pill-a)); }
+[data-board="inkwash"] .board-spark { filter: brightness(0.13); }

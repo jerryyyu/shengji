@@ -103,6 +103,8 @@ def test_a_join_waiting_for_its_handover_sees_it_and_a_new_holder_starts_with_no
         pushed = []
 
         class Waiting:
+            user_id = None
+
             def push(self, m):
                 pushed.append(m)
         monkeypatch.setitem(room.pending_joins, 3, type("PJ", (), {"conn": Waiting()})())

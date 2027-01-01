@@ -174,10 +174,12 @@ def test_room_log_harvest_preserves_search_degradation(tmp_path, degraded):
             "belief_fallback_all_draws": failures,
             "belief_fallback_any": int(degraded),
             "history_fill_worlds_by_stage": {"base": 0, "lead_confirm": failures, "adaptive_worlds": 0},
-            "history_unchecked_worlds_by_stage": {"base": 0, "lead_confirm": 0, "adaptive_worlds": 0},
+            "history_unchecked_worlds_by_stage": {"base": failures, "lead_confirm": 0, "adaptive_worlds": 0},
             "history_fill_worlds_all_draws": failures,
-            "history_unchecked_worlds_all_draws": 0,
-            "history_fallback_worlds": 0,
+            "history_unchecked_worlds_all_draws": failures,
+            "history_fallback_worlds": failures,
+            "history_fill_worlds": 0,
+            "history_unchecked_worlds": failures,
             "leaf_greedy_deadline_fired": False,
             "leaf_greedy_deadline_fired_lead_confirm": bool(degraded),
             "leaf_greedy_deadline_fired_any": bool(degraded),
@@ -196,6 +198,7 @@ def test_room_log_harvest_preserves_search_degradation(tmp_path, degraded):
     assert saved["ballot"] is None and saved["action_values"] is None
     allocation = saved["allocation"]
     if degraded is None:
+        assert "history_unchecked_worlds" not in allocation and "history_fill_worlds" not in allocation
         assert "belief_fallback_any" not in allocation
         assert "belief_fallback_by_stage" not in allocation
         assert "leaf_greedy_deadline_fired_any" not in allocation

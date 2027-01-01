@@ -3,6 +3,8 @@ title: 難題精選 5：最後六張、三對方塊，全甩
 description: 你是閒家，先出，手裡 ♦3♦3 ♦6♦6 ♦8♦8，你方 20 分。出單張、出一對，還是六張一起甩？數一下方塊：只有 ♦J♦J 壓得住你。模擬 256 局檢驗。
 slug: tough-last-trick-throw
 order: 15
+section: tough
+short: "5. 最後六張牌"
 related: [toughest-decisions, pairs-tractors-throws, scoring-and-levels, counting-cards]
 updated: 2026-12-05
 published: 2026-12-05

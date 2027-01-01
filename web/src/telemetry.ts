@@ -12,9 +12,10 @@ import { NEARBY_SESSION, OFFLINE, subscribeOffline } from "./offlineMode";
 import { subscribeLink, type DropCause } from "./link";
 import { setReviewReporter, type Trigger as ReviewTrigger } from "./reviewPrompt";
 import { locale } from "./i18n";
-import { DeviceStamps, playedBefore, type Lang, type Script } from "./telemetryStamps";
+import { DeviceStamps, playedBefore, type Lang, type Return, type Script } from "./telemetryStamps";
 import { setInviteReporter, type InviteStep, type InviteVia } from "./codes";
 import type { CompanionKind } from "./companion/look";
+import type { BoardId } from "./boards/registry";
 import type { HeardSource } from "./heardFrom";
 
 export type Screen =
@@ -22,14 +23,19 @@ export type Screen =
   | "offer" | "table" | "round_end" | "leaderboard" | "me" | "games" | "game"
   | "collection";
 
+/** What the app's screen was when a screenshot was taken of it (screenshots.ts). */
+export type ScreenshotScreen =
+  | "home" | "waiting_table" | "dealing" | "in_play" | "round_result" | "match_result" | "spectating"
+  | "replay" | "games" | "leaderboard" | "collection" | "me" | "howto" | "other";
+
 export type TapId =
   | "play" | "play_bots" | "create_room" | "duo" | "join_code" | "start_with_bots"
   | "leave_queue" | "wait_people_on" | "wait_people_off" | "table_start"
   | "offer_join" | "offer_wait" | "offer_chip" | "next_round" | "round_end_leave"
-  | "menu_leave" | "chip_leave" | "leave_confirm" | "leave_keep" | "howto_open"
+  | "menu_leave" | "chip_leave" | "leave_confirm" | "leave_keep" | "howto_open" | "guides_open" | "ladder_open"
   | "signin_open" | "coach_on" | "coach_off" | "invite_share" | "copy_code" | "app_store_badge"
-  | "hint_preselect" | "rejoin_duo"
-  | "companions_on" | "companions_off" | "look_use" | "collection_tile"
+  | "hint_preselect" | "rejoin_duo" | "app_update" | "app_update_later"
+  | "companions_on" | "companions_off" | "look_use" | "collection_tile" | "board_use" | "board_tile"
   // a legacy wire value the server still accepts, which no control emits
   | "try_on";
 
@@ -42,11 +48,24 @@ export type SigninFrom =
  *  or the provider's sheet dismissed. */
 export type SigninStep = "provider_tap" | "done" | "error" | "closed";
 export type Provider = "google" | "apple";
+/** What stopped a sign-in that ended in `error`: the provider's sheet failed
+ *  or never opened, it came back without a token, our server answered no, the
+ *  server did not answer, or anything else. */
+export type SigninWhy = "sheet_failed" | "no_token" | "refused" | "no_connection" | "other";
 
 /** The iOS app's own account: made, signed in again from the Keychain, the
  *  device left a guest, an identity linked onto it, the "Switch to …?"
  *  confirm shown, or the device's account given way to the identity's. */
 export type DeviceStep = "created" | "restored" | "fell_back_guest" | "linked" | "conflict_shown" | "switched";
+
+/** What the Collection lists of what the viewer does not own: for sale to
+ *  them, for sale once signed in, coming, or (on the website) in the app. */
+export type Offer = "priced" | "sign_in" | "soon" | "get_app";
+/** The buy button's steps: its price drawn, Sign in to buy drawn, Buy tapped,
+ *  and a tap that ended cancelled or refused. A purchase made or waiting has no
+ *  word, so no count stands for a sale. */
+export type StoreStep = "price_shown" | "sign_in_shown" | "buy_tap" | "cancelled" | "failed";
+export type StoreItem = "companion" | "table";
 
 export type Platform = "ios_app" | "pwa" | "web";
 
@@ -106,6 +125,17 @@ export interface CompanionRound {
   nudges: number;
 }
 
+/** A round's taps on the widgets of the board the table drew, by slot (`boards/types.ts`). */
+export interface BoardRound {
+  board: BoardId;
+  top: number;
+  right: number;
+  floor: number;
+  left: number;
+}
+
+/** Each board_round count stops here. */
+export const MAX_BOARD_TAPS = 500;
 /** Each companion_round count stops here. */
 export const MAX_COMPANION_TAPS = 500;
 
@@ -127,9 +157,12 @@ type Event =
   | { e: "screen"; t: number; name: Screen; prev?: Screen; ms_on_prev?: number }
   | ({ e: "turn_done"; t: number } & TurnDone)
   | { e: "tap"; t: number; id: TapId; from?: SigninFrom }
-  | { e: "signin"; t: number; step: SigninStep; provider?: Provider }
+  | { e: "signin"; t: number; step: SigninStep; provider?: Provider; why?: SigninWhy }
   | { e: "device_account"; t: number; step: DeviceStep; first_round_before: boolean }
-  | { e: "app_open"; t: number; cold: boolean; ms_to_socket?: number }
+  | { e: "screen_end"; t: number; name: Screen; ms: number }
+  | { e: "app_open"; t: number; cold: boolean; ms_to_socket?: number; back?: Return }
+  | { e: "offer"; t: number; what: Offer; item: StoreItem }
+  | { e: "store"; t: number; step: StoreStep; item: StoreItem }
   | { e: "round_start"; t: number; mode: RoundMode; bots: number; nth_round_this_load: number }
   | { e: "round_finish"; t: number; mode: RoundMode; by: RoundBy; won?: boolean; tricks_played?: number }
   | ({ e: "offline_digest"; t: number } & OfflineCounts)
@@ -139,9 +172,11 @@ type Event =
   | { e: "invite"; t: number; step: InviteStep; via?: InviteVia; h?: string }
   | ({ e: "companions"; t: number } & CompanionsSeen)
   | ({ e: "companion_round"; t: number } & CompanionRound)
+  | ({ e: "board_round"; t: number } & BoardRound)
   | { e: "watch_open"; t: number; kind: WatchKind; from: WatchFrom }
   | { e: "watch_leave"; t: number; by: WatchBy; secs: number; kind?: WatchKind }
   | { e: "watch_to_play"; t: number; secs: number; by: WatchBy }
+  | { e: "screenshot"; t: number; screen: ScreenshotScreen }
   | { e: "heard"; t: number; source: HeardSource }
   | { e: "heard_shown"; t: number };
 
@@ -250,6 +285,7 @@ export class Telemetry {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private screen: Screen | null = null;
   private screenAt = 0;
+  private ended = false;
   private seen: boolean | null = null;
   private readonly send: Send;
   private readonly on: () => boolean;
@@ -302,10 +338,12 @@ export class Telemetry {
     this.reset();
   }
 
-  private push(ev: Event): void {
+  /** `active` is false for an event that is not the player doing something,
+   *  which neither keeps a session going nor starts one. */
+  private push(ev: Event, active = true): void {
     if (!this.enabled) return;
     try {
-      this.stamps.touch();
+      if (active) this.stamps.touch();
       this.buf.push(ev);
       if (this.buf.length > MAX_BUFFER) this.buf.splice(0, this.buf.length - MAX_BUFFER);
       if (this.buf.length >= FLUSH_AT) this.flush();
@@ -374,6 +412,22 @@ export class Telemetry {
       : { e: "screen", t, name, prev, ms_on_prev: ms });
   }
 
+  /** The page is hidden or closing: the screen it is on, once until it is
+   *  seen again (`screenBack`), sent at once since the page may not run again. */
+  screenEnd(): void {
+    if (!this.ended && this.screen !== null) {
+      this.ended = true;
+      const t = now();
+      this.push({ e: "screen_end", t, name: this.screen, ms: t - this.screenAt }, false);
+    }
+    this.flush();
+  }
+
+  /** The page is in view again. */
+  screenBack(): void {
+    this.ended = false;
+  }
+
   current(): Screen | null {
     return this.screen;
   }
@@ -387,9 +441,9 @@ export class Telemetry {
     this.push({ e: "tap", t: now(), id: "signin_open", from });
   }
 
-  /** A step of a provider sign-in. */
-  signin(step: SigninStep, provider?: Provider): void {
-    this.push(provider ? { e: "signin", t: now(), step, provider } : { e: "signin", t: now(), step });
+  /** A step of a provider sign-in; an `error` says why. */
+  signin(step: SigninStep, provider?: Provider, why?: SigninWhy): void {
+    this.push({ e: "signin", t: now(), step, ...(provider ? { provider } : {}), ...(why ? { why } : {}) });
   }
 
   /** A step of the iOS app's own account, and whether this device had
@@ -400,10 +454,23 @@ export class Telemetry {
 
   /** The page loaded (`cold`) with its first socket open `ms` after the
    *  navigation began, or a page already loaded came back into view after
-   *  a session's idle gap. */
+   *  a session's idle gap; and, once per device each, how it came back. */
   appOpen(cold: boolean, ms?: number): void {
-    this.push(ms === undefined ? { e: "app_open", t: now(), cold }
-      : { e: "app_open", t: now(), cold, ms_to_socket: clamp(ms, 0, MAX_SOCKET_MS) });
+    if (!this.enabledNow()) return;
+    const back = this.stamps.takeReturn();
+    this.push({ e: "app_open", t: now(), cold, ...(ms === undefined ? {} : { ms_to_socket: clamp(ms, 0, MAX_SOCKET_MS) }),
+                ...(back === null ? {} : { back }) });
+  }
+
+  /** What the Collection lists for sale; the server adds each word once
+   *  per connection to the day's totals and keeps no event. */
+  offer(what: Offer, item: StoreItem): void {
+    this.push({ e: "offer", t: now(), what, item });
+  }
+
+  /** A step of the Collection's buy button (store/usage.ts), counted as `offer` is. */
+  store(step: StoreStep, item: StoreItem): void {
+    this.push({ e: "store", t: now(), step, item });
   }
 
   roundStart(mode: RoundMode, bots: number, nth: number): void {
@@ -485,6 +552,12 @@ export class Telemetry {
                 specials: clamp(c.specials, 0, MAX_COMPANION_TAPS), nudges: clamp(c.nudges, 0, MAX_COMPANION_TAPS) });
   }
 
+  /** A round's widget taps on the board drawn, counted on the page and sent once at its end (boards/usage.ts). */
+  boardRound(c: BoardRound): void {
+    const n = (v: number) => clamp(v, 0, MAX_BOARD_TAPS);
+    this.push({ e: "board_round", t: now(), board: c.board, top: n(c.top), right: n(c.right), floor: n(c.floor), left: n(c.left) });
+  }
+
   /** A watched table drawn first, and how its watch began (watch/usage.ts). */
   watchOpen(kind: WatchKind, from: WatchFrom): void {
     this.push({ e: "watch_open", t: now(), kind, from });
@@ -500,6 +573,11 @@ export class Telemetry {
   /** An online round began `secs` after a watch that ended `by`. */
   watchToPlay(secs: number, by: WatchBy): void {
     this.push({ e: "watch_to_play", t: now(), secs: clamp(secs, 0, MAX_WATCH_SECS), by });
+  }
+
+  /** The iOS app's player took a screenshot of `screen`. */
+  screenshot(screen: ScreenshotScreen): void {
+    this.push({ e: "screenshot", t: now(), screen });
   }
 
   /** The one install-source answer (heardFrom.ts), or "skip" for a
@@ -576,7 +654,7 @@ if (typeof window !== "undefined") {
       for (const fn of [...beforeHide]) {
         try { fn(); } catch { /* telemetry never breaks the page */ }
       }
-      telemetry.flush();
+      telemetry.screenEnd();
     });
   } catch {
     /* no window events */
@@ -609,7 +687,10 @@ try {
 if (typeof document !== "undefined") {
   try {
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "visible" || !opened || !telemetry.enabledNow()) return;
+      // the app sent to the background gets no pagehide
+      if (document.visibilityState !== "visible") return telemetry.screenEnd();
+      telemetry.screenBack();
+      if (!opened || !telemetry.enabledNow()) return;
       if (telemetry.stamps.touch()) telemetry.appOpen(false);
     });
   } catch {

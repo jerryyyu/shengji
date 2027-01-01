@@ -378,7 +378,7 @@ def test_trajectory_carries_the_fields(arms):
 
 
 @pytest.mark.parametrize("declarations", [False, True])
-def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belief_package,
+def test_shard_replays_the_base_draw_of_an_exact_lead(tmp_path, belief_package,
                                                                 declarations):
     from shengji.harvest.rebuild import setup_from_round
     from shengji.harvest.trajectory import pv_fields_from_record
@@ -397,9 +397,9 @@ def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belie
     ballot = [[rnd.hands[rnd.turn][0]]]
     rec = dict(fields, **log, belief_proposed=proposal.drawn, history_fill_worlds=0, admitted=ballot, admitted_indices=[0],
                selected_index=0, played=ballot[0], value_means=[0.5],
-               exact_lead_status="complete", exact_lead_subset_worlds=1)
+               exact_lead_status="complete")
     allocation, _, values = pv_fields_from_record(rec, ballot)
-    assert values["worlds"] == 1
+    assert values["worlds"] == 4
     shard = tmp_path / "row.jsonl"
     shard.write_text(json.dumps(dict(decision_kind="play", seat=rnd.turn, deck=rnd.deck,
                                      setup=setup, plays_prefix=[], allocation=allocation,
@@ -419,11 +419,6 @@ def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belie
     assert result["checks"]["belief_proposed"] is True
     row = json.loads(shard.read_text())
     del row["allocation"]
-    shard.write_text(json.dumps(row) + "\n")
-    with pytest.raises(belief_debug.BeliefDebugError, match="base belief draw width"):
-        belief_debug.shard_decision(shard, 0)
-    del row["action_values"]["exact_search"]
-    row["action_values"]["worlds"] = 4
     shard.write_text(json.dumps(row) + "\n")
     assert belief_debug.shard_decision(shard, 0)[2]["worlds"] == 4
 
@@ -448,7 +443,7 @@ def overcall_with_refused_twin():
     return rnd, events, prefix
 
 
-@pytest.mark.parametrize("draw", ["plain", "capacity", "faithful"])
+@pytest.mark.parametrize("draw", ["plain", "faithful"])
 @pytest.mark.parametrize("declarations", [False, True])
 def test_shard_replays_the_served_proposal(draw, declarations, belief_package, tmp_path,
                                           monkeypatch, capsys):
@@ -462,7 +457,7 @@ def test_shard_replays_the_served_proposal(draw, declarations, belief_package, t
     model = bn.load_belief_numpy(belief_package["path"], belief_package["sha256"])
     bot = served(worlds=4, world_history_legal=True, world_history_draw=True,
                  belief_worlds=True, belief_sha256=belief_package["sha256"],
-                 belief_capacity=draw == "capacity", belief_faithful=draw == "faithful",
+                 belief_faithful=draw == "faithful",
                  refusal_constraints=True,
                  **({"belief_declarations": True} if declarations else {}))
     bot.belief_model = model
@@ -524,8 +519,7 @@ def test_shard_replays_the_served_proposal(draw, declarations, belief_package, t
     assert f"p(truth) {truth['true_mass']} xent {truth['cross_entropy_bits']}" in capsys.readouterr().out
 
     assert fields.get("belief_declarations") == (1 if declarations else None)
-    assert fields.get("belief_proposal") == {"plain": None, "capacity": bn.PROPOSAL_CAPACITY,
-                                             "faithful": bn.PROPOSAL_FAITHFUL}[draw]
+    assert fields.get("belief_proposal") == {"plain": None, "faithful": bn.PROPOSAL_FAITHFUL}[draw]
     values["belief"].pop("belief_proposal", None)
     row["policy"] = rec["policy"]
     shard.write_text(json.dumps(row) + "\n")

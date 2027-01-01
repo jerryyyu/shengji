@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DeviceStamps, FIRST_KEY, LEGACY_SEEN_KEY, SESSION_GAP_MS, SESSION_KEY, type Store,
+  DeviceStamps, FIRST_KEY, LEGACY_SEEN_KEY, RETURN_KEY, SESSION_GAP_MS, SESSION_KEY, type Store,
   dayOf, daysBetween, daysBucket, markPlayed, playedBefore, sessionBucket,
 } from "./telemetryStamps";
 
@@ -104,6 +104,19 @@ describe("the device's stamps", () => {
     expect(st.touch()).toBe(true);
     expect(st.sessionN()).toBe("1");
     expect(st.days()).toBe("2-7");
+  });
+
+  it("the return word: once each, never back, none for a device with no first day or no storage", () => {
+    const said = (init: Record<string, string>) => new DeviceStamps(() => memStore(init), () => NOON).takeReturn();
+    expect(said({ [FIRST_KEY]: "2026-11-24" })).toBe("week");
+    expect(said({ [FIRST_KEY]: "2026-11-18" })).toBe("week");      // the 7th day
+    expect(said({ [FIRST_KEY]: "2026-11-17" })).toBe("later");
+    expect(said({ [FIRST_KEY]: "2026-11-24", [RETURN_KEY]: "later" })).toBeNull();
+    expect(said({ [LEGACY_SEEN_KEY]: "1" })).toBeNull();
+    expect(new DeviceStamps(() => null, () => NOON).takeReturn()).toBeNull();
+    // one that cannot keep what it said would say it on every open: it says nothing
+    const full = { ...memStore({ [FIRST_KEY]: "2026-11-24" }), setItem: () => { throw new Error("full"); } };
+    expect(new DeviceStamps(() => full, () => NOON).takeReturn()).toBeNull();
   });
 
   it("first round played is a flag", () => {

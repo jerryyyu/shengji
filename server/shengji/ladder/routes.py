@@ -29,11 +29,12 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 import math
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
@@ -44,23 +45,32 @@ from fastapi.responses import JSONResponse
 
 from ..api import chat_filter
 from ..api.accounts import RateLimiter, client_ip
-from . import keys, ratings
+from . import exposure, keys, ratings
 from .config import LadderSettings, load
-from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, table_config
+from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, house_id, table_config
+from .replays import Replayer
 from .store import Bot, GameRow, LadderStore, NameTaken
+from .summary import Summaries
 from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
 from .view import SPEC_VERSION
-from .watch import round_listing, watch_round
+from .watch import WATCHED, round_listing, watch_round
+
+log = logging.getLogger(__name__)
 
 BODY_MAX = 4 * 1024
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{2,31}")
 DESCRIPTION_MAX = 280
-RESERVED_NAMES = frozenset(("random", "standard", "r56", "house", "admin"))
+RESERVED_NAMES = frozenset(("random", "heuristic", "standard", "r56", "house", "admin"))
 REGISTRATIONS_PER_DAY = 10
 DAY = 86400
 TAG_SECRET_FILE = "ladder_tag_secret"
 # a request tag is written to the store at most this often per bot and network
 NOTE_EVERY_S = 60.0
+# page views share one reading of the standings for this long, so a crawler
+# costs the database no more than one visitor
+STANDINGS_TTL_S = 30.0
+# and after a failed reading none tries again for this long
+STANDINGS_RETRY_S = 5.0
 
 
 class ApiError(Exception):
@@ -131,15 +141,45 @@ class Ladder:
         self.settings = settings
         self.store = store
         self.mm = mm
+        # None unless the settings turn replays on
+        self.replayer: Replayer | None = None
         self.secret = secret
         self.now = now
         self.limits = Limits.make()
+        self.summaries = Summaries()
         self.polls: dict[tuple[str, str], asyncio.Event] = {}
-        self._noted: dict[tuple[str, str], float] = {}
+        self._noted: dict[tuple[str, str], tuple[float, bool]] = {}
         self._swept = -math.inf
+        # the last standings read (None before the first), and when to read again
+        self._standings: list[dict[str, Any]] | None = None
+        self._standings_due = -math.inf
+        self._standings_lock = asyncio.Lock()
 
     def db[T](self, fn: Callable[[], T]) -> Awaitable[T]:
         return self.mm.runtime.db()(fn)
+
+    def house_ids(self) -> list[str]:
+        return [house_id(p) for p in self.mm.seated_policies()]
+
+    async def standings(self) -> list[dict[str, Any]] | None:
+        """The public board's entries for the web pages. One reading at a
+        time: requests that find it due wait for the one under way and take
+        its answer. A failed reading leaves the last good one standing, or
+        None when there is none, and is not repeated for ``STANDINGS_RETRY_S``."""
+        if self.now() < self._standings_due:
+            return self._standings
+        async with self._standings_lock:
+            if self.now() < self._standings_due:
+                return self._standings
+            try:
+                board = await self.db(partial(ratings.leaderboard, self.store, self.house_ids()))
+            except Exception:
+                log.exception("ladder standings unavailable")
+                self._standings_due = self.now() + STANDINGS_RETRY_S
+            else:
+                self._standings = board["bots"]
+                self._standings_due = self.now() + STANDINGS_TTL_S
+            return self._standings
 
     # ------------------------------------------------------------ guards
     def limit(self, limiter: RateLimiter, key: str) -> None:
@@ -159,7 +199,7 @@ class Ladder:
                             retry_after=_retry_after(self.limits.auth_fail, ip, t))
         return ApiError(401, "unauthorized", message)
 
-    async def bot(self, request: Request) -> Bot:
+    async def bot(self, request: Request, *, heartbeat: bool = False) -> Bot:
         """The bot whose key the request carries; notes its network."""
         ip = client_ip(request)
         if _exhausted(self.limits.auth_fail, ip, self.now()):
@@ -174,11 +214,13 @@ class Ladder:
         tag = self.tag(request)
         self._sweep_noted()
         now = self.now()
-        if now - self._noted.get((bot.id, tag), -math.inf) >= NOTE_EVERY_S:
-            await self.db(partial(self.store.note_request, bot.id, tag))
-            self._noted[(bot.id, tag)] = now
+        # A status lookup must not throttle the first durable heartbeat.
+        noted, live = self._noted.get((bot.id, tag), (-math.inf, False))
+        if now - noted >= NOTE_EVERY_S or (heartbeat and not live):
+            await self.db(partial(self.store.note_request, bot.id, tag, heartbeat=heartbeat))
+            self._noted[(bot.id, tag)] = (now, heartbeat)
         # A concurrent join may have populated the queue during the write.
-        await self.mm.seen(bot.id, tag)
+        await self.mm.seen(bot.id, tag, heartbeat=heartbeat)
         return bot
 
     def _sweep_noted(self) -> None:
@@ -188,7 +230,7 @@ class Ladder:
         if now - self._swept < NOTE_EVERY_S:
             return
         self._swept = now
-        self._noted = {k: t for k, t in self._noted.items() if now - t < NOTE_EVERY_S}
+        self._noted = {k: t for k, t in self._noted.items() if now - t[0] < NOTE_EVERY_S}
 
     def admin(self, request: Request) -> None:
         token = self.settings.admin_token
@@ -275,7 +317,16 @@ async def startup(settings: LadderSettings | None = None, *, store: LadderStore 
     mm = Matchmaker(settings, Runtime(store, clock, run_db), engine=await asyncio.to_thread(engine_digest), now=now)
     await mm.start()
     LADDER = Ladder(settings, store, mm, secret=secret, now=now)
+    if settings.replays:
+        LADDER.replayer = Replayer(mm.runtime, mm.worker)
+        LADDER.replayer.start()
     return LADDER
+
+
+def heed_rooms(ladder: Ladder | None, occupied: Callable[[], bool]) -> None:
+    """Have the replays rest while ``occupied`` says people have a room open."""
+    if ladder is not None and ladder.replayer is not None:
+        ladder.replayer.occupied = occupied
 
 
 async def shutdown() -> None:
@@ -283,14 +334,20 @@ async def shutdown() -> None:
     global LADDER
     ladder, LADDER = LADDER, None
     if ladder is not None:
+        # a replay's decision in the worker ends only once ``mm.stop`` kills it
+        if ladder.replayer is not None:
+            ladder.replayer.cancel()
         await ladder.mm.stop()
+        if ladder.replayer is not None:
+            await ladder.replayer.stopped()
 
 
 def health() -> dict[str, object]:
     """The ``/healthz`` ladder block: counts and switches, never an id."""
     if LADDER is None:
         return {"enabled": False}
-    return {"enabled": True, **LADDER.mm.health()}
+    replays = {"replays": LADDER.replayer.health()} if LADDER.replayer is not None else {}
+    return {"enabled": True, **LADDER.mm.health(), **replays}
 
 
 # ------------------------------------------------------------- reading
@@ -403,15 +460,17 @@ async def rotate_key(bot_id: str, request: Request) -> dict[str, object]:
     ladder.limit(ladder.limits.other, bot.id)
     if bot.id != bot_id:
         raise ApiError(403, "owner_required", "a bot's key rotates only with its own current key")
-    return {"bot": {"id": bot.id, "name": bot.name}, "api_key": await ladder.db(partial(keys.rotate, ladder.store,
-                                                                                        bot.id))}
+    try:
+        new_key = await ladder.db(partial(keys.rotate, ladder.store, bot.id))
+    except KeyError as exc:
+        raise ApiError(401, "unauthorized", "this bot is not active") from exc
+    return {"bot": {"id": bot.id, "name": bot.name}, "api_key": new_key}
 
 
-def _placement(store: LadderStore, bot_id: str) -> dict[str, Any]:
+def _placement(store: LadderStore, bot_id: str, house: Sequence[str] = ()) -> dict[str, Any]:
     # The published rank changes only on a fit. A builder can see a
     # finished game's progress immediately, even before the first fit.
-    board = ratings.leaderboard(store)
-    entry = next((row for row in board["bots"] if row["id"] == bot_id), None)
+    entry = ratings.standing(store, bot_id, house)
     rounds, partners = store.rated_exposure(bot_id)
     pinned = bot_id in ratings.ANCHORS
     needed = {"rounds": 0 if pinned else max(0, ratings.PROVISIONAL_ROUNDS - rounds),
@@ -429,31 +488,36 @@ async def me(request: Request) -> dict[str, object]:
     ladder.limit(ladder.limits.other, bot.id)
     forfeits, until = await ladder.db(partial(ladder.store.forfeits, bot.id))
     strikes = await ladder.db(partial(ladder.store.strike_count, bot.id, int(ladder.now()) - DAY))
-    placement = await ladder.db(partial(_placement, ladder.store, bot.id))
+    placement = await ladder.db(partial(_placement, ladder.store, bot.id, ladder.house_ids()))
     return {"bot": _bot_json(bot),
             **{k: placement[k] for k in ("page_url", "rank", "rounds", "partners", "placement_needed", "placement_target")},
-            "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused or until is not None},
+            "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused or until is not None,
+                      "position": ladder.mm.position(bot.id) if until is None else None},
             "games": [t.game_id for t, _ in ladder.mm.seated(bot.id)],
             "strikes_24h": strikes, "forfeits_24h": forfeits, "forfeit_cooldown_until": until}
 
 
-def _profile(store: LadderStore, bot_id: str, engine: str | None) -> dict[str, Any]:
+def _profile(store: LadderStore, bot_id: str, engine: str | None, *, house: Sequence[str], vs: str | None) -> dict[str, Any]:
     bot = store.bot(bot_id)
     if bot is None or bot.status != "active":
         raise ApiError(404, "not_found", "no public bot with that id")
     return {"bot": {"id": bot.id, "name": bot.name, "house": bot.kind == "house"},
-            **_placement(store, bot_id), "games": store.recent_games(bot_id, engine=engine),
+            **_placement(store, bot_id, house), "games": store.recent_games(bot_id, engine=engine),
+            "record": store.record(bot_id), **store.met(bot_id, ratings.newest(store), vs),
+            "benchmark": ratings.ANCHORS[ratings.BENCHMARK],
             "history": store.rating_history(bot_id)}
 
 
 @router.get("/bots/{bot_id}")
-async def profile(bot_id: str, request: Request, *, current_engine: bool = False) -> dict[str, Any]:
+async def profile(bot_id: str, request: Request, *, current_engine: bool = False, vs: str | None = None) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     engine = ladder.mm.engine if current_engine else None
-    result = await ladder.db(partial(_profile, ladder.store, bot_id, engine))
-    result["playing_now"] = any(table.status == "active" and any(seat.bot_id == bot_id for seat in table.seats)
-                                for table in ladder.mm.tables.values())
+    result = await ladder.db(partial(_profile, ladder.store, bot_id, engine, house=ladder.house_ids(), vs=vs))
+    playing = [table.game_id for table in ladder.mm.tables.values() for seat, info in enumerate(table.seats)
+               if table.status == "active" and info.bot_id == bot_id and seat not in table.forfeited]
+    # a house bot can sit at several tables, and none of them is its page's one game
+    result |= {"playing_now": bool(playing), "live_game": playing[0] if len(set(playing)) == 1 else None}
     return result
 
 
@@ -465,10 +529,23 @@ async def recent_games(request: Request, *, current_engine: bool = False) -> dic
     return {"games": await ladder.db(partial(ladder.store.recent_games, engine=engine))}
 
 
+@router.get("/games/live")
+async def live_games(request: Request) -> dict[str, Any]:
+    """The games being played, with nothing of the round in play but its
+    number: a card shown now could reach a bot at the table."""
+    ladder = _svc()
+    ladder.limit(ladder.limits.public, client_ip(request))
+    return {"games": [
+        {"id": t.game_id, "round": t.rounds_done + 1, "levels": list(t.game.levels),
+         "seats": [{"seat": i, "bot_id": s.bot_id, "name": s.name} for i, s in enumerate(t.seats)],
+         **({"exhibition": True} if t.exhibition else {})}
+        for t in ladder.mm.tables.values() if t.status == "active" and not t.replaying and not t.game.game_over]}
+
+
 @router.post("/queue")
 async def join_queue(request: Request) -> dict[str, object]:
     ladder = _svc()
-    bot = await ladder.bot(request)
+    bot = await ladder.bot(request, heartbeat=True)
     ladder.limit(ladder.limits.other, bot.id)
     if ladder.mm.paused:
         raise ApiError(503, "ladder_paused", "the ladder is paused; no new games start")
@@ -479,6 +556,8 @@ async def join_queue(request: Request) -> dict[str, object]:
                        extra={"reason": "forfeit_cooldown", "retry_after": retry}, retry_after=retry)
     try:
         await ladder.mm.join(bot)
+    except KeyError as exc:
+        raise ApiError(401, "unauthorized", "this bot is not active") from exc
     except QueuePaused as exc:
         raise ApiError(503, "ladder_paused", "the ladder is paused") from exc
     except NetworkFull as exc:
@@ -499,9 +578,11 @@ async def leave_queue(request: Request) -> dict[str, object]:
 @router.get("/games/active")
 async def active_games(request: Request) -> dict[str, object]:
     ladder = _svc()
-    bot = await ladder.bot(request)
+    bot = await ladder.bot(request, heartbeat=True)
     if ladder.mm.paused:
         raise ApiError(503, "ladder_paused", "the ladder is paused")
+    if ladder.mm.awaiting_recovery(bot.id):
+        raise ApiError(503, "ladder_paused", "your game is awaiting server recovery")
     ladder.limit(ladder.limits.active, bot.id)
     games = []
     for table, seat in ladder.mm.seated(bot.id):
@@ -513,7 +594,7 @@ async def active_games(request: Request) -> dict[str, object]:
 @router.get("/games/{game_id}/view")
 async def game_view(game_id: str, request: Request) -> dict[str, Any]:
     ladder = _svc()
-    bot = await ladder.bot(request)
+    bot = await ladder.bot(request, heartbeat=True)
     after = _int_param(request, "after_rev")
     wait = _wait_param(request, ladder.settings.long_poll_max_s)
     ladder.limit(ladder.limits.view, bot.id)
@@ -525,7 +606,7 @@ async def game_view(game_id: str, request: Request) -> dict[str, Any]:
 @router.post("/games/{game_id}/action")
 async def game_action(game_id: str, request: Request) -> dict[str, Any]:
     ladder = _svc()
-    bot = await ladder.bot(request)
+    bot = await ladder.bot(request, heartbeat=True)
     body = await _body(request)
     ladder.limit(ladder.limits.action, bot.id)
     rev = body.get("rev") if isinstance(body, dict) else None
@@ -545,10 +626,15 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
 
     def listing() -> dict[str, Any]:
         row = ladder.store.game(game_id)
-        if row is None or row.status != "finished" or row.engine_digest != ladder.mm.engine:
-            raise ApiError(404, "not_found", "no replayable finished game with that id")
+        if row is None or row.status not in WATCHED:
+            raise ApiError(404, "not_found", "no replayable game with that id")
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
-        return {"players": names, "rounds": round_listing(row, ladder.store.rounds(game_id))}
+        result = row.result or {}
+        gone = [names[seat] for seat in result.get("forfeited", [])]
+        listed = round_listing(row, ladder.store.rounds(game_id))
+        live = row.status == "active"
+        return {"players": names, "winner_team": exposure.winner(result), **listed, "forfeited": gone, "live": live,
+                "summary": None if live else ladder.summaries.read(ladder.store, game_id, listed["rounds"])}
 
     return await ladder.db(listing)
 
@@ -559,7 +645,7 @@ async def round_replay(game_id: str, number: str, request: Request) -> dict[str,
     ladder.limit(ladder.limits.public, client_ip(request))
     if not re.fullmatch(r"[1-9][0-9]{0,8}", number):
         raise ApiError(400, "bad_request", "expected a positive round number")
-    doc = await ladder.db(partial(watch_round, ladder.store, game_id, int(number), engine=ladder.mm.engine))
+    doc = await ladder.db(partial(watch_round, ladder.store, game_id, int(number)))
     if doc is None:
         raise ApiError(404, "not_found", "no replayable finished round with that id")
     return doc
@@ -570,7 +656,7 @@ async def replay(game_id: str, request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     row = await ladder.db(partial(ladder.store.game, game_id))
-    if row is None or row.status in ("active", "pending"):
+    if row is None or row.status != "finished":
         raise ApiError(404, "not_found", "no finished game with that id")
     return await ladder.db(partial(_replay, ladder.store, row))
 
@@ -601,14 +687,47 @@ async def info(request: Request) -> dict[str, Any]:
     return {"spec": SPEC_VERSION, "engine_digest": ladder.mm.engine,
             "config": asdict(table_config(ladder.settings)),
             "long_poll_max_s": ladder.settings.long_poll_max_s, "body_max": BODY_MAX, "house": list(ladder.mm.house_policies()),
-            "paused": ladder.mm.paused}
+            "paused": ladder.mm.paused, "research": sorted(ladder.settings.research)}
 
 
 @router.get("/leaderboard")
 async def leaderboard(request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
-    return await ladder.db(partial(ratings.leaderboard, ladder.store))
+    board = await ladder.db(partial(ratings.leaderboard, ladder.store, ladder.house_ids()))
+    return board | {"benchmark": ratings.ANCHORS[ratings.BENCHMARK]}
+
+
+@router.post("/admin/bots/{bot_id}/ban")
+async def ban(bot_id: str, request: Request) -> dict[str, object]:
+    ladder = _svc()
+    ladder.admin(request)
+    body = await _body(request)
+    reason = body.get("reason") if isinstance(body, dict) else None
+    if not isinstance(reason, str) or reason not in {"collusion", "feeding", "farming", "automation", "abuse"}:
+        raise ApiError(400, "bad_request", "a moderation reason code is required")
+    try:
+        count = await ladder.mm.ban(bot_id, reason)
+    except KeyError as exc:
+        raise ApiError(404, "not_found", "no remote bot with that id") from exc
+    return {"banned": True, "voided": count}
+
+
+@router.post("/admin/bots/{bot_id}/hidden")
+async def hide(bot_id: str, request: Request) -> dict[str, object]:
+    """Take a remote bot off the board, or put it back. Not a ban: it plays
+    on, and its page, replays and every rating stay."""
+    ladder = _svc()
+    ladder.admin(request)
+    body = await _body(request)
+    hidden = body.get("hidden") if isinstance(body, dict) else None
+    if not isinstance(hidden, bool):
+        raise ApiError(400, "bad_request", "hidden must be true or false")
+    try:
+        await ladder.db(partial(ladder.store.set_hidden, bot_id, hidden=hidden))
+    except KeyError as exc:
+        raise ApiError(404, "not_found", "no remote bot with that id") from exc
+    return {"hidden": hidden}
 
 
 @router.post("/admin/pause")

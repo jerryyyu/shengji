@@ -54,10 +54,28 @@ this spec wins.
 - Play joins a table of the chosen mode first, else opens your own table in that mode.
 - Casual Play never seats you at a ranked table.
 - A casual room with Allow joiners on and a person present is an open table.
-- **Presence line:** keep today's metadata (tables with a seat, people playing, people waiting / "players
-  online"). Split by mode only when both have tables: "3 tables have a seat · 2 ranked, 1 casual · 5 playing",
-  with the selected mode highlighted. Otherwise "2 ranked tables have a seat · 3 playing", or "Nobody is
-  playing right now…".
+- **The line under Play** (Jerry 2026-12-23, "Home, tidier" option A: "cool the tidy home looks great"; it replaces
+  the presence line's counts of open tables, seats and people waiting): one centred line in white that is itself the
+  way in to watching, "3 playing ranked ›" or "3 playing casual ›" (排位 3 人在玩 / 休闲 3 人在玩, Traditional 休閒)
+  behind the green dot. It follows the Ranked / Casual switch; when only the other mode has people it names that
+  mode and the switch does not move; with nobody it is "Watch a replay ›". A tap opens a table of the mode it names.
+  A person counts while connected in a seat of a table a tap can open: full tables too, never a bot, a friends'
+  table with Allow joiners off or a table still in its first round (`spectate.py` `_counts`). With nothing to watch at
+  all, or live tables from an older server that does not count their people, the line is empty. Every state has one height, so the page never moves (`queue/watchLine.ts`,
+  `queue/PresenceLine.tsx`).
+- **White, grey, gold** (same mock): on the Play tab text that can be tapped is solid white, text that cannot is
+  grey, and gold is Play, the title and the active tab only.
+- **The foot row** (same mock; `components/PlayFoot.tsx`): on the website "Sign in · How to play · Guides" for a guest
+  and "How to play · Guides" signed in, over the App Store badge; in the app "How to play · Play offline". These links
+  and the line under Play ("Watch a replay") are the grey of the mode not chosen, not white (Jerry 2026-12-23: "a bit bright").
+- **Update the app** (Jerry 2026-12-23: "we can make a please update button in app"; `components/AppUpdate.tsx`, picture
+  approved the same day). When the server names a newer app version (`APP_UPDATE`, unset until he turns it on), an older
+  app's Play tab shows one row where the website has its badge: "New app version 1.0.8" (App 有新版本 1.0.8), Update, which
+  opens the App Store, and × (Not now), which puts it away for 7 days. No row at a table, in the queue, on a join, offline, on the website, or on an iPhone that cannot install that version.
+  For an app older than `APP_LEAST`, which no longer works, it is the confirm sheet's centred card instead: "Update the
+  app to keep playing" (更新 App 才能继续玩) with Update alone. One rule (`App.tsx` `idle`) says when Play may show the row, the card, the install-source question
+  or the gift: online, at no table and in no queue, with no code or link being joined, no Play or Duo asked for, no seat
+  being asked back and no table being watched (`joinUnderWay.ts`). A game in progress is finished first.
 - The "Play bots" row is replaced by Casual Play. Create room stays the way to get a code for friends.
 
 **Section 3, one Leave sheet everywhere.** It has a one-line consequence per context and the same buttons.
@@ -73,7 +91,8 @@ The host role passes on, and a ranked leave keeps "at best a draw".
   - copy: "Stay until this round ends, or wait 1 minute to play again."
   - told at the seat (Jerry 2026-11-27, joiner mock option B: "Yes recommended is good"): the moment a seat
     becomes yours mid-round, one table toast names it, "You took Bot 2's seat · unranked this round" (a casual
-    table: "You took Bot 2's seat"), the previous holder named as the table names them, held until you play
+    table: "You took Bot 2's seat"), the previous holder named as the table names them; the phone table, with
+    no room for a long name, says "You took a seat · unranked this round" ("You took a seat"); held until you play
     your first card (at least 4 s); for that round the ⋯ menu's mode word reads "Unranked this round" in
     place of the gold "Ranked". The round end's "Unranked · joined mid-round" and the leave sheet's line are
     unchanged. The state frame's optional `took_seat` carries the name: the holder before you, from any
@@ -93,7 +112,7 @@ sees a silent drop within one missed pong (`TABLE_PING_MS` + `TABLE_PONG_MS`, 14
 comes 30 to 44 s after the network goes. One wording. The same pill, in the same place, says "A bot holds your
 seat · I'm back" once the socket is open again while a bot still plays your seat (simplification 4, below).
 The pill shows at a table or in a game. On the Play tab with no table the presence line is the one status:
-"Connecting…" until the socket opens, then the counts, or "Offline" once the app's Play plays on this device
+"Connecting…" until the socket opens, then the line under Play, or "Offline" once the app's Play plays on this device
 (a browser stays on "Connecting…"); the 30 s full screen still comes (Jerry 11-15).
 Leave game while the socket is down, or one whose socket closes before the server's answer, goes to Play at once;
 the next socket takes this page's own seat back by its token and leaves it (`ws.ts`, no new send site, up to three
@@ -151,9 +170,9 @@ pill shows the bots' countdown, not elapsed time (the queue strip until 2026-11-
 - Section 8, game over / Next game.
 
 ## Offline (Jerry 2026-11-14: "we should just keep offline, dont go online")
-- **App only** (Jerry 2026-11-16: "Let's remove it from web"). Every offline entry below shows only in the iOS app, detected by `isNative()` in `native.ts` through `offlineOffered()` in `components/offlineGame.ts`. A browser has no service worker, so its offline play worked only on a page already open, and against SmartBot rather than the app's release bot. In a browser the Play tab's line reads "How to play" alone, the full screen offers Retry alone, Play with no connection keeps its own controls disabled under "Connecting…", and the on-device server chunk is never fetched. `?offline=1` still opens a page offline (tests and development).
-- With no connection, Play opens your table with 3 bots on the device: the same panel, "Offline · not rated", Casual only (Ranked disabled with "Ranked needs a connection"). Duo, rooms and chat are disabled with a one-line reason. The offline table is the panel's `offline` kind (`offlineModel` in `queue/tableModel.ts`, drawn by `TablePanel.tsx`), and the offline Play block draws the online Play controls (`ModeSwitch`, `PlayRow`, `PresenceLine` in `queue/Ranked.tsx`, `CodeRow` in `Lobby.tsx`) disabled.
-- The presence line becomes a grey "Offline · you'll play the bots on this device".
+- **App only** (Jerry 2026-11-16: "Let's remove it from web"). Every offline entry below shows only in the iOS app, detected by `isNative()` in `native.ts` through `offlineOffered()` in `components/offlineGame.ts`. A browser has no service worker, so its offline play worked only on a page already open, and against SmartBot rather than the app's release bot. In a browser the Play tab's foot row reads "How to play · Guides", after a guest's "Sign in" (Guides since 2026-12-21, Jerry approving Fable's site nav: it opens the guides hub in the reader's language and hides while a table, a queue or a code join is the page; a Bot ladder link joins it once the ladder is announced, behind `LADDER_ON_HOME` in `web/src/site/links.ts`), the full screen offers Retry alone, Play with no connection keeps its own controls disabled under "Connecting…", and the on-device server chunk is never fetched. `?offline=1` still opens a page offline (tests and development).
+- With no connection, Play opens your table with 3 bots on the device: the same panel, "Offline · not rated", Casual only (Ranked disabled with "Ranked needs a connection"). Duo, rooms and chat are disabled with a one-line reason. The offline table is the panel's `offline` kind (`offlineModel` in `queue/tableModel.ts`, drawn by `TablePanel.tsx`), and the offline Play block draws the online Play controls (`ModeSwitch`, `PlayRow` in `queue/Ranked.tsx`, `PresenceLine` in `queue/PresenceLine.tsx`, `CodeRow` in `Lobby.tsx`) disabled.
+- The line under Play becomes a grey "Offline · you'll play the bots on this device".
 - **An offline game stays offline.** A sign-in finishing after Play offline keeps the local or Nearby seat. The next online connection uses the restored account. A Play, Duo or Join still waiting for sign-in expires when switching to offline or Nearby. When the connection returns there is no automatic switch and no mid-game prompt. The game continues on the device. `offlineGame.goOnline()` runs only once the offline table is left (`components/OfflinePlay.tsx`). After you leave the offline table, Play is online again as normal, in place (simplification 7).
 - The section 4 full-screen connection state offers "Play offline with the bots" next to Retry, replacing today's silent switch inside "Play bots" (`Lobby.tsx:244-247`).
 - Offline games in local stats: not decided.
@@ -222,9 +241,12 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
 3. Offline copy: plain "Offline" (cut the subtext); "Offline · you'll play the bots on this device" and "Ranked needs a connection" are dropped.
 4. Round end: the top stays minimal (the title, the ladder, one status line, buttons in a row), and Details holds the kitty (cards, points, multiplier) and the last trick played. Keep that detail. Since 2026-11-26 (Jerry, round-end mock D7) the row holds Next round (widest, gold), Details (compact, the raised neutral) and Leave game (red label); since 2026-12-08 (Jerry: "Can next round be on the right side", "And leave on left") it reads Leave game · Details · Next round, the main action on the right as in the confirm sheet (a watcher's card: Leave · Details · Take a seat or Play); the centred "Details ⌄" toggle is gone. Details swaps the kitty and the last trick in for the two lanes, in the same cell, and the button reads Levels to swap back. Each view is as tall as its own content (Jerry 2026-11-26: "The end-of-round card doesn't need to be the same size for both views"), so the card grows or shrinks as it toggles, its height gliding over 180 ms (`--dur-resize`), at once under Reduce Motion; the view sits a little further under the title than the card's own gap (14 px on a phone; Jerry 2026-11-26 "just a bit more spacing between the levels and the title"), the same for both views, and the view, the points bar and the status line follow one another at the card's own gap, the Details content sits straight on the card like the lanes, with no box of its own, the Details/Levels button keeps one width, the whole card stays on screen sideways (844 × 390) with Details open at any card count, and the card no longer widens. The buttons sit the bar's 14 px rhythm below the status line. In Details the two labels share one line; the kitty and each seat's play are overlapped fans on one row, the seat's name under its fan and the winner's outlined; the card width and overlap step are solved at run time from the panel's measured width and the counts (cards a seat, kitty size), so 1 to 12 cards a seat never wrap or overflow: the step shrinks first, to the smallest that still shows each rank, then the card, then the step again at the smallest card. The bonus, when the attackers took the last trick, is one line across the panel showing its sum, "We won the last trick: 5 × 2 × 2 cards = +20" (the buried points × 2 × the cards counted, as the server scored it); where the sentence would not fit on one line it is the sum alone. The phone card is 440 wide to hold the three buttons and the row. A guest at a ranked table reads "Sign in to be ranked ›" under the result line, the same words as a link that opens the one identity sheet, drawn inside the round-end dialog (Jerry 11-20 plain text; a link since 11-22, so guests at a table reach sign-in; the "Guest" box stays gone; an account, one signed in on this round end too, sees no line); a seat taken mid-round reads "Unranked · joined mid-round" in the same place, because each explains the missing number (Jerry 11-15).
    Since 2026-11-24 (Jerry, App Screens Review item 3, design B: "B looks good for round end, replace text. We don't need level restart at 2") the result sentence ("They took 35 of 80. We go up 1, to 3.") is gone: a rank lane per team, 2 to A, labelled Us / Them in its team's colour, shows the old level outlined and the new one filled, and the attackers' points sit on a bar in their colour with the 80 mark. The status line is "Next banker: …" with a rated round's change. A won game's winners end past A on the crown and the button says Next game; "Levels restart at 2" is not said, and "Games: Us 1 · Them 0" counts the game. The new level fills in once (opacity and scale, `--dur-fast`) only when the result arrives live, and not under Reduce Motion. The result carries only the new levels, so the lanes read the old ones from the table's last state before the result; a table opened onto the result shows what the result implies (the bankers' trump rank, an unchanged level) and fills only the new level where the old one cannot be known. It fits an iPhone SE held sideways (667 × 375) without scrolling; in a landscape browser with its bars showing (about 326 tall) the ladder tightens and a won game keeps only the crown at the lane's end. In forced colours (high contrast) the ladder draws its own system colours: inactive ranks bare, the old rank in a thick dashed CanvasText frame, the new rank in Highlight; the track framed in CanvasText, its fill in Highlight, the 80 mark in CanvasText.
+   The mark (Jerry 2026-12-22, approved as drawn): "升级 playshengji.com", small and grey, sits on the dimmed table under the round's and the won game's card, so a screenshot of a result says where it is from. It is there all the time, on the web and in the app and on a watcher's card, the same in every language; it is not a link or a button and screen readers skip it. It takes only the room left under the card inside the safe areas, so the card stays centred and nothing moves; where too little room is left (a landscape browser with its bars showing) it is not drawn. A won game's card on a phone has 6 px gaps instead of 8 to leave that room.
    The App Store rating ask (Jerry 2026-11-25, growth mocks section 1, option B): in the iOS app only, about 1.5 s after the round-end card of a round your team won appears, Apple's own rating sheet (StoreKit `requestReview`, through the shell's ShengjiReview plugin) is asked for at the 2nd ranked win or the 3rd casual win (online casual, offline and nearby rounds are casual; Jerry 2026-12-02, was the 5th), whichever comes first; never in the app's first session (a session starts after 30 minutes away), never after a loss, never after a round that went wrong between its deal and its result (a socket lost or an action left unanswered in that round; trouble in the lobby or between rounds does not count), never once the card is gone (Next dealt), and at most once per app version (an ask from a build not identified as the App Store's, such as TestFlight, does not use it up) (`reviewPrompt.ts`, its counts in the native store that the hosted and bundled pages share). No prompt, text or control of ours comes before or with it (guideline 5.6.1); Apple may show nothing. No new surface: the sheet is Apple's.
-5. The guest line "Playing as a guest · Sign in to be ranked" stays on the website. In the iOS app with device
-   accounts on it does not show (2026-11-22); with them off on the server, it stays.
+5. The guest line "Playing as a guest · Sign in to be ranked" is gone (Jerry 2026-12-23, "Home, tidier"). On the
+   website the guest's chip says "Guest · unranked" while Ranked is chosen (游客 · 不计排位 / 訪客 · 不計排位) and
+   "Guest" on Casual, and Sign in leads the foot row. The app never says Guest or unranked, and its Play tab has no
+   Sign in: Me and the name chip have it.
 
 ## Simplifications approved (Jerry 2026-11-14, "Yes for all the simplification paths")
 1. **One invite path.** One link kind, `?code=`, opens Play with the Join panel for that table, and so
@@ -268,14 +290,14 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      and `TablePanel.tsx` draws it, with the CASUAL tag on a casual table (the one queue-side panel that keeps
      its tag, since the Ranked / Casual switch shows your choice, not that table's mode) and Enter pressing Join.
 3. **One identity sheet.** The name chip is the only identity control. A guest's chip opens one sheet
-   (`IdentitySheet` in `components/GuestChip.tsx`, mounted once by App): "Your name" with the field and its
+   (`IdentitySheet` in `components/GuestChip.tsx`, mounted once by App): "Your name", or "Sign in" when anything but the chip or Me's name row opened it, with the field and its
    dice (a new guest's name and the dice's draw are "Adjective Noun", or in a Chinese interface a mood and a
    game word, "淡定的庄家" / Traditional "機智的大王", at most six characters, `randomName.ts`; a name already
    given is never renamed when the language changes; Jerry 2026-11-26, decision mocks section 9 B), then the sign-in buttons with one line under them, "By signing in you agree to the Terms of use."
-   (the sheet's only copy; App Store guideline 1.2, Jerry 2026-11-16), then Done. Every Sign in opens that same sheet: the Play tab's guest line
-   ("Playing as a guest · Sign in to be ranked", which stays), a guest's one name row on Me, the
-   Leaderboard's one row "Sign in to be ranked ›", a guest's round-end line at a ranked table (same words) (its card and its sentence on ratings are gone;
-   How to play's last step says what ranked means) and a lapsed session's "Sign in to see your saved games." The top bar's separate Sign in
+   (the sheet's only copy; App Store guideline 1.2, Jerry 2026-11-16), then Done. Every Sign in opens that same sheet: the one in the
+   website Play tab's foot row, a guest's one name row on Me, the
+   Leaderboard's one row "Sign in to be ranked ›" (on the website; not in the app, whose first Play makes an account that is ranked), a guest's round-end line at a ranked table (same words) (its card and its sentence on ratings are gone;
+   How to play's last step says what ranked means, with "Signed in," only for someone whose rounds are not rated as they are) and a lapsed session's "Sign in to see your saved games." The top bar's separate Sign in
    is gone, and signing in closes the sheet. Over an open modal dialog (a round end, a confirm) the sheet
    is drawn inside the newest one (`modalHosts.ts`), since the browser blocks and hides anything outside
    a `showModal()` dialog; the connection notice stays above it. Signing in at a table keeps the seat: the
@@ -290,8 +312,8 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      ends, under How to play, with Apple's black "Download on the App Store" badge (Apple's artwork from
      its Marketing Tools, unmodified, 40px tall with its clear space, alt text its only copy; Jerry
      2026-11-23: "adding App Store link on site"), a plain link to the same page and gone while a table
-     panel is the page; the /rules and /rules/zh footers carry the same link beside Play now (the Chinese page
-     with Apple's Chinese badge). The app shows none of them. A tap is the `app_store_badge` tap event. Chat lines and guest names are masked by the server's word filter
+     panel is the page; the rules pages (/rules, /rules/zh, /rules/zh-hant) carry the guides' app card under their
+     quick answers and at the end instead. The app shows none of them. A tap is the `app_store_badge` tap event. Chat lines and guest names are masked by the server's word filter
      (`api/chat_filter.py`); an account's display name with a listed word is refused ("That name is not
      allowed.").
    - A signed-in player still edits their name inline in Me (`NameEditForm`, saved to the account); the
@@ -504,9 +526,13 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
   where they are (Jerry: "keep settings under game"); a signed-in Me is unchanged. The iOS app's own account
   keeps that one name row in place of Edit name (2026-11-22).
   Since 2026-11-24 (Jerry, App Screens Review item 13) the header itself is that row: the avatar, the name and
-  "Guest" with the chevron at its end, one tap target that opens the same sheet, so the name shows once (the
+  "Guest" (on the website; the app calls nobody one) with the chevron at its end, one tap target that opens the same sheet, so the name shows once (the
   separate name row under it is gone). Under it the three stat tiles a ranked round fills ("rounds won",
   "levels / round", "best streak"), each a dash for now; no new words.
+  Since 2026-12-23 (Jerry: "I don't see a CTA for logged out users to sign in for profile") one gold Sign in
+  (登录 / 登入) stands between the name row and the numbers, for a guest and for the iOS app's own account, whose
+  separate Sign in row in the settings it replaces. Under it that account reads "On this iPhone only", which its header no longer does. It opens the same identity sheet at its sign-in buttons, is gone
+  once signed in, and is not drawn where the server has no sign-in or the page is offline.
 - **Me's rating history (Jerry 2026-11-24, item 5):** above the stat tiles on Stats, a sparkline of the
   rating after each recent round (the stats call's `history`): one gold line, a faint fill, the latest point
   marked. Its accessible name reads "Rating over your last N rounds, from A to B". Fewer than two rounds draw
@@ -546,20 +572,30 @@ switch between accounts included, and goes once as whoever that leaves signed in
 `docs/design/mocks/core.py`.
 `/api/auth/config` says whether device accounts are on (`device_accounts`) and `/api/me` whether an account is
 `linked`; with them off the app is today's guest, exactly.
-- **Before the first Play:** the guest chip with the name alone (no "Guest", no rating) and no guest line.
-  The account that Play makes keeps the name the guest chose when it passes the display-name checks and no
-  account shows it; a random fill, or a name refused or taken, gets a server-drawn name instead, with no message
-  (from the same Chinese lists when the app's interface is Chinese: the creation sends its `lang`).
+- **Before the first Play:** the guest chip with the name alone (no "Guest", no rating) and no Sign in.
+  The account that Play makes keeps the name and the companion on the chip, typed or drawn (Jerry 2026-12-23). No two
+  accounts show one name, so a name already taken gets a number ("Bold Spades 2"), as a first Apple or Google sign-in's does;
+  only a name the display-name checks refuse is replaced by a server-drawn one (Chinese when the interface is: the creation
+  sends its `lang`). No message either way.
+- **Use before the first Play** (`DEVICE_STORE=use`, off): in the app a free companion's button says Use, not Sign in to
+  use. The tap shows it in use at once, makes the app's own account by the same turns and limits as the first Play
+  (`forOwnAccount`), and puts the companion in use on it, in place of the one it starts in; the latest tap wins, and a Play tapped meanwhile joins the same
+  sign-in. If no account can be made nothing changes, and the stage's status line says "Couldn't save that. Try again.".
+  A colour still to be won reads as it does to an account with no rounds: Use, inert, with what unlocks it. It stays Sign
+  in to use on the website, with device accounts or the switch off, in an app with no Keychain (1.0.1 and older), and when who is viewing could not be read
+  (they may have an account). A guest's one table, Classic Felt, is always in use, so a table never offers it. The app's
+  bundled offline page has no Collection.
 - **Chip:** the name and the rating, with the guest chip's pencil; a tap opens the identity sheet.
-- **Play tab:** no guest line; nothing else changes.
+- **Play tab:** the same in all three states but for the chip; its foot is How to play · Play offline.
 - **Round end:** the rating on the result line, as an account sees it; no "Sign in to be ranked".
 - **Identity sheet:** the name (Done saves it on the account; a name another account shows is refused, "That
   name is taken."), one status line "On this iPhone only" ("On this iPad only" on an iPad, by the shell's device
   idiom), Sign in with Apple and Google, the Terms line, Done.
-- **Me:** the header's line, the sheet's same "On this iPhone only" (or iPad), Stats and Games, the settings, the name row (opens the
+- **Me:** the header reads the rating, the all-time rank and the week's change, as every account's does (Jerry 2026-12-23: "Yes for typical player fix"); "On this iPhone only" (or iPad) stands under the gold Sign in; Stats and Games, the settings, the name row (opens the
   sheet), a "Sign in" row under it (the same sheet, at Sign in with Apple and Google, no keyboard; only when
   sign-in is configured), "Show me on the leaderboard", the help rows and Delete account; no Sign out, which would leave the
   account with no way back in. Delete clears the Keychain.
+- **Me opened with no network:** a guest's Me with the settings and help rows, not "Loading…"; the app's bundled page, so it comes with a build.
 - **Leaderboard:** the signed-in board: the own row in rank order, or pinned with the "new" tag.
 - **Signing in with an identity that has an account:** the one `ConfirmSheet`, as a centred card over the
   sheet: "Switch to Mei?", "This device's rating is replaced.", Cancel / Switch. Switch repeats the sign-in with
@@ -576,38 +612,105 @@ switch between accounts included, and goes once as whoever that leaves signed in
   If the old origin was signed in and the app still settles signed out, the one identity sheet opens once at
   Sign in; no new surface or copy.
 
+## Buying on the app's own account (Jerry 2026-12-23, approving the mock; `DEVICE_STORE=buy`, off)
+
+Surfaces added: 0. Strings added: one, "Sign in to keep it". Strings changed: one, the sentence for a purchase another
+account has. Entry points: the Collection's Use, Buy and Restore purchases.
+
+- **Buy** with Apple's price stands where Sign in to buy did, for the app's own account and before the first Play. That
+  first Buy makes the account as the first Play does, and reads it again if it came without its payer token, before
+  Apple's sheet opens. No account, no sheet: "Couldn't complete the purchase.". If the Keychain's account owns the item
+  already, nothing is charged and Use shows.
+- **An account whose payer token is not here yet** may buy but is not ready to: Buy shows and stays shut while the account is
+  read again. Only when it is read and still has none, as with the switch turned off since, does it say Sign in to buy.
+- **After a purchase** Use takes Buy's place, as for any account, and one quiet line stands under it on that visit only:
+  "Sign in to keep it" (登录，换手机也在 / 登入後，換手機也還在). It opens the sign-in sheet that exists. No popup, nothing to
+  dismiss. After that visit Me's "On this iPhone only" and Sign in are the reminder.
+- **Restore purchases** asks the App Store first. Nothing found makes no account; something found makes one to hold it.
+- **Restore on a new phone** moves a purchase off an account that only an old phone knows (no Apple or Google sign-in) to
+  whoever restores it: Apple's signed transaction is the proof of the same Apple ID. A tap on Buy does the same when Apple
+  answers that it is bought already. Nothing moves by itself (an App Store hand-over in the background never asks), one
+  purchase moves at most once in 24 hours ("Couldn't restore purchases." until then), and the old phone's account, opened again, no
+  longer shows it or wears it. Each purchase moves by itself: two Apple IDs on one phone restore apart.
+- **Only for the player who asked.** A Buy or a Restore belongs to the account that tapped it. If somebody else signs in, or
+  a sign-in is under way, the rest of a Restore is dropped, and a purchase just paid for goes to its payer. Each request
+  names the account it was sent for by its payer token, and the server settles nothing under another session; until the page
+  has that token it hands nothing over. A tap given up after 6 s sends nothing later.
+- **A suspended account's purchase** can be restored on another account (Jerry 2026-12-23: yes), when it is one only a phone
+  knows, by the same rule: Apple's record proves who paid. The suspended account itself restores nothing, and a suspended
+  account with an Apple or Google sign-in keeps what it has, as any signed-in account does.
+- **The gifted Winter Pines** goes with a purchase that moves (Jerry 2026-12-23: "Yes for restore"), by the rule linking
+  uses: one gift, seen if either had seen it. It moves back the same way and never becomes two. **Someone whose only item
+  is the gift cannot restore it on a new phone:** Apple has no record of a gift, so there is nothing to prove the same Apple ID. The old phone keeps it, and
+  signing in there is what carries it.
+- **A purchase a signed-in account has** never moves: "Sign in to the account that has your purchases."
+  (请登录已有这些购买的账号。/ 請登入已有這些購買項目的帳號。) opens the sign-in sheet. Read by an account that is itself signed in with
+  Apple or Google it is a sentence only: there is no sheet to open until it signs out.
+- **Signing in** carries every purchase: linked in place, or moved into the account the identity already has, also when
+  that one owns the item. An Ask to Buy approved after that reaches the account signed in to.
+- **Turned off again**, an account keeps and uses what it bought; only a new Buy and a Restore ask for a sign-in. An
+  account holding a purchase that was not refunded is never purged for being idle.
+- **Counted:** nothing new. A tap on Buy, a cancelled and a failed purchase are in the Collection's daily totals; the line's tap
+  is a "sign-in opened" from the shop like any other, since a word of its own would say that this connection bought.
+
 ## Bot ladder
 
-When enabled, the standalone web page at `/ladder` shows Beta and the latest public
-standings. The standings, profile and game list share a Play link and links to rules, guides,
-privacy and terms. Full-screen replay keeps the watch controls. New bots have a gold
-outline and follow the ranked field without a rank. Whole-number ratings show the
-95% interval half-width. Fixed anchors omit it. Recent games from the current engine link
-to the finished game list. A bot name opens `/ladder/bots/<id>` with its published rating
-and finished replays. The public placement and history feeds add progress toward 30 rounds
-and three partners, a playing indicator and daily UTC ratings. An active game exposes no
-cards. The ladder link returns to the standings. There is no registration or live table entry on these pages.
+When enabled, the standalone web page at `/ladder` shows Beta (a gold-wash tag beside the title) and the latest public
+standings. The standings, profile and Build a bot pages share the site frame the guides and rules draw (Jerry 2026-12-21, approving Fable's site nav): the 升级 mark home, the tabs Guides · Rules · Bot ladder with Bot ladder lit, Play as the page's one gold, and a footer of Play · Guides · Rules · Bot ladder and Privacy policy · Terms of use. Full-screen replay keeps the watch controls. The page runs, in order (redesigned 2026-12-29, Jerry approving the mockups): the title and its lead; Live now, the newest finished round of a game being played, which plays by itself (below), with any other live game as a scoreboard of each team's level (two shown, then Show all), which opens the game to watch; Standings; the Build a bot band; and Recent replays, ten at a time. The standings are a table (medal discs for the top three): rating, games won, rounds won and last played, with fewer than five games given as a record and no percentage. House R56 is the bot to beat: its row is tinted, a sentence beside the heading names who is clearly ahead of it, and from 1000px wide each rating's 95% range is drawn against R56's line. A phone draws no range and gives it in numbers, "1079 ± 20" (Jerry: "for mobile, just show CI with numbers"). New bots
+follow the ranked field in a group of their own, without a rank. Ranks follow the rating minus two standard errors, a margin a little wider than the 95% range drawn, and the line under the table says a margin is taken off. A load that fails is asked for again after 5 seconds, then less often, up to once a minute. Below it one line links the tech report at `/report` (`/zh/report` when the page is in Chinese), self-contained pages imported by `web/scripts/import_report.ts` with only a link home and an English · 中文 switch. Whole-number ratings show the
+95% interval half-width. Fixed anchors omit it. Recent games link
+to the finished game list. The standings always list the house bots the server seats, and only those (a retired house bot, or a bot an operator hides, keeps its page and replays), even
+before any rating update: the fixed anchors (R56, Standard) ranked at their pinned ratings, any other
+(Random, Heuristic) New with "—" for its rating until an update includes it. A bot name opens
+`/ladder/bots/<id>` which opens with where the bot stands against House R56 (clearly ahead, too close to call or behind, with its range) or, for a new bot, its rounds and partners toward a rank; then rank, rating, games won, rounds won and time per move (what the server sees over its last 10 games, the network included; house bots have none) (a forfeited game has no winner and counts as neither, nor does a game the bot sat on both sides of), and any game it is playing. Below come Compare with, a menu of every bot it has met, which opens `/ladder/bots/<id>?vs=<id>` (Jerry 2026-12-31): the two side by side, then the first one's record against and beside the second and their latest ten meetings; Opponents and Partners, two tabs of one table with games and rounds won against or beside each bot, sorted by its column heads or, on a phone, a Sort by menu; games won over time from the fifth game, split by the strength of the opponents, and the daily rating from the seventh day, spaced by date; and finished replays last. A house bot's page adds one line
+under the title saying what it is (R56 the app's Advanced level, Standard the app's Standard level,
+Heuristic a hand-written rules bot, Random a random legal move). Its round total, like the board's, rises as each round ends (Jerry 2026-12-21: "list a new bot at end of each round"): a new bot joins the board, marked New with no rating, after its first round, while placement counts rounds in finished games and ratings move at the next fit. Forfeited
+rated games show only the count before the first forfeit and keep the full replay.
+On the standings and bot profile, a finished game excluded after a house bot fallback names that reason in its rating status.
+The public placement and history feeds add progress toward 100 rounds
+and two partners, a playing indicator and daily UTC ratings. The builder guide distinguishes a provisional rating from the first rank. R56 and Standard have fixed ratings. Narrow rows wrap house names so the policy stays visible. Replay rows wrap long handles. Only an explicit ladder_disabled response hides the page. A temporary outage keeps navigation and the existing load error. An active game exposes no
+cards. The lit Bot ladder tab returns to the standings. Under the title, one sentence says what the ladder
+is (an open ladder for Sheng Ji bots, with public results and replays; since 2026-12-21 the purpose and how-it-runs sentences are cut, and the Build a bot page says the rest), and since 2026-12-22 (Jerry: "for bot ladder, can we make sure we have SEO for it too") a second one names the three steps to join and links the guide to building a bot, in the reader's language. Build a bot opens `/ladder/start`. The replays are grouped rows (both teams, the winners in bold with a green Won mark, then the date and rounds, a chevron); on a bot's own page each row starts with Won or Lost for that bot in place of the mark.
+From 1000px wide (Jerry 2026-12-21: "can we leverage more width?") the opponents table gains its column heads and a bar of games won and lost, and the
+Build a bot page's AI prompt and links take a rail on the right.
+`/ladder/start` (Build a bot, Beta, the Bot ladder tab lit) is the one page that says how to
+build a bot, in the same frame: a lead, Get
+the code on GitHub, a copyable prompt for a coding agent (Copy on its title line), then numbered steps (set up, write, test
+offline; then, under Join the ladder and its line "Bots aren't uploaded: yours runs on your computer and
+connects to the ladder over the API.", register, play, check status) whose commands are the open-shengji README's own, each in a well that scrolls sideways and never wraps, with
+Copy on the step's title line and a one-line note, then Updates (what changed for bot makers, by day, newest first), and links to the repo, SPEC.md and the fair-play rules. It says the
+bot runs on the builder's own machine and must stay running. Registration and play happen in that
+repo's command line; no page registers a bot or opens a live table, and the page adds no dialog,
+sheet or timer. Without JavaScript the standings page shows its heading, lead, standings and links as the server wrote them, any other ladder page its heading, and each a Build a bot link, in each language, to that README. Opened inside the iOS app, any `/ladder` page goes to `/` (the app shows no ladder or guides).
+
+**Live now** (Jerry 2026-12-31, approving the mockup) shows one live game a round behind, a ranked game before an exhibition; its heading names the round and links to the game. On the felt each seat is a one-line name (its team's dot, ♛ for the banker, a gold edge on its turn, a phone cuts a long name) beside the cards it played; the winning cards are ringed and the points they took follow the name. Under the felt, all four hands sit in a box each, by suit with trumps first and pairs on one tile (two by two on a phone with partners in one column, four across from 700px); then the attackers' points toward 80, a timeline to drag with a mark where each trick's points were won, and Previous trick, Pause, Next trick, speed (the watch player's own, at the watch player's pace) and Share, which copies the replay's link at this trick (`/ladder/games/<game>/<round>#t<trick>`). Beside it from 1000px, below it on narrower screens: Race to ace (each team's level) and Trick by trick (winner, winning cards and points; a tap goes there). A finished round's result stays 5 seconds, then the game's newest finished round plays, its last round once it has ended, then another game. Paused, it stays on its round; with Reduce Motion it starts paused. If no round can be read, or none has finished, every live game is a scoreboard.
 
 ## Ladder game replays
 
-With the ladder enabled, web visitors at `/ladder/games/<game>` see Beta, the two teams and
-a link per finished round showing trump, banker, winners and levels gained (— for zero). A round opens at
-`/ladder/games/<game>/<round>` in the watch player. The round card advances within that game
+With the ladder enabled, web visitors at `/ladder/games/<game>` see the ladder's site frame (Bot ladder lit; Beta stays on the standings and Build a bot titles only), Replay or, during the game, Live with a Watch live button, the two teams with the level each is on,
+the rounds each won and a green Won mark on the game's winners; once it is over, Key moments (most levels gained, biggest trick, the round that ended nearest 80, each opening its replay there) and By player (tricks and points each won) (Jerry 2026-12-31); and a link per finished round, newest first (Jerry 2026-12-29), showing trump, banker and a column per team: Won in green with the levels gained (no number for zero), or Lost. A round opens at
+`/ladder/games/<game>/<round>` in the watch player, at its start or at the trick a shared link names (`#t<trick>`). Live or replay, a bots' game has one view, All hands below, with ✕ to leave and no single seat to switch to (Jerry 2026-12-31: "we should consolidate one spectate view"). The round card advances within that game
 after the usual hold or on Next round. The final card stays. Leave returns to the list.
 No live spectator session, human queue, native entry or lobby link.
+Games from earlier server versions stay listed; a round opens only if playing its log again gives the recorded result.
+Every ladder page has its own tab title (a bot's name, a replay's teams or round), description, preview tags and canonical link, written by the server.
+Search may keep the standings (`/ladder`, in the sitemap) and the bot guide (`/guides/build-a-sheng-ji-bot`, which is also the ladder's Chinese landing page, since `/ladder` has one address for every language). The guide copies as Markdown for an AI coding tool, whole or one code block at a time. `/ladder/start`, bot pages and replays stay out: the guide covers the first, a replay is a list of rounds, and a bot page is a few numbers. Bot pages may be let in once at least 20 bots that are not ours are ranked, and then only a ranked bot's page.
+A forfeit ends the game at once, with no winner; the list names who forfeited, and the last finished round has no Next round.
 
 ## Watching a table (Jerry 2026-11-26: "The spectate flow looks great in the video, let's build it")
 Behind the server's `SPECTATE_ENABLED`, or for the accounts its `SPECTATE_ACCOUNTS` lists (a tester before
-everyone; such an account may watch any live table); for anyone else nothing below shows. The way in is the Play tab's presence line: its
-"N playing" part is a gold link with a chevron only when a live table can be watched, and one tap goes to a
-table the server picks (the selected mode first, then the table furthest into its game), with no list. With no
-live table to watch and a replay to show, the line says so: "Nobody is playing right now · Watch a replay ›"
-(现在没人在玩 · 看回放 ›); "Nobody is playing" itself never opens a game. A replay (always a ranked round) names a player only if the leaderboard shows them (Jerry 2026-11-26: "For
+everyone; such an account may watch any live table); for anyone else nothing below shows. The way in is the one line under
+Play (section 2): "3 playing ranked ›" when a live table can be watched, and one tap goes to a table the server
+picks (the mode the line names first, then the table furthest into its game), with no list. With no
+live table to watch and a replay to show, the line is "Watch a replay ›" (看回放 ›). A replay (always a ranked round) names a player only if the leaderboard shows them (Jerry 2026-11-26: "For
 ranked, we don't need to anonymize spectate", then "only if that player is shown on the leaderboard"); a guest or an
 account not on it is Player 1–4 (玩家 1–4), and bots keep their names. Its strip says Replay (回放), not a round
 number. A watcher sees the table's last FINISHED round, one round behind: it never opens the table's socket.
 The top-left strip of a live table says so: "Round 4 · previous round" (第 4 局 · 上一局), after the eye and the
-table's watcher count (watchers see a count, never names); a replay shows neither.
+table's watcher count (watchers see a count, never names); a replay shows neither. Each team's level follows, beside a dot in its team's colour, on live tables and replays alike (Jerry 2026-12-29:
+"we should also show what level they are on for the match and in spectate"). A phone's says "Previous round"
+(上一局) and ends before the top seat's name: under 800 px between the table's safe areas it leaves out the eye, a ladder replay's Beta and the "/80", and
+under 740 px the count too.
 
 The players are told who watches (Jerry 2026-11-27, on the watchers mock: "Who's watching should be toast"). While
 anyone watches, an eye with the count (👁 3, 3 watching / 3 人观战 / 3 人觀戰 to a screen reader) sits just left of ⋯
@@ -667,8 +770,14 @@ trick, play/pause, next trick, speed 0.5×/1×/2×, remembered on this device; i
 finished round only), the four tabs centred, and the kitty; the trick cross keeps clear of that row as it does of
 a player's buttons. The transport, seat tabs and kitty buttons answer the tap on release, even when
 WebKit delays the click while cards move. The watcher's hand is drawn at the bury's size throughout, so nothing moves when the bury
-ends. On the iPad the row and the hand stack, centred, the hand no wider than the screen. A small kitty stack
-beside the tabs opens the kitty peek, the one surface added: the eight
+ends. On the iPad the row and the hand stack, centred, the hand no wider than the screen.
+**All hands** (Jerry 2026-12-31, approving the mockup), four small squares beside ⋯ or ✕ at the top right (四家手牌), swaps the one seat's view for all four: a smaller felt with
+each player on the side they already sit, a name and the cards they played, the winning cards ringed; a box per hand by suit, trumps first and pairs on one tile, the next to play edged gold; and the tricks, each with its winner,
+winning cards and points, where a tap goes to that trick. A phone shows Hands or Tricks (手牌 / 逐轮), one at a time; a larger screen shows both, at the felt's right, or under it when held upright. Under the felt are the same transport and a
+timeline to drag, marked where points were won, and on a ladder replay Share, which copies the link to the trick on the table; a people's table has no public page, so no Share. ✕ or Escape closes it back to the one seat, and it stays as left on this device. No companions
+stand on the smaller felt. Its pace is slower than the one seat's, with four hands to read: at 1× 0.8 s for the cards to rise,
+0.8 s for the play and 2 s on a finished trick, about 7.5 s a trick (Jerry 2026-12-31: "the default pace for replay is a bit too fast"). A small kitty stack
+beside the tabs, or in the smaller felt's corner, opens the kitty peek, the one surface added: the eight
 buried cards. Tab stays inside. Close, a backdrop tap or Escape returns focus to Kitty.
 Stepping to another trick or reaching the round end clears the peek. The round end is the game's own card (Details shows the kitty and the last
 trick) with the watcher's buttons: Take a seat (a casual table seating joiners: the code's own Join) or Play (a
@@ -695,10 +804,10 @@ keeps the table on screen.
   look still travels on seats and leaderboard rows, and only a viewer shown the Collection draws it.
 - **A person's picture is their companion's portrait** wherever a person is shown: the leaderboard rows, the Me
   header, the account chip, the Me tab icon, the waiting-table seats, the seat labels at the table, the round-end
-  title and chat lines. A bot keeps its initial (or no picture where it had none). No ring on a portrait: the ring
-  is the move clock. The portrait replaces the Google picture too, so every player looks the same way to everyone.
-- **The Collection tab** (伙伴 in Chinese; Jerry 2026-11-26 took the red team's call: 收藏 reads as Favourites,
-  and the gamer words 装备 and 待机 are gone, the button reading 使用 / 使用中) is the third of four, its icon four
+  title and chat lines. A bot keeps its initial (or no picture where it had none). The only ring on a
+  portrait is its player's board's (Rings, under Table boards). The portrait replaces the Google picture too, so every player looks the same way to everyone.
+- **The Collection tab** (收藏 in Chinese; Jerry 2026-12-23: "yes for chinese ones", in place of
+  2026-11-26's 伙伴, since it holds tables too; 伙伴 / 夥伴 is its Companions tab alone; the gamer words 装备 and 待机 are gone, the button reading 使用 / 使用中) is the third of four, its icon four
   small tiles with one filled when selected. It is one page (Jerry 2026-11-27: "clicking a character should just
   change the top character above the tiles instead of a new page"; before, design B's grid opened a separate
   character page). At the top, the **stage**: the selected character (the one in use until a tile is tapped) on
@@ -712,6 +821,8 @@ keeps the table on screen.
   throughout, its jump, and on a stage shorter still its growth, lowered only as far as the stage's own height
   needs, Reduce Motion's still pose included. Each chip plays its move once before the cycle resumes, the special's
   chip the same as a tap on the figure (either ends a move still playing), each drawn still under Reduce Motion.
+  On a short phone held upright (an iPhone SE) the companions' stage is 114 px and its figure 76, so with the Companions and
+  Tables tabs over it two rows of colours and the one button stand above the tab bar on the first view, for every companion.
   The row is one line on every phone, the iPhone SE included; its chips are labels only. Sleep, Ready, Watch and
   Try on your table are cut from the stage (the table keeps its own Ready and Watch). Then its colour
   swatches (56 px, four in a row on a phone), one status line and the one button. The status line names the
@@ -722,14 +833,15 @@ keeps the table on screen.
   it is not this one ("Russet · Purchased Nov 27", 水墨 · 11月27日购买; `/api/me` `purchased_on`, a date only); one given
   to the account (`STORE_COMP_ACCOUNTS`, `/api/me` `gifts`) and not bought, "Lacquer red · Gift" (赠送, 贈送). A look
   free from the start names what is shown ("Bun · Taro"), with no "Free": every free look in Yours is free, so the
-  word adds nothing. A look worn from before its count was reached names it too. A locked look's line is its colour
-  and what unlocks it ("Jade · Win 50 ranked rounds to unlock · 30 of 50"). The line never wraps: at 320 px the
-  colour's name gives way to an ellipsis first, then the end of a long unlock line. Then **Yours** (the page has no switch; Show companions at the table is in Me's settings), the free companions and the ones bought, as tiles idling on felt
+  word adds nothing. A look worn from before its count was reached names it too. A locked look's line is only
+  what unlocks it ("Win 50 ranked rounds to unlock · 30 of 50"), which with a colour's name before it was cut at both
+  ends on a phone (Jerry 2026-12-23). The line never wraps: at 320 px a
+  colour's name gives way to an ellipsis first. Then **Yours** (the page has no switch; Show companions at the table is in Me's settings), the free companions and the ones bought, as tiles idling on felt
   with their names and a tick on the one in use, ordered by last use (Jerry 2026-11-27: "for yours, can we order by
   last used?"): the one in use first, then the others by when one of their looks was last put in use (the server
   keeps it per look, `/api/me` `recent_looks`), then those never used in Collection order; then, where the store can sell, **More companions**, the store's
-  characters with StoreKit's own price or Soon for one not launched, and Restore purchases as the last, text, row;
-  where it cannot, **Coming soon** (即将推出 / 即將推出; Jerry 2026-11-27: "show coming soon section? even if we dont
+  unowned characters with StoreKit's own price. When all are owned, the empty group disappears. Restore purchases stays last.
+  Where it cannot, **Coming soon** (即将推出 / 即將推出; Jerry 2026-11-27: "show coming soon section? even if we dont
   say shop or have a price"), the store's characters not owned as muted tiles with no price, no Buy and no store
   wording, a selected one live on the stage (its moves cycle, a tap plays its special) with the one status line
   Coming soon and no button, no colours and no move chips. Two tiles across on a phone, three or four on a wide layout. A tap on a tile selects it into the stage in place:
@@ -742,10 +854,11 @@ keeps the table on screen.
   character the viewer can no longer buy (a refund, another account, the store turned off) stays on the stage as
   Coming soon. Each character
   appears once: buying one sends its tile up into Yours. No Shop segment, button or page, no leaderboard row.
-- **Stage · Table** (展示 · 牌桌; Jerry 2026-11-28 took the mock's option 2, "your corner at 1:1": "table can be
+- **Close-up · In game** (近景 · 牌局中, the same two words and place as a table's; Jerry 2026-12-23: "It's a bit awk to
+  name the companion zoom table when we have a tables tab right above"; before, Stage · Table; Jerry 2026-11-28 took the mock's option 2, "your corner at 1:1": "table can be
   corner in option 2 but we don't need to show cards or bot name tag - the switch looks good"): the app's
-  segmented control at the stage's top right, labels only. Each visit opens on Stage (Jerry 2026-11-28: "Collection
-  should also default to stage rather than be stuck on table"), and the choice lasts the visit across tile taps. Table draws the selected companion as a table draws yours: the table's own felt and its own layer of
+  segmented control centred under the stage, labels only. Each visit opens on Close-up (Jerry 2026-11-28: "Collection
+  should also default to stage rather than be stuck on table"), and the choice lasts the visit across tile taps. In game draws the selected companion as a table draws yours: the table's own felt and its own layer of
   companions (`TableCompanions`) on a fixture seat, centred across the felt (Jerry 2026-11-28: "For collection on
   table, start it on center"; its home, where it rests and a tap under the middle walks it back to) at the size a
   table seats yours on that screen (a phone's, or a tablet's and a desktop window's), tagged You, with no cards, no nameplate, no score
@@ -758,15 +871,20 @@ keeps the table on screen.
   mode of the stage, not a surface.
 - **One rule for taps:** a tap on a companion or a colour only shows it (the gold ring is "looking at"); the one
   button puts it in use: Use, In use (inert), for a locked Tractor colour Use (inert, one size) with what unlocks
-  it on the stage's status line ("Win 25 ranked rounds to unlock · 3 of 25", "Win a ranked round to unlock"), for
-  a guest Sign in to use, which opens the
-  identity sheet, and for a store character not owned Buy with StoreKit's price (Soon, inert, for one not
-  launched). A tick marks the companion and the colour in use. A guest sees no counts.
+  it on the stage's status line ("Win 25 ranked rounds to unlock · 3 of 25", "Win a ranked round to unlock"; a guest too, since signing in unlocks no colour), for
+  a guest Sign in to use on any other, which opens the
+  identity sheet (in the app Use, once "Use before the first Play" is on), and for a store character not owned Buy with StoreKit's price. An unpriced character stays in Coming soon until pricing arrives. A tick marks the companion and the colour in use. A guest's own counts are none.
 - **The store** (store plumbing, behind `features.store`: the Collection allowlist plus `STORE_ENABLED=1`, or
   for testing purchases before launch, the accounts listed in the `STORE_ACCOUNTS` secret):
-  More companions and Restore purchases show only in an app build with the StoreKit plugin, to an account the
-  store is on for, off the China mainland storefront; elsewhere the grid is Yours then Coming soon, and a guest on
-  the website also gets one Get the app row (the App Store link) under it. More companions waits for StoreKit's
+  Restore purchases shows only in an app build with the StoreKit plugin, to an account the
+  store is on for, off the China mainland storefront. More companions shows there too, and both show in the app to someone signed
+  out (Jerry 2026-12-23: "For logged out users, it says coming soon. That's wrong, we should say it's for logged in
+  users"; `/api/auth/config` `store`): the same tiles and prices, with Sign in to buy, and Restore purchases, which opens the
+  sign-in sheet, both as for the app's own account: whoever is shown a price, App Review too, finds the way back to what they bought beside it. The website sells nothing: there More companions has no prices and a selected one's button is Get the
+  app; a guest also keeps the one Get the app row (the App Store link) under the grid. Coming soon is only for what is not on
+  sale: the store off, the China mainland storefront, a product Apple gives no price. Until the storefront and the prices
+  have answered, or while either cannot be read, the grid is Yours alone, with no Restore before the storefront is known;
+  both are asked for again on a doubling wait (2 s to 30 s), on reconnecting and on a pull to refresh. More companions waits for StoreKit's
   prices: a store character StoreKit did not price sits under Coming soon (never a Buy with no price), with no price
   at all the grid is Yours then Coming soon with Restore purchases still under it (Restore follows the storefront
   and the account, not the prices), and while any store character is unpriced a pull to refresh asks StoreKit for
@@ -774,29 +892,199 @@ keeps the table on screen.
   sign-in (Jerry 2026-11-26): for the app's own device account a selected store character shows the price and a
   gold Sign in to buy in the button's place, and Restore purchases opens the same identity sheet; signing in links
   the device account (its rounds and looks carry over) and leaves the player on the same page, the same character selected, where Buy now buys.
+  With `DEVICE_STORE=buy` (off) the app's own account needs no sign-in ("Buying on the app's own account", below).
   A purchase is Apple's sheet, then the server verifies Apple's signed transaction, bound before the sheet opens
   to the account that pays; success is the character's cheer and the success haptic, nothing written, and Use
   takes Buy's place. Waiting for approval (Ask to Buy) and a refused purchase use the stage's one status line, a
-  failed restore the grid's. A transaction the server has not settled stays with the App Store and is delivered
+  restore the grid's. Restore always answers there (Jerry 2026-12-23, "I didn't get anything - is that expected"): Couldn't
+  restore purchases when any may pass later or Apple's list could not all be read; else, when another account holds any, where to use them, though others were
+  restored; else Purchases restored, or No purchases to restore. The answer goes when the session changes. A transaction the server has not settled stays with the App Store and is delivered
   again when the Collection opens or the account signs in.
+- **Table boards** (Jerry 2026-12-22: "im good to build them after your changes"; behind the `BOARDS_ACCESS` secret, off,
+  so nobody sees any of this): a board is your own view of the table. It is stored on your account; the table sees the
+  ring it puts round your picture, never its art or your taps on it. It draws the mat, its rail, art in the middle of the trick cross and up to four small widgets under the
+  cards. Entry points touched: the Collection tab only. Surfaces added: 0. Strings under controls: 0.
+  - **Collection** (as the approved mock draws it; Jerry 2026-12-22: "i thought the collection we mocked and aligned look
+    like this"): with boards on, one segmented control under the title, Companions · Tables (伙伴 · 桌布). Tables is one
+    rounded stage and what stands under it, Yours and More tables.
+    - Both tabs are one page from the top down (Jerry 2026-12-23: "Is there a way we can have a more consistent design"):
+      the stage, one height for every companion, table and view; the switch, Close-up · In game (近景 · 牌局中),
+      centred under it; the chips; the profile pictures; the one line, a name and how it was got; the button. No height
+      changes with the tab, the item or the view, save for a table with no picture and below the line where a buyer has a price over the button,
+      and on a short phone held upright, where a companion's stage is shorter than a table's, whose felt shows whole across the width.
+    - The stage shows the board with your hand on it and nothing played, a still picture (Jerry 2026-12-23: "remove the cards
+      played- we can show the board with just the cards in hand"), so nothing covers the art in the middle, and there is no
+      LEAD tag, Last trick button or player on turn: In game is the whole table, full width, on felt as tall
+      as the stage; Close-up is its upper right corner. You sit there with your own companion, as you wear it now (Jerry
+      2026-12-23: "can we load your actual companion"), and none of the other three is the same one; a guest has the Bun, and
+      with companions off nobody has one. In both, on a board not owned too, a tap on a widget plays it as at the table, one
+      on the middle plays the widget that moves it, and a small prop hops.
+    - The chips are one for each widget (Jerry 2026-12-23: "so it's easier to know we have these widgets"): Lamp and Deck,
+      Firecrackers and Lanterns, Lights and Bubble tea, Willow and Koi, Lights and Snow globe. Each plays its widget as a tap
+      on it does, in the view you are in, on a board not owned or coming too. The small props have none.
+    - Where a companion has its colours, a table has your own picture in the ring it comes with (Jerry 2026-12-23: "Profile
+      preview should just follow what we do for companion"), a colour's size, in both views, with no words and nothing to
+      tap. Where a ring does not load the picture is plain. Classic Felt has no ring, so it has no picture (Jerry 2026-12-23:
+      "should we hide the profile picture preview in collection? because theres no ring"): nor a gap
+      where one would be (2026-12-23, "Fix this spacing gap"): its name follows the chips, and what is under it stands higher.
+    - The button is Use, In use, Buy with StoreKit's price, Sign in to buy (a guest's too), on the website Get the app, or Coming soon, which cannot be pressed and says so
+      where a companion coming has no button at all.
+    - Yours has the free board, Classic Felt, then those bought or given. Winter Pines is a snow globe: its
+      snow lies deeper with each shake and is thrown out on the fifth. Its lights bring frost over the glass and light the
+      crystal on it.
+    - New Year Courtyard is a carved lacquer tray on red silk (Jerry 2026-12-23: "New year yes"). A window's lattice of light
+      lies across the table, faint, and full while the lanterns are lit; the firecrackers' paper lands and stays until the next
+      string or the next deal.
+    - Winter Pines is a gift to every account made before one moment, and sold like the others after it (Jerry 2026-12-23:
+      "gifts can be given out to players who have accounts made before the day we have the gift go out", "otherwise it can be
+      3.99 in store"; the `WINTER_GIFT_AT` setting, unset, so nobody has it). Until then it is coming, dimmed with Coming soon, to
+      everyone but the accounts `BOARDS_ACCESS` lists by id (`/api/me` `boards_soon`, a guest's in `/api/auth/config`), so nobody pays for what they are about
+      to be given. It opens on Christmas, December 25 (Jerry 2026-12-24: "yes lets do it on christmas"; `WINTER_GIFT_FROM`), to everyone with an
+      account made before December 31, and goes on sale on the 31st as planned. From then on everyone is shown Tables, on the website and in every app
+      version (`soon:all` in `BOARDS_ACCESS`): one they own to use, each other sold one dimmed with Coming soon until Apple has approved it. Given once, it is theirs for good, with no Buy. `/api/me` `gift_waiting` names it until the player has
+      been shown it on any device ("Winter Pines' gift", below).
+    - More tables lists what is on sale, then what is coming, dimmed with Coming soon under its name. A board StoreKit has not
+      priced, or that cannot be sold here, is coming, with no price. A guest has Classic Felt.
+    - A tile shows the board's centre art, unlit, and in its lower right corner its own card back, as three cards (Jerry
+      2026-12-23: "i like the table tiles"), and in its lower left one the widget at the table's upper right (Jerry
+      2026-12-29: "show the main animation and card back together"), but for Classic Felt, whose widget there is its deck. A tap selects it as before and plays the board's
+      own lights and that widget once on the tile, in 1.25 s, and the cards lift (the koi there only ripple): the wreath's bulbs catch as a little snow falls, the lanterns'
+      light crosses the courtyard, the neon runs round, a koi swims under the lotus as it opens, the cloud leaves the moon, the
+      tea is poured, a brush crosses and the ink follows. It stays lit while it is the one on the stage. Classic Felt's is always lit: its lamp catches
+      again and its cards fan. The page goes up to the stage 0.45 s after the tap, once for several quick ones; a tap on the
+      one selected plays it again and scrolls nowhere, one quick enough to come before the page has gone up included. A finger put down or a wheel turned before
+      then keeps the page where the player has it. Another tile's tap stops the first at once. Nothing on a tile moves untapped,
+      off the screen or on a hidden page, there is no sound, and under Reduce Motion its lights fade up in 0.2 s.
+    - Teahouse, Moon Rooftop and Ink-wash Mountains are being made (Jerry 2026-12-23: "we can also use subagents to start
+      coding the new designs as well"). No list, link, price or App Store request names one, to anybody, until the switch
+      gives it to one account to look at: there it stands in Yours, with Use. Its ring is not sent to a table before it is on sale.
+      - Moon Rooftop (Jerry 2026-12-23: "moon rooftop is also solid") is a roof ridge at night under the Mid-Autumn moon,
+        with cloud over it. A tap on the rabbit on the eave, or on the moon, has it rise and look up: the cloud leaves the moon, then
+        the tea, the lanterns, the mooncakes, the blossom, the ridge and the rabbit light in turn. It stays so until the next
+        such tap, which brings the cloud back and puts them out; nothing in the game changes it. A tap on the osmanthus branch
+        sends a gust that carries its florets across the table, under the cards, and the lanterns lean as it passes; a round
+        won does the same, and the rabbit rises. The two lanterns, the tea and the mooncakes are its small props. Its rabbit is a lean
+        hare in profile, nothing like the Jade Rabbit companion.
+        A winning play has the same ring as on every table, with no line round it (Jerry 2026-12-23: "the dark outline is too
+        strong for the cards played"); on the lit moon that ring is a deeper gold.
+      - Ink-wash Mountains (Jerry 2026-12-23: "the ink wash mountains are so good") is the one pale table: a range in ink on
+        paper, the paper version of the mock alone. A tap on the brush, or on the mountains, washes them away and lets three
+        drops fall on the summit, from which each range spreads again, and the sun last. A tap on the seal, or a round won,
+        presses the next of four prints under it: 升级, 山水, 大吉, 如意. The sun with its geese, the pine, the boat and the
+        pavilion hop. No card has an outline there: its shadow and the damp under each play close its edge, and a winning or
+        chosen card's ring is a darker gold. Under Reduce Motion the brush is lifted and laid back, and the print changes.
+        Its two sounds are the brush lifted and carried over, and the seal pressed, 0.7 and 0.6 s (Jerry approved them, shorter).
+  - **Small props** (Jerry 2026-12-23: "all the 4 props boards have. the move is just a slight jump"): the trees and the
+    snowman, the oranges, envelope, blossoms and coins, the dishes, and the lily pads each hop once when tapped, 5 to 8 px
+    for 0.35 s over a shadow that stays, and do nothing else. No mark says so. A widget near one is played first.
+  - **At the table**: a tap on anything the board draws that plays (a widget, the middle, a small prop) plays it, for you
+    alone, in every phase from the deal to the last trick, on anyone's turn and as a watcher (Jerry 2026-12-22: "If I
+    click widget, it shouldn't move companion"). Only the round's result, or anything else open, stops it. Such a tap
+    never moves your companion, played or too soon to play: only bare felt walks it. A card, seat, pill or control
+    always wins its own tap. A widget with a control in its place moves up or down, then shrinks,
+    and only with no room at all is not drawn. The art keeps its place from the deal to the round's end. Companions walk
+    round the two at the top right, and may pass a prop but do not stop on one. Reduce Motion changes a widget's state
+    with no motion.
+  - **Classic Felt** is today's table, with the approved mock's two things: a lamp at the top edge that a tap turns
+    on and off, and by the upper right corner a deck that a tap shuffles and fans. Lit, the lamp lights the middle of
+    the table and the 升级 mark there glows warm; off, the middle is in shade and the mark is as faint as it was (Jerry
+    2026-12-23: "can we make light brighter or cause the middle shengji text to glow"; "Yes I love look 2"). Only the
+    tap moves it, and it starts off, as every table's lights do (Jerry 2026-12-23: "Yes switch off"); its Collection tile shows it lit, always. Cards, pills and layout are as they are without them. 升级 is this table's centre art, as the
+    lotus is Koi Garden's (Jerry 2026-12-23: "shengji should just be like a middle part of the board similar to
+    centerpiece of other boards"): painted on the felt about the centre every board's art stands about, 72 units tall
+    (72 px on a phone, 115 on an 11-inch iPad), in the player's own script, and always there, from the empty table
+    through the deal, declaring, burying, play and the round's end. The deck, the cards, the tags and every panel lie
+    over it ("its ok for the deal card to cover teh shengji"); nothing hides, splits, moves or resizes it. Lit, the
+    lamp warms it to seven tenths of its full glow; off, it is the faint mark alone. The LEAD and declaration tags
+    are solid on this table at every size, so one lying on the mark reads. A Classic table without the lamp keeps the
+    plain faint mark between the top play and yours. A table that draws a board never draws that plain mark, not
+    while the board's art is still loading at the start of a game, so nothing gives way to the painted one at
+    another size, and not under Increase Contrast, where no board is drawn and the table has no mark; one whose art
+    cannot be read is the plain felt, whole and with no mark. A change of language while a table is open changes the
+    painted mark's script at once and leaves the lamp as it was. The felt has a quiet, even weave (Jerry 2026-12-24, of the
+    wool one: "it does feel a bit noisy with the particles", then "Let's do quiet weave") and the lamp a brass collar and
+    lip ("Lamp is perfect"): the same green, with the weave pressed in at one size on every screen. Lit, the lamp's glass
+    glows and the deck is warm on the lamp's side; the light comes on at once, then 升 and 级 in turn, and the lamp swings a little on its cord, the light with it, and comes to
+    rest within a second and a half. Off, the mark lets go of the light last. The lamp answers the next tap as soon as
+    the light has changed, as it did, and what is still playing goes on from where it is. Under Reduce Motion it changes at
+    once with no swing; Increase Contrast and forced colours draw no weave. A browser that cannot draw the weave
+    has the smooth felt. The home page's preview and the companions' felt are their own drawings and stay smooth. Every player has this table, so nothing on it moves unless it is tapped, in any phase.
+    Whoever is shown the boards has them; the word `classic` in `BOARDS_ACCESS` gives them to everyone, guests included,
+    apart from the other boards.
+  - **Rings** (as the approved mock has them): a player using Winter Pines, New Year Courtyard, Night Market or Koi
+    Garden has that board's ring round their picture, on their name card at the table and their seat at a waiting table;
+    on your own screen your seat at a waiting table has yours. It shows which board they use. It plays once as they sit
+    down and once for a round their team wins, and is otherwise still, always so under Reduce Motion. It keeps clear of
+    the crown, the name and the turn colour. Before launch only players the switch covers are sent anyone's; at `all`
+    everyone is, guests too. A bot, a seat its player left, a watched table and a rerun have none.
+    It is also round a player's picture beside their name off the table (Jerry 2026-12-23: "i dont see my profile border in
+    the leaderboard"): every leaderboard row, to the same viewers and only while its player owns the board, and your own on
+    Play's name chip and Me. There it is always still, and one that does not load is simply not drawn.
+    At a Nearby table each phone sends its own with its companion, so every phone there sees them, in the lobby too; an
+    older version sends and shows none. The app's bundled offline page draws the board and companion you last had in
+    use, everyone's rings, and Classic Felt with its lamp and deck; it has no Collection tab.
+  - **Sounds** (Jerry 2026-12-23: one soft sound for each toy when you tap it, natural noises only, no bells or pings;
+    behind the `BOARD_SOUNDS` secret, off; surfaces added 0, strings 0): your own tap that starts a widget's act is
+    heard, at your table and in the Collection, on a board not owned too. What a widget sets off, a deal, a trick, another
+    player and a watched game are silent, as is a hop. The Sound switch covers it. A voice call always wins: a toy's
+    sound is quieter under one, is left out if it would take the last voice, and one that would be late is not played.
+    **A round won** has one sound, the same at every table, a board on it or none (Jerry 2026-12-23: "I like zither for round won";
+    surfaces added 0, strings 0): a thumb across four strings as the result opens, or a longer one for the game, once the
+    voice call being made is over. A loss, a table watched, and a result found on opening the table or reconnecting are silent. With no connection the app goes by the last answer
+    it was given, and one whose own store says it was never given an answer is heard (Jerry 2026-12-23: "Turn table sounds for everyone").
+  - **Moving about is silent** (Jerry 2026-12-23, after hearing sounds there: "i dont like the sounds on tabs or play nav
+    sorry"): no sound for a tab, a page, Play or Start. In the app, with the Haptics switch on, a page a tap opens gives a
+    selection tick (another tab, How to play, a saved game and its replay, a table watched, Support, Privacy, Terms), and
+    Play and Start the light one a table's piece does; one tap gives one. None for the page the app opens at, going back
+    by any way, a step within a page, or a page that changes with no tap. A swipe between tabs keeps its own light tick.
+  - On every table, boards or none, a tap on a played card is the card's and does not walk your companion.
+  - **Answering the game**: a widget may play for a big trick or a round won, on anyone's turn, on every board but
+    Classic Felt. One already playing lets such a flourish go, never playing it late; a change that lasts (lights on for
+    a win, off for a new deal) is made as it ends.
+  - **Koi Garden's flowers** (the lotus is the mock's "Mild", no two petals alike, turning as one flower): the koi and the willow both open and close the four lilies. What the willow opens lights from
+    within, and the lotus with it; what the koi open is not lit (Jerry: "for the koi open ones, they dont need to light
+    up"). The next pull or lap puts it all out.
+    The table is painted (Jerry 2026-12-23: "Koi bottom"): deep, still water with one soft, uneven net of light on it, from the
+    lotus out to the fish and never under the hand, a side play or a name. A tap leaves nothing new behind but what was lit:
+    the lit lotus's light on the water, and two willow leaves afloat while it lasts.
+  - **Teahouse** (Jerry 2026-12-23, of its mock: "i like teh tea interaction too"; still being made, shown to nobody): a
+    celadon tray and bowl on a plum mat. The pot pours: the bowl fills and lights from within, the light runs out through
+    the cracks in the glaze, and the cup, the aroma pair, the tea pet and the gaiwan take tea in turn, 5.2 s. It stays
+    served, its steam still, through deals and tricks until the pot or the bowl is tapped again, which puts it out the way
+    it came. A round your team wins pours it if it is not out. The bird flies down to the upper right cup, drinks twice and
+    goes home, 5 s; the tea ripples if there is any. Under Reduce Motion the tea and its light fade in place, and the bird
+    is at the cup for a moment, then home. Its three sounds are the pour, the pot set down and the wings, 0.9, 0.3 and 0.6 s (Jerry approved them, shorter).
 - **The store's characters**, each in its own art with four colours and its own signature reaction: on sale, the
   Spring Lamb 小羊 (the horn butt: it crouches and backs off, charges and butts head-down in one big star, its spring petals fanning out ahead of its horns, and bounces back, 1.5 s) and the Baby Panda 熊猫宝宝 / 熊貓寶寶
   (the bamboo bite), the Lucky Cat 招财猫 / 招財貓 (beckons
   and holds a big card up over its head that turns to a suit in a flash, a new suit each time and the joker about one
-  time in twelve) and the Dancing Lion 醒狮 / 醒獅 (its dance costume appears only for the dance), the Cat and the Lion
-  on sale from 1.0.4 for Chinese New Year (Jerry 2026-12-02); coming, shown as Soon tiles and, selected, on the stage in
-  their idle art with no look id, so they cannot be put in use or bought, the Jade Rabbit 玉兔 (breaks a mooncake and
-  holds half out), the Fortune Fox 福狐 (tosses its red envelope overhead; three big coins burst out) and the Little
-  Dragon 小龙 / 小龍 (flies a loop and breathes fire). Jerry 2026-11-27 approved reworking the five that were faint or painted outside a special's room
+  time in twelve) and the Dancing Lion 醒狮 / 醒獅 (its dance costume appears only for the dance). In 1.0.7 the Jade Rabbit 玉兔 shares a mooncake and keeps Lotus pink as its fourth colour,
+  the Spirit Fox 灵狐 / 靈狐 tosses a maple leaf to light Foxfire 狐火, and the Little Dragon 小龙 / 小龍 loops above a cloud for Pearl chase 戏珠 / 戲珠. Jerry 2026-11-27 approved reworking the five that were faint or painted outside a special's room
   at the table: all seven now paint inside it, and the Lion's dance runs 2.5 s. The stage plays each reaction to its end. At the
   table they are drawn as the free companions are: still drawings on their team's pads that walk, hop, cheer and
   grow.
+- **The drawings, December** (Jerry 2026-12-24 approved the before-and-after page): the Tractor, Bun, Chick and Sparrow are
+  drawn again on the same silhouettes and colours (real tyres and a mudguard; folded dough and a steamer with no hole;
+  down, feathered wings and feet; both of the bird's eyes on you, wing bars, its pink cheek kept, no dark cheek spot and
+  no bib); the Lucky Cat has a round paw; the Dancing Lion a gold fringe, gold-rimmed eyes and a cape in two tiers. All eleven
+  share a darker contact inside their soft shadow and a thicker mouth, and all but the Little Dragon, whose drawing is otherwise
+  as it was, take the table's own colour on their shaded edge. The portrait beside a name is the same drawing. Names, prices and
+  the room a figure takes are unchanged.
+- **The moves, December** (the same page): at the table the shadow stays on the felt under a jump, shrinking and softening as
+  the body rises; ears, wings, tails, the Cat's bell and the rider's hat follow a hop or a cheer and settle, where the
+  drawing was swapped whole (so a cheer no longer jumps a few px in one frame); a hop crouches deeper and is in the air for more
+  of the same 500 ms; a big trick lost shuts its eyes and drops its head until it shakes itself; and a stroll the other way turns
+  first (180 ms, with a blink), its trail starting as much later. A turn narrows to about a third and never goes
+  edge-on. The Tractor's wheels roll as far as it walks and
+  stay at the angle they stopped at. A jump is played only where the table keeps the room for it, as
+  before. Under Reduce Motion the loss is one still, sad drawing for a second and nothing else changes; at rest nothing new moves.
+  The Collection's close-up and the home felt walk the same way, turn first and then go, with the shadow on the ground.
 - **Character is every companion's; material is a store character's** (Jerry 2026-11-27: "i just want the premium
   companions to have that \"premium\" feel to make it worth the money- how about like trail of petals when walking";
   then "yea for TFT- we can apply to free companions too"; "The new premium animations are good - can we ship it").
   **Every companion**, free or bought, has its own gait at the one walking pace (the Tractor rolls, the Bun squishes,
   the Chick takes quick little steps, the Sparrow flutter-hops, the Lamb prances, the Panda waddles, the Cat prowls, the
-  Lion dance-steps: a whole number of
+  Lion dance-steps, the Rabbit bounds, the Fox trots and the Dragon floats. Each uses a whole number of
   steps fitted to the walk, so the pace never changes; a quick step aside keeps the plain hop), a habit of its own as
   one of its fidgets (an engine rumble, a deep breath, a peck, a head tilt, a wool shake, a slow rock, a beckoning nod,
   a mane toss; the sway where
@@ -810,14 +1098,14 @@ keeps the table on screen.
   already has. **A store character** adds its material on top, and nothing else changes for it: the turn, the watch,
   the droop, the step aside and the pace are the same for everyone, so a bought figure tells nobody more about the
   game. Its pieces are its own (the Lamb's blossom petals, the Panda's bamboo leaves, the Cat's gold-edged playing cards, one
-  pip each through the four suits, the Lion's embroidered balls 绣球 with their two ribbons, each colour's own tints), and no
+  pip each through the four suits, the Lion's embroidered balls 绣球 with their two ribbons, the Rabbit's osmanthus, the Fox's maple leaves and the Dragon's clouds, each in its own tints), and no
   two store characters share a mark or a cue: a **trail** of two or three pieces as each hop lands (one for another
   seat's figure), behind it only (Jerry 2026-11-27: "For walking trail, the particles shouldn't be in front": every
   piece starts and lands behind the figure's middle along the way it walks, and the trail is drawn on a layer under
   the figures), part gold from team level 6, where the figures stop growing; an **idle cue** every 5 to 8 s at rest
   (a gold glint on the Lamb's horn, an ink ripple under the Panda, a card flicked up off the Cat's beckoning paw that turns over and glints, the
   Lion's mane ring pulsing twice behind its head, on the drum's two beats); a **burst** with its mark as a big play's jump
-  leaves the ground (a turning blossom ring, a double ink ripple, a hand of five cards fanning open over the Cat's head with the joker in the middle, a double pulse of the Lion's scalloped mane ring) and one piece falling beside it when the big trick
+  leaves the ground (a turning blossom ring, a double ink ripple, a hand of five cards fanning open over the Cat's head with the joker in the middle, a double pulse of the Lion's scalloped mane ring, a crescent moon, foxfire or a pearl) and one piece falling beside it when the big trick
   is lost; a **shower** with its special once a won round's sheet has closed; an **entrance** with its way in (petals,
   cards or balls spiral in round it, ink blooms open under it); and a small **accent** on its special (three petals ahead of the
   horn butt, a leaf fleck off the stalk at each bite, a card dealt off the paw at each beckon, a ball kicked up at each
@@ -872,8 +1160,9 @@ keeps the table on screen.
   socket, stored, so every device and its invite card show the same one: a free companion (Tractor, Bun, Chick or
   Sparrow) picked uniformly and seeded by the account id, always in its default colour, its first. A stored
   look is never replaced; a refunded companion's account is given a free one again. A guest's look is drawn the same
-  way from its device key, so it stays the same on that device and the table shows it too; a guest still cannot
-  change it (Sign in to use).
+  way from its device key, so it stays the same on that device and the table shows it too, and the app's own account
+  made at the first Play starts in it; a guest still cannot
+  change it (Sign in to use; in the app see "Use before the first Play").
 - **The companions** (Jerry 2026-11-26: "we can start with tractor, bun, chick, sparrow"), all free from the start:
   the Tractor, now with its rider (a farm kid in a straw hat at the cab window), the Bun 包子, the Chick 小鸡 and the
   Sparrow 麻雀, four colours each beside the Tractor's eight. Hop and cheer are two different moves: hop one small
@@ -1002,6 +1291,33 @@ from the App Store); the app keeps App Store search.
   (`server/shengji/api/telemetry.py`), one per socket. A bare `heard_shown` when the card is drawn is counted the
   same way, platform alone, so the answers read against the asks.
 - **Reaches the app:** it is a web feature, in the app with the next web deploy.
+
+## Winter Pines' gift (Jerry 2026-12-23, who approved the new surface)
+
+One surface is added, `gift/GiftSheet.tsx`, as the approved mock draws it: a wrapped box in the snow with a letter over it
+("Dear Mei, Thank you for playing Sheng Ji, and happy holidays! ... The Sheng Ji team", by the name the player is shown
+under), then Open. The letter lifts away, the ribbon is pulled off by its tail, the lid flies up and away with its snow, and
+Winter Pines rises out of the box: "A new table: Winter Pines" (新桌布：雪夜松林). The ribbon, the lid and the inside of the box
+are solids (Jerry 2026-12-23: "yes the new gift looks awesome").
+A tap while it opens stands it open, and so does leaving the app or turning the phone; Reduce Motion fades. On a phone held sideways the letter is beside the box. No existing one could
+carry it: the confirm sheet asks a question, and the Collection is where the gift leads.
+
+- **When:** an account the server says one waits for (`gift_waiting`), after a round it played to its end at an online
+  table in this visit, once the Play tab has been calm for 1.2 s: no table, no queue, no link ask and no other sheet.
+  The install-source ask goes first, and the gift then waits for the next round played; it also waits out a visit that
+  asked for the App Store rating. Never offline, in a nearby game, or for a guest.
+- **Once:** the account is read again just before, and the server is told as the card shows
+  (`POST /api/store/gift-seen`, with the gift's own `gift_id`, so a page left behind by another tab's sign-in marks nobody else's), so a device that reads the account
+  afterwards does not show it; two that read it at the same moment both may. Where the server cannot be reached the device keeps that
+  it was shown and says so at the next visit. Closing the card at any time keeps the board.
+- **Its last button**, See it in Collection (去看看这张桌布 / 去看看這張桌布), opens Tables with Winter Pines selected, not in use (`#/collection/parlour`).
+- **Looking at it early:** for an account `BOARDS_ACCESS` lists by id (`gift_preview`), three quick taps on Winter Pines'
+  tile, once it is selected, play it. It gives nothing, tells the server nothing, and nobody else has it.
+- **Heard** (Jerry 2026-12-23: "Yea keep sounds for gift"): the ribbon as its tail is taken up, then air and snow as the lid
+  goes; Reduce Motion has the air alone. It goes by the tables' own switches (`BOARD_SOUNDS`, Sound) and gives way to a voice
+  call. Stood open early or closed, it stops.
+- Its file and pictures load only when it is about to show; if one does not arrive it waits for the next moment. Its sound
+  loads while the letter is read, and one that is not there in time is left out. Nothing moves or draws once it is open.
 
 ## Main action on the right (Jerry 2026-12-08: "Can next round be on the right side", "And leave on left", "Yes flip to main button on right")
 - A row of actions puts its one main action on the right and leave, cancel and other exits on the left (`VISUAL.md`, Buttons); keyboard order follows left to right.

@@ -79,7 +79,7 @@ function leases() {
 const epochOf = (u) => Number(u.searchParams.get("e")) || 0;
 const seqOf = (u) => Number(u.searchParams.get("q")) || 0;
 
-const presence = { type: "presence", tables: 1, playing: 1, waiting: 0, ranked: 1, casual: 0, watch: 1, rerun: true };
+const presence = { type: "presence", tables: 1, playing: 1, waiting: 0, ranked: 1, casual: 0, watch: 1, rerun: true, playing_ranked: 1, playing_casual: 0 };
 
 /** Every overlap of a trick card or a trick label with what must stay clear of it. */
 const measure = (page) => page.evaluate(() => {
@@ -172,6 +172,14 @@ for (const device of ["phone-land-max", "phone-land", "phone-land-se", "ipad11-l
         return [t.scrollWidth > t.clientWidth + 1 ? `tabs overflow by ${t.scrollWidth - t.clientWidth}px` : null,
           b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.right > innerWidth ? `tabs ${b.left.toFixed(0)}-${b.right.toFixed(0)} outside the row ${r.left.toFixed(0)}-${r.right.toFixed(0)}` : null];
       }), page);
+      await rep.check(`${name}: a lifted card and its gold ring stay clear of the row above`, await page.evaluate(async () => {
+        const card = document.querySelector(".watch-hand .card"), had = card.classList.contains("selected");
+        card.classList.add("selected");
+        await new Promise((r) => { setTimeout(r, 500); });
+        const top = card.getBoundingClientRect().top - 2, foot = document.querySelector(".watch-tabs").getBoundingClientRect().bottom;
+        card.classList.toggle("selected", had);
+        return top < foot ? `the card's ring at ${top.toFixed(1)}, the row to ${foot.toFixed(1)}` : null;
+      }), page);
       const tabs = await page.$$("[role=tab]");
       for (let i = 0; i < tabs.length; i++) {
         await tabs[i].click();
@@ -182,6 +190,110 @@ for (const device of ["phone-land-max", "phone-land", "phone-land-se", "ipad11-l
     });
     await page.context().close();
   }
+}
+// The top strip at its longest (99 watching, no trump at 10, a score of 200)
+// ends before the top seat's name on every phone, notched, small or turned,
+// and says all of it where the table is wide enough.
+for (const device of ["phone-land-812", "phone-land-852", "phone-land-874", "phone-land-932", "phone-land-app", "phone-land", "phone-land-se", "phone-port", "phone-port-se"]) {
+  const name = `watch-strip-${device}`;
+  if (only && !only.test(name)) continue;
+  const long = { ...doc(0), watchers: 99 };
+  long.events = long.events.map((e) => (e.e === "trump" ? { ...e, suit: "NT", rank: "10" } : e));
+  const page = await open(browser, device, {
+    storage: { "shengji.coach": "off", "shengji.muted": "1", "shengji.name": "Jerry" },
+    fakeSocket: fakeSocketScript([presence]),
+    setup: async (p) => {
+      await p.route("**/api/**", (r) => r.fulfill({ status: 404, json: {} }));
+      await p.route("**/api/watch/**", (r) => r.fulfill({ json: { ...long, waiting: true, events: undefined } }));
+      await p.route("**/api/watch?**", (r) => r.fulfill({ json: long }));
+    },
+  });
+  await scenario(rep, name, page, async () => {
+    await page.waitForSelector(".play-presence-watch");
+    await page.click(".play-presence-watch");
+    await page.waitForSelector(".watch-tabs");
+    await page.click('button[aria-label="Pause"]');
+    await sleep(400);
+    const seen = await page.evaluate(() => {
+      const strip = document.querySelector(".watch-hud .hud-bar > .hud-group:nth-child(2)");
+      strip.querySelector(".points-big").firstChild.data = "200";
+      const box = (e) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom }; };
+      const said = (sel) => parseFloat(getComputedStyle(strip.querySelector(sel)).fontSize) > 0;
+      return { strip: box(strip), plate: box(document.querySelector(".opponent.pos-top")), text: strip.textContent,
+        count: said(".watch-count"), target: said(".points-target") };
+    });
+    const over = [Math.min(seen.strip.r, seen.plate.r) - Math.max(seen.strip.x, seen.plate.x), Math.min(seen.strip.b, seen.plate.b) - Math.max(seen.strip.y, seen.plate.y)];
+    await rep.check(`${name}: the strip at its longest is the one drawn`, /99.*NT.*10.*200/.test(seen.text) ? null : seen.text, page);
+    await rep.check(`${name}: the strip ends before the top seat's name`, over.every((n) => n > 0.5) ? `they overlap by ${over.map((n) => n.toFixed(1)).join(" x ")}` : null, page);
+    const d = page.qa.d, table = Math.max(d.w, d.h) - (d.safe ? d.safe.l + d.safe.r : 0), want = [table >= 740, table >= 800];
+    await rep.check(`${name}: a table with the room says how many watch and the 80`, seen.count === want[0] && seen.target === want[1] ? null
+      : `${table}px between its safe areas: count ${seen.count}, 80 ${seen.target}`, page);
+    if (SHOTS?.test(name)) await shot(page, name);
+  });
+  await page.context().close();
+}
+// Everyone's hand beside a smaller table: nothing in it overlaps, runs past its
+// box or the screen, or is tapped over less than 44px, at the bury (the most
+// cards) and with a wide trick on the felt.
+for (const device of ["phone-land-max", "phone-land", "phone-land-se", "phone-land-app", "phone-port", "ipad11-land", "ipad-mini-port", "desktop-1280x700"]) {
+  const name = `watch-hands-${device}`;
+  if (only && !only.test(name)) continue;
+  const page = await open(browser, device, {
+    storage: { "shengji.coach": "off", "shengji.muted": "1", "shengji.name": "Jerry" },
+    fakeSocket: fakeSocketScript([presence]),
+    setup: async (p) => {
+      await p.route("**/api/**", (r) => r.fulfill({ status: 404, json: {} }));
+      await p.route("**/api/watch/**", (r) => r.fulfill({ json: { ...doc(9), waiting: true, events: undefined } }));
+      await p.route("**/api/watch?**", (r) => r.fulfill({ json: doc(9) }));
+    },
+  });
+  await scenario(rep, name, page, async () => {
+    await page.waitForSelector(".play-presence-watch");
+    await page.click(".play-presence-watch");
+    await page.waitForSelector(".watch-tabs");
+    await page.click('button[aria-label="Pause"]');
+    await page.click('button[aria-label="All hands"]');
+    const wrong = () => page.evaluate(() => {
+      const out = [];
+      const boxes = (sel) => [...document.querySelectorAll(sel)].map((e) => ({ name: `${e.className || e.tagName} ${e.textContent.slice(0, 12)}`, b: e.getBoundingClientRect() })).filter(({ b }) => b.width > 0);
+      const over = (a, o) => Math.min(a.b.right, o.b.right) - Math.max(a.b.left, o.b.left) > 0.5 && Math.min(a.b.bottom, o.b.bottom) - Math.max(a.b.top, o.b.top) > 0.5;
+      const apart = (list) => list.forEach((a, i) => list.slice(i + 1).forEach((o) => { if (over(a, o)) out.push(`${a.name} x ${o.name}`); }));
+      apart(boxes(".lt-seat, .watch-kitty, .watch-hud .hud-bar > .hud-group:nth-child(2) > .chip, .wp-bar, .wp-side"));
+      apart(boxes(".wp-seg, .lt-hands li, .lt-tricks, .watch-hands-btn .hud-more-btn"));
+      for (const { name, b } of boxes(".wp *:not(.lt-tricks *)")) if (b.left < -0.5 || b.right > innerWidth + 0.5) out.push(`${name} runs past the screen`);
+      for (const li of document.querySelectorAll(".lt-hands li")) if (li.scrollWidth > li.clientWidth + 1 || li.scrollHeight > li.clientHeight + 1) out.push(`a hand runs out of its box: ${li.textContent.slice(0, 20)}`);
+      const turned = innerHeight > innerWidth && innerWidth < 600;
+      for (const el of document.querySelectorAll(".watch-ctl, .wp-seg button, .watch-hands-btn button, .wp-kitty button, .wp-bar input")) {
+        const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+        let n = 1;
+        for (const way of [-1, 1]) for (let i = 1; i < 30 && el.contains(document.elementFromPoint(turned ? x + way * i : x, turned ? y : y + way * i)); i++) n++;
+        // the screen's own edge stops the header's reach
+        if (n < (el.closest(".watch-hands-btn, .wp-seg") ? 38 : 43)) out.push(`${el.getAttribute("aria-label") ?? el.textContent} is tapped over ${n}px`);
+      }
+      return [...new Set(out)];
+    });
+    await rep.check(`${name}: at the bury`, await wrong(), page);
+    await page.click('button[aria-label="Next trick"]');
+    await page.evaluate(() => {
+      const line = document.querySelector(".lt-time input");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(line, String(Number(line.value) + 6));
+      line.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await sleep(200);
+    await rep.check(`${name}: a trick of ten cards each`, await wrong(), page);
+    if (SHOTS?.test(name)) await shot(page, name);
+    const line = await page.locator(".lt-time input").boundingBox();
+    const tall = line.height > line.width;
+    await page.mouse.click(line.x + line.width * (tall ? 0.5 : 0.9), line.y + line.height * (tall ? 0.9 : 0.5));
+    const moved = await page.evaluate(() => { const e = document.querySelector(".lt-time input"); return Number(e.value) / Number(e.max); });
+    await rep.check(`${name}: a tap on the timeline goes there`, moved > 0.8 && moved < 0.97 ? null : `it went to ${moved.toFixed(2)}`, page);
+    const [, tricks] = await page.$$(".wp-seg button");
+    if (tricks) await tricks.click();
+    await rep.check(`${name}: with the tricks`, await wrong(), page);
+    await page.click('button[aria-label="Close all hands"]');
+    await rep.check(`${name}: closing it brings the one seat's view back`, (await page.$(".watch-hand")) ? null : "no hand", page);
+  });
+  await page.context().close();
 }
 // A live table's ⋯, tapped while the plays arrive: one tap opens it and it
 // stays open across the plays, one more closes it and it stays closed.

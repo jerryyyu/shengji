@@ -97,6 +97,18 @@ describe("round end modal", () => {
     dialog.dispatchEvent(cancel);
     expect(cancel.defaultPrevented).toBe(true);
   });
+  it("a round's and a game's result carry the mark beside the card: no control, and unheard", () => {
+    for (const won of [false, true]) {
+      renderModal(makeResult({ point_scored: won }));
+      const mark = host.querySelector("dialog > .app-mark")!;
+      expect(mark.textContent).toBe("升级 playshengji.com");
+      expect(mark.getAttribute("aria-hidden")).toBe("true");
+      expect(mark.querySelector("a, button, [tabindex]")).toBeNull();
+      expect(mark.closest(".modal")).toBeNull();
+      if (!won) { act(() => root.unmount()); host.remove(); }
+    }
+  });
+
   it("a player's round end stays put on a backdrop tap", () => {
     renderModal(makeResult());
     const dialog = host.querySelector("dialog")!;

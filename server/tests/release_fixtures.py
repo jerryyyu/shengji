@@ -34,6 +34,7 @@ RELEASE52 = release_name(52)
 #: release 54 is release 53 with the 3 s bury budget, which moves the bury digest
 BURY3_NAME = release_name(54)
 RELEASE55 = release_name(55)
+RELEASE56 = release_name(56)
 
 #: the S17 belief package release 46 binds
 S17_BELIEF_SHA = "763b5e0536549404b9b5c3449e2379f7af48a4b59c163928296ee904d4da4343"
@@ -56,7 +57,7 @@ RT4_SHA = "e2951d35eeabd167347c3b5608a8065dffb9bd304b51aa4759eabbba1ce05883"
 RT4_BELIEF_SHA = "35e225cf3afd460d231a44192e60be8595a5d7fce81c860f0bfe3153506f66e3"
 RT4_VOLUME_PATH = "/data/models/ut-rt4-e2951d35.npz"
 RT4_BELIEF_VOLUME_PATH = "/data/models/ut-rt4-belief-35e225cf.npz"
-#: RT5's unified pair, release 56's
+#: RT5's unified pair, releases 56 and 57's
 RT5_SHA = "d87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f"
 RT5_BELIEF_SHA = "1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41"
 
@@ -228,11 +229,13 @@ def r50_served_bot(packages, monkeypatch, *, env=None, seed=17):
 
 
 def r53_local_env(packages, pair, env=None) -> dict:
-    """``env`` (release 53's by default) with the volume paths mapped to the local copies; a
-    belief package that carries the unified trunk comes from ``pair``."""
+    """``env`` (release 53's by default) with the volume paths mapped to the local copies (the
+    card-play prior only where the env binds one); a belief package that carries the unified
+    trunk comes from ``pair``."""
     env = release_env(53) if env is None else env
-    out = {**env, "SHENGJI_PV_CKPT": str(packages["value"]),
-           "SHENGJI_PV_PRIOR_CKPT": str(packages["prior"])}
+    out = {**env, "SHENGJI_PV_CKPT": str(packages["value"])}
+    if "SHENGJI_PV_PRIOR_CKPT" in env:
+        out["SHENGJI_PV_PRIOR_CKPT"] = str(packages["prior"])
     paired = env.get("SHENGJI_PV_BELIEF_SHA256") in (UNIFIED_BELIEF_SHA, RT4_BELIEF_SHA, RT5_BELIEF_SHA)
     out["SHENGJI_PV_BELIEF_CKPT"] = str(pair["belief"] if paired else packages["belief"])
     if "SHENGJI_PV_UNIFIED_CKPT" in env:

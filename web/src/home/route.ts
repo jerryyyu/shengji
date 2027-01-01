@@ -7,6 +7,7 @@
 // history entry, so back (or the app's edge swipe) returns to the tab before,
 // as it does from a sub-page such as How to play or a replay.
 import { useEffect, useState } from "react";
+import { pageOpened } from "../tapHaptic";
 import { tabMemory } from "./session";
 
 export type Tab = "play" | "leaderboard" | "collection" | "me";
@@ -52,22 +53,36 @@ export function openTab(tab: Tab, section?: MeSection): void {
   try {
     if (hash && currentHash() === hash) return;
     if (!hash && !currentHash()) return;
+    const from = currentHash() ? parseHome(currentHash())?.tab : "play";
     window.history.pushState(null, "", window.location.pathname + window.location.search + hash);
+    if (from !== tab) pageOpened();
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   } catch {
     /* a sandboxed location */
   }
 }
 
-/** The character a Collection hash names (`#/collection/<kind>`, a link or a
- *  reload), or null for the grid and every other page. */
+/** Go to the Collection with `item`, a character or a board, selected. */
+export function openCollectionItem(item: string): void {
+  try {
+    const from = parseHome(currentHash())?.tab;
+    window.history.pushState(null, "", `${window.location.pathname}${window.location.search}#/collection/${item}`);
+    if (from !== "collection") pageOpened();
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  } catch {
+    /* a sandboxed location */
+  }
+}
+
+/** The character or the board a Collection hash names (`#/collection/<id>`, a
+ *  link or a reload), or null for the grid and every other page. */
 export function collectionItem(hash: string): string | null {
   const m = /^#\/collection\/([a-z]+)\/?$/.exec(hash);
   return m ? m[1] : null;
 }
 
-/** Put the plain Collection address in place of a character's, with no new
- *  history entry: the Collection selects that character on its one page. */
+/** Put the plain Collection address in place of an item's, with no new
+ *  history entry: the Collection selects that item on its one page. */
 export function settleCollectionItem(): void {
   try {
     if (collectionItem(currentHash()) === null) return;
@@ -78,7 +93,7 @@ export function settleCollectionItem(): void {
   }
 }
 
-/** The character the address names, kept in step with the address. */
+/** The item the address names, kept in step with the address. */
 export function useCollectionItem(): string | null {
   const [item, setItem] = useState(() => collectionItem(currentHash()));
   useEffect(() => {

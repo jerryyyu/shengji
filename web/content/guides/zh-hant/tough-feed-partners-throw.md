@@ -3,6 +3,8 @@ title: 難題精選 2：對家的甩牌穩了，把分墊上去
 description: 對家甩了五張梅花，你一張梅花都沒有。墊 45 分，還是墊五張空牌？模擬 256 局，你方每局都贏下這一輪，墊分平均每局多 0.9 級。
 slug: tough-feed-partners-throw
 order: 12
+section: tough
+short: "2. 對家甩了五張梅花"
 related: [toughest-decisions, pairs-tractors-throws, counting-cards, scoring-and-levels]
 updated: 2026-12-05
 published: 2026-12-05

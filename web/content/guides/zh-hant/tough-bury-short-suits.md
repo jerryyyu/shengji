@@ -3,6 +3,8 @@ title: 難題精選 1：短門寧可帶分也要埋絕
 description: 你是莊家，無主，手裡 33 張。埋 20 分把兩門短門埋絕，還是一分不埋？模擬 256 局，埋絕短門的埋法平均每局多升 0.6 級。
 slug: tough-bury-short-suits
 order: 11
+section: tough
+short: "1. 莊家埋底"
 related: [toughest-decisions, burying-the-kitty, counting-cards, scoring-and-levels]
 updated: 2026-12-05
 published: 2026-12-05

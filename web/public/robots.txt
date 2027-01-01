@@ -6,7 +6,9 @@
 # automation and other automated clients must not create or join rooms,
 # queue for matches, play games, or act on behalf of a player on this site,
 # whether through the web page, the websocket or the API. People who want to
-# play against computer opponents can use the site's own bots.
+# play against computer opponents can use the site's own bots. The one
+# exception is the bot ladder (/ladder), where bots built for it play other
+# bots through the ladder's API, never at a table with people.
 # Details: https://playshengji.com/llms.txt
 
 User-agent: *

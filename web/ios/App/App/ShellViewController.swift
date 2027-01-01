@@ -17,6 +17,10 @@ import WebKit
 /// view never scrolls). In game mode the bottom edge defers the system's home
 /// gesture, so a card drag near the edge needs a second swipe to leave.
 ///
+/// A screenshot reaches the page as a bare window `screenshotTaken` event, so
+/// the page can count which of its screens players share. The app never reads,
+/// captures or keeps the image, and the notification needs no permission.
+///
 /// An invite link that opens the app (a universal link) loads in the WebView
 /// as the same link loads in Safari (InviteLink). Capacitor posts the link
 /// when the app is already running and, on a cold launch, once the first view
@@ -29,6 +33,7 @@ import WebKit
 class ShellViewController: CAPBridgeViewController {
     private var navigationGate: OfflineFallbackGate?
     private var statusTapObserver: NSObjectProtocol?
+    private var screenshotObserver: NSObjectProtocol?
     private var inviteLinkObserver: NSObjectProtocol?
     private var originMove: OriginMoveRunner?
     private var movingBeforeStart = false
@@ -73,6 +78,11 @@ class ShellViewController: CAPBridgeViewController {
             forName: .capacitorStatusBarTapped, object: nil, queue: .main
         ) { [weak self] _ in
             self?.webView?.evaluateJavaScript("window.dispatchEvent(new Event('statusTap'))")
+        }
+        screenshotObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.webView?.evaluateJavaScript("window.dispatchEvent(new Event('screenshotTaken'))")
         }
         inviteLinkObserver = NotificationCenter.default.addObserver(
             forName: .capacitorOpenUniversalLink, object: nil, queue: .main
@@ -138,7 +148,7 @@ class ShellViewController: CAPBridgeViewController {
     }
 
     deinit {
-        for observer in [statusTapObserver, inviteLinkObserver].compactMap({ $0 }) {
+        for observer in [statusTapObserver, screenshotObserver, inviteLinkObserver].compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
         }
     }

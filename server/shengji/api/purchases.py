@@ -15,7 +15,7 @@ A JWS is trusted only when
 
 Only then are its fields read: the bundle id must be the app's, the
 environment one ``STORE_ENVIRONMENTS`` accepts, the product one of
-``accounts.COMPANION_PRODUCTS`` and the storefront not China mainland. The
+``accounts.COMPANION_PRODUCTS`` or ``boards.BOARD_PRODUCTS`` and the storefront not China mainland. The
 client sends only the JWS and its storefront; nothing it says about a product
 is used unless the signature covers it.
 """
@@ -28,6 +28,7 @@ import logging
 import time
 from collections.abc import Sequence
 from datetime import datetime, timezone
+from functools import partial
 from typing import Any
 
 from cryptography import x509
@@ -38,7 +39,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from . import accounts
+from . import accounts, boards, claims, device_store
 
 log = logging.getLogger("shengji.purchases")
 
@@ -199,7 +200,7 @@ def transaction(payload: dict) -> dict:
     if environment not in allowed_environments():
         raise VerificationError("wrong_environment")
     product = payload.get("productId")
-    if product not in accounts.COMPANION_PRODUCTS.values():
+    if product not in accounts.COMPANION_PRODUCTS.values() and product not in boards.BOARD_PRODUCTS.values():
         raise VerificationError("unknown_product")
     if payload.get("type") != NON_CONSUMABLE:
         raise VerificationError("unknown_product", "not a non-consumable")
@@ -217,6 +218,13 @@ def transaction(payload: dict) -> dict:
             "account_token": token.lower() if isinstance(token, str) and token else None}
 
 
+def _refuse_unshown_board(user_id: int, product_id: str) -> None:
+    """A board is not sold yet to an account that is not shown the boards;
+    the refusal is not permanent, so the app keeps the transaction."""
+    if boards.board_of(product_id) is not None and not accounts.boards_for(user_id):
+        raise HTTPException(status_code=400, detail="unknown_product")
+
+
 def companion_of(product_id: str) -> str | None:
     return next((c for c, p in accounts.COMPANION_PRODUCTS.items() if p == product_id), None)
 
@@ -232,11 +240,22 @@ def _forget_look(user_id: int | None, companion: str | None) -> None:
 
 
 router = APIRouter(prefix="/api/store")
+# Verifications a minute. Restore sends one per product owned, the App Store
+# may hand each over again, and the app retries: 120 is several times the
+# catalogue. The address limit leaves room for five such accounts behind it.
+ACCOUNT_LIMITER = accounts.RateLimiter(limit=120)
+ADDRESS_LIMITER = accounts.RateLimiter(limit=600)
 
 
 class VerifyBody(BaseModel):
     jws: str
     storefront: str | None = None
+    account: str | None = None   # the ``store_token`` of the account it was sent for
+    restore: bool = False   # a Restore or a Buy of the player's, never a hand-over by itself
+
+
+class GiftBody(BaseModel):
+    gift: str
 
 
 class NotifyBody(BaseModel):
@@ -249,29 +268,34 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     account; the account payload (``accounts.account_payload``) with the
     product in ``products``. Presenting the same purchase again is a no-op.
     Refused: a guest (401), an account without the store (404), a device
-    account with no Apple or Google sign-in (409 ``sign_in_required``,
-    retryable once it links), a JWS that
-    fails verification or names another app or product (400), the China
-    mainland storefront by the client's word or the signed one (403), and a
-    purchase that was refunded or that another account holds (409). A
-    transaction whose ``appAccountToken`` names another live account (its own
+    account with no Apple or Google sign-in unless ``device_store.may_buy``
+    (409 ``sign_in_required``, retryable once it links), a JWS that fails verification or names another app or product
+    (400), the China mainland storefront by the client's word or the signed one
+    (403), and a purchase that was refunded or that another account holds (409). A
+    purchase nobody holds yet (``claims``) whose ``appAccountToken`` names another live account (its own
     token, or one merged into it) is granted to that account, and refused
     here as ``held_by_other``; one whose payer was deleted is restored onto
     the presenter unless refunded; one with a token never issued here is
-    ``unknown_token``, which settles nothing. The refusal's ``detail`` is its
+    ``unknown_token``, which settles nothing. With ``restore`` (and
+    ``device_store.may_buy``) one held by an account with no sign-in moves to
+    the presenter, at most once a day (409 ``moved_recently``, retryable).
+    One sent for another ``account`` than the session's settles nothing (409
+    ``other_account``, retryable), and one that names none is never given to
+    the presenter for want of a payer (409 ``unknown_token``, retryable). The refusal's ``detail`` is its
     reason; ``PERMANENT_REFUSALS`` are the ones that never become a grant."""
     store = accounts.STORE
-    if not accounts.LIMITER.allow(accounts.client_ip(request)):
+    if not ADDRESS_LIMITER.allow(accounts.client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
     user = await store.run(store.session_user, request.cookies.get(accounts.COOKIE))
     if user is None:
         raise HTTPException(status_code=401, detail="Not signed in.")
     user_id = int(user["id"])
+    if not ACCOUNT_LIMITER.allow(str(user_id)):
+        raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
     if not accounts.store_for(user_id):
         raise HTTPException(status_code=404, detail="Not found.")
-    if accounts.is_device_account(user):
-        # buying needs an Apple or Google sign-in; the app keeps the
-        # transaction and presents it again once the player has signed in
+    if accounts.is_device_account(user) and not device_store.may_buy():
+        # the app keeps the transaction and presents it again once the player has signed in
         raise HTTPException(status_code=409, detail="sign_in_required")
     if (body.storefront or "").upper() in BLOCKED_STOREFRONTS:
         raise HTTPException(status_code=403, detail="storefront")
@@ -280,41 +304,49 @@ async def verify(body: VerifyBody, request: Request) -> dict:
     except VerificationError as exc:
         log.info("store verify refused: %s", exc.code)
         raise HTTPException(status_code=400, detail=exc.code) from None
+    boards.saw_app(user_id, request.headers.get("user-agent"))
+    _refuse_unshown_board(user_id, txn["product_id"])
     if (txn["storefront"] or "").upper() in BLOCKED_STOREFRONTS:
         raise HTTPException(status_code=403, detail="storefront")
     if txn["storefront"] is None and body.storefront:
         txn["storefront"] = body.storefront.upper()[:3]
     if txn["revoked_at"] is not None:
         raise HTTPException(status_code=409, detail="revoked")
-    payer = user_id
-    if txn["account_token"] is not None:
-        # Apple signed which account paid: the purchase goes to that account
-        # (or the one its device account linked into), whoever presents it.
-        # A deleted payer's purchase restores onto the presenter like any
-        # unheld one; a token never issued here settles nothing.
-        owner = await store.run(store.store_token_owner, txn["account_token"])
-        if owner is None:
-            log.info("store verify refused: unknown_token")
-            raise HTTPException(status_code=409, detail="unknown_token")
-        if owner[0] != "deleted":
-            payer = owner[1]
-    outcome = await store.run(store.claim_entitlement, payer, txn)
-    if payer != user_id:
-        # settled: the payer holds it now (or a refund or another holder does)
-        log.info("store verify for another account: %s", outcome)
-        raise HTTPException(status_code=409, detail="revoked" if outcome == "revoked" else "held_by_other")
+    asked = claims.Asked(body.account, body.restore, named_only=True) if device_store.may_buy() else claims.PLAINLY
+    outcome = await store.run(partial(store.claim_entitlement, user_id, txn, asked=asked))
     if outcome != "granted":
         log.info("store verify refused: %s", outcome)
         raise HTTPException(status_code=409, detail=outcome)
     log.info("store purchase granted: %s %s", txn["product_id"], txn["environment"])
-    return await accounts.account_payload(store, user)
+    return await accounts.account_payload(store, user, request)
+
+
+@router.post("/gift-seen")
+async def gift_seen(body: GiftBody, request: Request) -> dict:
+    """The player was shown ``gift`` (``/api/me``'s ``gift_id``): it waits on
+    no device again. The account payload; sent again, it changes nothing. A
+    gift that is not this account's, as when another signed in meanwhile, is
+    refused (409 ``other_gift``) and marks nothing. An account not shown the
+    boards is told of none (404)."""
+    store = accounts.STORE
+    if not accounts.LOOK_LIMITER.allow(accounts.client_ip(request)):
+        raise HTTPException(status_code=429, detail="Too many requests; try again in a minute.")
+    user = await store.run(store.session_user, request.cookies.get(accounts.COOKIE))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not signed in.")
+    boards.saw_app(int(user["id"]), request.headers.get("user-agent"))
+    if not accounts.boards_for(int(user["id"])):
+        raise HTTPException(status_code=404, detail="Not found.")
+    if not await store.run(store.gift_shown, user, body.gift):
+        raise HTTPException(status_code=409, detail="other_gift")
+    return await accounts.account_payload(store, user, request)
 
 
 @router.post("/notify")
 async def notify(body: NotifyBody) -> dict:
     """App Store Server Notifications V2 (the URL set in App Store
     Connect). A REFUND or REVOKE revokes the purchase it names and unequips
-    its companion; a REFUND_REVERSED gives it back; any other type is
+    its companion or board, unless the account was also given it; a REFUND_REVERSED gives it back; any other type is
     acknowledged and ignored. A payload that fails verification, or names
     another app or environment, is refused with 400 and changes nothing.
     Runs whether or not the store is on, so a refund always applies."""
@@ -342,8 +374,11 @@ async def notify(body: NotifyBody) -> dict:
     if kind in REVOKING_NOTIFICATIONS:
         companion = companion_of(txn["product_id"])
         when = txn["revoked_at"] if txn["revoked_at"] is not None else time.time()
-        user_id, removed = await store.run(store.revoke_entitlement, txn, when, signed_at, companion)
+        board = boards.board_of(txn["product_id"])
+        user_id, removed = await store.run(store.revoke_entitlement, txn, when, signed_at, companion, board)
         if removed:
+            if user_id is None or txn["product_id"] not in await store.run(store.given_products, user_id):
+                boards.forget_ring(user_id, board)
             _forget_look(user_id, companion)
         log.info("store purchase revoked: %s %s", kind, txn["product_id"])
     else:

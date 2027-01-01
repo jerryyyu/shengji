@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTopModalHost } from "../modalHosts";
-import { auth, checkDisplayName, deviceAccountPending, effectiveName, isUnlinkedDevice, updateDisplayName, useAuth } from "../auth";
+import { auth, checkDisplayName, effectiveName, isUnlinkedDevice, updateDisplayName, useAuth } from "../auth";
 import { useOnThisDeviceLine } from "../deviceAccount";
 import type { AuthState, AuthUser } from "../auth";
-import { guestLine, guestName, useGuestName } from "../guestName";
+import { holdAccount } from "../forAccount";
+import { guestName, useGuestName } from "../guestName";
+import { isNative } from "../native";
+import { useQueue } from "../queue/store";
 import { tx, useT } from "../i18n";
 import { randomName } from "../randomName";
 import Sheet from "../queue/Sheet";
@@ -13,35 +16,39 @@ import { Portrait } from "../companion/Companion";
 import GoogleSignIn, { SignInUnavailable } from "./GoogleSignIn";
 import { followInfoLink } from "../support/route";
 import { useScreen } from "../telemetry";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 import { LineIcon } from "../LineIcon";
 
 /** A guest's chip, in the signed-in chip's place: the name's initial (the
  *  device-assigned portrait where the Collection is shown), the
- *  name, the guest line where a rating would be, and a pencil, since a tap
+ *  name, "Guest" on the website where a rating would be ("Guest · unranked"
+ *  while Ranked is chosen, which is why to sign in), and a pencil, since a tap
  *  opens the identity sheet on every tab. `compact` (the wide top bar) has no
  *  pencil. */
 export default function GuestChip({ compact = false }: { compact?: boolean }) {
   const t = useT();
   const { name } = useGuestName();
-  // in the app, before its first Play makes the account: the name alone
-  const pending = deviceAccountPending(useAuth());
+  const q = useQueue();
+  // the app calls nobody a guest: its first Play makes the account, so the name alone
+  const app = isNative();
+  // the mode the switch shows: a table's own while you wait at one
+  const unranked = (q.queued ? q.queueMode ?? q.playMode : q.playMode) === "ranked";
   const shown = name.trim() || t("common.guest");
-  const companions = useCollection();
+  const companions = useCompanions();
   return (
     <button type="button" className="account-pill guest-pill" onClick={() => guestName.open("chip")}
-            aria-label={t(pending ? "home.guestChipAriaPending" : "home.guestChipAria", { name: shown })}>
+            aria-label={t(app ? "home.guestChipAriaPending" : unranked ? "home.guestChipAriaUnranked" : "home.guestChipAria", { name: shown })}>
       {companions
         ? <span className="avatar avatar-sm avatar-portrait" aria-hidden="true"><Portrait look={ownLook(null)} size={28} /></span>
         : <span className="avatar avatar-sm" aria-hidden="true">{shown.slice(0, 1).toUpperCase()}</span>}
       <span className="account-pill-name">{shown}</span>
-      {pending ? null : <span className="account-pill-rating">{guestLine()}</span>}
+      {app ? null : <span className="account-pill-rating">{t(unranked ? "home.guestUnranked" : "common.guest")}</span>}
       {compact ? null : <LineIcon name="pencil" className="line-icon guest-pill-edit" />}
     </button>
   );
 }
 
-/** A guest's one identity sheet: the name field with its random-name die,
+/** A guest's one identity sheet, titled Sign in when it was opened to: the name field with its random-name die,
  *  then the sign-in buttons (Google, and Apple where the app offers it) with
  *  the one line that signing in agrees to the Terms of use, then Done, which keeps the name for next time. App mounts it once, and the
  *  chip, Me's Edit name and every Sign in open it with `guestName.open()`;
@@ -138,7 +145,7 @@ function GuestSheet({ account }: { account: AuthState }) {
     guestName.close();
   };
   return (
-    <Sheet title={t("home.nameSheetTitle")} onClose={done} cancel={null} className="identity-sheet">
+    <Sheet title={t(toSignIn ? "home.signIn" : "home.nameSheetTitle")} onClose={done} cancel={null} className="identity-sheet">
       <div className="q-sheet-pad guest-name-sheet">
         <NameField name={name} onChange={(n) => guestName.setName(n)} onDone={done} focus={!toSignIn} />
         <SignInBlock account={account} done={done} toSignIn={toSignIn} />
@@ -171,16 +178,17 @@ function DeviceSheet({ account, user }: { account: AuthState; user: AuthUser }) 
     }
     setSaving(true);
     setError(null);
+    const who = holdAccount();
     updateDisplayName(check.value)
       .then((saved) => {
-        auth.updated(saved);
+        who.now(() => auth.updated(saved));
         close();
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setSaving(false));
   };
   return (
-    <Sheet title={t("home.nameSheetTitle")} onClose={close} cancel={null} className="identity-sheet">
+    <Sheet title={t(toSignIn ? "home.signIn" : "home.nameSheetTitle")} onClose={close} cancel={null} className="identity-sheet">
       <div className="q-sheet-pad guest-name-sheet">
         <NameField name={name} onChange={(n) => { setName(n); setError(null); }} onDone={done} error={error}
                    focus={!toSignIn} />

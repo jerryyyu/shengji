@@ -23,7 +23,8 @@ import { Companion } from "./Companion";
 import { DRAWINGS } from "./kinds";
 import { lookCatalogue } from "./look";
 import { companionSize } from "./rig";
-import TableCompanions, { HOP_PEAKS, LEVEL_UP_MS, MOVES, RETURN_MS, SEAT_SIZE, STROLL_MS_PER_FIGURE, TAP_WALK_MS, around, hopPeak, levelIndex, strollMs, translateOf } from "./TableCompanions";
+import { HOP_PEAKS, LEVEL_UP_MS, MOVES, hopPeak } from "./tableMoves";
+import TableCompanions, { RETURN_MS, SEAT_SIZE, STROLL_MS_PER_FIGURE, TAP_WALK_MS, around, levelIndex, strollMs, translateOf } from "./TableCompanions";
 import { hasNewLook } from "./seen";
 import type { LookEntry } from "./look";
 import { HAND_LIFT, LIFT, clear, figureBox, meets, pathClear, zonesFor } from "./seatZones";
@@ -211,15 +212,15 @@ describe("the Collection's grid and the character page", () => {
     await openTile("Tractor");
     const line = () => host.querySelector(".char-page .coll-status")?.textContent;
     await act(async () => { swatch("Ink black").click(); });
-    expect(line()).toBe("Ink black · Win 1,000 ranked rounds to unlock · 0 of 1,000");
+    expect(line()).toBe("Win 1,000 ranked rounds to unlock · 0 of 1,000");
     expect(use()?.textContent).toBe("Use");
     expect(use()?.disabled).toBe(true);
     await act(async () => { swatch("Imperial yellow").click(); });
-    expect(line()).toBe("Imperial yellow · Win 10 ranked rounds to unlock · 0 of 10");
+    expect(line()).toBe("Win 10 ranked rounds to unlock · 0 of 10");
     authState.current = { status: "in", clientId: "cid", user: { ...user, ranked_wins: 3 } };
     await draw(<CollectionPage />);         // the Tractor still on the stage
     await act(async () => { swatch("Lantern orange").click(); });
-    expect(line()).toBe("Lantern orange · Win 25 ranked rounds to unlock · 3 of 25");
+    expect(line()).toBe("Win 25 ranked rounds to unlock · 3 of 25");
     await act(async () => { use()!.click(); });
     await settle();
     expect(puts).toEqual([]);
@@ -231,15 +232,17 @@ describe("the Collection's grid and the character page", () => {
     expect(host.querySelector(".coll-row, .lb-row")).toBeNull();
   });
 
-  it("a guest's button reads Sign in to use, and no count is shown", async () => {
+  it("a guest's button reads Sign in to use, and a locked colour says what unlocks it, not to sign in", async () => {
+    window.localStorage.setItem("shengji.device", "0123456789abcdefghijKL");    // draws the Sparrow, so neither below is in use
     await draw(<CollectionPage />);
     await openTile("Bun");
     expect(use()?.textContent).toBe("Sign in to use");
     await back();
     await openTile("Tractor");
     await act(async () => { swatch("Lantern orange").click(); });
-    expect(use()?.textContent).toBe("Sign in to use");
-    expect(host.textContent).not.toMatch(/ of \d|ranked rounds/);
+    expect(use()?.textContent).toBe("Use");
+    expect(use()?.disabled).toBe(true);
+    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Win 25 ranked rounds to unlock · 0 of 25");
     expect(swatch("Lantern orange").getAttribute("aria-label")).toBe("Lantern orange");
   });
 
@@ -571,7 +574,7 @@ describe("the table", () => {
   it("a team hops for a trick it takes and cheers for one worth 10 or more; an absent person's companion sleeps", async () => {
     await draw(table(state()));
     const box = (seat: number) => host.querySelector(`.tc-seat[data-seat="${seat}"] .tc-move`)!;
-    const fig = (seat: number) => host.querySelector(`.tc-seat[data-seat="${seat}"] svg`)!;
+    const fig = (seat: number) => host.querySelector(`.tc-seat[data-seat="${seat}"] svg.cmp`)!;
     const players = [player(0), player(1, { connected: false }), player(2), player(3)];
     const small = { leader: 0, winner: 2, points: 5, plays: [{ seat: 0, cards: ["HA"] }] };
     await draw(table(state({ last_trick: small, players } as Partial<GameState>)));
@@ -604,7 +607,7 @@ describe("the table", () => {
     afterEach(() => { proto.animate = had; vi.useRealTimers(); });
     const render = async (s: GameState) => { await act(async () => { root.render(table(s)); }); };
     const ups = () => pops.filter((p) => p.move === "levelup").map((p) => p.seat).sort();
-    const width = (seat: number) => host.querySelector(`.tc-seat[data-seat="${seat}"] svg`)!.getAttribute("width");
+    const width = (seat: number) => host.querySelector(`.tc-seat[data-seat="${seat}"] svg.cmp`)!.getAttribute("width");
     const badges = () => [...host.querySelectorAll(".tc-level")].map((b) => [b.closest(".tc-seat")!.getAttribute("data-seat"), b.textContent]);
     const result = { winner_team: 0, level_change: 2, new_levels: ["4", "A"] };
     const roundEnd = state({ phase: "round_end", levels: ["4", "A"], round_result: result } as unknown as Partial<GameState>);
@@ -615,7 +618,7 @@ describe("the table", () => {
       await render(roundEnd);
       act(() => { vi.advanceTimersByTime(3000); });
       expect(ups()).toEqual([]);
-      expect(pops.filter((p) => p.seat !== null && p.move !== "idle")).toEqual([]);
+      expect(pops.filter((p) => p.seat !== null && p.move !== null && p.move !== "idle")).toEqual([]);
       expect(badges()).toEqual([]);
       // the figures still stand at the level the round was played at
       expect([width(0), width(2)]).toEqual(["44", "44"]);
@@ -633,7 +636,7 @@ describe("the table", () => {
       expect(frames.some((f) => /scale\(1\.2/.test(String(f.transform)))).toBe(true);
       expect(badges()).toEqual([["0", "4"], ["2", "4"]]);
       // the wrapper plays the pop: the drawing itself never grows on top of it
-      expect([0, 2].map((seat) => host.querySelector(`.tc-seat[data-seat="${seat}"] svg`)!.classList.contains("cmp-grow"))).toEqual([false, false]);
+      expect([0, 2].map((seat) => host.querySelector(`.tc-seat[data-seat="${seat}"] svg.cmp`)!.classList.contains("cmp-grow"))).toEqual([false, false]);
       // later states of the same level move nothing again
       await render(state({ phase: "play", levels: ["4", "A"] } as unknown as Partial<GameState>));
       act(() => { vi.advanceTimersByTime(LEVEL_UP_MS + 10); });
@@ -685,7 +688,7 @@ describe("the table", () => {
       ["0", "bottom"], ["1", "left"], ["2", "top"], ["3", "right"]]);
     expect([...host.querySelectorAll(".tc-you")].map((t) => t.closest(".tc-seat")!.getAttribute("data-seat"))).toEqual(["0"]);
     for (const s of [0, 1, 2, 3]) {
-      const svg = host.querySelector(`.tc-seat[data-seat="${s}"] svg`)!;
+      const svg = host.querySelector(`.tc-seat[data-seat="${s}"] svg.cmp`)!;
       expect(Number(svg.getAttribute("width"))).toBeLessThanOrEqual(56);
       expect(clear(spotOf(s), Number(svg.getAttribute("width")), s === 0, layout())).toBe(true);
     }
@@ -699,8 +702,8 @@ describe("the table", () => {
 
   it("grows by level within the seat cap", async () => {
     await draw(table(state()));
-    expect(host.querySelector('.tc-seat[data-seat="0"] svg')!.getAttribute("width")).toBe("44");
-    expect(host.querySelector('.tc-seat[data-seat="1"] svg')!.getAttribute("width")).toBe("56");
+    expect(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.getAttribute("width")).toBe("44");
+    expect(host.querySelector('.tc-seat[data-seat="1"] svg.cmp')!.getAttribute("width")).toBe("56");
   });
 
   it("walks now and then within its zone, facing the way it goes, and never while hidden", async () => {
@@ -804,10 +807,16 @@ describe("the table", () => {
     };
     try {
       await act(async () => { root.render(table(state())); });
-      const seat1 = () => made.filter((a) => a.el.closest('.tc-seat[data-seat="1"]') && !a.el.classList.contains("tc-move"));
+      const seat1 = () => {
+        const all = made.filter((a) => a.el.closest('.tc-seat[data-seat="1"]'));
+        // a fidget plays on the box and the shadow; a walk begins with its turn or its own box
+        const from = all.findIndex((a) => ["tc-walk", "tc-face"].includes(a.el.className));
+        return from < 0 ? [] : all.slice(from);
+      };
       for (let i = 0; i < 200 && seat1().length === 0; i++) act(() => { vi.advanceTimersByTime(100); });
       const flight = seat1();
-      expect(flight.map((a) => a.el.className)).toEqual(["tc-walk", "tc-face"]);
+      // the walk, its gait, and the shadow under the gait
+      expect(flight.map((a) => a.el.className)).toEqual(["tc-walk", "tc-face", "tc-shade-box"]);
       const to = spotOf(1);
       rects["trick-play"] = { x: to.x - 4, y: to.y - 4, w: 50, h: 50 };
       await act(async () => { root.render(table(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>))); });
@@ -877,6 +886,19 @@ describe("the table", () => {
       expect(spotOf(0)).toEqual(end);
     });
 
+    it("a tap on a played card is the card's: yours stays", async () => {
+      await render(state());
+      const card = document.createElement("div");
+      card.className = "card";
+      host.querySelector(".trick-play")!.append(card);
+      const size = vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 180, 40, 60));
+      tap(felt(), 420, 220);
+      expect(walks("0")).toHaveLength(0);
+      size.mockReturnValue(new DOMRect(0, 0, 0, 0));
+      tap(felt(), 420, 220);
+      expect(walks("0")).toHaveLength(1);
+    });
+
     // every spot yours walks to from the walks numbered `from` on
     const stops = (from: number) => walks("0").slice(from).map((w) => {
       const [x, y] = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(String(w.frames[1].transform))!.slice(1).map(Number);
@@ -939,7 +961,7 @@ describe("the table", () => {
       expect(zone.home).not.toBeNull();
       expect(zone.size).toBeLessThan(44);
       // drawn at the zone's size, the whole figure and its You tag clear at that size
-      const w = Number(host.querySelector('.tc-seat[data-seat="0"] svg')!.getAttribute("width"));
+      const w = Number(host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!.getAttribute("width"));
       expect(w).toBe(zone.size);
       const at = spotOf(0);
       expect(clear(at, w, true, layout())).toBe(true);
@@ -1112,7 +1134,7 @@ describe("the table", () => {
       try {
         await render(state());
         for (const seat of [0, 1, 2, 3]) {
-          const w = Number(host.querySelector(`.tc-seat[data-seat="${seat}"] svg`)!.getAttribute("width"));
+          const w = Number(host.querySelector(`.tc-seat[data-seat="${seat}"] svg.cmp`)!.getAttribute("width"));
           const b = figureBox(spotOf(seat), w, seat === 0);
           expect(b.x, `seat ${seat}`).toBeGreaterThanOrEqual(59);
           expect(b.y + b.h, `seat ${seat}`).toBeLessThanOrEqual(390 - 21);
@@ -1199,7 +1221,7 @@ describe("the table", () => {
 
     // the four people's figures, each at its drawn size
     const figure = (seat: number) => {
-      const w = Number(host.querySelector(`.tc-seat[data-seat="${seat}"] svg`)!.getAttribute("width"));
+      const w = Number(host.querySelector(`.tc-seat[data-seat="${seat}"] svg.cmp`)!.getAttribute("width"));
       return figureBox(spotOf(seat), w, seat === 0);
     };
 
@@ -1427,7 +1449,7 @@ describe("the table", () => {
 
     // the special is the drawing's own signature, animated (not the still peak)
     const specialOn = (seat: string) => {
-      const svg = host.querySelector(`.tc-seat[data-seat="${seat}"] svg`)!;
+      const svg = host.querySelector(`.tc-seat[data-seat="${seat}"] svg.cmp`)!;
       return svg.classList.contains("cmp-react") && !svg.classList.contains("cmp-rest");
     };
 
@@ -1505,7 +1527,7 @@ describe("the table", () => {
       await advance(50);
       const mine = spotOf(0);
       const theirs = spotOf(1);
-      const w1 = Number(host.querySelector('.tc-seat[data-seat="1"] svg')!.getAttribute("width"));
+      const w1 = Number(host.querySelector('.tc-seat[data-seat="1"] svg.cmp')!.getAttribute("width"));
       expect(meets(figureBox(mine, 44, true), figureBox(theirs, w1, false))).toBe(false);
       // no later walk goes back to the old tap's spot
       expect(walks("0").slice(1).map((w) => w.frames[1].transform)).not.toContain(tapped);
@@ -1529,7 +1551,7 @@ describe("the table", () => {
 
     it("a tap on another companion's spot sends yours beside it, never over it", async () => {
       await render(state());
-      const left = host.querySelector('.tc-seat[data-seat="1"] svg')!;
+      const left = host.querySelector('.tc-seat[data-seat="1"] svg.cmp')!;
       const at = spotOf(1);
       const w = Number(left.getAttribute("width"));
       tap(felt(), at.x + w / 2, at.y + w);
@@ -1544,7 +1566,7 @@ describe("the table", () => {
       try {
         await render(state());
         tap(host.querySelector('.tc-seat[data-seat="0"] .tc-walk')!, 0, 0);
-        const svg = host.querySelector('.tc-seat[data-seat="0"] svg')!;
+        const svg = host.querySelector('.tc-seat[data-seat="0"] svg.cmp')!;
         expect(host.querySelector('.tc-seat[data-seat="0"] .tc-move')!.getAttribute("data-move")).toBe("react");
         // the peak drawn still: no pose class to animate it
         expect(svg.classList.contains("cmp-react")).toBe(false);
@@ -1640,7 +1662,7 @@ describe("the table", () => {
       const order = [1, 2, 3, 0];
       await show(state2());
       await advance(2000);
-      const px = Number(host.querySelector('.tc-seat[data-seat="1"] svg')!.getAttribute("width"));
+      const px = Number(host.querySelector('.tc-seat[data-seat="1"] svg.cmp')!.getAttribute("width"));
       const start = anims.length;
       for (let n = 0; n < 50; n++) {
         const plays: { seat: number; cards: string[] }[] = [];
@@ -1824,6 +1846,20 @@ describe("the table", () => {
       expect(during.length).toBeLessThanOrEqual(1);
     });
 
+    it("as a deal begins and a side name card rises under a companion, it steps off the card", async () => {
+      await render(state());
+      await advance(1000);
+      const was = spotOf(1);
+      const side = "pos-right";
+      const covers = () => { const { x, y } = spotOf(1); return meets({ x, y, w: 44, h: 44 }, rects[side]); };
+      rects[side] = { ...rects[side], x: was.x - 10, y: was.y + 20 };
+      expect(covers()).toBe(true);
+      await render(state({ phase: "deal", trick: null } as unknown as Partial<GameState>));
+      await act(async () => { window.dispatchEvent(new Event("resize")); });
+      await advance(1500);
+      expect(covers()).toBe(false);
+    });
+
     it("after a tap sets its home it still wanders round it, a figure or so away, and fidgets, while its team takes tricks", async () => {
       await render(state());
       tap(felt(), 420, 220);
@@ -1948,7 +1984,7 @@ describe("the table", () => {
       for (let t = 0; t < 40000 && seen.length < 3; t += 50) {
         act(() => { vi.advanceTimersByTime(50); });
         const fid = moves("1").filter((a) => a.move === "idle");
-        const shut = host.querySelector('.tc-seat[data-seat="1"] svg')!.classList.contains("cmp-blink");
+        const shut = host.querySelector('.tc-seat[data-seat="1"] svg.cmp')!.classList.contains("cmp-blink");
         if (shut && !blinking) seen.push("blink");
         blinking = shut;
         while (fid.length > seen.filter((k) => k !== "blink").length) {

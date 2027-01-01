@@ -8,7 +8,8 @@ import type { ConnStatus } from "../ws";
 import { clearSavedRoom, conn } from "../ws";
 import { useAuth } from "../auth";
 import { useOnline } from "../useOnline";
-import { ModeSwitch, PlayRow, PresenceLine } from "../queue/Ranked";
+import { ModeSwitch, PlayRow } from "../queue/Ranked";
+import PresenceLine from "../queue/PresenceLine";
 import { OfflinePanel } from "../queue/TablePanel";
 import type { RoomMsg } from "../protocol";
 import type { BotLevel } from "../queue/messages";
@@ -133,20 +134,25 @@ export function OfflineControls({ local, status, room: roomMsg = null, code = ""
     );
   }
 
+  const modes = <ModeSwitch value="casual" disabled={false} rankedOff />;
   return (
     <>
-      <ModeSwitch value="casual" disabled={false} rankedOff />
-
       {showTable ? (
-        <OfflinePanel ready={status === "open" && host.phase === "off"} starting={sent || room !== null}
-                      bots={bots} onBots={(b) => offlineGame.setBotLevel(b)}
-                      onStart={start} onLeave={leave}
-                      nearby={nb ? nb.nearbySwitch({ on: host.phase !== "off", line: host.line }) : null}
-                      onToggle={toggleNearby} onSettings={() => nb?.openNearbySettings()} />
+        <>
+          {modes}
+          <OfflinePanel ready={status === "open" && host.phase === "off"} starting={sent || room !== null}
+                        bots={bots} onBots={(b) => offlineGame.setBotLevel(b)}
+                        onStart={start} onLeave={leave}
+                        nearby={nb ? nb.nearbySwitch({ on: host.phase !== "off", line: host.line }) : null}
+                        onToggle={toggleNearby} onSettings={() => nb?.openNearbySettings()} />
+        </>
       ) : (
         <>
-          <PlayRow label={t("nearby.play")} disabled={false} duoDisabled onPlay={() => offlineGame.startFromPlay()} />
-          <PresenceLine q={null} online={false} offline />
+          <div className="play-section">
+            {modes}
+            <PlayRow label={t("nearby.play")} disabled={false} duoDisabled onPlay={() => offlineGame.startFromPlay()} />
+            <PresenceLine q={null} online={false} offline />
+          </div>
           {/* a nearby code needs only the local network, so the box takes
               one while the game server cannot be reached */}
           <CodeRow disabled code={code} onCode={onCode} onJoin={onJoinCode} nearby={nbUi}

@@ -15,19 +15,20 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import re
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from ..api.accounts import data_dir
-from .schema import DAY_SECONDS as DAY_SECONDS, SCHEMA as SCHEMA, apply_step, snapshot
+from . import exposure, moderation, versus
+from .schema import DAY_SECONDS as DAY_SECONDS, SCHEMA as SCHEMA, apply_step, daily, snapshot
 
 # request tags are kept this long, enough for the audit's lookback
 REQ_META_DAYS = 30
@@ -191,55 +192,6 @@ def _action(row: sqlite3.Row) -> ActionRow:
                      req_rev=row["req_rev"])
 
 
-def _finished_result(row: sqlite3.Row) -> dict[str, Any] | None:
-    """Use the same forfeit seats for refits, placement and queue admission."""
-    try:
-        result = json.loads(row["result_json"] if row["result_json"] is not None else "{}")
-    except (ValueError, RecursionError):
-        result = None
-    if isinstance(result, dict):
-        seats = result.get("forfeited", [])
-        if (isinstance(seats, list) and len(seats) <= 4
-                and all(type(seat) is int and 0 <= seat < 4 for seat in seats)
-                and len(set(seats)) == len(seats)):
-            return result
-    logging.getLogger(__name__).warning("skipping invalid ladder result game=%s", row["id"])
-    return None
-
-
-def _rated_games(conn: sqlite3.Connection, bot_id: str | None = None
-                 ) -> Iterator[tuple[str, list[str], int | None]]:
-    """A forfeited seat takes no further strikes. Its last strike identifies
-    the boundary even when the last action of a round triggered it."""
-    games = conn.execute("""
-        SELECT id, seats_json, result_json FROM ladder_games
-        WHERE status = 'finished' AND rated = 1
-          AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?))
-        ORDER BY id
-    """, (bot_id, bot_id))
-    for game in games:
-        gid = game["id"]
-        seats = json.loads(game["seats_json"])
-        stop: int | None = None
-        result = _finished_result(game)
-        if result is None:
-            continue
-        for seat in result.get("forfeited", []):
-            hit = conn.execute("""
-                SELECT a.round_no FROM ladder_actions a
-                JOIN ladder_rounds r ON r.game_id = a.game_id AND r.round_no = a.round_no
-                WHERE a.game_id = ? AND a.seat = ? AND a.rev = (
-                    SELECT max(rev) FROM ladder_strikes WHERE game_id = ? AND seat = ?
-                )
-            """, (gid, seat, gid, seat)).fetchone()
-            if hit is None:
-                logging.getLogger(__name__).warning("skipping game with missing forfeit strike game=%s", gid)
-                break
-            stop = hit["round_no"] if stop is None else min(stop, hit["round_no"])
-        else:
-            yield gid, seats, stop
-
-
 def _round(row: sqlite3.Row) -> RoundRow:
     return RoundRow(game_id=row["game_id"], round_no=int(row["round_no"]), banker=int(row["banker"]),
                     banker_declared=bool(row["banker_declared"]), trump=row["trump"],
@@ -255,6 +207,8 @@ class LadderStore:
         self._path = Path(path) if path is not None else None
         self._clock = clock
         self._ready = False
+        self._exposure = exposure.Live()
+        self._board = versus.Board()
         self._lock = threading.Lock()
 
     def _now(self) -> int:
@@ -322,11 +276,17 @@ class LadderStore:
             conn.execute("COMMIT")
             return out
 
+    def using[T](self, fn: Callable[[sqlite3.Connection], T], *, write: bool = False) -> T:
+        """``fn`` on a connection of its own, in one transaction to write."""
+        if write:
+            return self._write(fn)
+        with closing(self._open()) as conn:
+            return fn(conn)
+
     def paused(self) -> bool:
         """The last committed operator setting survives server restarts."""
-        with closing(self._open()) as conn:
-            row = conn.execute("SELECT paused FROM ladder_controls ORDER BY id DESC LIMIT 1").fetchone()
-            return bool(row and row[0])
+        row = self.using(lambda c: c.execute("SELECT paused FROM ladder_controls ORDER BY id DESC LIMIT 1").fetchone())
+        return bool(row and row[0])
 
     def set_paused(self, *, paused: bool) -> None:
         def write(conn: sqlite3.Connection) -> None:
@@ -381,6 +341,26 @@ class LadderStore:
             row = conn.execute("SELECT * FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone()
         return _bot(row) if row is not None else None
 
+    def ban(self, bot_id: str, reason: str) -> int:
+        return self._write(lambda conn: moderation.ban(conn, bot_id, reason, now=self._now()))
+
+    def ban_count(self, bot_id: str) -> int | None:
+        """Number of games voided by a committed decision, including zero."""
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT voided FROM ladder_bans WHERE bot_id = ?", (bot_id,)).fetchone()
+            return None if row is None else int(row[0])
+
+    def set_hidden(self, bot_id: str, *, hidden: bool) -> None:
+        self._write(lambda conn: moderation.set_hidden(conn, bot_id, hidden=hidden, now=self._now()))
+
+    def hidden_bots(self) -> frozenset[str]:
+        with closing(self._open()) as conn:
+            return frozenset(row[0] for row in conn.execute("SELECT bot_id FROM ladder_hidden"))
+
+    def moderation_generation(self) -> int:
+        with closing(self._open()) as conn:
+            return moderation.generation(conn)
+
     def set_status(self, bot_id: str, status: str) -> None:
         with closing(self._open()) as conn:
             conn.execute("UPDATE ladder_bots SET status = ? WHERE id = ?", (status, bot_id))
@@ -420,7 +400,7 @@ class LadderStore:
                 WHERE s.bot_id = ? AND s.at > ? AND g.status = 'finished'
                 GROUP BY s.game_id, s.seat ORDER BY event DESC
             """, (bot_id, now - 2 * DAY_SECONDS)):
-                result = _finished_result(row)
+                result = exposure.finished_result(row)
                 if result is not None and row["seat"] in result.get("forfeited", []):
                     events.setdefault(row["id"], row["event"])
         times = list(events.values())
@@ -453,7 +433,7 @@ class LadderStore:
         t = self._now()
 
         def write(conn: sqlite3.Connection) -> None:
-            if not conn.execute("SELECT 1 FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone():
+            if not conn.execute("SELECT 1 FROM ladder_bots WHERE id = ? AND status = 'active'", (bot_id,)).fetchone():
                 raise KeyError("no such bot")
             conn.execute("UPDATE ladder_keys SET revoked_at = ? WHERE bot_id = ? AND revoked_at IS NULL",
                          (t, bot_id))
@@ -468,7 +448,7 @@ class LadderStore:
                          (self._now(), bot_id))
 
     # ------------------------------------------------- request tags
-    def note_request(self, bot_id: str, ip_tag: str) -> None:
+    def note_request(self, bot_id: str, ip_tag: str, *, heartbeat: bool = True) -> None:
         """Count one request from the network ``ip_tag`` on today's row."""
         _check_tag(ip_tag)
         t = self._now()
@@ -477,7 +457,8 @@ class LadderStore:
             conn.execute("INSERT INTO ladder_req_meta(bot_id, day, ip_tag, n) VALUES (?, ?, ?, 1) "
                          "ON CONFLICT(bot_id, day, ip_tag) DO UPDATE SET n = n + 1",
                          (bot_id, t // DAY_SECONDS, ip_tag))
-            conn.execute("UPDATE ladder_bots SET last_seen_at = ? WHERE id = ?", (t, bot_id))
+            if heartbeat:
+                conn.execute("UPDATE ladder_bots SET last_seen_at = ? WHERE id = ?", (t, bot_id))
 
         self._write(write)
 
@@ -540,8 +521,9 @@ class LadderStore:
         """Public game cards. Filter before limiting, including each game
         once even when a house bot filled more than one seat."""
         with closing(self._open()) as conn:
-            rows = conn.execute("""
-                SELECT id, ended_at, rated, seats_json, result_json FROM ladder_games
+            rows = conn.execute(f"""
+                SELECT id, ended_at, rated, seats_json, result_json, {exposure.EXHIBITION} AS exhibition
+                FROM ladder_games
                 WHERE status = 'finished'
                   AND (? IS NULL OR engine_digest = ?)
                   AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?))
@@ -549,12 +531,22 @@ class LadderStore:
             """, (engine, engine, bot_id, bot_id)).fetchall()
             games: list[dict[str, Any]] = []
             for row in rows:
-                result = _finished_result(row)
+                result = exposure.finished_result(row)
                 if result is None:
                     continue
                 seats = json.loads(row["seats_json"])
-                games.append({"id": row["id"], "ended_at": row["ended_at"], "rated": bool(row["rated"]),
-                              "winner_team": result.get("winner_team"), "rounds": result.get("rounds"),
+                rated = bool(row["rated"])
+                counts: dict[str, int | bool] = {"exhibition": True} if row["exhibition"] else {}
+                fallbacks = result.get("house_fallbacks")
+                if not rated and type(fallbacks) is int and fallbacks > 0:
+                    counts["house_fallbacks"] = fallbacks
+                if rated and result.get("forfeited"):
+                    stop = exposure.forfeit_round(conn, row["id"], result["forfeited"])
+                    n = exposure.count(conn, row["id"], stop) if stop is not None else 0
+                    counts["rated_rounds"] = n
+                    rated = n > 0
+                games.append({"id": row["id"], "ended_at": row["ended_at"], "rated": rated, **counts,
+                              "winner_team": exposure.winner(result), "rounds": result.get("rounds"),
                               "seats": seats})
             ids = {seat for game in games for seat in game["seats"]}
             names = dict(conn.execute("SELECT id, name FROM ladder_bots WHERE id IN (SELECT value FROM json_each(?))",
@@ -563,6 +555,31 @@ class LadderStore:
             game["seats"] = [{"seat": i, "bot_id": seat, "name": names.get(seat, seat)}
                              for i, seat in enumerate(game["seats"])]
         return games
+
+    def record(self, bot_id: str) -> dict[str, int]:
+        with closing(self._open()) as conn:
+            return exposure.record(conn, bot_id)
+
+    def met(self, bot_id: str, rated: dict[str, float], vs: str | None = None) -> dict[str, Any]:
+        with closing(self._open()) as conn:
+            return versus.met(conn, bot_id, rated, versus=vs)
+
+    def results(self) -> versus.Results:
+        with closing(self._open()) as conn:
+            return self._board.read(conn)
+
+    def last_played(self, bot_id: str) -> tuple[bool, float]:
+        """Whether the bot has finished a round or missed a decision, and when
+        that game ended, or else when it registered: its place in line."""
+        with closing(self._open()) as conn:
+            ended = conn.execute("""
+                SELECT max(coalesce(g.ended_at, g.created_at)) FROM ladder_games g
+                WHERE EXISTS (SELECT 1 FROM json_each(g.seats_json) WHERE value = ?)
+                  AND (EXISTS (SELECT 1 FROM ladder_rounds r WHERE r.game_id = g.id)
+                       OR EXISTS (SELECT 1 FROM ladder_strikes s WHERE s.game_id = g.id AND s.bot_id = ?))
+            """, (bot_id, bot_id)).fetchone()[0]
+            row = conn.execute("SELECT created_at FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone()
+        return ended is not None, float(ended if ended is not None else row["created_at"] if row is not None else 0)
 
     def active_game_ids(self) -> list[str]:
         """Decode each game's payload separately so one bad row cannot hide the rest."""
@@ -601,22 +618,24 @@ class LadderStore:
     def finish_game(self, game_id: str, *, status: str, result: Mapping[str, Any] | None, rated: bool) -> None:
         """Move an ``active`` game to a terminal status. Repeating the same
         terminal facts (a resumed game finishing again) is a no-op; any
-        other change to an ended game raises ``RecordConflict``."""
+        other change to an ended game raises ``RecordConflict``. An
+        exhibition is never rated, whatever the caller found."""
         if status == "active":
             raise ValueError("finish_game takes a terminal status")
         result_json = json.dumps(dict(result), sort_keys=True) if result is not None else None
 
         def write(conn: sqlite3.Connection) -> None:
-            row = conn.execute("SELECT status, result_json, rated FROM ladder_games WHERE id = ?",
-                               (game_id,)).fetchone()
+            row = conn.execute(f"SELECT status, result_json, rated, {exposure.EXHIBITION} AS exhibition "
+                               "FROM ladder_games WHERE id = ?", (game_id,)).fetchone()
             if row is None:
                 raise KeyError("no such game")
+            counts = rated and not row["exhibition"]
             if row["status"] != "active":
-                if (row["status"], row["result_json"], bool(row["rated"])) == (status, result_json, rated):
+                if (row["status"], row["result_json"], bool(row["rated"])) == (status, result_json, counts):
                     return
                 raise RecordConflict("the game has already ended with other facts")
             conn.execute("UPDATE ladder_games SET status = ?, result_json = ?, rated = ?, ended_at = ? WHERE id = ?",
-                         (status, result_json, int(rated), self._now(), game_id))
+                         (status, result_json, int(counts), self._now(), game_id))
 
         self._write(write)
 
@@ -710,34 +729,40 @@ class LadderStore:
     # --------------------------------------------------------- ratings
     def rated_exposure(self, bot_id: str) -> tuple[int, int]:
         """Count eligible rounds without loading round payloads."""
-        played = 0
-        partners: set[str] = set()
         with closing(self._open()) as conn:
-            for gid, seats, stop in _rated_games(conn, bot_id):
-                n = conn.execute("SELECT count(*) FROM ladder_rounds WHERE game_id = ? "
-                                 "AND (? IS NULL OR round_no < ?)", (gid, stop, stop)).fetchone()[0]
-                played += n
-                if n:
-                    partners.update(seats[(i + 2) % 4] for i, seat in enumerate(seats) if seat == bot_id)
-        partners.discard(bot_id)
-        return played, len(partners)
+            rounds, partners = exposure.tally(conn, exposure.rated_games(conn, bot_id)).get(bot_id, exposure.NONE)
+        return rounds, len(partners)
+
+    def placement(self, bot_id: str) -> tuple[int, int, bool]:
+        """``rated_exposure`` and ``exposure.exhibited``."""
+        with closing(self._open()) as conn:
+            exhibited = exposure.exhibited(conn, bot_id)
+        return (*self.rated_exposure(bot_id), exhibited)
+
+    def live_exposure(self) -> dict[str, tuple[int, int]]:
+        """``rated_exposure`` of every bot, plus the rounds of running games."""
+        with closing(self._open()) as conn:
+            return self._exposure.read(conn)
 
     def rated_rounds(self) -> list[tuple[list[str], RoundRow]]:
         """All four seats count until the first forfeit round."""
         observations: list[tuple[list[str], RoundRow]] = []
         with closing(self._open()) as conn:
-            for gid, seats, stop in _rated_games(conn):
+            for gid, seats, stop in exposure.rated_games(conn):
                 shared = conn.execute("SELECT * FROM ladder_rounds WHERE game_id = ? "
                                       "AND (? IS NULL OR round_no < ?) ORDER BY round_no", (gid, stop, stop))
                 observations.extend((seats, _round(row)) for row in shared)
         return observations
 
-    def save_fit(self, *, n_rounds: int, gauge: str, rows: Iterable[RatingRow], keep: int) -> int:
+    def save_fit(self, *, n_rounds: int, gauge: str, rows: Iterable[RatingRow], keep: int,
+                 generation: int | None = None) -> int:
         """A fit and its ratings in one transaction, so a reader sees all of
         it or none; only the newest ``keep`` fits are kept."""
         t = self._now()
 
         def write(conn: sqlite3.Connection) -> int:
+            if generation is not None and moderation.generation(conn) != generation:
+                raise moderation.StaleFit
             fit_id = conn.execute("INSERT INTO ladder_fits(at, n_rounds, gauge) VALUES (?, ?, ?)",
                                   (t, n_rounds, gauge)).lastrowid
             assert fit_id is not None
@@ -754,16 +779,12 @@ class LadderStore:
         return self._write(write)
 
     def rating_history(self, bot_id: str) -> list[dict[str, Any]]:
-        """Public chart points in time order, with gaps on days without a fit."""
-        with closing(self._open()) as conn:
-            rows = conn.execute("SELECT at, rating, rounds, provisional FROM ladder_daily "
-                                "WHERE bot_id = ? ORDER BY day", (bot_id,))
-            return [{"at": r["at"], "rating": round(r["rating"], 1), "rounds": r["rounds"],
-                     "provisional": bool(r["provisional"])} for r in rows]
+        return self.using(partial(daily, bot_id=bot_id))
 
     def latest_fit(self) -> FitRow | None:
         with closing(self._open()) as conn:
-            row = conn.execute("SELECT * FROM ladder_fits ORDER BY id DESC LIMIT 1").fetchone()
+            row = conn.execute("SELECT * FROM ladder_fits WHERE id > (SELECT coalesce(max(through_fit), 0) "
+                               "FROM ladder_bans WHERE affected_since IS NOT NULL) ORDER BY id DESC LIMIT 1").fetchone()
         return FitRow(id=int(row["id"]), at=int(row["at"]), n_rounds=int(row["n_rounds"]),
                       gauge=row["gauge"]) if row is not None else None
 

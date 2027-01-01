@@ -6,7 +6,7 @@ import Toast from "./Toast";
 import { TOAST_MS, clearToast, currentToast, heldToastKey, hideHeldToast, holdToast, releaseHeldToast, releaseToast, showToast } from "../toast";
 
 const collection = vi.hoisted(() => ({ on: false }));
-vi.mock("../companion/feature", () => ({ useCollection: () => collection.on }));
+vi.mock("../companion/feature", () => ({ useCompanions: () => collection.on }));
 
 let host: HTMLDivElement;
 let root: Root;

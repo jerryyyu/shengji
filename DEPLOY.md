@@ -10,9 +10,9 @@ Release records through release 46 in full: [docs_archive/deploy-through-2026-10
 |---|---|
 | served name | the `SHENGJI_BOT` value; the registry derives it from the `fly.toml` env, and `/healthz` reports it as `bot` |
 | play package | the NumPy value net (the evaluator at every stage): G3 Stage A's `g3a-e04-f4f4127e.npz` in release 50; `smv3out-491ee4bf.npz` in releases 36–49, where it was also the card-play policy head |
-| card-play prior | the policy net that admits the card-play candidates, under `SHENGJI_PV_PRIOR_*`: FT1's `p0-ft1-1fa201b2.npz` in release 50 (releases 36–49 used the play package's own head) |
+| card-play prior | the policy net that admits the card-play candidates, under `SHENGJI_PV_PRIOR_*`: FT1's `p0-ft1-1fa201b2.npz` in releases 50–56; releases 36–49 and 57 bind none and use the play package's own head |
 | unified package | the all-data unified model's readout, under `SHENGJI_PV_UNIFIED_*` (releases 53 and 54: `ut-all-97c07be8.npz`): the root prior, the own-trick leaf values and the greedy-finish reply ranking, from the trunk forward the belief package's proposal runs |
-| prior (`/healthz` `prior`) | the JS-M1 package `js-m1-0d17fd03.npz`, kept under the `SHENGJI_CWV_PRIOR_*` keys for the release-28 rollback; the served `pv-search` bot does not consult it |
+| prior (`/healthz` `prior`) | the `SHENGJI_CWV_PRIOR_*` package, which the `pv-search` bot never consults; release 57 binds none and `/healthz` reports `null` (releases up to 56 carried JS-M1's `js-m1-0d17fd03.npz` there) |
 | belief package | the hidden-hand model: the unified model's `ut-all-belief-1b1fd2de.npz` in releases 53 and 54; B1a's `b1a-028131a0.npz` in releases 50–52; S58's `s58-e6-42444515.npz` in releases 48 and 49; S17's `s17long-e2-763b5e05.npz` in release 46 |
 | volume | the Fly volume mounted at `/data`; packages in `/data/models`, room logs in `/data/logs`, support-form messages appended to `/data/support_messages.jsonl` (one JSON line each; nothing is emailed), Nearby device-test logs appended to `/data/nearby_logs/<device>/<UTC date>.txt` (`SHENGJI_NEARBY_LOG_ROOT`; write-only `POST /api/nearby-log`, read over `flyctl ssh`; day files kept 14 days, 500 MB cap) |
 | image | `registry.fly.io/shengji:<image>`; Fly numbers each deploy `vNN` |
@@ -89,10 +89,9 @@ merge with only `web/` and `fly.toml` replaced. Between v199's server tree `6e0e
 code differs in `ai/unified_numpy.py` (a zero-dimension guard), `train/bury_wide_value.py` (`WIDE_K_MAX` 128 → 256)
 and `releases.py` (the witness), all reviewed on #2400.
 
-**Main's `fly.toml` still holds release 55.** Until a follow-up PR moves `fly.toml`, the release-55 fly-config tests
-and the CI package pins to release 56, a full deploy from main reverts the bot to release 55 and ships the
-unreviewed server changes above. Web-only deploys take the served tree, so use `deploy_web_only.sh --served-sha
-3889d64457eca929f38cca4de6d6791c35b72efa`.
+**Main's `fly.toml` holds release 57 (next section), not the served release 56.** A full deploy from main ships
+release 57 and every server change on main since the served tree. Web-only deploys take the served tree, so use
+`deploy_web_only.sh --served-sha` with the served commit.
 
 **Watch list.** Release 55's rows, plus: every first-room `unified` entry names package `d87eed7e`; every bury
 `bot_timing` record shows the wide-value chooser at K=64 with bury-belief fallbacks 0 after the first; belief
@@ -101,6 +100,34 @@ fallbacks on `1885595c`.
 **Release note: what a player will notice.** The bots play their cards and choose their buried cards with a
 stronger model: head to head on the M5 Ultra it gained +0.047 levels per round [+0.037, +0.057] against release 55.
 Pace and the table are unchanged.
+
+## Release 57 (merged, not deployed)
+
+**Release 57** is release 56 without the two packages no decision consults: JS-M1 (`js-m1-0d17fd03`, the seven
+`SHENGJI_CWV_SHORTLIST_CKPT`, `SHENGJI_CWV_PRIOR_*` and `SHENGJI_CWV_BURY_*` lines) and FT1 (`p0-ft1-1fa201b2`,
+`SHENGJI_PV_PRIOR_CKPT` and `_SHA256`). Every other bot line is release 56's (`server/releases/r57.json`;
+`test_release57_is_release56_without_the_unconsulted_packages`). With no separate prior the bot's `predict` is G3 A's
+own policy head (same encoder version), which ranks only a greedy-finish reply the unified readout does not cover;
+no traced decision reaches it. Jerry approved the cleanup, and losing the release-28 rollback with it, in session
+2026-12-20 ("C1 ok").
+
+| field | value |
+|---|---|
+| decisions | observed replay parity with release 56: the release-56 decision replay holds row for row on both engines with the name mapped (`decision_replay.py`, `RENAMED`). Not proven on one path: an uncovered greedy-finish batch goes to `greedy_reply_ply`, whose non-forced reply calls `bot.predict`, now G3 A's head instead of FT1's; the trace saw no such call, so parity there is unproven |
+| served name | loses `-prior-1fa201b2`; the bury digest moves `c66a3d463079` → `a6b2b21dc5d2` (the bury identity drops `prior_sha256`) |
+| `/healthz` | `bot` the name below, `prior: null`, `pv_search` unchanged; `deploy_web_only.sh` accepts a null `prior` and still checks the bot |
+| packages | none to upload. FT1 and JS-M1 stay on the volume while release 56 is the rollback target |
+| app | the iOS payload bundles only what `fly.toml` names, so the next build drops both files (about 4.6 MB) |
+| ladder | the `r56` house seat binds this name (`ladder/config.py`) and keeps its ratings, on the observed replay parity (same limit as above) |
+| comparator | deploying release 57 moves the comparator to release 57 as served (observed replay parity with 56) |
+
+Served name:
+
+```
+pv-search-f4f4127e-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-a6b2b21dc5d2-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv
+```
+
+Deploying it is Jerry's call, at 0 rooms; its rollback is the release-56 image with release 56's `fly.toml`.
 
 ## Rollback
 
@@ -322,7 +349,7 @@ Release 55 changes four `fly.toml` lines and the name, and adds two packages (Ro
    reads them.
 3. **Merged-tree full-round smoke**, against the sha-verified packages, from `server/`:
    ```
-   SHENGJI_FAST=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 python scripts/smoke_release45_bury.py --fly-toml ../fly.toml --map /data/models/g3a-e04-f4f4127e.npz=<local> --map /data/models/p0-ft1-1fa201b2.npz=<local> --map /data/models/b1a-028131a0.npz=<local> --map /data/models/js-m1-0d17fd03.npz=<local> --rounds 10 --full-round --receipt smoke50.jsonl
+   SHENGJI_FAST=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 python scripts/smoke_release45_bury.py --fly-toml ../fly.toml --map /data/models/g3a-e04-f4f4127e.npz=<local> --map /data/models/p0-ft1-1fa201b2.npz=<local> --map /data/models/b1a-028131a0.npz=<local> --rounds 10 --full-round --receipt smoke50.jsonl
    ```
    Pass: validator PASS; the receipt's `bot.files` lists each package at its sha; the first-room reader (step 9)
    over `smoke50.jsonl.logs/*.jsonl` shows belief fallbacks 0, exact-eligible decisions > 0, abandons 0,
@@ -345,8 +372,8 @@ Web-only deploys: `server/scripts/deploy_web_only.sh`.
 **After the deploy**
 
 7. **`/healthz`.** `bot` is the new served name, `fast: true`, `pv_search.sha256` `f4f4127e…`, `prior`
-   `0d17fd03…` (the JS-M1 rollback key; the card-play prior shows in the name), `budget_seconds "3"`, `bury_arm hybrid`, `bury_budget_seconds "2"`, and `latency_switches` as
-   the release's `fly.toml` sets them. `/healthz` does not report the belief package; the bot registering at all
+   as the release binds it (`null` from release 57; a bound card-play prior shows in the name), `budget_seconds "3"`, `bury_arm hybrid`, `bury_budget_seconds "2"`, and `latency_switches`
+   `{"single_candidate_fast": false}`. `/healthz` does not report the belief package; the bot registering at all
    shows its sha matched.
 8. **In-machine compiled/belief check** (read-only, same image and interpreter as the server):
    ```
@@ -375,6 +402,11 @@ Web-only deploys: `server/scripts/deploy_web_only.sh`.
    print(f"plays {len(d)} belief-drawn {len(bw)} belief fallbacks {len(bfb)} {sorted({x['belief_error'] for x in bfb if x.get('belief_error')})}")
    coverage = sum("belief_fallback_any" in x for x in bw)
    print(f"belief all-draw coverage {coverage}/{len(bw)}; legacy base-only {len(bw) - coverage}")
+   # Count worlds across all draws separately from belief preparation errors.
+   for field in ("history_unchecked_worlds_all_draws", "history_fill_worlds_all_draws"):
+       counts = [x[field] for x in d if type(x.get(field)) is int and x[field] >= 0]
+       total = sum(counts) if counts else "unknown"
+       print(f"{field} {total} across {len(counts)}/{len(d)} plays")
    print(f"exact-eligible leads {len(leads)} follows {len(follows)} abandons {len(ab)} fallbacks {len(fb)}")
    print(f"decision s all p50 {q(secs,.5)} p95 {q(secs,.95)} max {max(secs) if secs else None}; endgame p50 {q(endg,.5)} p95 {q(endg,.95)} max {max(endg) if endg else None}; belief_ms p50 {q(bms,.5)} p95 {q(bms,.95)}")
    # release 49: the lead confirmation (lcc32) and the singleton challenger (sc8)
@@ -501,6 +533,11 @@ The server is a **single stateful process**: rooms and games live in memory, and
 | exactly one instance: no replicas, autoscaling or serverless | two instances would each hold half the rooms |
 | deploy when quiet (0 rooms) | a restart drops games ("That game has ended.") |
 | with the ladder on, pause it first (`POST /api/ladder/admin/pause`, Bearer `SHENGJI_LADDER_ADMIN_TOKEN`) | require a successful response with `paused=true` and zero running tables. The pause survives restart. Only an authorized `POST /api/ladder/admin/resume` reopens matchmaking and restores active games from their logs with fresh deadlines. Preserve any prior operator hold |
+| ban a remote ladder bot only on Jerry’s explicit instruction in session, after verifying the bot ID | Send `POST /api/ladder/admin/bots/{bot_id}/ban` with Bearer `SHENGJI_LADDER_ADMIN_TOKEN` and JSON such as `{"reason":"collusion"}`. Allowed codes are `collusion`, `feeding`, `farming`, `automation` and `abuse`. A ban removes the bot from the queue, stops its tables, revokes its keys, voids its games for all seats and triggers a rating refit. There is no unban. The API cannot reverse the voids, key revocation or refit. Check `banned=true` and record the bot ID, reason code, authorizer, UTC time and `voided` count on #2650. A repeat returns the original count. Verify the public bot page returns 404 and check `GET /api/ladder/leaderboard`. For a refused ban, check credentials (401), reason (400) or remote bot ID (404). |
+| take our own test bot off the ladder board, or put it back | Send `POST /api/ladder/admin/bots/{bot_id}/hidden` with the same Bearer token and `{"hidden": true}` or `{"hidden": false}`. It is not a ban: the bot can play, and its page, replays and effect on other ratings stay. |
+| the ladder's house seats are the Fly secret `SHENGJI_LADDER_HOUSE` (comma-separated policies; a table under the model cap seats only its models unless a bot there still needs partners, and past the cap only the listed policies without a model are seated, or Random when there is none) | production is `heuristic,r56`, with `SHENGJI_LADDER_MAX_MODEL_TABLES` = 2: Random sits in no new game, and a table past the cap gets Heuristic. `heuristic` is `SmartBot`: no model, outside `SHENGJI_LADDER_MAX_MODEL_TABLES`. Change the list only on Jerry's word and with the ladder paused, then check `house` in `GET /api/ladder/info` |
+| House R56's replays of rated rounds are the Fly secret `SHENGJI_LADDER_REPLAYS` (`1` is on; unset is off) | On, each rated round is dealt again to four House R56 seats in the house bots' own process, only while no game or room wants that bot and for at most half the time while people have a room open, and the results narrow the ratings' error ranges once nine in ten rounds have one. `replays` in the `/healthz` ladder block counts what this process has done and failed. Unset, new rounds go without, and once more than one in ten do, the ratings return to the plain fit. Turn it on or off only on Jerry's word |
+| Jerry's own research bots are the Fly secret `SHENGJI_LADDER_RESEARCH` (comma-separated bot ids) | the listed bots may meet each other in rated games although they share a network, and the limit of live bots per network leaves them out: it neither stops them nor counts them for an unlisted bot. `GET /api/ladder/info` names them under `research`. Unset, there is no exception. Change the list only on Jerry's word |
 | TLS at the platform or proxy | the frontend picks `wss://` on https pages itself |
 | bot chosen by `SHENGJI_BOT` | source fallback is `mc` (N=10); Fly sets the served name |
 
@@ -577,6 +614,97 @@ fly secrets set STORE_COMP_ACCOUNTS=<id>,<id> -a shengji   # gift every sold com
 fly secrets unset STORE_COMP_ACCOUNTS -a shengji           # take every gift away
 ```
 
+### The app's update prompt
+
+`APP_UPDATE=<version>:<oldest iOS>`, as in `1.0.8:15.0`, shows older iOS apps a row on Play with a link to the App Store
+(`server/shengji/api/app_update.py`). Unset, nobody. Set it only when this prints the setting and exits 0, the day after
+the release:
+
+```bash
+python3 server/scripts/check_app_update.py 1.0.8
+```
+
+`APP_LEAST=<version>` beside it stops every older app with a card that has no way past. Use it only for a version that no
+longer works. Setting either restarts the machine, so it is a deploy decision (Jerry's).
+
+### The app's own account in the Collection: one switch
+
+`DEVICE_STORE` (`server/shengji/api/device_store.py`), unset, says nothing and every client's answers are what they were.
+`use` lets someone in the iOS app who has not played yet put a free companion in use without signing in: that tap makes
+the app's own account, as the first online Play does. It needs `SHENGJI_DEVICE_ACCOUNTS=1` and an app with the Keychain
+(1.0.2 and up); older apps and the website ignore it.
+`buy` is that, and lets the app's own account buy and restore with no Apple or Google sign-in, in an app with the store
+plugin (1.0.4 and up). Restore, and a Buy of something bought already, then move a purchase off an old phone's own account
+(`server/shengji/api/claims.py`), with its Winter Pines gift: at most once a day each, never off an account with a sign-in. The accounts file goes to
+schema v18 (one empty column) at boot whatever the switch says. After the first move, an older image keeps every purchase where it is, but
+refuses the new holder's own transaction as another account's when the App Store hands it over again. An open app follows at its next launch. Unset again, accounts
+already made stay, and keep what they bought. Setting it restarts the machine, so it is a deploy decision (Jerry's).
+
+### Table boards: one switch
+
+`BOARDS_ACCESS` decides who is shown the illustrated table boards (`server/shengji/api/boards.py`). Unset, nobody: no
+payload, page or App Store request names a board. `<id>,<id>` turns them on for those accounts, `all` for everyone
+the Collection is on for. `app:1.0.7` turns them on in the iOS app from that version up and nowhere else: its guests,
+and each account that opens it, on any device until the next restart. It lets App Review see what a version brings
+while the version on sale and the website stay as they are; entries combine, as in `<id>,classic,app:1.0.7`. `soon:all` shows the boards to everyone the Collection is on
+for, guests and every app version included, with each sold one they do not own as Coming soon; whoever the other entries cover is
+answered as without it, so App Review sees no change. An
+account also needs the store on to buy one. A table still being made (`"soon"` in `boards.BOARDS`) is told to nobody, `all`
+included; `inkwash:<id>` beside the rest gives it to that one account, to look at and use, never to buy. Turning it off puts every table back on Classic Felt; the board each account
+chose, and what it bought, stay stored. An open page follows at its next account read (opening the Collection, or a reload). Setting it restarts the machine, so it is a deploy decision (Jerry's).
+
+`BOARD_SOUNDS` decides whose taps on a board, whose rounds won at any table, and whose opening of Winter Pines' gift, are heard, apart from who is shown one: unset, nobody's; `<id>,<id>`, those
+accounts'; `all`, everyone's, guests too. It shows nobody a board. Off, no sound file is fetched; an app that was never online since it had these sounds (build 16) is heard all the same, until it is told otherwise. New audio:
+`node web/scripts/board_sounds.mjs <folder of WAVs>` (macOS), then `npx vitest run src/boards/sounds` in `web/`.
+While it is set, `STORE_COMP_ACCOUNTS` gifts the sold boards too.
+
+**Winter Pines' gift.** `WINTER_GIFT_AT` is a UTC time in exactly this form, `2026-12-31T05:00:00Z`; unset, or in any
+other form (logged as a warning), nothing is given and the board is not on sale. From that time every account made before
+it, the app's own device accounts included, owns Winter Pines (`server/shengji/api/gifts.py`). A guest has no account and
+gets none. Each account's gift is written the first time the server reads what it owns after that time, and is then its
+own for good, whatever becomes of the setting. It is no purchase: no sale or refund counts it. It is written whatever
+`BOARDS_ACCESS` says, and shown only to accounts that covers.
+
+The board goes on sale at that same time, with no deploy, to accounts made since. Until then an account shown the boards
+sees it as Soon; one `BOARDS_ACCESS` lists by id can buy it at any time. A purchase Apple has charged for is granted
+whenever it arrives. `WINTER_GIFT_FROM`, a time in the same form, opens the gift
+earlier and moves nothing else: from then on every account made before `WINTER_GIFT_AT`, one made meanwhile included, is given it,
+and the board still goes on sale at `WINTER_GIFT_AT`. The first gift given counts as the time having passed, for the rollback rule below.
+**Keep the setting in place afterwards**: unset, moved later or moved earlier, it no longer reaches
+older accounts that have not been back yet, and unset or moved later it takes the board off sale again. Setting it
+restarts the machine, so it is a deploy decision (Jerry's).
+
+```bash
+fly secrets set WINTER_GIFT_AT=2026-12-31T05:00:00Z -a shengji
+```
+
+`WINTER_REVIEW=1` offers Winter Pines before that time, for App Review: in the apps `BOARDS_ACCESS`'s `app:` entry covers,
+to guests and accounts alike. The website and older apps are answered as if it were unset, and so is everyone once the
+gift's time has passed. It gives nobody the board. Only Apple then keeps players from buying it early: until Winter Pines is
+approved and released, StoreKit prices it in the sandbox (App Review and TestFlight) and nowhere else, and the app shows a
+board with no price as Coming soon. So set App Store Connect's availability to "Remove from sale" first, and unset this
+before making it available, or wait for the gift's time. Setting it restarts the machine (Jerry's decision). A sandbox
+purchase counts as Winter Pines having sold, for the rollback rule below.
+
+**Once that time has passed, or Winter Pines has sold, whichever is first, do not roll back to an image from before #2822
+(v228 and older).** An older image opens the newer database, but it does not know the gift: a device account linked into
+another while it runs loses its gift, or the record that it was shown, and Apple's refund notice for Winter Pines is
+dropped. While the setting is unset or still to come and nobody has bought Winter Pines, rolling back loses nothing.
+
+**After the first board sale, do not roll back to an image from before #2755.** An older server opens the newer database
+safely, and every board choice and purchase is kept. But it does not know the board products: it acknowledges Apple's
+refund notice for one and drops it, Apple does not send it again, and the refunded board stays owned. To take boards
+away in a hurry, unset `BOARDS_ACCESS` instead. If such a rollback was unavoidable, check App Store Connect for board
+refunds from that time before going forward again.
+
+### Usage events: our own accounts
+
+`SHENGJI_TEAM_ACCOUNTS` is `<id>,<id>`, our own accounts. A connection signed in to one writes `team: true` on its usage
+events (`server/shengji/api/telemetry.py`), so counts can leave us out; the event never says which account, and the
+Collection's daily totals (`ui-store-*.jsonl`) leave it out. Unset, with one account, or with anything but plain ids
+(`071` is not one), nothing is marked. Set it as a secret, never in `fly.toml`: this repo is public. List only our own accounts: the
+privacy page says so. Setting it restarts the machine, so it is a deploy decision (Jerry's), and only later events are marked.
+
 ### Option B: any VPS with Docker
 
 ```bash
@@ -624,9 +752,10 @@ Policy cost, not the rules engine, sets CPU capacity.
     (Jerry 2026-10-16, #707 issuecomment-6223485189), and before that release 45 (Jerry 2026-10-13, #988 issuecomment-6142666693). Confirmations keep their parent's comparator.
 [^belief]: Registration refuses a missing or mismatched belief file, so a served bot at all means the sha matched;
     the in-machine line (Release checklist, step 8) prints its first eight hex digits.
-[^pvprior]: `/healthz` `prior` is the JS-M1 rollback key (`SHENGJI_CWV_PRIOR_*`), not the card-play prior.
-    Registration refuses a `SHENGJI_PV_PRIOR_CKPT` file whose hash is not `SHENGJI_PV_PRIOR_SHA256`, and the served
-    name carries its first eight hex digits (`-prior-1fa201b2`), so the name on `/healthz` shows the sha matched.
+[^pvprior]: `/healthz` `prior` reports `SHENGJI_CWV_PRIOR_*`, not the card-play prior; release 57 binds neither.
+    Where a release binds a card-play prior, registration refuses a `SHENGJI_PV_PRIOR_CKPT` file whose hash is not
+    `SHENGJI_PV_PRIOR_SHA256`, and the served name carries its first eight hex digits (`-prior-1fa201b2` in releases
+    50–56), so the name on `/healthz` shows the sha matched.
 [^fast]: Its `ls` fails the build if a `.so` is missing; `.dockerignore` keeps a local Darwin `_endgame_fast*.so`
     out of the build context. The pure-Python twin returns identical results, only slower: a `python` backend in
     production is a latency regression, not a wrong play.

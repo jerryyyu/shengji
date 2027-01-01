@@ -5,7 +5,7 @@
 // sends on its own, to `/api/*` and on the `/ws` handshake alike.
 
 import { useEffect, useState } from "react";
-import { forgetPrivateSession, viewerScope } from "./home/session";
+import { forgetPrivateSession, sessionWatch, viewerScope } from "./home/session";
 import { keychainAvailable, keychainGet, keychainRemove, keychainSet } from "./keychain";
 import { isNative } from "./native";
 import { nativeAppleSignOut, nativeGoogleSignOut } from "./nativeAuth";
@@ -13,10 +13,14 @@ import { telemetry } from "./telemetry";
 import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
-import { failed } from "./refusal";
-import { COMPANION_MODES } from "./companion/look";
-import { forgetOwnLook, rememberOwnLook } from "./companion/own";
+import type { MessageKey } from "./i18n";
+import { failed, SignInError, signInOffline } from "./refusal";
+import { firstName, forEveryone, toUser, type ForEveryone } from "./features";
+import type { Moment } from "./forAccount";
+import { forgetOwn, rememberOwn } from "./ownKept";
 import type { CompanionMode, LookEntry } from "./companion/look";
+
+export { firstName };
 
 export interface AuthUser {
   /** The profile name: Google's, or the name Apple sent on the first sign-in. */
@@ -50,43 +54,23 @@ export interface AuthUser {
   purchased_on?: Record<string, string>;
   /** The owned products this account holds as a gift, not a purchase. */
   gifts?: string[];
+  /** The board (`boards/registry.ts`) of a gift this account has not been
+   *  shown on any device; absent when none waits. `POST /api/store/gift-seen`
+   *  says it was. */
+  gift_waiting?: string;
+  /** That gift's own id, which no other account's has. */
+  gift_id?: string;
+  /** The board whose gift this account may play again (GiftSheet.tsx), to look at it early. */
+  gift_preview?: string;
   /** The UUID every purchase carries as its `appAccountToken`, so Apple
    *  signs which account paid; sent only where the store is on. */
   store_token?: string | undefined;
   /** What the server has turned on for this account. */
-  features?: { collection?: boolean; store?: boolean };
-}
-
-/** The `/api/me` body as the server sends it; older servers lack the two
- *  display-name fields and the round count, so those are filled in here. */
-function toUser(body: Partial<AuthUser> & { name: string; email: string }): AuthUser {
-  return {
-    name: body.name,
-    email: body.email,
-    picture: body.picture ?? null,
-    display_name: body.display_name ?? null,
-    name_shown: body.name_shown ?? firstName(body.name),
-    rounds_played: typeof body.rounds_played === "number" ? body.rounds_played : null,
-    ...(typeof body.linked === "boolean" ? { linked: body.linked } : {}),
-    ...(typeof body.look === "string" ? { look: body.look } : {}),
-    ...(typeof body.ranked_wins === "number" ? { ranked_wins: body.ranked_wins } : {}),
-    ...(typeof body.ranked_games === "number" ? { ranked_games: body.ranked_games } : {}),
-    ...(Array.isArray(body.looks) ? { looks: body.looks } : {}),
-    ...(Array.isArray(body.recent_looks)
-      ? { recent_looks: body.recent_looks.filter((l) => typeof l === "string") } : {}),
-    ...(COMPANION_MODES.includes(body.companions as CompanionMode) ? { companions: body.companions } : {}),
-    ...(Array.isArray(body.products) ? { products: body.products.filter((p) => typeof p === "string") } : {}),
-    ...(body.purchased_on && typeof body.purchased_on === "object"
-      ? { purchased_on: Object.fromEntries(Object.entries(body.purchased_on)
-            .filter(([p, d]) => typeof p === "string" && typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d))) }
-      : {}),
-    ...(Array.isArray(body.gifts) ? { gifts: body.gifts.filter((p) => typeof p === "string") } : {}),
-    ...(typeof body.store_token === "string" && body.store_token ? { store_token: body.store_token } : {}),
-    ...(body.features?.collection === true || body.features?.store === true
-      ? { features: { ...(body.features.collection === true ? { collection: true } : {}),
-                      ...(body.features.store === true ? { store: true } : {}) } }
-      : {}),
-  };
+  features?: { collection?: boolean; store?: boolean; boards?: boolean; sounds?: boolean };
+  /** The table board in use (`boards/registry.ts`), the sold ones not on sale to this account yet, and those still
+   *  being made that it is given to look at: each sent only while there is one, to an account shown the boards. */
+  board?: string;
+  boards_soon?: string[]; boards_preview?: string[];
 }
 
 /** "off": the server has no sign-in configured. "error": the server could
@@ -94,15 +78,15 @@ function toUser(body: Partial<AuthUser> & { name: string; email: string }): Auth
  *  sign-in exists is unknown and its controls show as unavailable. */
 export type AuthStatus = "loading" | "off" | "error" | "out" | "in";
 
-export interface AuthState {
+export interface AuthState extends ForEveryone {
   status: AuthStatus;
   clientId: string | null;
   user: AuthUser | null;
   /** Set only in the iOS app with the Keychain, when the server has device
    *  accounts on: the first online Play makes this device's account. */
   deviceAccounts?: true;
-  /** The server shows the Collection to everyone, guests included. */
-  collection?: true;
+  /** Nobody is shown signed in only because the account could not be read: no sign-out, and no answer. */
+  accountUnread?: true | undefined;
   /** The server's word on this socket's `heartbeat_ready`: whether this
    *  account is shown the Collection now. Set, it overrides `collection`
    *  and the account's `features`, read once at load, so a secret change
@@ -145,22 +129,27 @@ async function api<T>(path: string, init?: RequestInit): Promise<{ status: numbe
   return { status: resp.status, body };
 }
 
+/** For a request that got no answer: the page's line `key`, in place of the
+ *  browser's own English one. */
+const offline = (key: MessageKey) => (): never => { throw new Error(t(key)); };
+
 /** Thrown when `/api/auth/config` could not answer: a network failure or a
- *  5xx. A server without the route (404) has no sign-in, which is "off". */
+ *  5xx. A server without the route (404) has no sign-in, which is "off"; any
+ *  other refusal reads as "off" too, and is `unread`. */
 export class AuthConfigUnavailable extends Error {}
 
-export async function fetchAuthConfig(): Promise<{ google_client_id: string | null; device_accounts?: true; collection?: true }> {
-  let got: { status: number; body: { google_client_id: string | null; device_accounts?: unknown; collection?: unknown } | null };
+export async function fetchAuthConfig(): Promise<ForEveryone & { google_client_id: string | null; device_accounts?: true; unread?: true }> {
+  type Config = Partial<Record<string, unknown>> & { google_client_id: string | null };
+  let got: { status: number; body: Config | null };
   try {
-    got = await api<{ google_client_id: string | null; device_accounts?: unknown; collection?: unknown }>("/api/auth/config");
+    got = await api<Config>("/api/auth/config");
   } catch {
     throw new AuthConfigUnavailable("no connection");
   }
   const { status, body } = got;
   if (status >= 500) throw new AuthConfigUnavailable(`status ${status}`);
-  if (status !== 200 || !body) return { google_client_id: null };
-  return { google_client_id: body.google_client_id ?? null, ...(body.device_accounts === true ? { device_accounts: true as const } : {}),
-           ...(body.collection === true ? { collection: true as const } : {}) };
+  if (status !== 200 || !body) return { google_client_id: null, ...(status === 404 ? {} : { unread: true as const }) };
+  return { google_client_id: body.google_client_id ?? null, ...(body.device_accounts === true ? { device_accounts: true as const } : {}), ...forEveryone(body) };
 }
 
 export async function fetchMe(): Promise<AuthUser | null> {
@@ -227,38 +216,41 @@ export async function updateDisplayName(name: string | null): Promise<AuthUser> 
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ display_name: name }),
-  });
+  }).catch(offline("me.saveOffline"));
   if (status === 400 && body?.detail) throw new NameRejected(body.detail);
   if (status === 429) throw new Error(t("home.tooManyChanges"));
   if (status !== 200 || !body) throw failed("home.nameNotSaved", status);
   return toUser(body);
 }
 
-/** `PUT /api/me/look`: equip a look the account has unlocked, and/or set
- *  where companions are drawn. Resolves with the updated account; rejects on
- *  any refusal (a locked look, no session). */
-export async function putLook(change: { look?: string; companions?: CompanionMode }): Promise<AuthUser> {
+/** `PUT /api/me/look`, for the account of `as` (`forAccount.ts`): equip a look it has unlocked, and/or set where
+ *  companions are drawn, and/or put a table board in use. Resolves with the account; rejects on any refusal. */
+export async function putLook(as: Moment, change: { look?: string; companions?: CompanionMode; board?: string }): Promise<AuthUser> {
+  void as.user;
   const { status, body } = await api<AuthUser>("/api/me/look", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(change),
-  });
+  }).catch(offline("me.saveOffline"));
   if (status === 429) throw new Error(t("home.tooManyChanges"));
   if (status !== 200 || !body) throw failed("home.lookNotSaved", status);
   return toUser(body);
 }
 
 /** `POST /api/store/verify`: hand the server Apple's signed transaction
- *  for a purchase and the App Store storefront; resolves with the account
- *  once the server has verified it and granted the product. Rejects when the
- *  server refused it, with its `status` and the server's reason code as
- *  `reason` (`detail`, e.g. "claimed"). */
-export async function verifyPurchase(jws: string, storefront: string | null): Promise<AuthUser> {
+ *  for a purchase and the App Store storefront, for the account of `as` (`forAccount.ts`); resolves with it
+ *  once the server has verified and granted the product. Rejects when the server refused it, with its
+ *  `status` and its reason code as `reason` (`detail`). `named`: that account's payer token, and whether its player asked. */
+export async function verifyPurchase(as: Moment, jws: string, storefront: string | null, named?: { account: string; restore?: true }): Promise<AuthUser> {
+  void as.user;
   const { status, body } = await api<AuthUser & { detail?: unknown }>("/api/store/verify", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jws, storefront }),
+    body: JSON.stringify({ jws, storefront, ...named }),
   });
+  // The headers can arrive before the connection drops. Without the grant
+  // keep the transaction pending for the same retry as a failed fetch.
+  if (status === 200 && !body) throw new TypeError("Incomplete purchase response");
   if (status !== 200 || !body) {
     const reason = typeof body?.detail === "string" ? body.detail : undefined;
     throw Object.assign(new Error(`verify ${status}`), { status, ...(reason ? { reason } : {}) });
@@ -302,8 +294,8 @@ async function signInAnswer(status: number, body: SignInBody | null): Promise<Au
   if (status === 409 && typeof detail === "object" && detail?.code === "account_exists") {
     throw new AccountExists(typeof detail.name === "string" && detail.name ? detail.name : t("home.holderFallback"));
   }
-  if (status === 429) throw new Error(t("roundend.srvSlowDown"));
-  if (status !== 200 || !body) throw failed("home.signInFailedStatus", status, detail);
+  if (status === 429) throw new SignInError("refused", t("roundend.srvSlowDown"));
+  if (status !== 200 || !body) throw new SignInError("refused", failed("home.signInFailedStatus", status, detail).message);
   if (typeof body.device_token === "string" && body.device_token && deviceAccountsApply()) {
     await keepDeviceSecret(body.device_token);
   }
@@ -315,7 +307,7 @@ export async function loginWithGoogle(credential: string, nonce: string, confirm
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(confirm ? { credential, nonce, confirm } : { credential, nonce }),
-  });
+  }).catch(signInOffline);
   return signInAnswer(status, body);
 }
 
@@ -343,7 +335,7 @@ export async function loginWithApple(login: AppleLogin, confirm = false): Promis
       family_name: login.familyName,
       ...(confirm ? { confirm } : {}),
     }),
-  });
+  }).catch(signInOffline);
   return signInAnswer(status, body);
 }
 
@@ -374,13 +366,6 @@ export async function deleteAccount(): Promise<void> {
   }
   if (status === 429) throw new Error(t("home.tooManyChanges"));
   if (status !== 204) throw failed("home.deleteStatus", status);
-}
-
-/** The display-name default for a signed-in player who typed none. */
-export function firstName(name: string | null | undefined): string {
-  const trimmed = (name ?? "").trim();
-  if (!trimmed) return "";
-  return trimmed.split(/\s+/)[0].slice(0, 20);
 }
 
 /** A fresh nonce for one sign-in: Google puts it in the token, the server
@@ -423,32 +408,25 @@ export function isUnlinkedDevice(user: AuthUser | null | undefined): boolean {
   return !!user && user.linked === false && deviceAccountsApply();
 }
 
-/** The app before its first online Play, with device accounts on: the
- *  player is not yet an account, but is about to be one, so neither the
- *  guest line nor a rating shows. */
-export function deviceAccountPending(state: AuthState): boolean {
-  return state.deviceAccounts === true && (state.status === "out" || state.status === "off");
-}
-
 export const CLIENT_HEADER = "X-Shengji-Client";
 export const IOS_APP_CLIENT = "ios-app";
 
 /** `POST /api/auth/device`: with a token, sign in as the account holding
- *  it; without, make a new account, whose token comes back this once, asking
- *  for `name` (the guest's chosen name) when given; the server keeps it only
- *  when it passes the display-name checks and is free. `lang`, a Chinese
- *  interface ("zh-Hans", "zh-Hant"), has the server draw a Chinese name
- *  otherwise. Status 0 is no connection. 404 means the server has device
+ *  it; without, make a new account, whose token comes back this once, keeping
+ *  what the player saw before it (`shown`): the name, which the server numbers
+ *  when another account has it and replaces when it fails the display-name
+ *  checks, and the companion. `lang`, a Chinese interface ("zh-Hans",
+ *  "zh-Hant"), has the server draw a Chinese name then. Status 0 is no connection. 404 means the server has device
  *  accounts off, and 429 too many attempts: either way the app plays as a
  *  guest. */
-export async function deviceAuth(token: string | null, name: string | null = null,
-                                 lang: string | null = null): Promise<{ status: number; user: AuthUser | null; token: string | null }> {
+export async function deviceAuth(token: string | null,
+                                 shown: { name?: string | undefined; look?: string; lang?: string | undefined } | null = null): Promise<{ status: number; user: AuthUser | null; token: string | null }> {
   const headers: Record<string, string> = { [CLIENT_HEADER]: IOS_APP_CLIENT };
   if (token) headers.Authorization = `Device ${token}`;
   const init: RequestInit = { method: "POST", headers };
-  if (!token && (name || lang)) {
+  if (!token && shown) {
     headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify({ ...(name ? { name } : {}), ...(lang ? { lang } : {}) });
+    init.body = JSON.stringify(shown);
   }
   let got: { status: number; body: (Partial<AuthUser> & { user?: AuthUser; token?: string }) | null };
   try {
@@ -464,20 +442,22 @@ export async function deviceAuth(token: string | null, name: string | null = nul
 /** At app launch: sign in with the Keychain's secret. A 401 means the
  *  account is gone (deleted, or purged), so the secret goes too and the
  *  next online Play makes a fresh one; any other failure keeps it for the
- *  next launch. Null when there is no secret or no sign-in. */
-export async function reauthFromKeychain(): Promise<AuthUser | null> {
-  if (!(await settleKeychain())) return null;
+ *  next launch. `user` is null when there is no secret or no sign-in, and
+ *  `sure` when that is an answer: no secret, a 401, or a server with device
+ *  accounts off (404), and not a Keychain or a server that could not be read. */
+export async function reauthFromKeychain(): Promise<{ user: AuthUser | null; sure: boolean; rejected?: boolean }> {
+  if (!(await settleKeychain())) return { user: null, sure: false };
   let token: string | null = null;
   try {
     token = await keychainGet();
   } catch {
-    return null;
+    return { user: null, sure: false };
   }
-  if (!token) return null;
+  if (!token) return { user: null, sure: true };
   const got = await deviceAuth(token);
   if (got.status === 401) await forgetDeviceSecret();
   telemetry.deviceAccount(got.user ? "restored" : "fell_back_guest");
-  return got.user;
+  return { user: got.user, sure: [200, 401, 404].includes(got.status), rejected: got.status === 401 };
 }
 
 // Signing in and out, by any path (the device's account, Apple or Google, a
@@ -692,34 +672,46 @@ class AuthStore {
   }
 
   private async load(): Promise<void> {
+    let { sounds } = this.state;
+    const overtaken = sessionWatch(() => this.state); // whoever signs in while this reads stays, however it ends
     try {
       const cfg = await fetchAuthConfig();
+      if (!cfg.unread) ({ sounds } = cfg);
       // the app's device account signs in again at every launch
-      const relaunched = deviceAccountsApply() ? await reauthFromKeychain() : null;
+      const restored = deviceAccountsApply() ? await reauthFromKeychain() : { user: null, sure: true };
+      const relaunched = restored.user;
+      const me = relaunched || !cfg.google_client_id ? { user: relaunched, sure: true } : await readMe();
+      if (overtaken()) return;
       const device = {
         ...(cfg.device_accounts === true && deviceAccountsAvailable() ? { deviceAccounts: true as const } : {}),
-        ...(cfg.collection === true ? { collection: true as const } : {}),
+        ...forEveryone(cfg),
       };
       if (!cfg.google_client_id) {
         this.set(relaunched ? { status: "in", clientId: null, user: relaunched, ...device, collectionLive: undefined }
-          : { status: "off", clientId: null, user: null, ...device });
+          : { status: "off", clientId: null, user: null, ...device, accountUnread: restored.sure && !cfg.unread ? undefined : true });
+        // A rejected secret ends the device account. Disabled sign-in
+        // or an unread config leaves the last confirmed choices intact.
+        if (restored.rejected && !cfg.unread) forgetOwn();
       } else {
-        const me = relaunched ? { user: relaunched, sure: true } : await readMe();
         const user = me.user;
-        this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device,
+        const sure = me.sure && restored.sure;
+        this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device, accountUnread: user || sure ? undefined : true,
                    ...(relaunched ? { collectionLive: undefined } : {}) });
         // a session the server says has no account clears the kept look; an
-        // answer that is not sure (a 5xx) leaves it as it was
-        if (!user && me.sure) forgetOwnLook();
+        // answer that is not sure (a 5xx, or no answer to the restore) leaves it as it was
+        if (!user && sure) forgetOwn();
       }
+      if (this.state.accountUnread) this.initRun = null; // no answer: a later init asks again
       // the device's own tables keep only an account the server confirmed
-      if (this.state.user) rememberOwnLook(this.state.user);
+      if (this.state.user) rememberOwn(this.state.user);
       // a socket opened before the restore carries the guest handshake
       if (relaunched) this.replaceSocket();
     } catch {
+      if (overtaken()) return;
       // a later init asks again: a failed read must not hold sign-in off for the session
       this.initRun = null;
-      this.set({ status: "error", clientId: null, user: null });
+      // what the config said of everyone's sounds is sure, whatever failed after it
+      this.set({ status: "error", clientId: null, user: null, sounds });
     }
   }
 
@@ -727,7 +719,7 @@ class AuthStore {
    *  still carries the guest handshake, so it is replaced. */
   signedIn(user: AuthUser): void {
     forgetPrivateSession();
-    rememberOwnLook(user);
+    rememberOwn(user);
     this.set({ status: "in", user, collectionLive: undefined });
     this.replaceSocket();
   }
@@ -779,7 +771,7 @@ class AuthStore {
   /** The account changed (a saved display name): every subscriber follows. */
   updated(user: AuthUser): void {
     if (this.state.status !== "in") return;
-    rememberOwnLook(user);
+    rememberOwn(user);
     this.set({ user });
   }
 
@@ -805,8 +797,8 @@ class AuthStore {
 
   private clearSession(): void {
     forgetPrivateSession();
-    forgetOwnLook();
-    this.set({ status: "out", user: null, collectionLive: undefined });
+    forgetOwn();
+    this.set({ status: "out", user: null, collectionLive: undefined, accountUnread: undefined });
     this.replaceSocket();
   }
 

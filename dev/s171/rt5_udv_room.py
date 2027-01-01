@@ -286,7 +286,7 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
     arms = async_arms(legacy_commit_clock=legacy_commit_clock)
     rooms = {arm: {} for arm in arms}
     decisions = {arm: {} for arm in arms}
-    samples = {arm: dict(admitted=[], queued_to_completed=[], queued_to_commit=[],
+    samples = {arm: dict(admitted=[], queued_to_completed=[], queued_to_commit=[], all_queued_to_completed=[],
                          final_admitted=[], card_gap=[], longest_gap=[],
                          deal_total=[], declare_total=[])
                for arm in arms}
@@ -384,6 +384,9 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
             all_declares.append(compute)
             if seat % 2 == mirror:
                 values["final_admitted" if final else "admitted"].append(compute)
+                # Include the queue even when a later snapshot supersedes the
+                # choice, and keep final calls in the full declaration tail.
+                values["all_queued_to_completed"].append(seconds)
                 if not final and not legacy_commit_clock:
                     fingerprint, choice = attempt.get("decision_snapshot_sha256"), attempt.get("choice")
                     if (not isinstance(fingerprint, str) or not re.fullmatch(r"[a-f0-9]{64}", fingerprint)
@@ -413,7 +416,7 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
             raise ValueError("async timing arms and mirrors differ from the reserved deck")
     if any(any(by_type.values()) for by_type in faults.values()):
         return dict(attempts=counts, declaration_faults=faults, admission_valid=False,
-                    sufficient_sample=False, clears_150ms=False, keeps_r55_deal_pace=False)
+                    sufficient_sample=False, clears_150ms=False, clears_queued_150ms=False, keeps_r55_deal_pace=False)
     if any(not values["admitted"] for values in samples.values()):
         raise ValueError("missing async timing admissions")
     stats = {arm: {metric: None if legacy_commit_clock and metric == "queued_to_commit"
@@ -442,10 +445,17 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
     target_arm = "async_full_w64" if legacy_commit_clock else OPTIMIZED_ASYNC_ARM
     target = stats[target_arm]["admitted"]
     enough = target["n"] >= MIN_ASYNC_ADMISSIONS
+    # Do not let a fast final pass dilute the mid-deal tail. The historical
+    # admitted-only verdict stays separately comparable.
+    queued_ok = enough and not legacy_commit_clock and all(
+        stats[target_arm][metric]["p99"] <= TARGET_SECONDS
+        for metric in ("queued_to_completed", "all_queued_to_completed")
+    )
     return dict(timing=stats, attempts=counts, declaration_faults=faults, admission_valid=True, async_agreement=agreement,
                 matched_mid_deal_decisions=matched,
                 commit_clock="legacy-unavailable" if legacy_commit_clock else "server-elapsed",
                 p99_delta_vs_r55_seconds=deltas,
+                clears_queued_150ms=queued_ok,
                 sufficient_sample=enough, clears_150ms=enough and target["p99"] <= TARGET_SECONDS,
                 keeps_r55_deal_pace=enough and all(
                     deltas[target_arm][metric] <= 0

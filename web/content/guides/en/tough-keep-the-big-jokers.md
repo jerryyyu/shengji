@@ -3,6 +3,8 @@ title: Toughest decisions 4: keep the big jokers for the last trick
 description: Banker, last to play: your big jokers take this 10-point trick for sure. Spend them? In 256 test deals, keeping them gained about two-thirds of a level a hand.
 slug: tough-keep-the-big-jokers
 order: 14
+section: tough
+short: "4. Both big jokers in hand"
 related: [toughest-decisions, scoring-and-levels, burying-the-kitty, counting-cards]
 updated: 2026-11-25
 published: 2026-11-25

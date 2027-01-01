@@ -3,6 +3,8 @@ title: Toughest decisions: five Sheng Ji positions, tested
 description: Five hard Sheng Ji (Tractor) decisions from our bot's games, a bury and four plays, each option played out on 256 simulated deals, with numbers and reasons.
 slug: toughest-decisions
 order: 10
+section: tough
+short: "Five positions, tested"
 related: [counting-cards, pairs-tractors-throws, burying-the-kitty, scoring-and-levels]
 updated: 2026-11-25
 published: 2026-11-25

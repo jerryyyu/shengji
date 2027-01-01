@@ -2,9 +2,9 @@
 
 60 adjectives and 40 card or game words make 2,400 names. Every combination
 fits the display-name rules and passes the chat filter (``test_device_accounts``
-checks all of them), so a drawn name is stored as it is. The first 30
-adjectives and 20 nouns are the web client's guest fill (``web/src/randomName.ts``),
-so a name a guest saw there reads the same here.
+checks all of them), so a drawn name is stored as it is. The web client's
+guest fill has the same lists (``web/src/randomName.ts``): a new account keeps
+the name shown there, and the more names there are the fewer need a number.
 
 An app whose interface is Chinese asks for a Chinese name: a mood and a game
 word joined by 的 ("淡定的庄家"), 20 by 20 in Simplified and the same words in

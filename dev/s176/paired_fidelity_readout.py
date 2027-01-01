@@ -5,12 +5,13 @@ from collections import defaultdict
 from hashlib import file_digest, sha256
 import json
 import math
+import os
 from pathlib import Path
 import re
 
 import numpy as np
 
-from dev.s176.paired_fidelity import SCHEMA, WORLDS
+from dev.s176.paired_fidelity import SCHEMA, WORLDS, file_identity
 from dev.s176.scheduled_replay import strict_json
 
 SCHEDULE_SCHEMA = "s181-paired-fidelity-schedule-v1"
@@ -220,12 +221,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     schedule = read_schedule(args.schedule, args.schedule_sha256)
     with args.tape.open("rb") as tape:
-        stamp = args.tape.stat()
+        stamp = file_identity(os.fstat(tape.fileno()))
         if file_digest(tape, "sha256").hexdigest() != args.tape_sha256:
             raise ValueError("tape differs from the pinned input")
         tape.seek(0)
         result = summarize(schedule, map(strict_json, tape))
-        if args.tape.stat() != stamp:
+        if file_identity(args.tape.stat()) != stamp:
             raise ValueError("tape changed while reading")
     print(json.dumps(dict(result, schedule_sha256=args.schedule_sha256, tape_sha256=args.tape_sha256),
                      sort_keys=True, allow_nan=False))

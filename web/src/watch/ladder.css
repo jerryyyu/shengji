@@ -1,42 +1,53 @@
-.ladder-game {
-  box-sizing: border-box;
-  max-width: 42rem;
-  height: 100dvh;
-  overflow-y: auto;
-  margin: auto;
-  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
-  color: var(--text);
-}
-.ladder-game-label, .ladder-game h1 small { color: var(--text-dim); }
-.ladder-beta {
-  display: inline-block;
-  padding: 2px 8px;
-  background: var(--gold);
-  color: var(--ground);
-  border-radius: var(--r-pill);
-  font-size: 12px;
-  font-weight: 700;
-}
-.ladder-game h1 { font-size: clamp(20px, 5vw, 28px); margin: 16px 0 24px; overflow-wrap: anywhere; }
-.ladder-game h1 span { display: inline-block; }
-.ladder-game h1 small { display: block; font-size: 14px; margin: 4px 0; }
-.ladder-game ol { list-style: none; padding: 0; }
-.ladder-game ol a {
+/* A ladder game's round list, in the site frame: the page scrolls inside
+   the app's fixed root. */
+.ladder-game { box-sizing: border-box; height: 100vh; height: 100dvh; overflow-y: auto; background: var(--page); color: var(--text); }
+.ladder-game-label { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
+.ladder-game h1 { margin: 0; font-size: clamp(20px, 5vw, 28px); color: var(--text-strong); overflow-wrap: anywhere; }
+.ladder-game h1 > span { display: block; }
+.ladder-game h1 .tag { vertical-align: middle; }
+.ladder-game h1 small { display: block; margin: 4px 0; font-weight: 400; font-size: var(--fs-14); color: var(--text-dim); }
+/* A game being played: what is in play, over the button that follows it. */
+.ladder-game .in-play { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.ladder-game .in-play .ladder-note { margin: 0; }
+.ladder-game .in-play strong { color: var(--text-strong); }
+.ladder-game ol { list-style: none; margin: 0; padding: 0; }
+.ladder-game-heads, .ladder-game ol a {
   display: grid;
-  grid-template-columns: minmax(8ch, auto) 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 88px) minmax(0, 88px) 16px;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+.ladder-game-heads { align-items: end; margin-top: 12px; padding: 0 14px; font-size: var(--fs-13); font-weight: 600; color: var(--text-dim); text-align: center; }
+.ladder-game-heads bdi { display: block; overflow-wrap: anywhere; }
+.ladder-game .result { color: var(--text-dim); text-align: center; }
+.ladder-game .result.won { font-weight: 700; color: var(--positive); }
+@media (min-width: 700px) {
+  .ladder-game-heads, .ladder-game ol a { grid-template-columns: minmax(0, 1fr) 160px 160px 16px; }
+}
+.ladder-game ol a {
   min-height: var(--ctl-h);
   margin: 8px 0;
-  padding: 0 14px;
+  padding: 6px 14px;
   background: var(--raised);
   border-radius: var(--ctl-r);
   text-decoration: none;
-  color: var(--gold);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 .ladder-game a strong { color: var(--text-strong); }
-.ladder-game a span:first-of-type { color: var(--text-2); overflow-wrap: anywhere; }
+.ladder-game a > span:first-child { overflow-wrap: anywhere; }
 .ladder-game li small { display: block; color: var(--text-dim); margin-top: 4px; }
-.ladder-game a:hover { background: var(--raised-on); }
+@media (hover: hover) and (pointer: fine) { .ladder-game ol a:hover { background: var(--raised-on); } }
 .ladder-game a:focus-visible { outline: 2px solid var(--gold); }
+/* A finished game at a glance, above its rounds. */
+.ladder-game .moments { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ladder-game .moments a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; box-sizing: border-box; min-height: 56px; padding: 8px 14px; border-radius: var(--ctl-r); background: var(--raised); color: var(--text); text-decoration: none; font-variant-numeric: tabular-nums; }
+.ladder-game .moments small { font-size: var(--fs-13); margin: 0; }
+.ladder-game .moments bdi { grid-column: 1; overflow-wrap: anywhere; font-weight: 600; }
+.ladder-game .moments b { grid-column: 2; grid-row: 1 / span 2; font-size: var(--fs-18); color: var(--text-strong); }
+.ladder-game .by-player { width: 100%; padding: 4px 14px; border-spacing: 0; border-radius: var(--ctl-r); background: var(--raised); font-size: var(--fs-15); font-variant-numeric: tabular-nums; }
+.by-player :is(th, td) { height: 40px; padding: 0 0 0 12px; text-align: right; }
+.by-player tr > :first-child { padding: 0; text-align: left; overflow-wrap: anywhere; }
+.by-player thead { color: var(--text-dim); font-size: var(--fs-13); }
+.by-player thead th { font-weight: 600; } .by-player tbody th { font-weight: 400; }
+@media (hover: hover) and (pointer: fine) { .ladder-game .moments a:hover { background: var(--raised-on); } }

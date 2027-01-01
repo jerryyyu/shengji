@@ -33,34 +33,13 @@ from ..engine.game import Game
 from ..engine.legal import IllegalPlay
 from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
-from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, saved_games, spectate, support, tables, telemetry
+from ..ladder.house import HOUSE_POLICIES
+from ..ladder.pages import ladder_page
+from . import accounts, blocks, boards, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, store_totals, support, tables, telemetry
 from .web_assets import accepted_encodings
 from .model_serving import run_model_search
 from .table_view import CardForm, round_core
 from .table_view import trick_json as trick_json
-
-
-#: the pv-search DIAGNOSTIC flags the game server refuses outright (#707 S16:
-#: perfect-information worlds exist only inside the screen harness)
-_PV_DIAGNOSTIC_FLAGS = ("SHENGJI_PV_ORACLE_WORLDS",
-                        # its soft variants (#707 S17 step 3)
-                        "SHENGJI_PV_ORACLE_MIX_K", "SHENGJI_PV_ORACLE_PIN_Q")
-
-
-def _refuse_pv_diagnostics(environ=None) -> None:
-    """The served process REFUSES a pv-search diagnostic flag at import, before
-    any room can build a bot: ``SHENGJI_PV_ORACLE_WORLDS`` prices plays over
-    the TRUE hidden hands and belongs to research harnesses only
-    (`train.pv_search_policy`: the registry factory refuses it too, without
-    a harness's hook).  Unset, empty and ``0`` are off; anything else raises."""
-    env = os.environ if environ is None else environ
-    for flag in _PV_DIAGNOSTIC_FLAGS:
-        if env.get(flag) not in (None, "", "0"):
-            raise RuntimeError(f"{flag}={env.get(flag)!r}: a screen-harness diagnostic, "
-                               "never served; unset it before starting the game server")
-
-
-_refuse_pv_diagnostics()
 
 
 def _fast_active() -> bool:
@@ -220,14 +199,14 @@ async def flush_queued_writes() -> None:
 
 @contextlib.asynccontextmanager
 async def _lifespan(_app):
-    # the ladder never stops the server starting, so human play always
-    # starts: on any failure it stays off and its routes answer
-    # ladder_disabled
+    # the ladder never stops the server starting, so human play always starts:
+    # on any failure it stays off and its routes answer ladder_disabled
     try:
-        await ladder_routes.startup()
+        ladder_routes.heed_rooms(await ladder_routes.startup(), lambda: bool(rooms))
     except Exception:
         logging.getLogger(__name__).exception("ladder did not start")
-    yield
+    async with store_totals.running(telemetry.telemetry_dir, telemetry.prune):
+        yield
     try:
         await ladder_routes.shutdown()
     except Exception:
@@ -726,10 +705,10 @@ class Room:
                    "round": self.game.round_no if self.game else 0,
                    "e": kind, **data}
             # Binary append: the offset is an exact byte position, and the
-            # bytes are the same as a text write (json.dumps emits ASCII).
+            # dashboard scans for a space after the colon in event tags.
             with open(self.log_dir / f"{self.code}.jsonl", "ab") as f:
                 start = f.seek(0, os.SEEK_END)
-                f.write((json.dumps(rec) + "\n").encode("utf-8"))
+                f.write((json.dumps(rec, separators=(",", ": ")) + "\n").encode("utf-8"))
             offset = start
         except OSError as exc:
             ACTIVITY.record_failed(exc)
@@ -1125,7 +1104,8 @@ def _room_round_result(room: Room, seat: int, core: dict[str, Any] | None, *,
     return out
 
 
-def state_for(room: Room, seat: int) -> dict[str, Any]:
+def state_for(room: Room, seat: int, *, to: rings.Holder | None = None) -> dict[str, Any]:
+    """``seat``'s frame; ``to`` names who is sent it where that is not the seat's holder."""
     game = room.game
     rnd = room.round
     assert game is not None and rnd is not None
@@ -1141,6 +1121,7 @@ def state_for(room: Room, seat: int) -> dict[str, Any]:
     # queue-matched table, rated or not
     guest_seat = guest or (room.matched and not me.is_bot and me.user_id is None)
     viewer = block_key(me)
+    shown = rings.seen_by((to or me).user_id)
     return {
         "type": "state",
         "room": room.code,
@@ -1152,7 +1133,7 @@ def state_for(room: Room, seat: int) -> dict[str, Any]:
         "phase": phase,
         "players": [{
             "seat": s, "name": room.seats[s].name, "is_bot": room.seats[s].is_bot,
-            "look": seat_look(room.seats[s]),
+            "look": seat_look(room.seats[s]), **rings.field(room.seats[s], shown=shown),
             **({"home": list(room.companion_homes[s])} if s in room.companion_homes
                and seat_look(room.seats[s]) is not None else {}),
             "connected": room.seats[s].connected or room.seats[s].is_bot,
@@ -1583,7 +1564,7 @@ async def broadcast(room: Room) -> None:
         # but holds none of its hidden cards until the seat is theirs: a
         # join abandoned before the handover must not have shown the hand.
         for i, pj in list(room.pending_joins.items()):
-            pj.conn.push({**state_for(room, i), "joining_you": True,
+            pj.conn.push({**state_for(room, i, to=pj.conn), "joining_you": True,
                           "hand": [], "declare_options": []})
 
 
@@ -3713,10 +3694,12 @@ async def _ws_session(ws: WebSocket, ip: str) -> None:
     conn = matchmaking.Conn(ws, user_id, default_name,
                             queue_id=user_id if user_id is not None else guest_id,
                             device=device)
-    # the iOS app's version, kept only as a bare number for telemetry; a
+    # for telemetry: the iOS app's bare version, and a yes if the account is ours; a
     # socket stand-in without headers (the offline fixtures) has none
     headers = getattr(ws, "headers", None)
-    telemetry.handshake(conn, headers.get("user-agent") if headers is not None else None)
+    agent = headers.get("user-agent") if headers is not None else None
+    telemetry.handshake(conn, agent, user_id)
+    boards.saw_app(user_id, agent)
     LIVE_CONNS.add(conn)
     # The same device's guest id, when this socket is signed in: the guest
     # signed in here. Its queue, waiting-table seat, pair and pending Join
@@ -5001,10 +4984,14 @@ ratings.register_ratings(app)
 nearby_logs.register_nearby_logs(app)
 
 # ------------------------------------------------------------------ static
+# a registered bot's page, or a house bot's for any policy the ladder can seat
+_LADDER_BOT_PAGE = re.compile(r"ladder/bots/(?:b_[0-9a-f]{12}|h_(?:" + "|".join(sorted(HOUSE_POLICIES)) + "))")
+
+
 class WebFiles(StaticFiles):
     """The built page. Vite names every file under assets/ by its content
-    hash, so those may be cached forever, and the sound clips are fetched
-    with a ``?v=`` version, so those may too; everything else (index.html,
+    hash, so those may be cached forever, and the sound clips and the tech
+    report's fonts and films are fetched with a ``?v=`` version, so those may too; everything else (index.html,
     the icons, the og/ preview) keeps its name across deploys, so a browser
     re-checks it each load and picks up a new deploy at once instead of
     holding the old page, which points at the old assets.
@@ -5020,14 +5007,12 @@ class WebFiles(StaticFiles):
 
         if path.casefold() == "ladder.html":
             return Response(status_code=404, headers={"Cache-Control": "no-store"})
-        board = path == "ladder" or re.fullmatch(r"ladder/bots/(?:b_[0-9a-f]{12}|h_(?:random|standard|r56))", path)
-        if board or re.fullmatch(r"ladder/games/g_[0-9a-f]{16}(?:/[1-9][0-9]{0,8})?", path):
+        board = path in ("ladder", "ladder/start") or re.fullmatch(_LADDER_BOT_PAGE, path)
+        ladder = board or re.fullmatch(r"ladder/games/g_[0-9a-f]{16}(?:/[1-9][0-9]{0,8})?", path)
+        if ladder and scope["method"] in ("GET", "HEAD"):
             if ladder_routes.LADDER is None:
                 return Response(status_code=404, headers={"Cache-Control": "no-store"})
-            page = await super().get_response("ladder.html" if board else "index.html", scope)
-            page.headers["Cache-Control"] = "no-store"
-            page.headers["X-Robots-Tag"] = "noindex"
-            return page
+            return await ladder_page(ladder_routes.LADDER, Path(self.directory) / ("ladder.html" if board else "index.html"), path)
         if path.startswith("assets/"):
             response = await self._precompressed(path, scope)
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -5039,7 +5024,7 @@ class WebFiles(StaticFiles):
                 return invite
         response = await super().get_response(path, scope)
         query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
-        versioned = path.startswith("sounds/") and bool(query.get("v"))
+        versioned = path.startswith(("sounds/", "report/")) and bool(query.get("v"))
         if versioned and response.status_code in (200, 304):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:

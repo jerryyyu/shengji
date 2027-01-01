@@ -83,6 +83,181 @@
       "productID" : "com.jerryyu.shengji.companion.lion",
       "referenceName" : "Dancing Lion",
       "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "88504E2C-0049-4A2A-9D36-BFDB1A6B4583",
+      "localizations" : [
+        {
+          "description" : "A moon rabbit with a mooncake to share.",
+          "displayName" : "Jade Rabbit",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "月宫玉兔，带着桂花，分你半块月饼。",
+          "displayName" : "玉兔",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "月宮玉兔，帶著桂花，分你半塊月餅。",
+          "displayName" : "玉兔",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.companion.rabbit",
+      "referenceName" : "Jade Rabbit",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "76C146DD-826D-4351-A402-02275EE46F73",
+      "localizations" : [
+        {
+          "description" : "An autumn fox with maple leaves and foxfire.",
+          "displayName" : "Spirit Fox",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "秋风起，枫叶相随，狐火点点。",
+          "displayName" : "灵狐",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "秋風起，楓葉相隨，狐火點點。",
+          "displayName" : "靈狐",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.companion.fox",
+      "referenceName" : "Spirit Fox",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "3440D00F-A82C-4D35-A8B7-CC2A4408D272",
+      "localizations" : [
+        {
+          "description" : "A New Year dragon chasing its pearl.",
+          "displayName" : "Little Dragon",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "新春小龙，腾云戏珠，红金添彩。",
+          "displayName" : "小龙",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "新春小龍，騰雲戲珠，紅金添彩。",
+          "displayName" : "小龍",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.companion.dragon",
+      "referenceName" : "Little Dragon",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "D9A39393-5B9B-4367-912A-900F0AC2876B",
+      "localizations" : [
+        {
+          "description" : "Shake the snow globe. Light up the pines.",
+          "displayName" : "Winter Pines",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "摇一摇水晶球，点亮松林彩灯。",
+          "displayName" : "雪夜松林",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "搖一搖水晶球，點亮松林彩燈。",
+          "displayName" : "雪夜松林",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.board.winter",
+      "referenceName" : "Winter Pines",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "FADE4C75-96AD-460F-AFBF-48976E23E5C9",
+      "localizations" : [
+        {
+          "description" : "Light the lanterns. Set off firecrackers.",
+          "displayName" : "New Year Courtyard",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "点亮灯笼，燃放鞭炮。",
+          "displayName" : "新春院子",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "點亮燈籠，燃放鞭炮。",
+          "displayName" : "新春院子",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.board.newyear",
+      "referenceName" : "New Year Courtyard",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "05FE5A6C-8E39-48C0-860F-C59172FB8AC7",
+      "localizations" : [
+        {
+          "description" : "Shake the boba. Switch on the neon sign.",
+          "displayName" : "Night Market",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "摇一摇奶茶，点亮霓虹招牌。",
+          "displayName" : "夜市",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "搖一搖奶茶，點亮霓虹招牌。",
+          "displayName" : "夜市",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.board.market",
+      "referenceName" : "Night Market",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "0058CED4-D735-4202-975E-7997E2B5FC04",
+      "localizations" : [
+        {
+          "description" : "Spin the lotus. Send the koi for a swim.",
+          "displayName" : "Koi Garden",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "转动莲花，让锦鲤游上一圈。",
+          "displayName" : "锦鲤池",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "轉動蓮花，讓錦鯉游上一圈。",
+          "displayName" : "錦鯉池",
+          "locale" : "zh_Hant"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.board.koi",
+      "referenceName" : "Koi Garden",
+      "type" : "NonConsumable"
     }
   ],
   "settings" : {

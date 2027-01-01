@@ -3,6 +3,8 @@ title: Sheng Ji by the numbers: pairs, tractors, jokers and the kitty
 description: How often a Sheng Ji (Tractor) hand holds a pair, a tractor or both big jokers, what the kitty is worth, and how long a game runs, with how each was counted.
 slug: sheng-ji-by-the-numbers
 order: 8
+section: learn
+short: "By the numbers"
 related: [score-calculator, pairs-tractors-throws, declaring-trump]
 updated: 2026-11-24
 published: 2026-11-24

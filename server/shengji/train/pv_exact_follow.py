@@ -15,7 +15,6 @@ from collections import Counter
 
 from ..ai.endgame import ExactEndgameRefusal, ExactWorldSession
 from ..ai.endgame_compact import CompactWorldSession
-from ..engine.legal import IllegalPlay
 from ..rl.value_afterstate import category_signed_level, signed_level_category
 from .cwv_prior_admission import root_clone
 
@@ -25,9 +24,6 @@ from .cwv_prior_admission import root_clone
 #: the signed-level steps, which is all the scores use, so the scores are equal)
 SOLVERS = ("reference", "compact-level")
 EIGHT_MIN_COMPLETED_WORLDS = 12
-EIGHT_WALL_STAGE_MS = 350
-EIGHT_WALL_WORLD_MS = 50
-EIGHT_WALL_PLAY_FRACTION = 0.8
 
 
 class ExactFollowRefusal(RuntimeError):
@@ -46,23 +42,11 @@ class ExactFollowResult:
     scores: tuple[float, ...]
     worlds: int
     nodes: int
-    # Per-world level scores are retained only for the optional points tie-break.
-    # They make the secondary pass auditable: a points solve may not silently
-    # change the primary level ordering.
-    world_scores: tuple[tuple[float, ...], ...] | None = None
-
-
-@dataclass(frozen=True)
-class PointsTieBreakResult:
-    winner: int
-    point_scores: tuple[float | None, ...]
-    nodes: int
 
 
 def rerank_follow(rnd, seat: int, admitted, worlds, *, baseline_index: int = 0,
                   max_hand_cards: int = 4, max_nodes: int = 250_000,
                   check_budget=None, solver: str = "reference",
-                  retain_world_scores: bool = False,
                   progress: ExactFollowProgress | None = None) -> ExactFollowResult:
     """Return a complete exact reranking, or raise without a partial result.
 
@@ -85,15 +69,12 @@ def rerank_follow(rnd, seat: int, admitted, worlds, *, baseline_index: int = 0,
     scores = [0.0] * len(admitted)
     nodes = 0
     root_attacker = bool(rnd.is_attacker(seat))
-    world_rows = []
     for world in worlds:
         row, solved = _world_scores(
             rnd, seat, admitted, world, max_hand_cards, max_nodes,
             check_budget, solver, root_attacker)
         for index, value in enumerate(row):
             scores[index] += value
-        if retain_world_scores:
-            world_rows.append(tuple(row))
         nodes += solved
         if progress is not None:
             progress.completed_worlds += 1
@@ -102,8 +83,7 @@ def rerank_follow(rnd, seat: int, admitted, worlds, *, baseline_index: int = 0,
     winner = max(range(len(means)), key=lambda i: (means[i], -i))
     if means[winner] <= baseline:
         winner = baseline_index
-    return ExactFollowResult(winner=winner, scores=means, worlds=len(worlds), nodes=nodes,
-                             world_scores=(tuple(world_rows) if retain_world_scores else None))
+    return ExactFollowResult(winner=winner, scores=means, worlds=len(worlds), nodes=nodes)
 
 
 @dataclass(frozen=True)
@@ -127,16 +107,11 @@ class _WorldDeadline(Exception):
 
 def _anytime_world_loop(worlds, retained, *, baseline_index, value_means,
                         score_world, check_budget=None,
-                        clock=None, drop_count=None, wall_deadline=None):
+                        clock=None, drop_count=None):
     """Average only completely priced worlds, retaining the baseline on ties."""
-    if wall_deadline is None:
-        clock = time.process_time if clock is None else clock
-        stage_deadline = clock() + 1.95
-        world_seconds = 0.25
-    else:
-        clock = time.monotonic if clock is None else clock
-        stage_deadline = min(clock() + EIGHT_WALL_STAGE_MS / 1000, wall_deadline)
-        world_seconds = EIGHT_WALL_WORLD_MS / 1000
+    clock = time.process_time if clock is None else clock
+    stage_deadline = clock() + 1.95
+    world_seconds = 0.25
 
     def world_guard():
         if check_budget is not None:
@@ -158,9 +133,6 @@ def _anytime_world_loop(worlds, retained, *, baseline_index, value_means,
     nodes = 0
     for w, world in enumerate(worlds):
         world_start = clock()
-        if wall_deadline is not None and world_start >= stage_deadline:
-            break
-
         try:
             row, solved_nodes = score_world(world, world_guard, kept)
             world_guard()
@@ -185,8 +157,8 @@ def _anytime_world_loop(worlds, retained, *, baseline_index, value_means,
 
 def rerank_eight_card_follow(rnd, seat, admitted, worlds, *, baseline_index,
                             value_means, max_nodes, check_budget=None, clock=None,
-                            wall_deadline=None, independent_prefix=None):
-    """Rerank a finalized 64-world ballot, optionally bounded by a wall deadline.
+                            independent_prefix=None):
+    """Rerank a finalized 64-world ballot under a CPU-time stage cap.
 
     The optional independent prefix excludes worlds copied by valid fill.
     When that prefix falls below the evidence floor, skip exact pricing.
@@ -212,91 +184,7 @@ def rerank_eight_card_follow(rnd, seat, admitted, worlds, *, baseline_index,
     return _anytime_world_loop(
         worlds, tuple(range(len(admitted))), baseline_index=baseline_index,
         value_means=value_means, score_world=score_world, check_budget=check_budget,
-        clock=clock, wall_deadline=wall_deadline)
-
-
-def rerank_follow_points(primary: ExactFollowResult, rnd, seat: int, admitted,
-                         worlds, *, baseline_index: int = 0, max_hand_cards: int = 4,
-                         max_nodes: int = 250_000, check_budget=None,
-                         solver: str = "reference") -> PointsTieBreakResult:
-    """Tie-break only maximal primary level candidates by exact points.
-
-    This is a separate, optional stage.  It never returns a partial ranking:
-    any refusal or deadline is raised to the caller, which keeps ``primary``
-    as the selected result.  Every secondary points value is checked against
-    the retained per-world level value before it can influence selection.
-    """
-    if primary.world_scores is None or len(primary.world_scores) != len(worlds):
-        raise ExactFollowRefusal("primary per-world level scores are unavailable")
-    best = max(primary.scores)
-    tied = [i for i, value in enumerate(primary.scores)
-            if value == best]
-    if len(tied) < 2:
-        return PointsTieBreakResult(winner=primary.winner,
-                                    point_scores=(None,) * len(admitted), nodes=0)
-    if not 0 <= baseline_index < len(admitted):
-        raise ExactFollowRefusal("baseline index is outside the ballot")
-    root_attacker = bool(rnd.is_attacker(seat))
-    point_sums = {i: 0.0 for i in tied}
-    nodes = 0
-    for wi, world in enumerate(worlds):
-        if check_budget is not None:
-            check_budget()
-        hands, buried = world
-        if len(hands) != 4 or len(buried) != len(rnd.buried) \
-                or [len(hand) for hand in hands] != [len(hand) for hand in rnd.hands]:
-            raise ExactFollowRefusal("sampled world changes public hand or kitty sizes")
-        if Counter(hands[seat]) != Counter(rnd.hands[seat]):
-            raise ExactFollowRefusal("sampled world changes the acting hand")
-        if any(len(hand) > max_hand_cards for hand in hands):
-            raise ExactFollowRefusal("a sampled world exceeds the exact hand-card boundary")
-        world_root = root_clone(rnd, hands, buried)
-        if solver == "reference":
-            session = ExactWorldSession(world_root, max_hand_cards=max_hand_cards,
-                                        max_nodes=max_nodes, check_budget=check_budget)
-        elif solver == "compact-level":
-            session = CompactWorldSession(world_root, max_hand_cards=max_hand_cards,
-                                          max_nodes=max_nodes, check_budget=check_budget,
-                                          alpha_beta=True, level=True)
-        else:
-            raise ExactFollowRefusal(f"unknown exact follow solver {solver!r}")
-        for index in tied:
-            if check_budget is not None:
-                check_budget()
-            child = root_clone(rnd, hands, buried)
-            child._trusted_rollout = False
-            try:
-                child.play(seat, list(admitted[index]))
-                if child.phase == "round_end":
-                    points = child.attacker_points
-                    solved = 0
-                elif solver == "reference":
-                    result = session.solve(child)
-                    points, solved = result.attacker_points, result.nodes
-                else:
-                    before = session.nodes
-                    points = session.solve_points(child)
-                    solved = session.nodes - before
-            except ExactEndgameRefusal as exc:
-                raise ExactFollowRefusal(str(exc)) from exc
-            level = float(category_signed_level(
-                signed_level_category(points, root_attacker)))
-            expected = primary.world_scores[wi][index]
-            if level != expected:
-                raise ExactFollowRefusal("points solve disagrees with primary level score")
-            point_sums[index] += float(points)
-            nodes += solved
-    if check_budget is not None:
-        check_budget()
-    means = [None] * len(admitted)
-    n = len(worlds)
-    for index in tied:
-        means[index] = point_sums[index] / n
-    sign = 1 if root_attacker else -1
-    top = max(sign * point_sums[index] for index in tied)
-    candidates = [index for index in tied if sign * point_sums[index] == top]
-    winner = baseline_index if baseline_index in candidates else min(candidates)
-    return PointsTieBreakResult(winner=winner, point_scores=tuple(means), nodes=nodes)
+        clock=clock)
 
 
 def _world_scores(rnd, seat, admitted, world, max_hand_cards, max_nodes,
@@ -359,60 +247,6 @@ def _world_scores(rnd, seat, admitted, world, max_hand_cards, max_nodes,
         signed = category_signed_level(
             signed_level_category(points, root_attacker))
         scores[index] = float(signed)
-        nodes += solved
-    if check_budget is not None:
-        check_budget()
-    return scores, nodes
-
-
-def _world_scores_fresh_children(rnd, seat, admitted, world, max_hand_cards,
-                                 max_nodes, check_budget, root_attacker,
-                                 *, points=False):
-    """Score a fourth-seat ballot with one fresh solver per played child.
-
-    A sampled root may have one extra card per seat; the exact boundary applies
-    after the fourth play, when the current trick has been resolved.  Keeping
-    sessions child-local also prevents a root session from accepting a larger
-    pre-play hand while silently sharing state between candidate actions.
-    """
-    scores = [0.0] * len(admitted)
-    nodes = 0
-    if check_budget is not None:
-        check_budget()
-    hands, buried = world
-    if len(hands) != 4 or len(buried) != len(rnd.buried) \
-            or [len(hand) for hand in hands] != [len(hand) for hand in rnd.hands]:
-        raise ExactFollowRefusal("sampled world changes public hand or kitty sizes")
-    if Counter(hands[seat]) != Counter(rnd.hands[seat]):
-        raise ExactFollowRefusal("sampled world changes the acting hand")
-    for index, action in enumerate(admitted):
-        if check_budget is not None:
-            check_budget()
-        child = root_clone(rnd, hands, buried)
-        child._trusted_rollout = False
-        try:
-            child.play(seat, list(action))
-        except (IllegalPlay, ValueError) as exc:
-            raise ExactFollowRefusal(str(exc)) from exc
-        if any(len(hand) > max_hand_cards for hand in child.hands):
-            raise ExactFollowRefusal("a candidate child exceeds the exact hand-card boundary")
-        if child.phase == "round_end":
-            points_value = child.attacker_points
-            solved = 0
-        else:
-            session = CompactWorldSession(
-                child, backend="compiled", max_hand_cards=max_hand_cards, max_nodes=max_nodes,
-                check_budget=check_budget, alpha_beta=True, level=True)
-            before = session.nodes
-            points_value = session.solve_points(child) if points else session.solve_level(child)
-            if session.backend != "compiled":
-                raise ExactFollowRefusal("child missed the native solver")
-            solved = session.nodes - before
-        if points:
-            scores[index] = points_value
-        else:
-            scores[index] = float(category_signed_level(
-                signed_level_category(points_value, root_attacker)))
         nodes += solved
     if check_budget is not None:
         check_budget()

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DISPLAY_NAME_MAX, checkDisplayName } from "./auth";
-import { NAME_ADJECTIVES, NAME_NOUNS, ZH_NAMES, isRandomName, randomName } from "./randomName";
+import { NAME_ADJECTIVES, NAME_NOUNS, ZH_NAMES, randomName } from "./randomName";
 import { setLanguageChoice } from "./i18n";
 
 describe("randomName", () => {
-  it("has about 30 adjectives and 20 nouns, no repeats", () => {
-    expect(NAME_ADJECTIVES).toHaveLength(30);
-    expect(NAME_NOUNS).toHaveLength(20);
+  it("has 60 adjectives and 40 nouns, no repeats", () => {
+    expect(NAME_ADJECTIVES).toHaveLength(60);
+    expect(NAME_NOUNS).toHaveLength(40);
     expect(new Set(NAME_ADJECTIVES).size).toBe(NAME_ADJECTIVES.length);
     expect(new Set(NAME_NOUNS).size).toBe(NAME_NOUNS.length);
   });
@@ -32,7 +32,7 @@ describe("randomName", () => {
   it("never returns the name it is asked to avoid, even with a stuck random source", () => {
     expect(randomName("", () => 0)).toBe("Lucky Spades");
     expect(randomName("Lucky Spades", () => 0)).toBe("Lucky Hearts");
-    expect(randomName("Lucky Spades", () => 0.999)).toBe("Wise Ten");
+    expect(randomName("Lucky Spades", () => 0.999)).toBe("Peppy Nine");
     for (let i = 0; i < 200; i++) {
       const before = randomName();
       expect(randomName(before)).not.toBe(before);
@@ -61,7 +61,6 @@ describe("randomName in a Chinese interface", () => {
           const name = `${mood}的${word}`;
           expect(name.length).toBeLessThanOrEqual(6);
           expect(checkDisplayName(name)).toEqual({ ok: true, value: name });
-          expect(isRandomName(name)).toBe(true);
         }
       }
     }
@@ -82,13 +81,5 @@ describe("randomName in a Chinese interface", () => {
       setLanguageChoice("system");
     }
     expect(NAME_ADJECTIVES).toContain(randomName().split(" ")[0]);
-  });
-
-  it("knows a typed name from a drawn one in either language", () => {
-    expect(isRandomName("Lucky Spades")).toBe(true);
-    expect(isRandomName("機智的大王")).toBe(true);
-    for (const typed of ["Mei Lin", "小明", "淡定的", "的庄家", "淡定的庄家的大王", "Lucky Spades Ace"]) {
-      expect(isRandomName(typed)).toBe(false);
-    }
   });
 });

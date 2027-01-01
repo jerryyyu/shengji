@@ -43,7 +43,8 @@ export function nearbyRoomModel(room: RoomMsg, { now, botsAt }: { now: number; b
       return { at, look: "you", name: t("queue.seat.you"), sub: "", tick,
                label: labelList([t("queue.seat.you"), tick && t("queue.seat.ready")]) };
     }
-    return { at, look: "person", name: shortName(p.name), sub, tick,
+    return { at, look: "person", name: shortName(p.name), sub, tick, companion: p.look ?? null,
+             ...(p.ring === undefined ? {} : { ring: p.ring }),
              label: labelList([p.name, tick && t("queue.seat.ready"), sub, teamWord(ours)]) };
   });
   // every table you sit at is "Your table"; the seats name the people

@@ -33,7 +33,7 @@ const page = (lang: keyof typeof DIRS, slug: string) => built.get(`${DIRS[lang]}
 /** A built page in its own document (another tab sharing this window's storage), its script run against it. */
 function openIn(doc: Document, html: string): Document {
   doc.title = /<title>([^<]*)<\/title>/.exec(html)![1];
-  doc.body.innerHTML = /<main>[\s\S]*<\/main>/.exec(html)![0];
+  doc.body.innerHTML = /<main class="site-col">[\s\S]*<\/main>/.exec(html)![0];
   const [, script] = /<script>([\s\S]*?)<\/script>/.exec(html)!;
   new Function("document", script)(doc);
   return doc;
@@ -42,7 +42,7 @@ function openIn(doc: Document, html: string): Document {
 /** Loads a built page's <main> into the document and runs its inline script, as a browser would. */
 function open(html: string): void {
   document.title = /<title>([^<]*)<\/title>/.exec(html)![1];
-  document.body.innerHTML = /<main>[\s\S]*<\/main>/.exec(html)![0];
+  document.body.innerHTML = /<main class="site-col">[\s\S]*<\/main>/.exec(html)![0];
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   expect(scripts).toHaveLength(1);
   new Function(scripts[0][1])();
@@ -202,7 +202,7 @@ describe("a puzzle page before the pick", () => {
         const html = page(lang, slug);
         const where = `${lang}/${slug}`;
         const title = /<h1[^>]*>([^<]*)<\/h1>/.exec(html)![1];
-        const lede = /<p class="sub" data-pz-lede>([^<]*)<\/p>/.exec(html)![1];
+        const lede = /<p class="lead" data-pz-lede>([^<]*)<\/p>/.exec(html)![1];
         window.localStorage.clear();
         open(html);
         expect($("[data-pz-verdict]").textContent, where).toBe("");
@@ -224,8 +224,8 @@ describe("a puzzle page before the pick", () => {
   it("keeps the full title and lede in the static HTML and the <title>", () => {
     const html = page("en", "tough-feed-partners-throw");
     expect(html).toContain("<title>Toughest decisions 2: partner's throw stands, so pile your points on it</title>");
-    expect(html).toMatch(/<h1 data-pz-title="Toughest decisions 2: what would you play\?">Toughest decisions 2: partner's throw stands/);
-    expect(html).toMatch(/<p class="sub" data-pz-lede>[^<]+<\/p>/);
+    expect(html).toMatch(/<h1 class="large-title long" data-pz-title="Toughest decisions 2: what would you play\?">Toughest decisions 2: partner's throw stands/);
+    expect(html).toMatch(/<p class="lead" data-pz-lede>[^<]+<\/p>/);
     expect(html.replace(/<script>[\s\S]*?<\/script>/g, "")).not.toMatch(/data-pz-lede[^>]*hidden/);
   });
 });

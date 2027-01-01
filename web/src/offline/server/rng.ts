@@ -39,3 +39,9 @@ export function randomSeed(): number {
   globalThis.crypto.getRandomValues(buf);
   return buf[0];
 }
+
+export function randomToken(): string {
+  const buf = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(buf);
+  return btoa(String.fromCharCode(...buf)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}

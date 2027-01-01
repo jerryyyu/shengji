@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Callable
+from typing import Any
 
 DAY_SECONDS = 86400
 
@@ -129,6 +130,16 @@ def snapshot(conn: sqlite3.Connection, fit_id: int) -> None:
     """, (DAY_SECONDS, fit_id))
 
 
+def daily(conn: sqlite3.Connection, bot_id: str) -> list[dict[str, Any]]:
+    """Public chart points in time order, with gaps on days without a fit."""
+    rows = conn.execute("SELECT at, rating, rounds, provisional FROM ladder_daily "
+                        "WHERE bot_id = ? AND NOT EXISTS (SELECT 1 FROM ladder_bans "
+                        "WHERE ladder_daily.at >= affected_since AND fit_id <= through_fit) "
+                        "ORDER BY day", (bot_id,))
+    return [{"at": r["at"], "rating": round(r["rating"], 1), "rounds": r["rounds"],
+             "provisional": bool(r["provisional"])} for r in rows]
+
+
 def _migrate_v4(conn: sqlite3.Connection) -> None:
     # A point outlives the fit that produced it, so fit_id is not a foreign key.
     conn.execute("""
@@ -157,6 +168,15 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     """CREATE TABLE IF NOT EXISTS ladder_controls (
         id INTEGER PRIMARY KEY, changed_at INTEGER NOT NULL,
         paused INTEGER NOT NULL CHECK(paused IN (0, 1)))""",
+    """CREATE TABLE IF NOT EXISTS ladder_bans (
+        bot_id TEXT PRIMARY KEY REFERENCES ladder_bots(id), at INTEGER NOT NULL,
+        reason TEXT NOT NULL, voided INTEGER NOT NULL, affected_since INTEGER,
+        through_fit INTEGER NOT NULL)""",
+    "CREATE TABLE IF NOT EXISTS ladder_hidden (bot_id TEXT PRIMARY KEY REFERENCES ladder_bots(id), at INTEGER NOT NULL)",
+    """CREATE TABLE IF NOT EXISTS ladder_replays (
+        game_id TEXT NOT NULL REFERENCES ladder_games(id), round_no INTEGER NOT NULL,
+        banker INTEGER NOT NULL, winner_team INTEGER NOT NULL, level_change INTEGER NOT NULL,
+        PRIMARY KEY (game_id, round_no))""",
 ]
 
 

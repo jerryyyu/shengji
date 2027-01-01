@@ -21,7 +21,7 @@ from test_pv_admission_rules import names, production_package  # noqa: F401
 from test_pv_doomed_throw_reselect import HashNoiseEvaluator, throw_loving_scores
 from test_pv_leaf_greedy_finish import LEAF_KEYS, LGF_ENV, R46_RULES, leaf_bot
 from test_pv_leaf_greedy_finish_exact_skip import LGFX_ENV
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 
 ENV = "SHENGJI_PV_LEAF_GREEDY_DEADLINE"
 DEADLINE_KEYS = {"leaf_greedy_deadline_fired", "leaf_greedy_deadline_cut_leaves"}

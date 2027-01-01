@@ -64,7 +64,7 @@ describe("a store character's material", () => {
   });
 
   it("a mark is drawn in its colourway's ink, and in the material's own for a colour not listed", () => {
-    const MARKS = new Set(["blossom", "ripple", "fan", "mane", "ink"]);
+    const MARKS = new Set(["blossom", "ripple", "fan", "mane", "moon", "foxfire", "pearl", "ink"]);
     const marksOf = (k: string, colour: string) => {
       const m = materialOf(k)!, s = stance({ colour });
       return [...cuePieces(m, s), ...burstPieces(m, s, 7, 0, seeded()), ...showerPieces(m, s, 4, seeded()), ...entrancePieces(m, s, 8, seeded())]
@@ -198,9 +198,10 @@ describe("a store character's material", () => {
     }
   });
 
-  it("the Lucky Cat's cards, the Panda's leaves and the Lion's balls fly to both sides, as many as before, clear of the body", () => {
-    expect(paid.filter((k) => materialOf(k)!.accent.both).sort()).toEqual(["cat", "lion", "panda"]);
-    for (const k of ["cat", "panda", "lion"]) for (const dir of [1, -1] as const) for (const own of [true, false]) {
+  it("two-sided special accents alternate sides and keep every piece clear of the body", () => {
+    const twoSided = paid.filter((k) => materialOf(k)!.accent.both).sort();
+    expect(twoSided).toEqual(["cat", "fox", "lion", "panda", "rabbit"]);
+    for (const k of twoSided) for (const dir of [1, -1] as const) for (const own of [true, false]) {
       const s = stance({ dir }), m = materialOf(k)!;
       const sides = { ahead: 0, behind: 0 };
       for (const at of m.accent.times) {
@@ -257,7 +258,7 @@ describe("the layer that paints the pieces", () => {
   let hidden = false;
   let reduced = false;
   const realMatch = window.matchMedia;
-  const ctx = () => ({ setTransform: vi.fn(), clearRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), quadraticCurveTo: vi.fn(), closePath: vi.fn(),
+  const ctx = () => ({ setTransform: vi.fn(), clearRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), quadraticCurveTo: vi.fn(), bezierCurveTo: vi.fn(), closePath: vi.fn(),
     fill: vi.fn(), stroke: vi.fn(), arc: vi.fn(), globalAlpha: 1, fillStyle: "", strokeStyle: "", lineWidth: 1 });
   const canvas = () => { const c = ctx(); return { el: { width: 0, height: 0, style: {} as Record<string, string>, getContext: () => c } as unknown as HTMLCanvasElement, c }; };
   const make = (sampler = new TierSampler()) => {
@@ -384,6 +385,29 @@ describe("the layer that paints the pieces", () => {
     expect(front.c.fill).toHaveBeenCalled();
   });
 
+  it.each([
+    ["osmanthus", "bezierCurveTo", 8, 3],
+    ["maple", "quadraticCurveTo", 8, 2],
+    ["cloud", "arc", 7, 2],
+    ["moon", "arc", 2, 0],
+    ["foxfire", "bezierCurveTo", 6, 0],
+    ["pearl", "quadraticCurveTo", 6, 0],
+  ] as const)("paints %s through the canvas layer with its own contour", (shape, path, segments, fills) => {
+    const { layer, back } = make();
+    const paints: string[] = [];
+    back.c.fill.mockImplementation(() => { paints.push(back.c.fillStyle); });
+    layer.spawn("0", true, "burst", [piece({ shape })]);
+    run(now + 16);
+    expect(back.c[path]).toHaveBeenCalledTimes(segments);
+    expect(paints).toHaveLength(fills);
+    if (fills) expect(new Set(paints)).toEqual(new Set(["#f00", "#a00"]));
+    else {
+      expect(back.c.stroke).toHaveBeenCalledOnce();
+      expect(back.c.strokeStyle).toBe("#f00");
+    }
+    layer.destroy();
+  });
+
   it("with cards in play the trail and the cue are fainter; a burst is not", () => {
     const { layer, back, front } = make();
     layer.quiet = true;
@@ -491,7 +515,7 @@ describe("the layer that paints the pieces", () => {
     expect(fill("0", "cue", cuePieces(panda, s))).toBe(2);
     expect(fill("0", "cue", cuePieces(materialOf("cat")!, s))).toBe(1);
     expect(fill("0", "cue", cuePieces(materialOf("lion")!, s))).toBe(2);
-    for (const shape of ["petal", "leaf", "card", "ball", "ink"]) expect(MINIMAL_SHAPES.has(shape)).toBe(false);
+    for (const shape of ["petal", "leaf", "card", "ball", "osmanthus", "maple", "cloud", "ink"]) expect(MINIMAL_SHAPES.has(shape)).toBe(false);
     // every store character's mark is one the minimal tier keeps, so its cue still shows there
     for (const k of paid) expect(MINIMAL_SHAPES.has(materialOf(k)!.mark), k).toBe(true);
   });

@@ -33,6 +33,7 @@ def test_check_builds_from_the_registry_and_reports_consistent():
     env = dict(os.environ); env.pop("ATLAS_ERA", None)              # --check compares the page as published
     r = subprocess.run([sys.executable, str(HERE / "build_v2.py"), "--check"], capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
+    assert "vs a named comparator," in r.stdout
     assert r.stdout.startswith("CONSISTENT:") and "atlas_v2.html == registry.json" in r.stdout
 
 
@@ -436,7 +437,7 @@ def test_prod_release_column_maps_dates_to_the_live_release():
 
 
 def test_named_comparator_rows_are_not_counted_or_labelled_as_production():
-    """A row against a named non-release comparator (S117: vs x1a) keeps its own band but is never counted
+    """A row against a named comparator (S117: vs x1a) keeps its own band but is never counted
     as vs the release, and the shared zero is comparator parity, not production parity."""
     reg = json.loads((HERE / "registry.json").read_text())
     named = [s for s in reg["screens"] if s.get("named_comparator")]
@@ -444,7 +445,10 @@ def test_named_comparator_rows_are_not_counted_or_labelled_as_production():
     html = _load().page
     assert ">production parity</text>" not in html and ">comparator parity</text>" in html
     assert "Screens against the current production release" not in html
-    assert f"{len(named)} vs a named non-release comparator" in html
+    assert f"{len(named)} vs a named comparator," in html
+    for row in named:
+        if row["named_comparator"].endswith(" as served"):
+            assert f'against {row["named_comparator"]}' in html
     assert "s117" in html and "NOT release 51" in html
     assert "rt3fr" in html and "NOT release 53" in html
 

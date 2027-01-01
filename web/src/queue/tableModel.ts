@@ -39,6 +39,8 @@ export interface SeatItem {
   /** A person's companion look, when the frame names one; their portrait
    *  shows the default without it. */
   companion?: string | null;
+  /** The board whose ring their picture wears. */
+  ring?: string;
 }
 
 /** Everything a table does. */
@@ -250,6 +252,7 @@ function frameSeats(f: TableFrame, now: number, { alone = false, move = false, b
     const item: ModelSeat = {
       at, look: partner ? "friend" : "person", name: shortName(name), sub: status, tick: ready,
       companion: s.look ?? null,
+      ...(s.ring === undefined ? {} : { ring: s.ring }),
       label: labelList([name, ready && t("queue.seat.ready"), status,
                         partner ? t("queue.seat.duoPartner") : teamWord(ours)]),
     };

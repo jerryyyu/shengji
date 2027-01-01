@@ -9,6 +9,7 @@
 // A slow device steps the caps down, and back up once it keeps up again.
 import { prefersReducedMotion } from "../motion";
 import type { Key, Piece } from "./flair";
+import { FLAIR_SHAPES } from "./flairShapes";
 
 /** What a piece is for: each has its own cap. */
 export type Tag = "trail" | "cue" | "burst" | "shower" | "entrance";
@@ -29,7 +30,7 @@ export const CAPS: Record<Tier, { own: Caps; other: Caps; felt: number }> = {
 };
 
 /** What the minimal tier still paints besides your own trail: a character's mark and its glint, never its pieces. */
-export const MINIMAL_SHAPES: ReadonlySet<string> = new Set(["blossom", "ripple", "fan", "mane", "spark"]);
+export const MINIMAL_SHAPES: ReadonlySet<string> = new Set(["blossom", "ripple", "fan", "mane", "moon", "foxfire", "pearl", "spark"]);
 /** Frames watched before the tier is weighed again, and the shares of slow
  *  ones that step it down. */
 export const TIER_WINDOW = 180;
@@ -256,11 +257,11 @@ function shape(ctx: CanvasRenderingContext2D, p: Piece): void {
     }
     ctx.stroke();
     ctx.lineCap = "butt";
-  } else {
+  } else if (p.shape === "ink") {
     ctx.fillStyle = p.c1;
     ctx.arc(0, 0, w * 0.8, 0, Math.PI * 2);
     ctx.fill();
-  }
+  } else FLAIR_SHAPES[p.shape](ctx, p);
 }
 
 /** The pieces of one felt. `back` and `front` are its canvases, each the

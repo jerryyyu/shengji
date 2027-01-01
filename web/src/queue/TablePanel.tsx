@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { effectiveName, useAuth } from "../auth";
-import { Portrait } from "../companion/Companion";
+import { SeatPortrait } from "../boards/SeatPortrait";
+import { ownRing } from "../boards/own";
 import { ownLook } from "../companion/own";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 import { useGuestName } from "../guestName";
 import { ChatBody } from "../components/ChatPanel";
 import { TimerRing } from "../components/MoveClock";
@@ -16,6 +17,7 @@ import { takeoverSeats } from "../joinSeats";
 import type { DroppedSeat } from "../joinSeats";
 import type { ChatMsg, Rank, RoomMsg } from "../protocol";
 import type { NearbyJoin } from "../nearbyJoin";
+import { startPressed } from "../tapHaptic";
 import { RANKS } from "../protocol";
 import { isZh, t, useT } from "../i18n";
 import Sheet from "./Sheet";
@@ -31,14 +33,14 @@ import "./tablePanel.css";
 
 export type { SeatItem } from "./tableModel";
 
-/** Your own initial (of the account's name, or a guest's) and look (the
- *  account's, or for a guest the one its device draws). */
-function useMine(): { initial: string; look: string | null } {
+/** Your own initial (of the account's name, or a guest's), look (the
+ *  account's, or for a guest the one its device draws) and board's ring. */
+function useMine(): { initial: string; look: string | null; ring: string | undefined } {
   const account = useAuth();
   const guest = useGuestName();
   const user = account.status === "in" ? account.user : null;
   const name = user ? effectiveName(user) : guest.name.trim();
-  return { initial: name.slice(0, 1).toUpperCase(), look: ownLook(user) };
+  return { initial: name.slice(0, 1).toUpperCase(), look: ownLook(user), ring: ownRing(account) };
 }
 
 /** A seat's avatar and words; an open seat with no name is its "+" alone,
@@ -46,7 +48,7 @@ function useMine(): { initial: string; look: string | null } {
  *  where the Collection is shown, else their initials. */
 function SeatBody({ s }: { s: SeatItem }) {
   const mine = useMine();
-  const companions = useCollection();
+  const companions = useCompanions();
   if (s.look === "open" && !s.name) return <span className="tp-av" aria-hidden="true">+</span>;
   const person = companions && (s.look === "you" || s.look === "friend" || s.look === "person");
   const av = s.look === "open" ? "+" : s.look === "bot" || s.look === "held" ? "·"
@@ -54,9 +56,8 @@ function SeatBody({ s }: { s: SeatItem }) {
   return (
     <>
       {person ? (
-        <span className="tp-av tp-av-portrait" aria-hidden="true">
-          <Portrait look={s.look === "you" ? mine.look : s.companion} size={24} />
-        </span>
+        <SeatPortrait className="tp-av tp-av-portrait" size={24}
+                      look={s.look === "you" ? mine.look : s.companion} ring={s.look === "you" ? mine.ring : s.ring} />
       ) : <span className="tp-av" aria-hidden="true">{av}</span>}
       <span className="tp-seat-text" aria-hidden="true">
         <span className="tp-seat-name">{s.name}{s.tick ? <span className="tp-tick"> ✓</span> : null}</span>
@@ -159,6 +160,9 @@ function useHeldLayout(m: TableModel): number | undefined {
   return m.layout ?? held.current?.at;
 }
 
+/** What each Start does: at your table, the queue's, an offline one, a nearby one. */
+const STARTS: ReadonlySet<PanelAction["type"]> = new Set(["start", "start_now", "start_bots", "offline_start", "nearby_start"]);
+
 /** The panel's frame, the same for every kind: the title, at most one
  *  status line, the seats in team columns, the rows, the buttons, and the leave sheet when it is up. */
 function PanelView({ m, guarded, sheet, act }: {
@@ -171,7 +175,10 @@ function PanelView({ m, guarded, sheet, act }: {
   useEnterIsPrimary(primaryRef, box);
   const layout = useHeldLayout(m);
   const seats = m.seats?.map(({ act: a, ...s }): SeatItem => (a ? { ...s, pick: () => act(a) } : s)) ?? null;
-  const press = (b: TableButton) => () => { if (b.act) act(b.act); };
+  const press = (b: TableButton) => () => {
+    if (b.act && STARTS.has(b.act.type)) startPressed();
+    if (b.act) act(b.act);
+  };
   return (
     <section ref={box} className={`tp tp-${m.kind}`} aria-labelledby={titleId}>
       {m.tag ? <ModeTag tag={m.tag} /> : null}

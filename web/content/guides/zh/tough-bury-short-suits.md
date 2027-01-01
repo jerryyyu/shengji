@@ -3,6 +3,8 @@ title: 难题精选 1：短门宁可带分也要埋绝
 description: 你是庄家，无主，手里 33 张。埋 20 分把两门短门埋绝，还是一分不埋？模拟 256 局，埋绝短门的埋法平均每局多升 0.6 级。
 slug: tough-bury-short-suits
 order: 11
+section: tough
+short: "1. 庄家埋底"
 related: [toughest-decisions, burying-the-kitty, counting-cards, scoring-and-levels]
 updated: 2026-11-29
 published: 2026-11-25

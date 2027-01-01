@@ -3,6 +3,8 @@ title: "How to play a bad hand in Sheng Ji (Tractor): 5 rules"
 description: "Few trumps, no pairs, points spread thin? Five rules for a bad Sheng Ji (Tractor) hand, each a real position checked with the app's Advanced bot."
 slug: bad-hand
 order: 10
+section: better
+short: "Playing a bad hand"
 related: [how-to-win, toughest-decisions, burying-the-kitty, counting-cards]
 updated: 2026-12-03
 published: 2026-12-03

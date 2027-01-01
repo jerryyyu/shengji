@@ -33,6 +33,9 @@ interface TrickAreaProps {
   /** With a winner shown, when to sweep the trick toward the winner's seat
    *  (ms after the winner appears). It must end before the table clears. */
   sweepAfterMs?: number | null;
+  /** Whether the table draws its plain mark. One that draws a board does not, from its first frame: the board's
+   *  art is its mark, and a plain one shown while that loads would give way to it at another size. */
+  mark?: boolean;
 }
 
 function playKey(play: TrickPlay): string {
@@ -89,7 +92,7 @@ function handOrigin(rects: HandRects | undefined, codes: string[], inHand: Set<n
   return box ? { box, cardW: boxes[0].width } : null;
 }
 
-export default function TrickArea({ state, trick, winner, declaration, handRects, sweepAfterMs = null }: TrickAreaProps) {
+export default function TrickArea({ state, trick, winner, declaration, handRects, sweepAfterMs = null, mark = true }: TrickAreaProps) {
   const t = useT();
   const areaRef = useRef<HTMLDivElement>(null);
   // Plays already on the table at the last non-empty render; only a play not
@@ -159,6 +162,8 @@ export default function TrickArea({ state, trick, winner, declaration, handRects
   const winning = winner === null && trick ? winningSeat(trick.plays, state.trump) : null;
   return (
     <div className="trick-area" ref={areaRef}>
+      {/* The table's mark, first so that every play and declaration lies over it. */}
+      {mark ? <div className="table-emblem">{t("common.mark")}</div> : null}
       {trick?.plays.map((play) => {
         const pos = seatPos(play.seat, state.you);
         const isLeader = play.seat === trick.leader;
@@ -195,8 +200,6 @@ export default function TrickArea({ state, trick, winner, declaration, handRects
           </div>
         </div>
       ) : null}
-
-      {!trick?.plays.length && !declaration ? <div className="table-emblem">{t("common.mark")}</div> : null}
 
       {/* The deck the deal comes from, with your share so far. Only the
           phone layout draws it; dealt cards fly into the hand from here. */}

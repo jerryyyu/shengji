@@ -16,7 +16,8 @@ import { nearbyRoomModel } from "../../../queue/nearbyModel";
 import type { RoomMsg } from "../../../protocol";
 import { COMPANIONS, DEFAULT_LOOK } from "../../../companion/look";
 import { VirtualClock } from "../clock";
-import { LocalServer, joinLook } from "../server";
+import { LocalServer } from "../server";
+import { joinLook } from "../worn";
 import { LocalSocket } from "../socket";
 
 beforeEach(() => setNearbyForTests(true));
@@ -561,15 +562,55 @@ describe("a nearby table's Bots", () => {
   });
 });
 
+describe("the ring of each player's board", () => {
+  const BUN_LOOK = `bun/${COMPANIONS.bun[1]}`;
+  type RingJson = { seat: number; ring?: string };
+  const rings = (f: Frame | undefined) => ((f?.players ?? []) as RingJson[]).map((p) => p.ring);
+
+  it("reaches every phone from the host and each joiner, in the lobby and the game; an older build's or an unknown one is none", async () => {
+    const t = new NearbyTable(11, 1);
+    await t.open(false, "Host", undefined, { ring: "koi" });
+    await t.join("Ann", { ring: "market" });
+    await t.join("Bo", { ring: "a-later-board" });
+    await t.join("Cy");
+    expect(rings(lastRoom(t.host))).toEqual(["koi", "market", undefined, undefined]);
+    expect((lastRoom(t.host).players as RingJson[])[3]).not.toHaveProperty("ring");
+    t.send(t.host, { type: "table_start_bots" });
+    await t.settle(() => t.players().every((p) => t.lastState(p) !== undefined));
+    for (const p of t.players()) expect(rings(t.lastState(p))).toEqual(["koi", "market", undefined, undefined]);
+  });
+
+  it("goes with its person: a newcomer who takes their seat brings their own, and a Leave takes it away", async () => {
+    const t = new NearbyTable(11, 1);
+    await t.open(false, "Host");
+    const ann = await t.join("Ann", { ring: "market" });
+    t.send(t.host, { type: "table_start_bots" });
+    await t.settle(() => t.lastState(ann) !== undefined);
+    t.send(t.host, { type: "table_allow_joiners", on: true });
+    t.send(ann, { type: "table_leave" });
+    await t.settle(() => rings(t.lastState(t.host))[1] === undefined);
+    const dee = await t.join("Dee", { ring: "newyear", seat: 1 });
+    await t.settle(() => t.lastState(dee) !== undefined);
+    expect(rings(t.lastState(dee))).toEqual([undefined, "newyear", undefined, undefined]);
+  });
+
+  it("is this phone's own on a join that names none, never on a peek, and dropped at the host when oversized", () => {
+    const sent = (msg: object) => JSON.parse(NearbySocket.outbound(JSON.stringify({ code: "K7Q2M", name: "Ann", ...msg }), () => ({ look: BUN_LOOK, ring: "koi" }))!);
+    expect(sent({ type: "table_join" }).ring).toBe("koi");
+    expect(sent({ type: "table_peek" })).not.toHaveProperty("ring");
+    expect(cleanHello({ type: "nearby_hello", nearby_v: NEARBY_V, name: "A", ring: "x".repeat(LIMITS.ring + 1) })).not.toHaveProperty("ring");
+  });
+});
+
 describe("each seat's companion look", () => {
   const BUN = `bun/${COMPANIONS.bun[1]}`;
   const CHICK = `chick/${COMPANIONS.chick[0]}`;
   type LookJson = { seat: number; is_bot: boolean; look: string | null };
   const looks = (f: Frame | undefined) => ((f?.players ?? []) as LookJson[]).map((p) => [p.seat, p.look]);
 
-  async function solo(ownLook?: () => string): Promise<Frame[]> {
+  async function solo(look?: string): Promise<Frame[]> {
     const clock = new VirtualClock();
-    const server = new LocalServer({ clock, seed: () => 11, ...(ownLook ? { ownLook } : {}) });
+    const server = new LocalServer({ clock, seed: () => 11, ...(look ? { worn: () => ({ look }) } : {}) });
     const frames: Frame[] = [];
     const sock = new LocalSocket(server);
     sock.onmessage = (ev) => frames.push(JSON.parse(ev.data as string) as Frame);
@@ -579,7 +620,7 @@ describe("each seat's companion look", () => {
   }
 
   it("shows the device's equipped look on the solo player's seat, a bot's as none", async () => {
-    const frames = await solo(() => BUN);
+    const frames = await solo(BUN);
     const state = frames.find((f) => f.type === "state");
     expect(looks(state)).toEqual([[0, BUN], [1, null], [2, null], [3, null]]);
     expect(looks(frames.find((f) => f.type === "room"))[0]).toEqual([0, BUN]);
@@ -591,7 +632,7 @@ describe("each seat's companion look", () => {
 
   it("shows each nearby phone's own look; an unknown one, or none from an older build, is the default", async () => {
     const t = new NearbyTable(11, 1);
-    await t.open(false, "Host", undefined, BUN);
+    await t.open(false, "Host", undefined, { look: BUN });
     await t.join("Ann", { look: CHICK });
     await t.join("Bo", { look: "dragon/gold" });
     // an older build's join names no look, and its hello carries none
@@ -621,7 +662,7 @@ describe("each seat's companion look", () => {
       expect(joinLook(raw)).toBe(DEFAULT_LOOK);
     }
     const t = new NearbyTable(11, 1);
-    await t.open(false, "Host", undefined, "__proto__/red");
+    await t.open(false, "Host", undefined, { look: "__proto__/red" });
     await t.join("Ann", { look: "constructor/x" });
     expect(looks(lastRoom(t.host)).slice(0, 2)).toEqual([[0, DEFAULT_LOOK], [1, DEFAULT_LOOK]]);
   });
@@ -630,7 +671,7 @@ describe("each seat's companion look", () => {
     const hello = JSON.parse(NearbySocket.outbound(JSON.stringify({ type: "table_join", code: "K7Q2M", name: "Ann", look: CHICK }))!);
     expect(hello.look).toBe(CHICK);
     // the page's socket names this phone's look on a join that names none
-    const filled = JSON.parse(NearbySocket.outbound(JSON.stringify({ type: "table_join", code: "K7Q2M", name: "Ann" }), () => BUN)!);
+    const filled = JSON.parse(NearbySocket.outbound(JSON.stringify({ type: "table_join", code: "K7Q2M", name: "Ann" }), () => ({ look: BUN }))!);
     expect(filled.look).toBe(BUN);
     const peek = JSON.parse(NearbySocket.outbound(JSON.stringify({ type: "table_peek", code: "K7Q2M", look: CHICK }))!);
     expect("look" in peek).toBe(false);

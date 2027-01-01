@@ -112,9 +112,12 @@ def search_means_points(record: Mapping[str, Any]
 
 
 def search_means(record: Mapping[str, Any]) -> tuple[list[int], list[float]] | None:
-    """``(ballot indices, means)`` of the record's per-candidate search means
-    (``action_values.means`` aligned with ``eligible_indices``, acting-team
-    perspective, points scale), or None without at least two finite ones."""
+    """``(ballot indices, means)`` of the record's eligible search means (acting-team
+    perspective, the record's own units), or None without at least two finite ones.
+
+    ``action_values.means`` has one entry per ballot slot and ``eligible_indices`` lists
+    the slots the search kept.  A slot it pruned stays out: its mean stopped at the
+    prune, on fewer worlds than the survivors'."""
     values = record.get("action_values")
     ballot = record.get("ballot")
     if not isinstance(values, dict) or values.get("perspective") != "acting-team" \
@@ -123,12 +126,13 @@ def search_means(record: Mapping[str, Any]) -> tuple[list[int], list[float]] | N
     means = values.get("means")
     eligible = values.get("eligible_indices")
     if not isinstance(means, list) or not isinstance(eligible, list) \
-            or len(means) != len(eligible):
+            or len(means) != len(ballot):
         return None
     pairs = []
-    for index, mean in zip(eligible, means, strict=True):
+    for index in eligible:
         if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(ballot):
             continue
+        mean = means[index]
         if isinstance(mean, bool) or not isinstance(mean, (int, float)) or not math.isfinite(mean):
             continue
         pairs.append((int(index), float(mean)))

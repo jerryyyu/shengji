@@ -10,7 +10,7 @@ import { formatChatLine, formatSystemLine } from "../messageCopy";
 import { QUICK_PHRASE_IDS, QUICK_PHRASE_KEY } from "../quickPhrases";
 import "./ChatPanel.css";
 import { Portrait } from "../companion/Companion";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 
 interface ChatProps {
   messages: ChatMsg[];
@@ -40,7 +40,7 @@ export function ChatBody({ messages, you, onSend, lookOf, open = true }: BodyPro
   const inputRef = useRef<HTMLInputElement>(null);
   // a blocked seat's lines stay hidden for this viewer; system lines never block
   const isBlocked = useBlocks();
-  const companions = useCollection();
+  const companions = useCompanions();
   const shown = messages.filter((m) => m.seat === -1 || !isBlocked(m.room, m.seat));
 
   useEffect(() => {

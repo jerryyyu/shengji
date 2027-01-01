@@ -28,7 +28,6 @@ from test_pv_belief_worlds import BELIEF_KEYS, _SHAS, names, package, production
 from test_pv_belief_capacity import BW_NAME, S17_SHA, bw_env
 
 FLAG = "SHENGJI_PV_BELIEF_FAITHFUL"
-CAPACITY_FLAG = "SHENGJI_PV_BELIEF_CAPACITY"
 
 
 def test_names_unchanged_off_and_distinct_on(production_package, monkeypatch):
@@ -54,7 +53,7 @@ def test_names_unchanged_off_and_distinct_on(production_package, monkeypatch):
     assert pv.recipe_digest(base) != pv.recipe_digest(on)
     assert pv.RULE_FLAGS["BELIEF_FAITHFUL"] == "belief_faithful"
     assert pv.SAMPLER_DEFAULTS["belief_faithful"] is False
-    assert pv.RULE_TOKENS[pv.RULE_TOKENS.index(("belief_capacity", "bwc")) + 1] == \
+    assert pv.RULE_TOKENS[pv.RULE_TOKENS.index(("belief_worlds", "bw")) + 1] == \
         ("belief_faithful", "bwf")
     declared, = names({**bw, FLAG: "1", "SHENGJI_PV_BELIEF_DECLARATIONS": "1"})
     assert "-bw-bwf-bwdcl-tb-" in declared
@@ -71,12 +70,6 @@ def test_flag_contract(production_package, monkeypatch):
         names({**RELEASE45_ENV, FLAG: "1"})
     with pytest.raises(pv.PVSearchPolicyError, match="must be 0 or 1"):
         pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "yes"})
-    bw = bw_env("s17_full_h.npz", S17_SHA)
-    with pytest.raises(pv.PVSearchPolicyError, match="excludes belief_capacity"):
-        names({**bw, FLAG: "1", CAPACITY_FLAG: "1"})
-    with pytest.raises(pv.PVSearchPolicyError, match="excludes belief_capacity"):
-        served(world_history_legal=True, world_history_draw=True, belief_worlds=True,
-               belief_sha256=S17_SHA, belief_capacity=True, belief_faithful=True)
     with pytest.raises(pv.PVSearchPolicyError, match="belief_faithful must be a bool"):
         served(world_history_legal=True, world_history_draw=True, belief_worlds=True,
                belief_sha256=S17_SHA, belief_faithful=1)
@@ -179,14 +172,16 @@ def test_compiled_batches_give_the_python_worlds():
         or pv_native._pv_fast is not None
 
 
-def test_the_faithful_proposal_never_deals_a_forbidden_twin(package):
+def test_the_faithful_proposal_never_deals_a_forbidden_twin(package, monkeypatch):
+    # Always exercise the slow-preparation path without letting host load censor legality.
+    monkeypatch.setattr(bn, "PREP_SECONDS", 0.0)
     from test_world_history_draw import breaks_constraints, states
     model = bn.load_belief_numpy(package["path"], package["sha256"])
     checked = constrained = 0
     for rnd, seat in states(n_games=4):
         constraints = HL.draw_constraints(rnd, seat)
         propose = bn.BeliefProposal(model, rnd, seat, (), seed=3, batch=16, forbidden=constraints,
-                                    faithful=True)
+                                    faithful=True, prep_telemetry=True)
         mem = Memory(rnd, seat, own_kitty=True)
         for _ in range(16):
             hands, _ = propose(rnd, seat, mem)
@@ -323,8 +318,7 @@ def test_the_bury_belief_worlds_use_the_faithful_draw(monkeypatch):
         raise Stop
     monkeypatch.setattr(bn, "BeliefProposal", capture)
     for faithful in (False, True):
-        bot = type("Bot", (), {"belief_model": object(), "seed": 3, "belief_capacity": False,
-                               "belief_faithful": faithful})()
+        bot = type("Bot", (), {"belief_model": object(), "seed": 3, "belief_faithful": faithful})()
         with pytest.raises(Stop):
             bwv.belief_bury_worlds(bot, None, rnd, rnd.banker, incumbent, 4)
     assert [k.get("faithful", False) for k in seen] == [False, True]

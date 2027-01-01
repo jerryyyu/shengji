@@ -174,8 +174,8 @@ def run(args) -> dict:
         def make_adapter(seed):
             bot = make_words(seed=seed)
             slots.install_shared_forward(bot, model)
-            slots.install_value_readout(bot, model, keep_prefix=True)
-            slots.install_reply_readout(bot, model, keep_prefix=True)
+            slots.install_value_readout(bot, model)
+            slots.install_reply_readout(bot, model)
             return bot
 
         logs = Path(str(args.receipt) + ".logs")

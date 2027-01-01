@@ -63,6 +63,11 @@ said at a pagehide, or on the same tab's next load when the page went
 without one; a session that ended with the page (an app killed in the
 background) leaves no such record.
 
+A ``screenshot`` event says which screen the iOS app showed when its player
+took a screenshot, as an enum of the page's own view state. The page is told
+only that one was taken: the image is never read, kept or sent. The page
+counts one per screen every few seconds, and none while offline or nearby.
+
 A batch holding any event sent at a sign-in or identity change
 (``signin``, ``device_account`` or the ``signin_open`` tap) is an identity
 batch: every row of it keeps ``ts`` only to the hour and drops ``t``, and it
@@ -82,6 +87,27 @@ counts none, and each count row holds the answer (if any) and the batch's
 version), in a day file of its own, ``ui-src-YYYYMMDD.jsonl``, so no other
 row can be joined to it.
 
+What the Collection listed (``offer``) and each step of its buy button
+(``store``) are never written as events, only added to the day's totals
+(``store_totals``): each socket counts each word once per kind of item, and an
+automated or a team socket none.
+
+``screen_end`` says which screen was up when the page was hidden or closed.
+A page that comes back writes more rows, so the last row of a ``sid`` being
+its ``screen_end`` is what says where that connection ended. A device with
+no closing signal leaves none.
+
+``app_open.back`` is a word each device says once: ``first_day``, ``week``
+(its first open 1 to 7 days after the day it was first seen) and ``later``.
+Counts of them give a return rate per device; which device said one is not
+kept anywhere, and the word it said last stays on the device.
+
+``SHENGJI_TEAM_ACCOUNTS`` lists our own accounts' ids, comma-separated. A
+socket signed in to one stamps ``team: true`` on its rows, so counts can leave
+us out. No other row says anything of an account, and the id is compared and
+not kept. A list of one account marks nothing, since the mark would then name
+it, and neither does a list with anything in it but plain ids.
+
 A successful sign-in is also counted server-side (``signin_count``): its
 provider and whether it made the account, with no ``sid`` and no ``ts``, in
 the identity file, so it joins no socket's events.
@@ -95,6 +121,7 @@ Files expire after ``RETENTION_DAYS``: the first write of each UTC day (so
 also the first after a restart) deletes day files whose whole day is older
 than that, at most ``MAX_PRUNE_PER_PASS`` per pass, and logs only the count.
 A pass that hits the cap leaves the day unmarked so the next write goes on.
+Each write of the store's totals runs a pass too.
 """
 from __future__ import annotations
 
@@ -109,6 +136,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import store_totals
+
 MAX_EVENTS_PER_MESSAGE = 50
 MAX_EVENTS_PER_HOUR = 600
 MAX_MESSAGE_BYTES = 2048
@@ -117,7 +146,7 @@ MAX_MS = 24 * 3600 * 1000
 DAY = 86400.0
 RETENTION_DAYS = 90
 MAX_PRUNE_PER_PASS = 64
-_DAY_FILE = re.compile(r"ui-(?:id-|src-)?(\d{8})\.jsonl")
+_DAY_FILE = re.compile(r"ui-(?:id-|src-|store-)?(\d{8})\.jsonl")
 
 log = logging.getLogger(__name__)
 # (directory, UTC day) of the last pass that finished; one pass a day per sink.
@@ -133,11 +162,15 @@ TAPS = frozenset({
     "leave_queue", "wait_people_on", "wait_people_off", "table_start",
     "offer_join", "offer_wait", "offer_chip", "next_round", "round_end_leave",
     "menu_leave", "chip_leave", "leave_confirm", "leave_keep", "howto_open",
+    # the website Play tab's links to the guides and the bot ladder
+    "guides_open", "ladder_open",
     "signin_open", "coach_on", "coach_off", "invite_share", "copy_code",
-    "app_store_badge", "hint_preselect", "rejoin_duo",
+    "app_store_badge", "app_update", "app_update_later", "hint_preselect", "rejoin_duo",
     # Show companions at the table switched on or off; a look put in use; a
     # Collection tile selected into the stage; Try on your table turned on
     "companions_on", "companions_off", "look_use", "collection_tile", "try_on",
+    # a table board put in use; a board's tile selected into the stage
+    "board_use", "board_tile",
 })
 # Server error codes the client may echo, plus the client's own notice ids.
 NOTICE_CODES = frozenset({
@@ -177,6 +210,10 @@ SIGNIN_FROM = frozenset({"play_line", "chip", "me_row", "me_signin", "leaderboar
 # website's Google button is Google's own frame), the account confirmed, a
 # refusal, or the provider's sheet dismissed.
 SIGNIN_STEPS = frozenset({"provider_tap", "done", "error", "closed"})
+# Why a sign-in ended in ``error``: the provider's sheet failed or never
+# opened, it returned no token, this server refused, nothing answered, or
+# anything else.
+SIGNIN_WHY = frozenset({"sheet_failed", "no_token", "refused", "no_connection", "other"})
 # The iOS app's own account: made, signed in again from the Keychain, the
 # device left a guest (device accounts off, a refused or unreadable secret,
 # no connection), a provider identity linked onto it, the "Switch to …?"
@@ -190,6 +227,8 @@ REVIEW_TRIGGERS = frozenset({"ranked2", "casual3", "casual5"})
 # Where a new player heard of the game (web/src/heardFrom.ts), or ``skip``
 # when the one ask was dismissed.
 HEARD_SOURCES = frozenset({"red", "tiktok", "app_store", "web_search", "friend", "other", "skip"})
+# A device's return, each word said once per device (web/src/telemetryStamps.ts).
+RETURNS = frozenset({"first_day", "week", "later"})
 QUEUE_EVENTS = frozenset({"join", "leave", "start", "start_failed"})
 QUEUE_MODES = frozenset({"ranked", "casual"})
 # The client's view of a round: a ranked (matched) table, a casual queue
@@ -210,9 +249,14 @@ LANGS = frozenset({"en", "zh"})
 SCRIPTS = frozenset({"Hans", "Hant"})
 # The companion kinds (``accounts.LOOKS``; a test holds the two equal): the
 # kind of the look a ``companions`` event's viewer wears, never its colour.
-COMPANION_KINDS = frozenset({"tractor", "bun", "chick", "sparrow", "lamb", "panda", "cat", "lion"})
+COMPANION_KINDS = frozenset({
+    "tractor", "bun", "chick", "sparrow", "lamb", "panda", "cat", "lion", "rabbit", "fox", "dragon",
+})
 COMPANION_SETTINGS = frozenset({"on", "off"})
 MAX_COMPANION_TAPS = 500  # each companion_round count
+# The table boards (``boards.BOARDS``; a test holds the two equal), and the most taps one ``board_round`` counts in a slot.
+BOARD_IDS = frozenset({"classic", "newyear", "market", "koi", "teahouse", "moon", "inkwash", "parlour"})
+MAX_BOARD_TAPS = 500
 MAX_ROUNDS = 50          # nth_round_this_load
 MAX_DIGEST = 99          # each offline_digest count
 MAX_SOCKET_MS = 120_000  # app_open ms_to_socket
@@ -233,6 +277,12 @@ WATCH_FROM = frozenset({"presence", "history", "next"})
 WATCH_BY = frozenset({"close", "back", "escape", "next", "error", "seat", "gone", "ended"})
 MAX_WATCH_SECS = 86_400
 INVITE_VIA = frozenset({"share", "copy"})
+# The screen the iOS app showed when its player took a screenshot
+# (web/src/screenshots.ts); the match result is a round end that won a game.
+SCREENSHOT_SCREENS = frozenset({
+    "home", "waiting_table", "dealing", "in_play", "round_result", "match_result", "spectating",
+    "replay", "games", "leaderboard", "collection", "me", "howto", "other",
+})
 # The sender's random link token (web/src/codes.ts hostToken); only its hash is kept.
 HOST_TOKEN = re.compile(r"[0-9a-f]{12}")
 HOST_HASH_SALT = b"shengji-invite-host:"
@@ -275,9 +325,11 @@ SCHEMA: dict[str, dict[str, Any]] = {
                   "refused": _int(0, 100), "coach": _bool, "nth_turn": _int(1, 30),
                   "by": _enum(frozenset({"you", "timer", "bot"}))},
     "tap": {"id": _enum(TAPS), "from": _enum(SIGNIN_FROM)},
-    "signin": {"step": _enum(SIGNIN_STEPS), "provider": _enum(PROVIDERS)},
+    "signin": {"step": _enum(SIGNIN_STEPS), "provider": _enum(PROVIDERS), "why": _enum(SIGNIN_WHY)},
     "device_account": {"step": _enum(DEVICE_STEPS), "first_round_before": _bool},
-    "app_open": {"cold": _bool, "ms_to_socket": _int(0, MAX_SOCKET_MS)},
+    # the page was hidden or closed on this screen, up for ``ms``
+    "screen_end": {"name": _enum(SCREENS), "ms": _int(0, MAX_MS)},
+    "app_open": {"cold": _bool, "ms_to_socket": _int(0, MAX_SOCKET_MS), "back": _enum(RETURNS)},
     "round_start": {"mode": _enum(ROUND_MODES), "bots": _int(0, 3),
                     "nth_round_this_load": _int(1, MAX_ROUNDS)},
     "round_finish": {"mode": _enum(ROUND_MODES), "won": _bool, "by": _enum(ROUND_BY),
@@ -303,27 +355,38 @@ SCHEMA: dict[str, dict[str, Any]] = {
     # special cooled down
     "companion_round": {"walk_taps": _int(0, MAX_COMPANION_TAPS), "specials": _int(0, MAX_COMPANION_TAPS),
                         "nudges": _int(0, MAX_COMPANION_TAPS)},
+    # at each round end of a table whose board has widgets: the taps each slot
+    # answered (the top edge, the right corner, the floor, the left wall)
+    "board_round": {"board": _enum(BOARD_IDS), "top": _int(0, MAX_BOARD_TAPS), "right": _int(0, MAX_BOARD_TAPS),
+                    "floor": _int(0, MAX_BOARD_TAPS), "left": _int(0, MAX_BOARD_TAPS)},
     # a watched table first drawn; a watch ended, with the seconds it lasted;
     # an online round begun within half an hour of a watch ending
     "watch_open": {"kind": _enum(WATCH_KINDS), "from": _enum(WATCH_FROM)},
     "watch_leave": {"by": _enum(WATCH_BY), "secs": _int(0, MAX_WATCH_SECS), "kind": _enum(WATCH_KINDS)},
     "watch_to_play": {"secs": _int(0, MAX_WATCH_SECS), "by": _enum(WATCH_BY)},
+    # the iOS app's player took a screenshot of this screen
+    "screenshot": {"screen": _enum(SCREENSHOT_SCREENS)},
     # counted apart from the socket's rows (``receive``), never written as an event
     "heard": {"source": _enum(HEARD_SOURCES)},
     "heard_shown": {},
+    "offer": {"what": _enum(store_totals.OFFERS), "item": _enum(store_totals.STORE_ITEMS)},
+    "store": {"step": _enum(store_totals.STORE_STEPS), "item": _enum(store_totals.STORE_ITEMS)},
 }
 # Counted apart from the socket's rows (``receive``): the install-source ask
 # drawn, and its answer.
 SOURCE_EVENTS = ("heard_shown", "heard")
+# Never written as events either, only added up per day (``store_totals``): the Collection's offer and its buy button's steps.
+STORE_EVENTS = ("offer", "store")
 # The field without which an event says nothing; missing or invalid drops it.
 # None: the event's name is all it says.
 REQUIRED: dict[str, str | None] = {"screen": "name", "turn_done": "phase", "tap": "id", "notice": "code",
             "signin": "step", "device_account": "step", "review_prompt": "trigger",
             "app_open": "cold", "round_start": "mode", "round_finish": "by",
             "offline_digest": "rounds_started", "howto_step": "step", "invite": "step",
-            "companions": "shown", "companion_round": "walk_taps",
+            "companions": "shown", "companion_round": "walk_taps", "board_round": "board",
             "watch_open": "kind", "watch_leave": "by", "watch_to_play": "secs",
-            "heard": "source", "heard_shown": None}
+            "screenshot": "screen", "heard": "source", "heard_shown": None,
+            "screen_end": "name", "offer": "what", "store": "step"}
 
 # Server-side queue events (``queue_event``): field -> check.
 QUEUE_FIELDS: dict[str, Any] = {
@@ -377,16 +440,17 @@ def app_version(user_agent: Any) -> str | None:
 
 
 class SocketTelemetry:
-    """Per-socket state: the random sid, the hourly event budget and the
-    app version read at the handshake."""
+    """Per-socket state: the random sid, the hourly event budget, and the
+    app version and the team mark read at the handshake."""
 
-    __slots__ = ("sid", "window_start", "count", "app_version", "automated", "counted")
+    __slots__ = ("sid", "window_start", "count", "app_version", "automated", "team", "counted")
 
     def __init__(self) -> None:
         self.sid = secrets.token_hex(8)
         self.app_version: str | None = None
         self.automated = False
-        # the SOURCE_EVENTS this socket has had counted, one of each at most
+        self.team = False
+        # what this socket has had counted apart from its rows, one of each at most
         self.counted: set[str] = set()
         self.window_start = time.monotonic()
         self.count = 0
@@ -414,20 +478,34 @@ def state_for(conn: Any) -> SocketTelemetry:
     return st
 
 
-def handshake(conn: Any, user_agent: Any) -> None:
-    """Record the socket's app version from its handshake User-Agent."""
+def _is_team(user_id: int | None) -> bool:
+    """Whether the account is one of ours; never with fewer than two accounts
+    listed, nor when any entry is not a plain positive id (``071`` is not)."""
+    ids = [part.strip() for part in os.environ.get("SHENGJI_TEAM_ACCOUNTS", "").split(",")]
+    if not all(re.fullmatch(r"[1-9][0-9]*", part) for part in ids):
+        return False
+    return len(set(ids)) > 1 and str(user_id) in ids
+
+
+def handshake(conn: Any, user_agent: Any, user_id: int | None = None) -> None:
+    """Record the socket's app version from its handshake User-Agent, and
+    whether its account is one of ours."""
     try:
-        state_for(conn).app_version = app_version(user_agent)
+        st = state_for(conn)
+        st.app_version = app_version(user_agent)
+        st.team = _is_team(user_id)
     except Exception:          # noqa: BLE001
         pass
 
 
 def _socket_stamps(st: SocketTelemetry) -> dict[str, Any]:
-    """What the socket stamps on each row it writes: the app version, and
-    ``automated`` once any of its batches said so."""
+    """What the socket stamps on each row it writes: the app version,
+    ``automated`` once any of its batches said so, and ``team`` on ours."""
     out: dict[str, Any] = {"app_version": st.app_version} if st.app_version is not None else {}
     if st.automated:
         out["automated"] = True
+    if st.team:
+        out["team"] = True
     return out
 
 
@@ -603,6 +681,11 @@ def receive(conn: Any, msg: Any, kind: str) -> int:
             events = [ev for ev in events if ev["e"] not in SOURCE_EVENTS]
             for ev in source:
                 _count_source(st, ev, stamps.get("platform"))
+        store = [ev for ev in events if ev["e"] in STORE_EVENTS]
+        if store:
+            events = [ev for ev in events if ev["e"] not in STORE_EVENTS]
+            for ev in store:
+                _count_store(st, ev)
         if not events:
             return 0
         # classified before the quota cut: a dropped identity event still
@@ -631,6 +714,19 @@ def _count_source(st: SocketTelemetry, ev: dict[str, Any], platform: str | None)
     if platform is not None:
         rec["platform"] = platform
     return write([rec], source=True)
+
+
+def _count_store(st: SocketTelemetry, ev: dict[str, Any]) -> None:
+    """One word of the Collection's offer or its buy button, once per socket
+    and kind of item. A script's socket and one of ours count none."""
+    name, item = ev["e"], ev.get("item")
+    word = ev[store_totals.WORDS[name][0]]
+    key = f"{name}:{word}:{item}"
+    if item is None or st.automated or st.team:
+        return
+    if key not in st.counted and st.take(1):
+        st.counted.add(key)
+        store_totals.add(name, word, item)
 
 
 def queue_event(conn: Any, event: str, **fields: Any) -> bool:

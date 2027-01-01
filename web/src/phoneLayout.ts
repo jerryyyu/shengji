@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useInsertionEffect, useSyncExternalStore } from "react";
 
 /** A viewport this short gets the phone table: a phone held sideways, and a
  *  sideways touch window too short for the tablet table (TABLET_SCREEN), whose
@@ -68,14 +68,23 @@ export function useMediaQuery(query: string): boolean {
   );
 }
 
-/** Follows the viewport and keeps the root's table classes in step with it,
- *  before the frame is painted. */
+/** Whether a table drawn now is the phone table. */
+export function usePhoneTable(): boolean {
+  const short = useMediaQuery(SHORT_VIEWPORT);
+  const portrait = useMediaQuery(PORTRAIT_PHONE);
+  return phoneLayout(short, portrait, true).phone;
+}
+
+/** Follows the viewport and keeps the root's table classes in step with it.
+ *  An insertion effect, which runs before every layout effect of the commit:
+ *  the table inside is measured as it first shows (where the companions
+ *  stand), and must already have the layout it will keep. */
 export function usePhoneLayout(atTable: boolean): PhoneLayout {
   const short = useMediaQuery(SHORT_VIEWPORT);
   const portrait = useMediaQuery(PORTRAIT_PHONE);
   const tabletScreen = useMediaQuery(TABLET_SCREEN);
   const layout = phoneLayout(short, portrait, atTable, tabletScreen);
-  useLayoutEffect(() => {
+  useInsertionEffect(() => {
     document.documentElement.classList.toggle(PHONE_CLASS, layout.phone);
     document.documentElement.classList.toggle(TABLET_CLASS, layout.tablet);
   }, [layout.phone, layout.tablet]);

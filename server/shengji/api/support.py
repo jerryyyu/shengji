@@ -9,11 +9,14 @@ success to its sender and is not stored.
 ``GET /support``, ``GET /privacy`` and ``GET /terms`` answer with the built page's
 ``index.html``, its canonical link and og:url naming that path, so a deep
 link or a reload lands on the page; the web app picks the screen from the
-path. ``GET /rules`` and ``GET /rules/zh`` answer
-with the static rules pages, which need no script, and ``GET /guides``,
+path. ``GET /rules``, ``GET /rules/zh`` and ``GET /rules/zh-hant`` answer
+with the static rules pages, which need no script, ``GET /report`` and
+``/zh/report`` with the tech report, ``GET /bench`` and
+``/bench-results`` with the RL Game Bench paper and its runs, and ``GET /guides``,
 ``/guides/<slug>``, ``/zh/guides``, ``/zh/guides/<slug>``, ``/zh-hant/guides``
 and ``/zh-hant/guides/<slug>`` with the static guide pages built from
-web/content/guides/.
+web/content/guides/. A retired guide's address (``MOVED_PAGES``) is a 301 to the page that
+holds its content.
 
 ``GET /.well-known/apple-app-site-association`` (and the same file at the
 root) tells iOS which links open the app instead of Safari: the invite link
@@ -32,6 +35,7 @@ import re
 import threading
 import time
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -164,7 +168,16 @@ async def post_support(body: SupportPost, request: Request) -> dict:
 SITE_ORIGIN = "https://playshengji.com"
 # The info pages the web app draws from its path (web/src/support/route.ts).
 INFO_PAGES = ("support", "privacy", "terms")
-RULES_PAGES = {"/rules": "rules/index.html", "/rules/zh": "rules/zh/index.html"}
+RULES_PAGES = {"/rules": "rules/index.html", "/rules/zh": "rules/zh/index.html",
+               "/rules/zh-hant": "rules/zh-hant/index.html"}
+# The tech report in English and Chinese, self-contained pages (web/scripts/import_report.ts).
+REPORT_PAGES = {"/report": "report/index.html", "/zh/report": "zh/report/index.html"}
+# The RL Game Bench paper and the browser for its runs, self-contained pages built in their own repository.
+BENCH_PAGES = {"/bench": "bench/index.html", "/bench-results": "bench-results/index.html"}
+# Pages whose content lives at another address: links and search results still
+# name the old one.
+MOVED_PAGES = {"/guides/cheat-sheet": "/rules", "/zh/guides/cheat-sheet": "/rules/zh",
+               "/zh-hant/guides/cheat-sheet": "/rules/zh-hant"}
 # The guides (web/scripts/build_guides.ts): a hub and one page per guide in each
 # language, each its own index.html under these directories of the build.
 GUIDE_DIRS = {"/guides": "guides", "/zh/guides": "zh/guides", "/zh-hant/guides": "zh-hant/guides"}
@@ -253,6 +266,16 @@ def _static_page(file: Path):
     return handler
 
 
+def _moved(target: str) -> Callable[[Request], RedirectResponse]:
+    """A permanent redirect to a fixed path; only the query string is the request's."""
+
+    def handler(request: Request) -> RedirectResponse:
+        query = request.url.query
+        return RedirectResponse(f"{target}?{query}" if query else target, status_code=301)
+
+    return handler
+
+
 # Short install links. The App Store attributes each install to the provider
 # token and the campaign tag; a ct query that is not a short lowercase tag
 # falls back to the path's own tag, so the query cannot shape the target.
@@ -286,9 +309,13 @@ def register_support(app, dist: Path) -> None:
         handler = _app_page(dist / "index.html", f"/{name}")
         for path in (f"/{name}", f"/{name}/"):
             pages.add_api_route(path, handler, methods=["GET", "HEAD"], include_in_schema=False)
-    for path, rel in {**RULES_PAGES, **guide_pages(dist)}.items():
+    for path, rel in {**RULES_PAGES, **REPORT_PAGES, **BENCH_PAGES, **guide_pages(dist)}.items():
         for variant in (path, path + "/"):
             pages.add_api_route(variant, _static_page(dist / rel), methods=["GET", "HEAD"],
+                                include_in_schema=False)
+    for path, target in MOVED_PAGES.items():
+        for variant in (path, path + "/"):
+            pages.add_api_route(variant, _moved(target), methods=["GET", "HEAD"],
                                 include_in_schema=False)
     for path in AASA_PATHS:
         pages.add_api_route(path, _aasa, methods=["GET", "HEAD"], include_in_schema=False)

@@ -89,9 +89,7 @@ describe("the Play tab in Chinese", () => {
     expect(code.placeholder).toBe("房间码");
     expect(code.getAttribute("aria-label")).toBe("房间码");
     expect(host.querySelector(".join-row .btn")?.textContent).toBe("加入");
-    expect(host.querySelector(".play-guest-line")?.textContent).toBe("游客身份 · 登录后计入排位");
-    expect(host.querySelector(".play-guest-signin")?.textContent).toBe("登录");
-    expect(texts(".howto-link")[0]).toBe("怎么玩");
+    expect(texts(".howto-link")).toEqual(["登录", "怎么玩", "攻略"]);
     expect(host.querySelector(".app-store-badge img")?.getAttribute("alt")).toBe("在 App Store 下载");
     expect(host.querySelector(".app-store-badge img")?.getAttribute("src")).toBe("/badges/app-store-zh.svg");
     expect(host.textContent).not.toMatch(/Sheng Ji|Ranked|Casual|Duo|Join|How to play|Playing as a guest/);
@@ -116,14 +114,14 @@ describe("the Play tab in Chinese", () => {
     guestName.reset();
     await render(<><Lobby status="open" /><IdentitySheet /></>);
     expect(guestName.name).toBe("Cheerful Banker");
-    expect(host.querySelector(".guest-pill")?.getAttribute("aria-label")).toBe("Cheerful Banker，游客，改昵称");
+    expect(host.querySelector(".guest-pill")?.getAttribute("aria-label")).toBe("Cheerful Banker，游客，不计排位，改昵称");
   });
 
   it("the guest chip and its name sheet read in zh", async () => {
     await render(<><Lobby status="open" /><IdentitySheet /></>);
     const chip = host.querySelector<HTMLButtonElement>(".guest-pill")!;
-    expect(chip.querySelector(".account-pill-rating")?.textContent).toBe("游客");
-    expect(chip.getAttribute("aria-label")).toBe("Sam Fox，游客，改昵称");
+    expect(chip.querySelector(".account-pill-rating")?.textContent).toBe("游客 · 不计排位");
+    expect(chip.getAttribute("aria-label")).toBe("Sam Fox，游客，不计排位，改昵称");
     act(() => chip.click());
     const field = host.querySelector<HTMLInputElement>("input[autocomplete='nickname']")!;
     expect(field.getAttribute("aria-label")).toBe("昵称");
@@ -190,8 +188,8 @@ describe("the Play tab in Traditional Chinese", () => {
     const code = host.querySelector<HTMLInputElement>(".room-input")!;
     expect(code.placeholder).toBe("房間碼");
     expect(host.querySelector(".join-row .btn")?.textContent).toBe("加入");
-    expect(host.querySelector(".play-guest-line")?.textContent).toBe("訪客身分 · 登入後計入排位");
-    expect(texts(".howto-link")[0]).toBe("怎麼玩");
+    expect(texts(".howto-link")).toEqual(["登入", "怎麼玩", "攻略"]);
+    expect(host.querySelector(".guest-pill .account-pill-rating")?.textContent).toBe("訪客 · 不計排位");
     expect(host.querySelector(".app-store-badge img")?.getAttribute("alt")).toBe("在 App Store 下載");
     // Apple's zh-cn artwork is Simplified; Traditional keeps the English badge
     expect(host.querySelector(".app-store-badge img")?.getAttribute("src")).toBe("/badges/app-store-en.svg");

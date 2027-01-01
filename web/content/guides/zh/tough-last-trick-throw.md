@@ -3,6 +3,8 @@ title: 难题精选 5：最后六张、三对方块，全甩
 description: 你是闲家，先出，手里 ♦3♦3 ♦6♦6 ♦8♦8，你方 20 分。出单张、出一对，还是六张一起甩？数一下方块：只有 ♦J♦J 压得住你。模拟 256 局检验。
 slug: tough-last-trick-throw
 order: 15
+section: tough
+short: "5. 最后六张牌"
 related: [toughest-decisions, pairs-tractors-throws, scoring-and-levels, counting-cards]
 updated: 2026-11-29
 published: 2026-11-25

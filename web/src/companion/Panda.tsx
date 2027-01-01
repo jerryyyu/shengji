@@ -6,7 +6,7 @@
 // bite: it sits down hard and chomps the stalk like corn on the cob.
 import { PANDA_COLOURS } from "./storePalette";
 import type { PandaColour, PandaColourId } from "./storePalette";
-import { ball, bits, confetti, dataUrl, eye, glow, groundShadow, part, portraitSvg, ramp, sharedDefs, spark } from "./rig";
+import { ball, bits, confetti, dataUrl, edge, eye, glow, groundShadow, part, portraitSvg, ramp, sharedDefs, spark } from "./rig";
 import type { CharOpts, CharPose, EyeMode } from "./rig";
 
 /** A colour by id, or a palette given whole (the CSS-variable master passes one). */
@@ -56,11 +56,11 @@ export function pandaMarkup(colour: PandaColourId | PandaColour, id: string, { p
   const lid = { k: 0.95, detail, ink: p.lid, fill: "#0e0809" };
   const mouth = face.mouth === "open"
     ? `<path d="M167 203q13 6 26 0q-2 19-13 19q-11 0-13-19z" fill="#8a3038"/><path d="M172 215q8-5 16 0q-3 7-8 7q-5 0-8-7z" fill="#f08a8a"/>`
-    : face.mouth === "bite" ? `<path d="M166 200q14 9 28 0" fill="none" stroke="#8a5240" stroke-width="3.2" stroke-linecap="round"/>`
-      : face.mouth === "rest" ? `<path d="M173 206q7 5 14 0" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round"/>`
-        : `<path d="M180 197v8M167 206q7 8 13-1q6 9 13 1" fill="none" stroke="#8a5240" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    : face.mouth === "bite" ? `<path d="M166 200q14 9 28 0" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round"/>`
+      : face.mouth === "rest" ? `<path d="M173 206q7 5 14 0" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round"/>`
+        : `<path d="M180 197v8M167 206q7 8 13-1q6 9 13 1" fill="none" stroke="#7a4030" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>`;
   const head = part("cmp-ear-l", ear(98), at.earL) + part("cmp-ear-r", ear(262), at.earR)
-    + `<path d="M74 152C74 98 120 62 180 62C240 62 286 98 286 152C286 204 242 240 180 240C118 240 74 204 74 152Z" fill="${u("fur")}"/>`
+    + `<path d="M74 152C74 98 120 62 180 62C240 62 286 98 286 152C286 204 242 240 180 240C118 240 74 204 74 152Z" fill="${u("fur")}"/>` + edge("M74 152C74 98 120 62 180 62C240 62 286 98 286 152C286 204 242 240 180 240C118 240 74 204 74 152Z", id, 4)
     + `<ellipse cx="137" cy="158" rx="29" ry="36" fill="${u("dark")}" transform="rotate(22 137 158)"/><ellipse cx="223" cy="158" rx="29" ry="36" fill="${u("dark")}" transform="rotate(-22 223 158)"/>`
     + `<ellipse cx="98" cy="200" rx="22" ry="14" fill="${u("blush")}"/><ellipse cx="262" cy="200" rx="22" ry="14" fill="${u("blush")}"/>`
     + eye(141, 160, face.eyes, id, lid) + eye(219, 160, face.eyes, id, lid)

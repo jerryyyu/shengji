@@ -3,6 +3,8 @@ title: 牌烂怎么打？升级烂牌5招
 description: 主少、没对子、分还散着，这手升级（拖拉机）牌怎么打？5 招：送分、跟小牌、出对家缺的门、短门出完就毙、当庄不埋分。每个局面都问过 app 里的高级机器人。
 slug: bad-hand
 order: 10
+section: better
+short: "烂牌怎么打"
 related: [how-to-win, toughest-decisions, burying-the-kitty, counting-cards]
 updated: 2026-12-03
 published: 2026-12-03

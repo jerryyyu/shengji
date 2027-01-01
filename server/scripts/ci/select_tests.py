@@ -71,10 +71,11 @@ REPO = HERE.parents[2]
 SCRIPTS = HERE.parent
 
 DOC_PREFIXES = ("docs/", "docs_archive/", "incidents/")
-# CI runs no test or conftest under dev/, and dev/ is on no CI sys.path: a file
+# In the server and tools jobs dev/ is absent from sys.path. A file
 # outside dev/ reaches a dev/ file only by spelling it from the repository root
 # or by naming dev/ (as a sys.path entry or a directory it reads).
 DEV_PREFIX = "dev/"
+SEED_FRAGMENT = "server/runs/seed_windows.d/*.json"
 WORKFLOW_DIR = ".github/workflows/"
 RUN_ALL = (
     "*conftest.py",
@@ -158,6 +159,7 @@ class Graph:
         # file -> target -> how the edge was found (EDGE_KINDS); an edge with no
         # recorded kind is treated as an import
         self.kinds: dict[str, dict[str, set[str]]] = {}
+        self.registry_readers: set[str] = set()
         self.spells_dev: set[str] = set()  # files that name dev/ as a path or a module
         self.dev_reads: set[str] = set()  # files with a directory read rooted at dev/
         self.full_module = {path: _module_name(path) for path in self.file_set if path.endswith(".py")}
@@ -253,6 +255,12 @@ class Graph:
         except SyntaxError:
             self.opaque[path] = "does not parse"
             return
+        # Server tests get scratch registries unless they request the committed one.
+        if is_test_module(path) and "DEFAULT_REGISTRY" in source and any(
+            getattr(node, "attr", None) == "DEFAULT_REGISTRY" or getattr(node, "name", None) == "DEFAULT_REGISTRY"
+            for node in ast.walk(tree)
+        ):
+            self.registry_readers.add(path)
         constants: list[str] = []
         dynamic: list[int] = []
         reads: list[ast.Call] = []
@@ -557,12 +565,9 @@ def web_reading_tests(root: Path) -> set[str]:
     return {f"server/tests/{name}.py" for name in affected_tests.web_reading_tests(root)}
 
 
-def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
-           membership: set[str] | None = None) -> tuple[set[str] | None, list[str]]:
-    """``(selected test modules or None for every module, reasons)``.
-
-    ``membership`` holds the paths the change adds or deletes (by default
-    every changed path that is not tracked now)."""
+def _reached(paths: list[str], root: Path, graph: Graph | None, *,
+             membership: set[str] | None = None) -> tuple[set[str] | None, list[str]]:
+    """Return reachable tracked files or None for every module, with reasons."""
     reasons: list[str] = []
     if not paths:
         return None, ["empty diff"]
@@ -574,8 +579,7 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
     if not removed <= set(graph.removed):
         # Deleted paths join the name index, so what still names them resolves.
         graph = Graph(root, graph.files, removed=set(graph.removed) | removed)
-    if membership is None:
-        membership = set(removed)
+    del membership  # Directory readers depend on content changes as well as membership.
     seeds: set[str] = set()
     dev_seeds: set[str] = set()
     for path in paths:
@@ -599,6 +603,11 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
         # A directory read that can return the path (its content, or its
         # presence when it is added or deleted) makes the reader depend on it.
         listing = graph.readers_of_directories(path)
+        # registry_dir derives the fragment directory from the registry stem.
+        if fnmatch.fnmatchcase(path, SEED_FRAGMENT):
+            listing.update(graph.registry_readers)
+            dev_seeds.update(user for user, targets in graph.deps.items()
+                             if user.startswith(DEV_PREFIX) and "server/shengji/seeds.py" in targets)
         seeds |= listing
         if path in removed:
             if named or listing:
@@ -611,7 +620,43 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
     # A dev/ path follows only the edges that can carry it; every other seed
     # keeps the full graph, so a change outside dev/ selects what it always did.
     reached = graph.dependents(seeds) | graph.dependents(dev_seeds, dev_filter=True)
-    return {p for p in reached if is_test_module(p) and p in graph.present}, reasons
+    return reached & graph.present, reasons
+
+
+def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
+           membership: set[str] | None = None) -> tuple[set[str] | None, list[str]]:
+    reached, reasons = _reached(paths, root, graph, membership=membership)
+    if reached is None:
+        return None, reasons
+    return {p for p in reached if is_test_module(p)}, reasons
+
+
+def reader_matrix(paths: list[str] | None, root: Path = REPO,
+                  graph: Graph | None = None) -> tuple[list[dict[str, str]], bool]:
+    """Exclude only whole suites. Keep the literal matrix as the coverage checker's universe."""
+    if not paths or not all(p.startswith(DEV_PREFIX) or
+                            fnmatch.fnmatchcase(p, SEED_FRAGMENT) for p in paths):
+        return [], False
+    workflow = (root / WORKFLOW_DIR / "dev-reader-checks.yml").read_text()
+    rows = re.findall(r"^        suite: \[([a-zA-Z0-9_/, -]+)\]$", workflow, re.M)
+    if len(rows) != 1:
+        return [], False
+    suites = [item.strip() for item in rows[0].split(",")]
+    reached, _ = _reached(paths, root, graph)
+    if reached is None:
+        return [], False
+    # Local fixtures and files opened by computed names may have no import edge.
+    affected = set(paths) | {p for p in reached if p.startswith(DEV_PREFIX) and
+                             (TEST_FILE.fullmatch(PurePosixPath(p).name) or
+                              p.endswith(("/conftest.py", "/__init__.py")))}
+    exclude = []
+    for suite in suites:
+        prefix = f"dev/{suite}/"
+        if not any(p.startswith(prefix) or
+                   (p.endswith(("/conftest.py", "/__init__.py")) and prefix.startswith(p.rsplit("/", 1)[0] + "/"))
+                   for p in affected):
+            exclude.append({"suite": suite})
+    return exclude, len(exclude) == len(suites)
 
 
 def changed_paths(base: str, head: str, root: Path = REPO) -> tuple[list[str], set[str]]:
@@ -672,6 +717,7 @@ def output_lines(out: dict) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("paths", nargs="*")
+    parser.add_argument("--readers", action="store_true")
     parser.add_argument("--base")
     parser.add_argument("--head")
     parser.add_argument("--all", action="store_true", help="select every module (a push or a dispatch)")
@@ -692,6 +738,22 @@ def main(argv: list[str] | None = None) -> int:
             if not paths:
                 print("# empty diff, running everything")
                 paths = None
+    if args.readers:
+        return write_readers(paths, args.github_output)
+    return write_jobs(paths, membership, args.github_output)
+
+
+def write_readers(paths: list[str] | None, destination: str | None) -> int:
+    exclude, skip = reader_matrix(paths)
+    result = f"exclude={json.dumps(exclude)}\nskip={str(skip).lower()}\n"
+    print(result, end="")
+    if destination:
+        with open(destination, "a") as handle:
+            handle.write(result)
+    return 0
+
+
+def write_jobs(paths: list[str] | None, membership: set[str] | None, destination: str | None) -> int:
     out, reasons = outputs(paths, membership=membership)
     for reason in reasons:
         print(f"# {reason}")
@@ -703,8 +765,8 @@ def main(argv: list[str] | None = None) -> int:
         chosen, total = out["counts"][job]
         print(f"job {job}: {'runs' if runs else 'skipped'} ({chosen} of {total} modules)")
     lines = output_lines(out)
-    if args.github_output:
-        with open(args.github_output, "a") as handle:
+    if destination:
+        with open(destination, "a") as handle:
             handle.write("".join(f"{line}\n" for line in lines))
     return 0
 

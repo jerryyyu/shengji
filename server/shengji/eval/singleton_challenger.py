@@ -17,8 +17,6 @@ class _SingletonChallenger:
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if self.admit_forced_single or self.finish_lead_admission or self.small_joker_guard:
-            raise ValueError('singleton challenger requires no forced extras or singleton guard')
         self.policy_name = 'research-singleton-challenger-sc8'
         self._singleton_probe = {}
 

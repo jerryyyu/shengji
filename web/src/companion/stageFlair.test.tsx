@@ -75,7 +75,7 @@ afterEach(() => {
 });
 
 const tick = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); for (let i = 0; i < 4; i++) await Promise.resolve(); });
-const draw = (kind: "panda" | "lamb" | "bun", colour: string, arrives = 0) =>
+const draw = (kind: "panda" | "lamb" | "bun" | "rabbit" | "fox" | "dragon", colour: string, arrives = 0) =>
   act(async () => { root.render(<Stage kind={kind} colour={colour as never} size={px} label={kind} moves arrives={arrives} />); });
 const chip = (name: string) => act(async () => { [...host.querySelectorAll<HTMLButtonElement>(".char-move")].find((b) => b.textContent === name)!.click(); });
 const calls = (tag: string, from = 0) => (spawn.mock.calls as unknown as [string, boolean, string, Piece[]][])
@@ -86,7 +86,13 @@ const text = (a: Rec) => a.frames.map((k) => String(k.transform)).join(" | ");
 const same = (a: Rec, frames: readonly Keyframe[]) => text(a) === frames.map((k) => String(k.transform)).join(" | ");
 
 describe("the special on the stage", () => {
-  it.each([["panda", "classic", "Bamboo bite", [780, 1200], 1], ["lamb", "newyear", "Horn butt", [690], 3]] as const)(
+  it.each([
+    ["panda", "classic", "Bamboo bite", [780, 1200], 1],
+    ["lamb", "newyear", "Horn butt", [690], 3],
+    ["rabbit", "moon", "Mooncake", [1060, 1580], 2],
+    ["fox", "orange", "Foxfire", [640, 960], 2],
+    ["dragon", "red", "Pearl chase", [1440], 3],
+  ] as const)(
     "the %s's accent is the table's, and at a phone's stage size (176 px on a 343 px felt) every piece of it stays on the felt", async (kind, colour, name, times, each) => {
       px = 176;
       await draw(kind, colour);
@@ -110,16 +116,21 @@ describe("the special on the stage", () => {
       for (const c of accent) expect(c.started).toBe(c.pieces.length);
     });
 
-  it("Big play's burst is the table's, on the felt at a phone's stage size: seven pieces and the mark", async () => {
+  it.each([
+    ["lamb", "newyear", { piece: "petal", mark: "blossom", count: 1 }],
+    ["rabbit", "moon", { piece: "osmanthus", mark: "moon", count: 2 }],
+    ["fox", "orange", { piece: "maple", mark: "foxfire", count: 2 }],
+    ["dragon", "red", { piece: "cloud", mark: "pearl", count: 2 }],
+  ] as const)("Big play for %s at a phone's stage size paints seven pieces and its mark", async (kind, colour, { piece, mark, count }) => {
     px = 176;
-    await draw("lamb", "newyear");
+    await draw(kind, colour);
     await tick(300);
     const from = spawn.mock.calls.length;
     await chip("Big play");
     const burst = calls("burst", from);
     expect(burst).toHaveLength(1);
-    expect(burst[0].pieces.filter((p) => p.shape === "petal")).toHaveLength(7);
-    expect(burst[0].pieces.filter((p) => p.shape === "blossom")).toHaveLength(1);
+    expect(burst[0].pieces.filter((p) => p.shape === piece)).toHaveLength(7);
+    expect(burst[0].pieces.filter((p) => p.shape === mark)).toHaveLength(count);
     expect(onFelt(burst[0].pieces)).toBe(true);
   });
 });
@@ -329,9 +340,18 @@ describe("by the felt's edge", () => {
     const half = p.w / 2;
     if (p.shape === "blossom") return (half * 0.9 + Math.max(1, half * 0.06) / 2) * Math.max(Math.abs(k.sx), Math.abs(k.sy));
     if (p.shape === "ripple") return (half * 0.9 + Math.max(1.5, half * 0.12) / 2) * Math.abs(k.sx);
+    if (p.shape === "moon") return (half * 0.86 + Math.max(1, half * 0.07) / 2) * Math.max(Math.abs(k.sx), Math.abs(k.sy));
+    if (p.shape === "foxfire") return (half * 0.9 + Math.max(1.25, half * 0.06) / 2) * Math.abs(k.sx);
+    if (p.shape === "pearl") return (half * 0.9 + Math.max(1.25, half * 0.08) / 2) * Math.max(Math.abs(k.sx), Math.abs(k.sy));
     return half * 0.8 * Math.abs(k.sx);
   };
-  it.each([["panda", "classic", 342, "ripple"], ["panda", "classic", 1, "ripple"], ["lamb", "newyear", 342, "blossom"], ["lamb", "newyear", 1, "blossom"]] as const)(
+  it.each([
+    ["panda", "classic", 342, "ripple"], ["panda", "classic", 1, "ripple"],
+    ["lamb", "newyear", 342, "blossom"], ["lamb", "newyear", 1, "blossom"],
+    ["rabbit", "moon", 342, "moon"], ["rabbit", "moon", 1, "moon"],
+    ["fox", "orange", 342, "foxfire"], ["fox", "orange", 1, "foxfire"],
+    ["dragon", "red", 342, "pearl"], ["dragon", "red", 1, "pearl"],
+  ] as const)(
     "the %s (%s) walked to x=%i: its Big play %s stays round it, drawn just small enough that its line is on the felt at every moment", async (kind, colour, x, shape) => {
       vi.spyOn(Math, "random").mockReturnValue(0.9);
       px = 176;

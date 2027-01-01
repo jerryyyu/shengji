@@ -41,6 +41,8 @@ list_payload() {
     while IFS= read -r f; do line "$REPO/server/$f" "server/$f"; done
   line "$REPO/fly.toml" fly.toml
   line "$HERE/build_payload.sh" web/ios/pybot/build_payload.sh
+  line "$HERE/offline_bot.py" web/ios/pybot/offline_bot.py
+  line "$HERE/belief_bundle.py" web/ios/pybot/belief_bundle.py
   line "$HERE/MANIFEST.sha256" web/ios/pybot/MANIFEST.sha256
 }
 

@@ -193,13 +193,14 @@ describe("Play", () => {
     expect(document.body.textContent).not.toContain("Duo code");
   });
 
-  it("a guest: both modes, Play and Duo, the guest line, and no Play bots or Create room", async () => {
+  it("a guest: both modes, Play and Duo, Sign in at the foot, and no Play bots or Create room", async () => {
     signedIn = false;
     await renderApp();
     const modes = [...lobby().querySelectorAll(".play-mode button")].map((b) => b.textContent);
     expect(modes).toEqual(["Ranked", "Casual"]);
     expect(document.body.textContent).not.toContain("Sign in to play ranked");
-    expect(q(".play-guest-line")?.textContent).toBe("Playing as a guest · Sign in to be ranked");
+    expect(q(".howto-entry")?.textContent).toBe("Sign in·How to play·Guides");
+    expect(document.body.textContent).not.toContain("Playing as a guest");
     expect(button(/Play bots/, lobby())).toBeUndefined();
     expect(button(/Create room/, lobby())).toBeUndefined();
     // Play queues a guest exactly as it does an account, with the chip's name
@@ -211,7 +212,7 @@ describe("Play", () => {
     expect(q(".q-find")).toBeNull();
     expect(panel()).not.toBeNull();
     // at a table a guest is not offered sign-in: it would end the guest's seat
-    expect(q(".play-guest-signin")).toBeNull();
+    expect(q(".play-signin")).toBeNull();
   });
 
   it("a guest's Duo opens a Duo table as an account's does, with the chip's name", async () => {
@@ -280,11 +281,11 @@ describe("Play", () => {
     expect(fresh.sent.filter((m) => m.type === "queue_join")).toHaveLength(1);
   });
 
-  it("a guest's Sign in opens the one identity sheet; the line stays under Play", async () => {
+  it("a guest's Sign in opens the one identity sheet; the foot row stays", async () => {
     signedIn = false;
     await renderApp();
-    click(q(".play-guest-signin") as HTMLButtonElement);
-    expect(q(".play-guest-line")?.textContent).toBe("Playing as a guest · Sign in to be ranked");
+    click(q(".play-signin") as HTMLButtonElement);
+    expect(q(".howto-entry")?.textContent).toBe("Sign in·How to play·Guides");
     expect(q(".lobby-panel .google-signin")).toBeNull();
     expect(document.querySelectorAll(".identity-sheet")).toHaveLength(1);
     expect(q(".identity-sheet input[aria-label='Your name']")).not.toBeNull();
@@ -295,7 +296,7 @@ describe("Play", () => {
   });
 });
 
-it("in the app a guest's Sign in opens the sheet with Apple above Google", async () => {
+it("in the app the Play tab has no Sign in; the name chip opens the sheet, Apple above Google", async () => {
   const { resetNativeForTests } = await import("../native");
   const Plugins: Record<string, unknown> = {
     SocialLogin: { initialize: () => Promise.resolve(), login: () => Promise.resolve(), logout: () => Promise.resolve() },
@@ -307,7 +308,8 @@ it("in the app a guest's Sign in opens the sheet with Apple above Google", async
   try {
     signedIn = false;
     await renderApp();
-    click(q(".play-guest-signin") as HTMLButtonElement);
+    expect(q(".play-signin")).toBeNull();
+    click(q(".guest-pill") as HTMLButtonElement);
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const buttons = [...document.querySelectorAll(".identity-sheet .google-signin button")].map((b) => b.textContent);
     expect(buttons).toEqual(["Sign in with Apple", "Sign in with Google"]);
@@ -2196,62 +2198,60 @@ describe("the unified table on the client", () => {
   const FAKE_SENT = () => FakeWS.all.flatMap((w) => w.sent);
   const presence = () => q(".play-presence");
 
-  it("the presence line: waiting first, then open tables split by mode, else nobody; counts only and not a button", async () => {
+  const counts = (playing_ranked: number, playing_casual: number) =>
+    say({ type: "presence", tables: 0, playing: 0, waiting: 0, watch: 1, rerun: true, playing_ranked, playing_casual });
+  const line = () => q(".play-presence-watch") as HTMLButtonElement | null;
+
+  it("the line under Play is one button, the chosen mode's count; the switch changes it and it changes no switch", async () => {
     await renderApp();
-    expect(presence()?.textContent).toBe("Nobody is playing right now");
-    expect(presence()?.querySelector(".play-presence-dot")?.getAttribute("aria-hidden")).toBe("true");
-    expect(presence()?.closest("button")).toBeNull();
-    say({ type: "presence", tables: 2, playing: 3, waiting: 0, ranked: 2, casual: 0 });
-    expect(presence()?.textContent).toBe("2 ranked tables have a seat · 3 playing");
-    say({ type: "presence", tables: 1, playing: 1, waiting: 0, ranked: 0, casual: 1 });
-    expect(presence()?.textContent).toBe("1 casual table has a seat · 1 playing");
-    say({ type: "presence", tables: 3, playing: 5, waiting: 0, ranked: 2, casual: 1 });
-    expect(presence()?.textContent).toBe("3 tables have a seat · 2 ranked, 1 casual · 5 playing");
-    expect(presence()?.querySelector(".play-presence-hl")?.textContent).toBe("2 ranked");
-    say({ type: "presence", tables: 1, playing: 1, waiting: 1, ranked: 1, casual: 0 });
-    expect(presence()?.textContent).toBe("1 person is waiting for a game");
-    say({ type: "presence", tables: 0, playing: 0, waiting: 3, ranked: 0, casual: 0 });
-    expect(presence()?.textContent).toBe("3 people are waiting for a game");
-    // an older server sends no split
-    say({ type: "presence", tables: 2, playing: 4, waiting: 0 });
-    expect(presence()?.textContent).toBe("2 tables have a seat · 4 playing");
-    say({ type: "presence", tables: 0, playing: 0, waiting: 0 });
-    expect(presence()?.textContent).toBe("Nobody is playing right now");
+    // nothing to say yet: the line keeps its place, empty
+    expect(presence()?.textContent).toBe("");
+    counts(3, 2);
+    expect(presence()?.textContent).toBe("3 playing ranked›");
+    expect(line()?.getAttribute("aria-label")).toBe("3 playing ranked, Watch a table");
+    expect(line()?.querySelector(".play-presence-dot")?.getAttribute("aria-hidden")).toBe("true");
+    click(button("Casual", q(".play-mode")!));
+    expect(presence()?.textContent).toBe("2 playing casual›");
+    counts(3, 0);
+    expect(presence()?.textContent).toBe("3 playing ranked›");
+    expect(button("Casual", q(".play-mode")!)?.getAttribute("aria-pressed")).toBe("true");
+    // nobody to watch: open seats and people waiting are not in the line
+    say({ type: "presence", tables: 2, playing: 3, waiting: 2, ranked: 2, casual: 0, watch: 0, rerun: true });
+    expect(presence()?.textContent).toBe("Watch a replay›");
+    expect(line()?.getAttribute("aria-label")).toBeNull();
+    expect(line()?.querySelector(".play-presence-dot")).toBeNull();
     // the panel takes Play's place, and the line with it
     say(queued());
     expect(presence()).toBeNull();
   });
 
-  it("the presence line splits by mode only when both have tables, the selected mode's count lit", async () => {
-    await renderApp();
-    say({ type: "presence", tables: 2, playing: 3, waiting: 0, ranked: 1, casual: 1 });
-    expect(presence()?.textContent).toBe("2 tables have a seat · 1 ranked, 1 casual · 3 playing");
-    expect([...presence()!.querySelectorAll(".play-presence-hl")].map((b) => b.textContent)).toEqual(["1 ranked"]);
-    click(button("Casual", q(".play-mode")!));
-    expect([...presence()!.querySelectorAll(".play-presence-hl")].map((b) => b.textContent)).toEqual(["1 casual"]);
-    say({ type: "presence", tables: 1, playing: 2, waiting: 0, ranked: 0, casual: 1 });
-    expect(presence()!.querySelector(".play-presence-hl")).toBeNull();
+  it("a tap watches in the mode the line names", async () => {
+    const { watch } = await import("../watch/store");
+    const open = vi.spyOn(watch, "open").mockImplementation(() => {});
+    try {
+      await renderApp();
+      counts(0, 3);
+      click(line()!);
+      counts(1, 3);
+      click(line()!);
+      expect(open.mock.calls).toEqual([["casual"], ["ranked"]]);
+    } finally {
+      open.mockRestore();
+    }
   });
 
-  it("a guest sees the same presence line", async () => {
-    signedIn = false;
-    await renderApp();
-    say({ type: "presence", tables: 1, playing: 2, waiting: 0, ranked: 1, casual: 0 });
-    expect(presence()?.textContent).toBe("1 ranked table has a seat · 2 playing");
-  });
-
-  it("the presence line hides during a cooldown and on a reconnect forgets old counts", async () => {
+  it("the line hides during a cooldown and on a reconnect forgets old counts", async () => {
     await renderApp();
     fakeClock();
-    say({ type: "presence", tables: 0, playing: 0, waiting: 2 });
+    counts(2, 0);
     say({ type: "queue_state", queued: false, count: 0, cooldown_until: nowSecs() + 30 });
     expect(presence()).toBeNull();
     tick(31_000);
-    expect(presence()?.textContent).toBe("2 people are waiting for a game");
+    expect(presence()?.textContent).toBe("2 playing ranked›");
     act(() => ws().close());
     act(() => { vi.advanceTimersByTime(1000); });
     act(() => ws().onopen?.());
-    expect(presence()?.textContent).toBe("Nobody is playing right now");
+    expect(presence()?.textContent).toBe("");
   });
 
   it("Ranked / Casual is remembered on this device, and Play queues in the chosen mode", async () => {

@@ -12,6 +12,11 @@ export type Lang = "en" | "zh";
 /** The Chinese locale's script, sent beside `lang: "zh"` only. */
 export type Script = "Hans" | "Hant";
 
+/** Whether a device came back, each word said once per device: on its first
+ *  day, on its first open 1 to 7 days after it, and on its first open after that. */
+export type Return = "first_day" | "week" | "later";
+const RETURNS: readonly Return[] = ["first_day", "week", "later"];
+
 /** A gap with no activity longer than this starts a new session. */
 export const SESSION_GAP_MS = 30 * 60 * 1000;
 /** The session counter stops here: the top bucket is open-ended. */
@@ -19,6 +24,8 @@ const MAX_SESSIONS = 999;
 
 export const FIRST_KEY = "shengji.telemetry.first";
 export const SESSION_KEY = "shengji.telemetry.session";
+/** The last `Return` this device said. */
+export const RETURN_KEY = "shengji.telemetry.return";
 /** The first-visit marker older builds kept; a device that has it but no
  *  first-seen date was first seen on an unknown day. */
 export const LEGACY_SEEN_KEY = "shengji.telemetry.seen";
@@ -141,6 +148,23 @@ export class DeviceStamps {
     const first = this.firstSeen();
     if (first === null || first === LEGACY) return null;
     return sessionBucket(this.session.n);
+  }
+
+  /** The word this open is the device's first to say, or null: said already,
+   *  no first-seen date, or nowhere to keep that it was said. */
+  takeReturn(): Return | null {
+    const days = this.days();
+    const s = this.store();
+    if (days === null || !s) return null;
+    const word: Return = days === "0" ? "first_day" : days === "1" || days === "2-7" ? "week" : "later";
+    try {
+      const said = s.getItem(RETURN_KEY) as Return | null;
+      if (said !== null && RETURNS.indexOf(word) <= RETURNS.indexOf(said)) return null;
+      s.setItem(RETURN_KEY, word);
+      return word;
+    } catch {
+      return null;
+    }
   }
 
   private read(s: Store | null): { n: number; last: number } | null {

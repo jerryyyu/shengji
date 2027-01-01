@@ -15,7 +15,7 @@ import WatchScreen, { load, watchState } from "./WatchScreen";
 import TableCompanions, { WATCHER, WATCHER_CHEER_GAP_MS } from "../companion/TableCompanions";
 
 const collection = vi.hoisted(() => ({ on: true }));
-vi.mock("../companion/feature", () => ({ useCollection: () => collection.on }));
+vi.mock("../companion/feature", () => ({ useCompanions: () => collection.on }));
 vi.mock("../audio", () => ({ prewarmAudio: () => {}, isMuted: () => true, setMuted: () => {},
   subscribeMuted: () => () => {}, play: () => {}, resetAnnouncer: () => {}, announceState: () => {} }));
 vi.mock("../queue/store", () => ({ queue: { setPlayMode: () => {}, join: () => {} } }));
@@ -91,7 +91,7 @@ describe("the players' companions", () => {
 
   it("draw a masked seat as the default Tractor and a listed one in its own look", async () => {
     await open();
-    const kindOf = (seat: number) => host.querySelector(`.table-companions .tc-seat[data-seat="${seat}"] svg`)?.getAttribute("class") ?? "";
+    const kindOf = (seat: number) => host.querySelector(`.table-companions .tc-seat[data-seat="${seat}"] svg.cmp`)?.getAttribute("class") ?? "";
     expect(kindOf(2)).toContain("tractor");
     expect(kindOf(0)).toContain("panda");
   });
@@ -191,6 +191,28 @@ describe("spectator playback", () => {
     }
     expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ duration: 500 }));
     expect(positions.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it("a turn slides each nameplate by translate, leaving the transform that centres it", async () => {
+    await open();
+    await click('[aria-label="Pause"]');
+    const slides: Keyframe[][] = [];
+    const proto = Element.prototype as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = function (this: Element, frames: Keyframe[]) {
+      if (this.classList.contains("opponent")) slides.push(frames);
+      return { cancel: () => {}, finished: Promise.resolve() };
+    };
+    try {
+      await act(async () => { host.querySelector<HTMLButtonElement>(".watch-tab:not(.on)")!.click(); });
+    } finally {
+      proto.animate = had;
+    }
+    expect(slides.length).toBeGreaterThan(0);
+    for (const [from, to] of slides) {
+      expect(from.translate).toMatch(/^-?[\d.]+px -?[\d.]+px$/);
+      expect([to.translate, from.transform, to.transform]).toEqual(["none", undefined, undefined]);
+    }
   });
 
   it("starts fresh level and reaction history on Next table", async () => {

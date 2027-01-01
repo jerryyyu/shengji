@@ -1,0 +1,330 @@
+{
+ "classic": {
+  "v": "ba0cb845a0",
+  "first": 52,
+  "sounds": {
+   "lamp": {
+    "when": ["E/on", "E/off"],
+    "at": 98,
+    "gain": 1,
+    "from": "lamp",
+    "peak": -8.1,
+    "takes": [
+     [50, 250],
+     [360, 250],
+     [670, 250]
+    ]
+   },
+   "shuffle": {
+    "when": ["R/shuffle"],
+    "at": 285,
+    "gain": 1,
+    "from": "shuffle_soft",
+    "peak": -9,
+    "takes": [
+     [980, 680],
+     [1720, 680]
+    ]
+   }
+  }
+ },
+ "parlour": {
+  "v": "b84f9bbd65",
+  "first": 160.2,
+  "sounds": {
+   "globe": {
+    "when": ["R/shake0", "R/shake1", "R/shake2", "R/shake3", "R/shake4"],
+    "at": 0,
+    "gain": 1,
+    "from": "globe",
+    "peak": -9.4,
+    "takes": [
+     [50, 880],
+     [990, 880]
+    ]
+   },
+   "lights_on": {
+    "when": ["E/light"],
+    "at": 148,
+    "gain": 1,
+    "from": "lights_on_b",
+    "peak": -6.9,
+    "takes": [
+     [1930, 520],
+     [2510, 520]
+    ]
+   },
+   "lights_off": {
+    "when": ["E/douse"],
+    "at": 98,
+    "gain": 1,
+    "from": "lights_off_b",
+    "peak": -7.1,
+    "takes": [
+     [3090, 160],
+     [3310, 160]
+    ]
+   }
+  }
+ },
+ "newyear": {
+  "v": "be14711fd5",
+  "first": 52,
+  "sounds": {
+   "lantern": {
+    "when": ["R/light", "R/douse"],
+    "at": -2,
+    "gain": 1,
+    "from": "lantern",
+    "peak": -6.8,
+    "takes": [
+     [50, 240],
+     [350, 240],
+     [650, 240]
+    ]
+   },
+   "crackers": {
+    "when": ["E/go", "E/again", "E/once"],
+    "at": 98,
+    "gain": 1,
+    "from": "crackers",
+    "peak": -6.2,
+    "takes": [
+     [950, 1180],
+     [2190, 1180]
+    ]
+   }
+  }
+ },
+ "market": {
+  "kbps": 112,
+  "v": "7151e7b40d",
+  "first": 55.5,
+  "sounds": {
+   "boba": {
+    "when": ["R/shake0", "R/shake1", "R/shake2"],
+    "at": 120,
+    "gain": 1,
+    "from": "boba_a",
+    "peak": -8.1,
+    "takes": [
+     [50, 820],
+     [930, 820]
+    ]
+   },
+   "neon_on": {
+    "when": ["E/light"],
+    "at": 518,
+    "gain": 1,
+    "from": "neon_on",
+    "peak": -12.8,
+    "takes": [
+     [1810, 580],
+     [2450, 580]
+    ]
+   },
+   "neon_off": {
+    "when": ["E/douse"],
+    "at": 798,
+    "gain": 1,
+    "from": "neon_off",
+    "peak": -9.4,
+    "takes": [
+     [3090, 200],
+     [3350, 200]
+    ]
+   }
+  }
+ },
+ "koi": {
+  "v": "59e421bf2d",
+  "first": 52.2,
+  "sounds": {
+   "koi": {
+    "when": ["R/lap"],
+    "at": -2,
+    "gain": 1,
+    "from": "koi",
+    "peak": -8.7,
+    "takes": [
+     [50, 380],
+     [490, 380],
+     [930, 380]
+    ]
+   },
+   "willow": {
+    "when": ["E/pull", "E/light", "E/douse"],
+    "at": 0,
+    "gain": 1,
+    "from": "willow",
+    "peak": -9.5,
+    "takes": [
+     [1370, 640],
+     [2070, 640]
+    ]
+   }
+  }
+ },
+ "moon": {
+  "v": "f73dc4209f",
+  "first": 116.4,
+  "sounds": {
+   "moon_on": {
+    "when": ["R/clear"],
+    "at": 0,
+    "gain": 1,
+    "from": "moon_on",
+    "peak": -9.4,
+    "takes": [
+     [50, 900],
+     [1010, 900]
+    ]
+   },
+   "moon_off": {
+    "when": ["R/cover"],
+    "at": 0,
+    "gain": 1,
+    "from": "moon_off",
+    "peak": -12.8,
+    "takes": [
+     [1970, 720],
+     [2750, 720]
+    ]
+   },
+   "gust": {
+    "when": ["E/gust", "E/gustLit"],
+    "at": 0,
+    "gain": 1,
+    "from": "gust",
+    "peak": -9.2,
+    "takes": [
+     [3530, 820],
+     [4410, 820]
+    ]
+   }
+  }
+ },
+ "gift": {
+  "v": "f4963d3b25",
+  "first": 135.8,
+  "sounds": {
+   "ribbon": {
+    "when": ["ribbon"],
+    "at": -10,
+    "gain": 1,
+    "from": "gift_c",
+    "cut": [140, 700],
+    "peak": -14.5,
+    "takes": [
+     [50, 700]
+    ]
+   },
+   "air": {
+    "when": ["air"],
+    "at": -10,
+    "gain": 1,
+    "from": "gift_c",
+    "cut": [975, 1150],
+    "peak": -17.3,
+    "takes": [
+     [810, 1150]
+    ]
+   }
+  }
+ },
+ "round": {
+  "v": "f9e5b894f0",
+  "first": 52,
+  "sounds": {
+   "won": {
+    "when": ["won"],
+    "at": 0,
+    "gain": 1,
+    "from": "zither_round",
+    "peak": -7.1,
+    "takes": [
+     [50, 1250],
+     [1360, 1250]
+    ]
+   },
+   "game": {
+    "when": ["game"],
+    "at": 0,
+    "gain": 1,
+    "from": "zither_game",
+    "peak": -6.7,
+    "takes": [
+     [2670, 2400]
+    ]
+   }
+  }
+ },
+ "teahouse": {
+  "v": "c3b7dd84ef",
+  "first": 55.5,
+  "sounds": {
+   "pour": {
+    "when": ["R/pour"],
+    "at": 430,
+    "gain": 1,
+    "from": "tea_pour",
+    "peak": -11.4,
+    "takes": [
+     [50, 900],
+     [1010, 900]
+    ]
+   },
+   "clear": {
+    "when": ["R/clear"],
+    "at": 384,
+    "gain": 1,
+    "from": "tea_clear",
+    "peak": -8,
+    "takes": [
+     [1970, 300],
+     [2330, 300]
+    ]
+   },
+   "wings": {
+    "when": ["E/visit"],
+    "at": 540,
+    "gain": 1,
+    "from": "tea_wings",
+    "peak": -9,
+    "takes": [
+     [2690, 600],
+     [3350, 600]
+    ]
+   }
+  }
+ },
+ "inkwash": {
+  "v": "044a2ed574",
+  "first": 58,
+  "sounds": {
+   "brush": {
+    "when": ["R/paint"],
+    "at": 0,
+    "gain": 1,
+    "from": "ink_brush",
+    "peak": -9.6,
+    "takes": [
+     [50, 720],
+     [830, 720]
+    ]
+   },
+   "seal": {
+    "when": ["E/press0", "E/press1", "E/press2", "E/press3"],
+    "at": 0,
+    "gain": 1,
+    "from": "ink_seal",
+    "peak": -8.3,
+    "takes": [
+     [1610, 600],
+     [2270, 600],
+     [2930, 600]
+    ]
+   }
+  }
+ }
+}

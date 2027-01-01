@@ -220,7 +220,7 @@ def test_acceptance_requires_sealed_cpu_observations_for_every_shard(cohort_inpu
 
     def summarize(records, *_):
         assert len(list(records)) == 12
-        return dict(clears_150ms=True, keeps_r55_deal_pace=True)
+        return dict(clears_150ms=True, clears_queued_150ms=True, keeps_r55_deal_pace=True)
 
     monkeypatch.setattr(cohort.room, "build_sides", lambda *_: {})
     monkeypatch.setattr(cohort.room, "summarize", summarize)
@@ -254,6 +254,7 @@ def test_acceptance_requires_sealed_cpu_observations_for_every_shard(cohort_inpu
     if witness_kind in ("complete", "missing"):
         report = cohort.read_once(root, plan_path, digest, reader="codex", inputs=[], pair_path=pair)
         assert report["clears_150ms"] is (witness_kind == "complete")
+        assert report["clears_queued_150ms"] is (witness_kind == "complete")
         assert report["keeps_r55_deal_pace"] is (witness_kind == "complete")
         assert len(report["timing_cpu_evidence"]) == (2 if witness_kind == "complete" else 0)
     else:

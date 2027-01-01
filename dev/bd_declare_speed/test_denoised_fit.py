@@ -88,7 +88,7 @@ def test_regret_aware_cli_consumes_only_the_successor_panel(tmp_path, monkeypatc
     panel_kind = distill_pilot.SUCCESSOR_PANEL
     trunk = SimpleNamespace(package_sha256="rt5")
     teacher = SimpleNamespace(unified_value_model=trunk, value_declare_served_bury=False,
-                              value_declare_wait=False, partner_declare_margin_milli=0, value_declare_margin=0.02)
+                              value_declare_margin=0.02)
     monkeypatch.setattr(denoised_fit.fast, "activate", lambda: True)
     monkeypatch.setattr(denoised_fit.rules_profile, "active", lambda: denoised_fit.rules_profile.DEFAULT)
     monkeypatch.setattr(denoised_fit, "_bd64_baseline", lambda *_: SimpleNamespace(make=lambda _: teacher))

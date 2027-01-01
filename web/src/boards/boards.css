@@ -1,0 +1,220 @@
+/* A table board: its colours over the table's own (the custom properties
+   `tokens.ts` sets on the table), and its art under everything on the
+   felt. Classic Felt sets no [data-board]: it has the table's own colours, and of this only its art's rules. */
+[data-board] {
+  --board-pill-a: 0.72;
+  --board-surface: linear-gradient(transparent, transparent);
+  --board-vignette: rgba(var(--black-rgb), 0.45);
+  --board-tag: rgba(var(--white-rgb), 0.14);
+  --board-emblem: rgba(var(--white-rgb), 0.06);
+  --board-companion-light: none;
+}
+.phone-landscape .table-screen[data-board] { --pill-bg: rgba(var(--felt-ink-rgb), var(--board-pill-a)); }
+/* Where a board's centre art stands, Classic Felt's mark among it: the trick cross's middle */
+.table-screen { --board-mid: 42%; }
+.phone-landscape .table-screen {
+  /* as in play, whatever the phase, so the art never moves with the deal:
+     the side slots' middle and outer edge (`--trick-top`, `--cross-bottom`
+     and `--trick-cw` there) */
+  --board-top: calc(var(--header-bottom) + var(--space-s));
+  --board-cw: min(clamp(48px, calc(var(--view-w) * 0.075), 72px),
+    calc((var(--view-h) - var(--header-bottom) - var(--zone-bottom) - 3 * var(--space-s) - 2 * var(--tag-s)) / 2.8),
+    calc((var(--view-w) / 2 - max(var(--safe-l), var(--safe-r)) - 3 * var(--space-s) - 100px) / 4.2));
+  --board-foot: max(calc(var(--hand-h) + var(--lift) + var(--space-s)),
+    calc(var(--board-top) - var(--view-h) + 2 * var(--zone-bottom) + 2 * var(--row-h) + 2 * var(--space-s) + var(--tag-s) + var(--board-cw) * 1.4));
+  --board-mid: calc((var(--board-top) + var(--view-h) - var(--board-foot)) / 2 + var(--side-dy));
+}
+.tablet-table .table-screen { --board-mid: var(--cross-mid); }
+/* TABLET_UPRIGHT (phoneLayout.ts): the plays stand by their seats */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 744px) and (min-height: 900px) {
+  .tablet-table .table-screen { --board-mid: calc(var(--l1-side-t) + var(--l1-side-h) / 2); }
+  /* the upper lilies clear the side seats' cards over them */
+  .tablet-table [data-board="koi"] .board-corner.tl { translate: 0 -22px; }
+  .tablet-table [data-board="koi"] [data-fixture="fixture-upper-right"] { translate: 0 -10px; }
+  /* the side seats' names stand in the centre art zone: the lattice of light begins under them. The middle of the cross is
+     106 of the zone's 218 down it (slots.ts), and half a side seat above that is the top of its name */
+  .tablet-table .table-screen [data-zone="shine"] { translate: 0 calc(100% * 106 / 218 - var(--l1-side-h) / 2 + var(--l1-tag-h)); }
+  /* the snowman and the snow on it clear the left seat's card under them */
+  .tablet-table [data-board="parlour"] :is([data-hop="prop-snowman"], [data-on="prop-snowman"]) { translate: 0 -14px; }
+}
+
+[data-board] .felt {
+  background: var(--board-surface),
+    radial-gradient(ellipse 130% 100% at 50% 30%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
+  box-shadow: inset 0 0 120px var(--board-vignette);
+}
+[data-board] .lead-tag { background: var(--board-tag); }
+[data-board] .table-emblem { color: var(--board-emblem); }
+/* Classic Felt's tags lie on its mark: solid, as a phone's already are */
+.table-screen:not([data-board]) .board-host ~ .trick-area .lead-tag { background: rgba(var(--felt-ink-rgb), 0.78); color: var(--text); }
+.table-screen:not([data-board]) .board-host ~ .trick-area .declare-tag { background: rgba(var(--felt-ink-rgb), 0.78); }
+/* the light a companion stands in: it moves with the figure, behind it */
+[data-board] .tc-walk::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 32px);
+  top: calc(50% - 29px);
+  width: 64px;
+  height: 58px;
+  z-index: -1;
+  background: var(--board-companion-light);
+  pointer-events: none;
+}
+html:has(.table-screen[data-board]),
+html:has(.table-screen[data-board]) body { background: var(--board-ground, var(--felt-3)); }
+
+.board-host, .board { position: absolute; inset: 0; pointer-events: none; }
+.board { contain: layout; }
+/* A board's weave on the table's own mat (index.css's .felt, drawn here again): pressed into the one picture, once, and
+   nothing on the table blends with it after. One size on every
+   screen, a third of its pixels, so its threads stay even. An engine that cannot press it keeps the smooth felt under it. */
+@supports (background-blend-mode: soft-light) {
+  .board[data-cloth] {
+    background: var(--board-cloth) 0 0 / 32px auto,
+      radial-gradient(ellipse 130% 100% at 50% 30%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
+    background-blend-mode: soft-light, normal;
+    box-shadow: inset 0 0 120px rgba(var(--black-rgb), 0.45);
+  }
+}
+.board img { display: block; position: absolute; max-width: none; }
+.board-zone {
+  position: absolute;
+  top: var(--board-mid);
+  left: 50%;
+  width: min(var(--board-zone), 100% - 24px);
+  translate: -50% 0;
+}
+.phone-landscape .board-zone { width: calc((var(--board-cw) * 4.2 + var(--space-s)) * 2); }
+.board .board-field { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.board-centre, .board-corner, .board-top { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
+.board-centre { top: var(--board-mid); left: 50%; }
+.board-top { top: 0; left: 50%; }
+.board-corner.tr, .board-corner.br { left: 100%; }
+.board-corner.bl, .board-corner.br { top: 100%; }
+/* a window's middle; a phone's upper two are lower, under where the top seat's companion stands beside its card */
+.board-window { position: absolute; width: 0; height: 0; }
+.phone-landscape .table-screen[data-board="moon"] :is([data-fixture="fixture-lantern"], [data-fixture="fixture-far"]),
+.phone-landscape .table-screen .board-window[data-at^="window-t"] { translate: 0 16px; }
+/* On a shallow tablet the lower left prop needs room above even a full-width name tag. */
+@media (max-height: 800px) {
+  .tablet-table .table-screen[data-board="moon"] [data-fixture="fixture-tea"],
+  .tablet-table .table-screen[data-board="koi"] [data-fixture="fixture-lower-left"],
+  .tablet-table .table-screen:is([data-board="newyear"], [data-board="teahouse"], [data-board="inkwash"]) .board-window[data-at="window-bl"] { translate: 0 -12px; }
+}
+/* and a large screen's upper left lilies, of the larger cards beside them */
+@media (orientation: landscape) and (min-height: 1000px) {
+  .tablet-table .table-screen[data-board="koi"] .board-corner.tl { translate: 0 -8px; }
+}
+/* a phone's lower right lily stands clear of the tag under the right play */
+.phone-landscape .table-screen[data-board="koi"] [data-fixture="fixture-lower-right"] { translate: 0 6px; }
+/* Taller phones leave room above the top props to clear the widest plays. */
+@media (min-width: 410px) and (min-height: 410px) {
+  .phone-landscape .table-screen[data-board="moon"] :is([data-fixture="fixture-lantern"], [data-fixture="fixture-far"]),
+  .phone-landscape .table-screen:is([data-board="newyear"], [data-board="teahouse"], [data-board="inkwash"]) .board-window[data-at^="window-t"] { translate: 0 12px; }
+  .phone-landscape .table-screen[data-board="koi"] [data-fixture="fixture-lower-right"] { translate: 0 14px; }
+}
+.board-slot, .board-part, .board-spot, .board-hop, .board-over { position: absolute; }
+.board-part { display: block; }
+.board-part > img { width: 100%; height: 100%; }
+/* words a board paints on its table (`Part.words`): one line about the middle of their box */
+.board-words { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; letter-spacing: 0.2em; text-indent: 0.2em; line-height: 1; white-space: nowrap; }
+.board-words i { font-style: normal; }
+.board-part[data-clip] { overflow: hidden; }
+.board-part[data-clip="round"] { border-radius: 50%; }
+/* a widget lifts under the finger; the one that hangs swells from its hook */
+.board-press { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 100%; transition: scale var(--dur-fast) ease-out, translate var(--dur-fast) ease-out; }
+.board-press[data-hangs] { transform-origin: 50% 0; }
+.board-press[data-pressed] { scale: 1.06; translate: 0 -2px; transition-duration: var(--dur-instant); }
+.board-press[data-hangs][data-pressed] { translate: none; }
+.board-spark { opacity: 0.9; }
+@media (prefers-reduced-motion: reduce) {
+  .board-press[data-pressed] { scale: none; translate: none; }
+  .board-press { transition: none; }
+}
+
+/* Reduce Motion: Teahouse's tea and its light cross-fade in place, and its bird from the cage to the cup */
+@media (prefers-reduced-motion: reduce) {
+  [data-board="teahouse"] .board-part { transition: opacity var(--dur-resize) ease, visibility var(--dur-resize); }
+}
+
+@media (prefers-contrast: more) {
+  .board-host { display: none; }
+  [data-board] .felt { background: var(--felt-3); }
+}
+@media (forced-colors: active) {
+  .board-host { display: none; }
+}
+/* the Collection draws a board there too: with no weave */
+@media (prefers-contrast: more), (forced-colors: active) {
+  .board[data-cloth] { background: none; box-shadow: none; }
+}
+
+/* The Collection's boards (BoardStage.tsx): the phone table's frame drawn small. */
+.board-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  width: 844px;
+  height: 390px;
+  transform-origin: 0 0;
+  --board-mid: 150px;
+}
+.board-strip { position: absolute; left: 50%; top: 0; width: 0; height: 92px; }
+/* the table's upper right widget at its tile's lower left */
+.board-toy { position: absolute; left: 6px; bottom: 5px; width: 52px; height: 52px; transform: scale(0.8); transform-origin: 0 100%; pointer-events: none; --safe-l: 0px; clip-path: inset(-10px -24px -12px); }
+/* the board's own card back at its tile's lower right, three cards drawn 60 by 84 at half that, their foot under the tile's name */
+.board-deck { position: absolute; right: 8px; bottom: -3px; width: 60px; height: 84px; transform: scale(0.5) rotate(8deg); transform-origin: 100% 100%; pointer-events: none; }
+.board-deck [data-card] { position: absolute; inset: 0; transform-origin: 50% 100%; }
+.board-deck .card { width: 60px; height: 84px; margin: 0; border: 3px solid var(--card-back-edge); border-radius: var(--r-s); box-shadow: var(--elev-1); }
+.board-deck .card:nth-child(1) { translate: 5px 5px; filter: brightness(0.82); }
+.board-deck .card:nth-child(2) { translate: 2.5px 2.5px; filter: brightness(0.9); }
+.coll-tile.dim.selected .coll-tile-stage { opacity: 1; }
+.board-strip > .board-frame { top: 46px; }
+/* the tile's middle is the centre art alone, in the mat's own shade */
+.board-strip :is(.board-slot, .board-window) { display: none; }
+.coll-tile-stage:has(.board-strip)::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 30px rgba(var(--black-rgb), 0.45); pointer-events: none; }
+.board-strip ~ .coll-tick { z-index: 1; }
+/* Reduce Motion: a tile's lights only fade up */
+@media (prefers-reduced-motion: reduce) {
+  .board-strip .board-part { transition: opacity var(--dur-enter) linear, visibility var(--dur-enter); }
+}
+.board-stage {
+  padding: 0;
+  overflow: hidden;
+  background: var(--felt-3);
+  box-shadow: none;
+}
+.board-pieces { min-height: 36px; }
+.board-pieces .char-move { min-width: 44px; }
+.board-stage .board-spark { scale: var(--board-mark); }
+.board-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.board-tap:focus-visible { outline: 2px solid var(--gold); border-radius: var(--r-s); }
+.coll-tile-stage:has(.board-strip) { height: 92px; padding: 0; overflow: hidden; }
+
+/* The game on the stage (StageGame.tsx), in the frame's own px. */
+.stage-game { position: absolute; inset: 0; pointer-events: none; color: var(--text); }
+.stage-game > * { position: absolute; }
+.stage-pill {
+  display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-pill);
+  background: rgba(var(--felt-ink-rgb), var(--board-pill-a, 0.72)); font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.stage-pill .seat-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.stage-pill .t0 { background: var(--team0); }
+.stage-pill .t1 { background: var(--team1); }
+.stage-hud { gap: 12px; }
+.stage-hud span { display: flex; align-items: center; gap: 5px; }
+.stage-trump { color: var(--gold); }
+.stage-trump b { color: var(--trump-red-ink); }
+.stage-points { gap: 0; color: var(--text-dim); font-weight: 400; }
+.stage-points b { color: var(--team0); font-size: 16px; }
+.stage-round { width: 40px; font-size: 20px; padding: 0; justify-content: center; }
+.stage-seat { width: 100px; padding: 0 10px 0 6px; }
+.stage-seat .banker-crown { color: var(--gold); font-size: 13px; }
+.stage-you { position: absolute; left: 50%; bottom: 100%; translate: -50% 0; padding: 0 6px; border-radius: var(--r-pill); background: rgba(var(--felt-ink-rgb), var(--board-pill-a, 0.72)); font-size: 10px; font-weight: 700; line-height: 15px; }
+.stage-cards { display: flex; }
+.stage-cards .card + .card { margin-left: var(--lap); }
+
+/* What code draws while an act plays (art/snow/live.ts): over the whole of its part, round in the globe. */
+.board-live { position: absolute; display: block; left: 0; top: 0; }
+.board-part > .board-live:only-child { width: 100%; height: 100%; border-radius: 50%; }

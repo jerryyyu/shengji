@@ -94,7 +94,7 @@ class TimingRoom(srv.Room):
                 self.admitted_wall.append(time.perf_counter() - self.bot.admitted_started.pop(call))
         elif kind == "trump":
             self.declared_at = time.perf_counter()
-        elif kind == "play":
+        elif kind == "play" and self.first_play is None:
             self.first_play = time.perf_counter()
 
 

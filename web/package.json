@@ -9,6 +9,7 @@
     "dev": "vite",
     "guides": "node --experimental-strip-types scripts/build_guides.ts",
     "guides:check": "node --experimental-strip-types scripts/build_guides.ts --check",
+    "report": "node --experimental-strip-types scripts/import_report.ts",
     "prebuild": "npm run guides",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
@@ -34,10 +35,14 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.0",
+    "@mdn/browser-compat-data": "8.1.12",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.4",
+    "acorn": "8.19.0",
+    "acorn-walk": "^8.3.5",
+    "css-tree": "^3.2.1",
     "jsdom": "^30.0.1",
     "oxlint": "^1.75.0",
     "playwright-core": "^1.58.2",
@@ -48,7 +53,7 @@
   "overrides": {
     "minimatch": "11.0.9",
     "@capacitor/cli": {
-      "tar": "8.0.2"
+      "tar": "8.1.6"
     }
   }
 }

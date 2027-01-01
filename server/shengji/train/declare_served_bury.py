@@ -16,8 +16,8 @@ hands -- and:
 
 1. its incumbent is the bot's heuristic bury (the served incumbent);
 2. its candidates are the served enumeration (`bury_wide_value.
-   wide_bury_candidates`: the structured ballot, then the incumbent's swaps,
-   with the bot's own ``bury_wide_swaps``) cut to ``k``;
+   wide_bury_candidates`: the structured ballot, then the incumbent's
+   single-card swaps) cut to ``k``;
 3. it samples ``model_worlds`` completions of the other hands from the
    banker's view through the served bury's model sampler (the belief draw
    when enabled, with a fresh ``mc-s0-report-lcb`` helper on the served
@@ -110,7 +110,7 @@ def served_bury(bot, world, banker: int, *, k: int, model_worlds: int,
     # the served incumbent: the play bot's own heuristic bury (the mixin's `super`)
     incumbent = list(super(CWVBuryMixin, bot).decide_bury(world, banker))
     candidates, _counts = wide_bury_candidates(
-        world, banker, bot._bury_candidates(world, incumbent), k, bot.bury_wide_swaps)
+        world, banker, bot._bury_candidates(world, incumbent), k)
     if check_budget is not None:
         check_budget()
     model_bot = make_bot("mc-s0-report-lcb", seed=_seed("model", bot.seed))

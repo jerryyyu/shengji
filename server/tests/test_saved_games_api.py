@@ -384,13 +384,11 @@ def test_the_read_byte_cap_stops_a_scan(api, monkeypatch):
     t = Table(srv, users=(owner, None, None, None))
     t.start_round(first=True)
     t.act()
+    # Stop exactly at the next round's first byte, independent of JSON spacing.
+    cap = (srv.LOG_DIR / "REPL.jsonl").stat().st_size
     t.start_round()
     t.act()
-    # The cap ends the scan at round 2's first record, so round 2 is never
-    # reached whatever length the dealt rounds have.
-    blob = (srv.LOG_DIR / "REPL.jsonl").read_bytes()
-    round_2 = blob.index(b'"round": 2, "e": "round_start"')
-    monkeypatch.setattr(saved_games, "READ_BYTE_CAP", blob.rindex(b"\n", 0, round_2) + 1)
+    monkeypatch.setattr(saved_games, "READ_BYTE_CAP", cap)
     detail = client.get(f"/api/me/games/{t.game_id}", headers=owner_h).json()
     assert detail["incomplete"] is True
     assert _round(client, owner_h, t.game_id, 2).status_code == 404
@@ -757,3 +755,32 @@ def test_me_counts_the_rounds_the_account_sat_in(api):
     assert client.get("/api/me", headers=late_h).json()["rounds_played"] == 1
     assert client.delete(f"/api/me/games/{t.game_id}", headers=owner_h).status_code == 204
     assert client.get("/api/me", headers=owner_h).json()["rounds_played"] == 4
+
+
+def test_log_spacing_can_change_between_rounds(api):
+    import time
+
+    from scripts.ops_dashboard.query import scan_logs
+    from shengji.api import saved_games
+
+    srv, store, http = api
+    owner, headers = _user(store, "owner")
+    table = Table(srv, users=(owner, None, None, None))
+    table.start_round(first=True)
+    table.act()
+    path = srv.LOG_DIR / "REPL.jsonl"
+    # A game that spans a rollout starts with the old comma spacing.
+    old = b"".join((json.dumps(json.loads(line)) + "\n").encode()
+                   for line in path.read_bytes().splitlines())
+    path.write_bytes(old)
+    table.start_round()
+    table.act()
+    data = path.read_bytes()
+    new = data[len(old):]
+    assert len(new) < sum(len(json.dumps(json.loads(line))) + 1 for line in new.splitlines())
+    assert all(saved_games._PREFIX.match(line) for line in data.splitlines())
+    for n, chunk in enumerate((old, new), 1):
+        events = _round(http, headers, table.game_id, n).json()["events"]
+        assert events[0]["deck"] == json.loads(chunk.splitlines()[0])["deck"]
+    counts = scan_logs(srv.LOG_DIR, time.time(), {"all": 0})
+    assert counts["windows"]["all"]["rounds"] == 2

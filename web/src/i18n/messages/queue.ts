@@ -121,36 +121,8 @@ export const queue = defineMessages({
   "queue.say.botsSoon": { en: " Bots fill the empty seats in 10 seconds.", zh: "10 秒后机器人补位。", hant: "10 秒後機器人補位。" },
 
   // the Play tab's presence line
-  "queue.presence.waiting": {
-    en: (p) => `${p.n} ${p.n === 1 ? "person is" : "people are"} waiting for a game`,
-    zh: (p) => `${p.n} 人在等开局`,
-    hant: (p) => `${p.n} 人在等開局`,
-  },
-  "queue.presence.tablesSplit": {
-    en: (p) => `${p.n} ${p.n === 1 ? "table has" : "tables have"} a seat · `,
-    zh: (p) => `${p.n} 桌有空位 · `,
-    hant: (p) => `${p.n} 桌有空位 · `,
-  },
-  "queue.presence.ranked": { en: "{n} ranked", zh: "排位 {n}", hant: "排位 {n}" },
-  "queue.presence.casual": { en: "{n} casual", zh: "休闲 {n}", hant: "休閒 {n}" },
-  "queue.presence.comma": { en: ", ", zh: "，", hant: "，" },
-  "queue.presence.playing": { en: " · {n} playing", zh: " · {n} 人在玩", hant: " · {n} 人在玩" },
-  "queue.presence.tables": {
-    en: (p) => `${p.n} ${p.n === 1 ? "table has" : "tables have"} a seat`,
-    zh: (p) => `${p.n} 桌有空位`,
-    hant: (p) => `${p.n} 桌有空位`,
-  },
-  "queue.presence.tablesRanked": {
-    en: (p) => `${p.n} ranked ${p.n === 1 ? "table has" : "tables have"} a seat`,
-    zh: (p) => `${p.n} 桌排位有空位`,
-    hant: (p) => `${p.n} 桌排位有空位`,
-  },
-  "queue.presence.tablesCasual": {
-    en: (p) => `${p.n} casual ${p.n === 1 ? "table has" : "tables have"} a seat`,
-    zh: (p) => `${p.n} 桌休闲有空位`,
-    hant: (p) => `${p.n} 桌休閒有空位`,
-  },
-  "queue.presence.nobody": { en: "Nobody is playing right now", zh: "现在没人在玩", hant: "現在沒人在玩" },
+  "queue.presence.playingRanked": { en: "{n} playing ranked", zh: "排位 {n} 人在玩", hant: "排位 {n} 人在玩" },
+  "queue.presence.playingCasual": { en: "{n} playing casual", zh: "休闲 {n} 人在玩", hant: "休閒 {n} 人在玩" },
 
   // the first-joiner toast
   "queue.first.joined": { en: "{name} joined your table.", zh: "{name} 加入了牌桌。", hant: "{name} 加入了牌桌。" },
@@ -167,6 +139,13 @@ export const queue = defineMessages({
     hant: "你坐了 {took} 的位置 · 本局不計排位",
   },
   "queue.first.tookSeatCasual": { en: "You took {took}'s seat", zh: "你坐了 {took} 的位置", hant: "你坐了 {took} 的位置" },
+  // the phone table's, where a long name would lay the line over the cards
+  "queue.first.tookSeatShort": {
+    en: "You took a seat · unranked this round",
+    zh: "你已入座 · 本局不计排位",
+    hant: "你已入座 · 本局不計排位",
+  },
+  "queue.first.tookSeatShortCasual": { en: "You took a seat", zh: "你已入座", hant: "你已入座" },
   "queue.first.joinsNextTimed": {
     en: "{name} joins your table from next round. Moves are timed from next round, {seconds} s each.",
     zh: "{name} 下一局起加入牌桌。下一局起出牌限时，每步 {seconds} 秒。",

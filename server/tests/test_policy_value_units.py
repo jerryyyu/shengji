@@ -7,6 +7,7 @@ mixed."""
 from __future__ import annotations
 
 import json
+import random
 import shutil
 
 import numpy as np
@@ -37,6 +38,58 @@ def test_no_units_means_points_and_is_left_alone():
     assert value_units(rec) == POINTS_VALUE_UNITS
     assert search_means_points(rec) == ([0, 1], [85.0, 80.0], POINTS_VALUE_UNITS)
     assert search_means(rec) == ([0, 1], [85.0, 80.0])
+
+
+@pytest.mark.parametrize("eligible, expected", [
+    ([0, 2, 3], ([0, 2, 3], [10.0, 30.0, 40.0])),      # slot 1 pruned: later means keep their slot
+    ([3, 0], ([3, 0], [40.0, 10.0])),                  # any order: each mean follows its index
+    ([2], None),                                       # one survivor is not a comparison
+])
+def test_means_are_read_by_ballot_slot(eligible, expected):
+    rec = {"ballot": [["S2"], ["S3"], ["S4"], ["S5"]],
+           "action_values": {"perspective": "acting-team", "eligible_indices": eligible,
+                             "means": [10.0, 20.0, 30.0, 40.0]}}
+    assert search_means(rec) == expected
+
+
+def test_means_that_do_not_cover_the_ballot_are_not_read():
+    rec = _rec([85.0, 80.0])
+    rec["ballot"].append(["S4"])
+    assert search_means(rec) is None
+
+
+def test_an_adaptive_search_with_pruned_candidates_is_read():
+    """The real producer: every decision with two survivors gives exactly their means."""
+    from shengji.ai.heuristic import HeuristicBot
+    from shengji.ai.registry import REGISTRY
+    from shengji.engine.game import Game
+    from shengji.harvest.trajectory import action_values_from_record
+
+    bot = REGISTRY["mc-s0-adaptive"](seed=3)
+    bot.N_DETERMINIZATIONS, bot.REPORT_FOLD_WORLDS = 8, 30
+    table = HeuristicBot()
+    rnd = Game(random.Random(11)).start_round()
+    while rnd.phase == "deal":
+        seat, _, _ = rnd.deal_next()
+        cards = table.decide_declare(rnd, seat)
+        if cards:
+            rnd.declare(seat, cards)
+    rnd.finalize_declare()
+    rnd.bury(rnd.banker, table.decide_bury(rnd, rnd.banker))
+    pruned = 0
+    for _ in range(24):
+        seat = rnd.turn
+        bot.last_decision_record = None
+        bot.decide_play(rnd, seat)
+        made = bot.last_decision_record
+        if made is not None and len(made["eligible_indices"]) >= 2:
+            kept = made["eligible_indices"]
+            got = search_means({"ballot": made["candidates"],
+                                "action_values": action_values_from_record(made)})
+            assert got == (kept, [made["means"][i] for i in kept])
+            pruned += len(kept) < len(made["candidates"])
+        rnd.play(seat, table.decide_play(rnd, seat))
+    assert pruned > 0, "no decision pruned a candidate, so this test proved nothing"
 
 
 def test_half_level_means_are_brought_to_the_points_scale():
@@ -86,7 +139,8 @@ def _restamped_store(src, dst, units, means=(0.5, 0.25)):
             rec = json.loads(line)
             if rec.get("decision_kind") == "play" and len(rec.get("ballot") or []) >= 2:
                 rec["action_values"] = {"perspective": "acting-team", "eligible_indices": [0, 1],
-                                        "means": list(means), **({"units": units} if units else {})}
+                                        "means": [*means, *[None] * (len(rec["ballot"]) - 2)],
+                                        **({"units": units} if units else {})}
                 stamped += 1
             out.append(json.dumps(rec))
         path.write_text("\n".join(out) + "\n")

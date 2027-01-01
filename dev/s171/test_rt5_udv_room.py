@@ -104,6 +104,24 @@ def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
         probe.summarize(altered, sides, 5, 2)
 
 
+def _check_queued_boundary_and_final_tail(rows, sides):
+    boundary = copy.deepcopy(rows)
+    targets = [(entry["row"], call) for entry in boundary if entry["arm"] == probe.OPTIMIZED_ASYNC_ARM
+               for call in entry["row"]["declare_admissions"] if call["seat"] % 2 == entry["row"]["mirror"]]
+    for _, call in targets:
+        call.update(elapsed_seconds=0.150, queue_seconds=0.075)
+        if "commit_seconds" in call:
+            call["commit_seconds"] = 0.151
+    assert probe.summarize_async(boundary, sides, 23, 1)["clears_queued_150ms"]
+    target_row, mid = next((row, call) for row, call in targets if not call["final"])
+    target_row["declare_admissions"].append({
+        **mid, "final": True, "elapsed_seconds": 0.300, "queue_seconds": 0.200, "commit_seconds": 0.301,
+        "completed_after_first_card": target_row["first_card_to_declare_close"]})
+    target_row["committed_declare_count"] += 1
+    final_tail = probe.summarize_async(boundary, sides, 23, 1)
+    assert final_tail["clears_150ms"] and not final_tail["clears_queued_150ms"]
+
+
 def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monkeypatch, tmp_path):
     pair = os.environ.get("S208_RT5_PAIR")
     inputs = os.environ.get("S208_R55_INPUTS")
@@ -186,6 +204,7 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     changed = probe.summarize_async(altered, sides, 23, 1)
     assert changed["timing"]["async_full_w64"]["admitted"] == report["timing"]["async_full_w64"]["admitted"]
     assert changed["timing"]["async_full_w64"]["final_admitted"]["max"] == 7
+    assert changed["timing"]["async_full_w64"]["all_queued_to_completed"]["max"] == 10
 
     candidate = next(entry["row"] for entry in rows if entry["arm"] == "async_full_w64"
                      and entry["row"]["declare_admissions"])
@@ -210,6 +229,8 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     fast = probe.summarize_async(counterfactual, sides, 23, 1)
     assert fast["sufficient_sample"] and fast["clears_150ms"]
     assert fast["timing"][probe.OPTIMIZED_ASYNC_ARM]["queued_to_completed"]["p99"] > 0.150
+    assert not fast["clears_queued_150ms"]
+    _check_queued_boundary_and_final_tail(counterfactual, sides)
     for attempt in samples:
         attempt["queue_seconds"] = 0.025
     slow = probe.summarize_async(counterfactual, sides, 23, 1)
@@ -220,7 +241,7 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
                        for attempt in entry["row"]["declare_admissions"] if attempt["world_pool_reused"])
     bad_binding["world_pool_reused"] = False
     refused = probe.summarize_async(altered, sides, 23, 1)
-    assert not refused["admission_valid"]
+    assert not refused["admission_valid"] and not refused["clears_queued_150ms"]
     assert refused["declaration_faults"][probe.OPTIMIZED_ASYNC_ARM]["invalid_site"] == 1
 
     candidate["declare_admissions"][0].update(worlds=16, worlds_completed=16)
@@ -324,6 +345,7 @@ def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):
     pooled = cohort.read_once(root, path, seal_json(path, plan), reader="codex",
                               inputs=[Path(item) for item in inputs.split(os.pathsep)], pair_path=Path(pair))
     assert pooled["timing"] == report["timing"]
+    assert not pooled["clears_queued_150ms"]
     assert pooled["async_agreement"] == report["async_agreement"]
     assert pooled["matched_mid_deal_decisions"] == report["matched_mid_deal_decisions"]
 

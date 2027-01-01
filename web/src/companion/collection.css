@@ -1,14 +1,15 @@
-/* The Collection tab: one page round a corner of felt. */
+/* The Collection tab: one page round a corner of felt. Everything on it stands
+   on the page's own side margins, in line with the title and the tabs. */
+/* the two tabs, and under each the same rows at the same distances */
+.coll-tabs { margin: -6px 0; }
 .coll-felt {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin: 8px 16px 0;
   padding: 20px 16px 12px;
   border-radius: 18px;
   background: radial-gradient(ellipse at 50% 35%, #2f7a52 0%, #1d5638 60%, #123a26 100%);
-  box-shadow: inset 0 0 0 1px rgba(233, 207, 138, 0.35);
 }
 .coll-figure {
   appearance: none;
@@ -20,12 +21,12 @@
 }
 /* a live figure out of view holds still where it is */
 .live-paused .cmp, .live-paused .cmp * { animation-play-state: paused !important; }
-.coll-status { min-height: 1.4em; margin: 4px 0 0; color: #e8ede8; font-size: var(--fs-15); text-align: center; }
+.coll-status { min-height: 1.4em; margin: 12px 0 0; color: #e8ede8; font-size: var(--fs-15); text-align: center; }
 .coll-swatches {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin: 16px 16px 24px;
+  margin: 16px 0 24px;
 }
 .coll-swatch {
   appearance: none;
@@ -103,15 +104,26 @@
 .coll-kind-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13, 13px); font-weight: 600; }
 
 /* a character's page: the live figure, its states, its colours, its portraits, its foot */
-.char-stage { padding-top: 36px; overflow: hidden; }
+.char-stage { padding-top: 0; justify-content: flex-end; overflow: hidden; }
+/* Both tabs from the top down: the stage, the switch, the chips, the colours or your own picture, the
+   line, the button. The stage is one height for every companion, table and view: the whole table's at its
+   full width, or what a figure needs. */
+.coll-stage-space { box-sizing: border-box; width: 100%; aspect-ratio: 844 / 390; min-height: 196px; }
+@media (max-height: 700px) { .coll-stage-space { min-height: 160px; } }
+/* a companion's on a short phone held upright: two rows of colours and the button stand above the tab bar (`useStageSize`) */
+@media (max-height: 700px) and (orientation: portrait) {
+  .coll-companions .coll-stage-space { aspect-ratio: auto; min-height: 0; height: 114px; }
+}
+@media (min-width: 700px) and (min-height: 501px) { .coll-stage-space { min-height: 260px; } }
 /* one line of chips whatever the fonts: a narrow phone gives up the chips' own padding first */
-.char-poses { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; margin: 12px 16px 0; }
-/* an iPhone SE's width: a narrower edge and gap */
+.char-poses { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; margin: 54px 0 0; }
+/* an iPhone SE's width: a narrower gap */
 @media (max-width: 380px) {
-  .char-poses { gap: 4px; margin-left: 8px; margin-right: 8px; }
+  .char-poses { gap: 4px; }
 }
 .char-move {
   appearance: none;
+  position: relative;
   flex: 0 1 auto;
   min-width: 0;
   white-space: nowrap;
@@ -127,22 +139,21 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-/* the stage's Stage · Table switch over its top right (the stage's 8px
-   margin plus 4px, its 16px side plus 8px): the app's segmented control,
-   compact on the felt (24px segments), each tap area stretched to 44px. It
-   is the page's, not the stage's, so the stage's clipped corner cannot trim
-   it */
+/* a chip's tap area is 44px high, clear of the switch's above it */
+.char-move::before { content: ""; position: absolute; inset: -5px 0; }
+/* the switch, centred under a stage's height of space (24px segments), each tap area stretched to 44px;
+   the chips' margin leaves its place */
 .coll-stage-host { position: relative; }
-.char-view { position: absolute; top: 12px; right: 24px; z-index: 3; }
-.char-view .segmented { height: 30px; padding: 2px; background: rgba(16, 19, 26, 0.78); }
+.char-view { position: absolute; inset: 0 0 auto; z-index: 3; pointer-events: none; }
+.char-view .segmented { width: fit-content; height: 30px; margin: 12px auto 0; padding: 2px; pointer-events: auto; }
 .char-view .segmented-btn { flex: none; padding: 0 12px; font-size: var(--fs-13, 13px); }
 .char-view .segmented-btn::before { inset: -10px 0; }
-/* the Table view: the table's own felt under the stage's corners, and below
-   the switch the felt the table's companion layer measures, your seat's empty
+/* the In game view: the table's own felt under the stage's corners, and
+   the felt the table's companion layer measures, your seat's empty
    hand line along its foot, its one slot centred (the slot's width is set
    inline from the seat's figure size) so a table stands yours mid-felt */
 .char-table .char-table-felt { position: absolute; inset: 0; }
-.char-table .char-seat { position: absolute; left: 0; right: 0; top: 44px; bottom: 0; }
+.char-table .char-seat { position: absolute; left: 0; right: 0; top: 8px; bottom: 0; }
 .char-table .char-hand { position: absolute; left: 8px; right: 8px; bottom: 0; height: 1px; padding: 0; justify-content: center; visibility: hidden; pointer-events: none; }
 .char-table .char-hand .hand-slot { flex: none; min-width: 0; height: 1px; }
 /* the figure's area: one height (the figure's size), the figure at its foot */
@@ -150,7 +161,9 @@
 /* the figure's move box: the table's moves turn and scale it about its feet */
 .char-box { display: flow-root; line-height: 0; transform-origin: 50% 100%; }
 /* the figure's walk across the stage and the way it faces: transforms of their own boxes, as at the table */
-.char-walk { display: block; line-height: 0; will-change: transform; }
+.char-walk { position: relative; display: block; line-height: 0; will-change: transform; }
+/* a tap on the shadow is the felt's */
+.char-walk .tc-shade { pointer-events: none; }
 .char-face { display: block; line-height: 0; transform-origin: 50% 100%; will-change: transform; }
 /* a store character's pieces: one canvas under the figure (its trail, its mark) and one over it */
 .char-flair { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -160,8 +173,10 @@
   grid-template-columns: repeat(4, 60px);
   justify-content: center;
   gap: 14px;
-  margin-bottom: 8px;
+  margin: 14px 0 0;
 }
+.coll-profile { display: flex; min-height: 60px; }
+.coll-profile-picture { display: grid; place-items: center; height: 60px; }
 .char-swatches .coll-swatch { width: 60px; height: 60px; }
 /* the tick on what is in use */
 .coll-tick {
@@ -173,15 +188,16 @@
 }
 .coll-tick circle { fill: var(--gold); }
 .coll-tick path { fill: none; stroke: #14171e; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.coll-use-row { display: flex; margin: 12px 16px 0; }
+.coll-use-row { display: flex; margin: 12px 0 0; }
 .coll-use { flex: 1; }
+a.coll-use { text-align: center; text-decoration: none; }
 .coll-use.done:disabled { opacity: 1; }
 .coll-mode-line { min-height: 1.4em; margin: 8px 0 0; color: var(--text-dim, #9aa3b2); font-size: var(--fs-13, 13px); text-align: center; }
 
 /* The grid: Yours, then More companions. Two tiles across on a phone, three
    or four on a wide layout. */
-.coll-section { margin: 24px 16px 8px; font-size: var(--fs-17); font-weight: 700; color: var(--text); }
-.coll-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 16px; }
+.coll-section { margin: 24px 0 8px; font-size: var(--fs-17); font-weight: 700; color: var(--text); }
+.coll-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (min-width: 700px) and (min-height: 501px) {
   .coll-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
@@ -250,9 +266,13 @@
 @media (prefers-reduced-motion: reduce) {
   .coll-tile.arrive { animation: none; }
 }
-.coll-restore-row { margin: 24px 16px 0; }
-.coll-grid-status { margin: 8px 16px 0; padding-bottom: 104px; }
-.store-price { margin: 8px 16px 0; text-align: center; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.coll-restore-row { margin: 24px 0 0; }
+.coll-grid-status { margin: 8px 0 0; padding-bottom: 104px; }
+/* a line that opens the sign-in sheet: as quiet as the status line it is or stands by, with a finger's height */
+.coll-signin-line { appearance: none; border: 0; background: none; font: inherit; color: inherit; padding: 14px 0; margin: -14px 0; cursor: pointer; }
+.coll-signin-line::after { content: "\203A"; margin-left: 6px; color: var(--text-dim); }
+.coll-keep { margin: 12px 0 0; text-align: center; color: var(--text-dim); font-size: var(--fs-13); }
+.store-price { margin: 8px 0 0; text-align: center; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* on a grid tile, "New" sits inside the felt's top-left corner, across from the tick */
 .coll-tile-stage .coll-new { top: 8px; left: 8px; transform: none; }
 

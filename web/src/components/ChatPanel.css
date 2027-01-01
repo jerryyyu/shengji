@@ -10,8 +10,8 @@
 :root .app:not(.rotated) .chat-panel.chat-short {
   top: calc(var(--chat-vv-top, 0px) + 6px + env(safe-area-inset-top, 0px));
   bottom: auto;
-  height: calc(var(--chat-vv-h, 100dvh) - 12px - env(safe-area-inset-top, 0px));
-  max-height: calc(var(--chat-vv-h, 100dvh) - 12px - env(safe-area-inset-top, 0px));
+  height: calc(var(--chat-vv-h, var(--page-h)) - 12px - env(safe-area-inset-top, 0px));
+  max-height: calc(var(--chat-vv-h, var(--page-h)) - 12px - env(safe-area-inset-top, 0px));
   transform-origin: top right;
 }
 .chat-panel.chat-short .chat-head { padding-top: 0; padding-bottom: 0; }
@@ -60,5 +60,5 @@
 
 /* Off the felt chat is the shared Sheet: a steady height, so the log scrolls
    and the field stays at the bottom. */
-.q-sheet.chat-sheet { height: min(460px, 70dvh); gap: 6px; }
+.q-sheet.chat-sheet { height: min(460px, calc(0.7 * var(--page-h))); gap: 6px; }
 .chat-sheet .q-sheet-body { flex: 1 1 auto; gap: 0; overflow: hidden; }

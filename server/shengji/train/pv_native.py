@@ -1,7 +1,6 @@
-"""Compiled hot paths of the served search, behind latency switches.
+"""Compiled hot paths of the served search, each with a Python reference.
 
-``SHENGJI_PV_LEGAL_NATIVE=1`` (OFF by default; no name, payload or decision
-reads it) builds the ``lgf`` greedy finish's follow listings
+`follow_listing` builds the ``lgf`` greedy finish's follow listings
 (`pv_tree_search.legal_replies_compact`) in the order of
 ``islice(harvest.legal.iter_follow_actions(hand, lead, ordering), cap)``.
 It packs distinct cards directly for singleton leads and calls the compiled
@@ -12,8 +11,7 @@ In-suit rows use `harvest.legal.validate_follow` at call time, including the
 compiled validator when ``SHENGJI_FAST`` routes it. If the compiled listing
 module is unavailable, the caller runs the Python reference.
 
-``SHENGJI_PV_WORLD_FAST=1`` (OFF by default; no name or payload reads it)
-speeds up the belief-proposed world draw: the proposal's copy loop
+The belief-proposed world draw is fast in two places: the proposal's copy loop
 (`train.belief_seq.sample_worlds`) runs as the compiled `_pv_fast.belief_draw`
 on the same generator, called at the same points (`belief_sample_worlds`), and
 the history-legal draw completes each world against the decision's played
@@ -44,7 +42,7 @@ expand_belief_hands = getattr(_pv_fast, "expand_belief_hands", None)
 #: replaced
 _REFERENCE_MULTISET_SUBSETS = harvest_legal.multiset_subsets
 _REFERENCE_ITER_FOLLOW = harvest_legal.iter_follow_actions
-#: the reference function objects the world switch stands for, as imported;
+#: the reference function objects the world draw stands for, as imported;
 #: only the identical objects take the fast paths
 _REFERENCE_BELIEF_DRAW = belief_seq.sample_worlds
 _REFERENCE_COMPLETION = MCBot._complete_determinized_hands

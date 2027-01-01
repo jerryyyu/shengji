@@ -1,4 +1,4 @@
-import { Suspense, createContext, useContext, lazy, memo, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, createContext, useContext, memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
@@ -33,21 +33,22 @@ import { NUDGE_MS, coachFor, coachShows, isNewcomer, playsMade, recordPlay, subs
 import { showToast } from "../toast";
 import { TurnClock, leadKind, nextTurnNumber, telemetry, useScreen } from "../telemetry";
 import { rounds } from "../roundTelemetry";
-import { bankerText, isYourTurnCue, buryHelp, buryPointsText, declareHelp, seatStatus, seatStatusParts } from "../tableCopy";
+import { bankerText, isYourTurnCue, buryHelp, buryPointsText, declareHelp, myTeam, seatStatus, seatStatusParts } from "../tableCopy";
 import { displayName, t, useT } from "../i18n";
-import type { MessageKey } from "../i18n";
 import LastTrickPanel from "./LastTrickPanel";
 import LeaveSheet from "./LeaveSheet";
 import { SeatHeldPill } from "./ConnectionPill";
 import { useAnyTapIsBack } from "./seatHeld";
 import { useFirstGameHint } from "./useFirstGameHint";
-import { Portrait } from "../companion/Companion";
-import { useCollection } from "../companion/feature";
+import { SeatPortrait } from "../boards/SeatPortrait";
+import { useCompanions } from "../companion/feature";
 import TableCompanions from "../companion/TableCompanions";
+import { boardProps } from "../boards/tokens";
+import { useWinSound } from "../boards/sounds/useWinSound";
+import { useBoard, useDressed } from "../boards/use";
+import { TableBoard, XrayPanel } from "./tableParts";
+import { BotThinking } from "./BotThinking";
 import type { SharedMoves } from "../companion/TableCompanions";
-
-// the debug overlay loads on its first open, so a player's page never carries it
-const XrayPanel = lazy(() => import("./XrayPanel"));
 
 /** The declare window's full length, for the countdown ring (server.py DECLARE_GRACE). */
 const DECLARE_WINDOW_SECS = 5;
@@ -86,35 +87,6 @@ function useCountdown(seconds: number | null): number | null {
   return left;
 }
 
-const BOT_BANTER: Record<"bury" | "play", readonly MessageKey[]> = {
-  bury: ["table.banterBury1", "table.banterBury2", "table.banterBury3", "table.banterBury4"],
-  play: ["table.banterPlay1", "table.banterPlay2", "table.banterPlay3", "table.banterPlay4"],
-};
-
-function BotThinking({ phase }: { phase: "bury" | "play" }) {
-  const t = useT();
-  const [line, setLine] = useState(() => Math.floor(Math.random() * BOT_BANTER[phase].length));
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      // Pick another cosmetic phrase; never repeat the currently visible line.
-      const offset = 1 + Math.floor(Math.random() * (BOT_BANTER[phase].length - 1));
-      setLine((n) => (n + offset) % BOT_BANTER[phase].length);
-    }, 3200);
-    return () => window.clearInterval(timer);
-  }, [phase]);
-  return (
-    <>
-      {/* The seat's gold edge shows whose turn it is; this status is for screen readers. */}
-      <div className="thinking sr-only" role="status" aria-live="polite">
-        {phase === "bury" ? t("table.choosingBury") : t("table.consideringPlay")}
-      </div>
-      {/* Cosmetic copy only; no card identities, scores, or search reasoning.
-          Keep rotation outside the live region so screen readers are not spammed. */}
-      <div className="bot-banter">{t(BOT_BANTER[phase][line])}</div>
-    </>
-  );
-}
-
 /** How long a refused Play's hint stays above the hand. */
 export const HINT_MS = 2600;
 
@@ -131,16 +103,17 @@ export function OpponentPanel({ player, state, readOnly = false }: { player: Sta
 function seatPanel(player: StatePlayer, state: GameState, readOnly = false) {
   // The nameplate uses the seat's values, while the companion owns its coordinates.
   const { home: _home, ...seat } = player;
-  // An active clock reads each received state's deadline, including repeated seconds.
+  // An active clock reads each received state's deadline, including repeated seconds, and a
+  // player's ring answers the round each state shows; a seat with neither gets no state.
   return <OpponentSeat key={seat.seat} {...seat} readOnly={readOnly} room={state.room} you={state.you}
                        onTurn={state.turn === seat.seat} phase={state.phase}
                        hasPassed={state.phase === "declare" && state.passed.includes(seat.seat)}
-                       clockStamp={seat.turn_deadline == null ? undefined : state} />;
+                       liveState={seat.turn_deadline == null && !seat.ring ? undefined : state} />;
 }
 
-const OpponentSeat = memo(function OpponentSeat({ readOnly, room, you, onTurn, phase, hasPassed, clockStamp, ...player }: Omit<StatePlayer, "home"> & {
+const OpponentSeat = memo(function OpponentSeat({ readOnly, room, you, onTurn, phase, hasPassed, liveState, ...player }: Omit<StatePlayer, "home"> & {
   readOnly: boolean; room: string; you: number; onTurn: boolean; phase: GameState["phase"];
-  hasPassed: boolean; clockStamp: GameState | undefined;
+  hasPassed: boolean; liveState: GameState | undefined;
 }) {
   const t = useT();
   const pos = seatPos(player.seat, you);
@@ -171,14 +144,14 @@ const OpponentSeat = memo(function OpponentSeat({ readOnly, room, you, onTurn, p
   const takeover = useCountdown(player.takeover_in ?? null);
   // the seat's own move clock, so everyone sees whom the table waits for;
   // only the seat's owner is buzzed
-  const moveClock = useMoveClockSample(player.turn_deadline, clockStamp, false);
+  const moveClock = useMoveClockSample(player.turn_deadline, liveState, false);
   const status = seatStatus(player, takeover);
   const countdown = seatStatusParts(player, takeover);
   const actionPhase = phase === "bury" || phase === "play";
   const botControlled = player.is_bot || player.controller === "bot_cover";
   const backs = Math.min(player.cards_left, 5);
   const shownName = displayName(player.name, player.is_bot);
-  const companions = useCollection();
+  const companions = useCompanions();
   return (
     <div ref={seatRef} data-seat={player.seat} className={`opponent pos-${pos} team${player.team}${onTurn ? " on-turn" : ""}${player.connected || player.is_bot ? "" : " disconnected"}`}
          data-name-len={nameWidthClass(shownName)}
@@ -231,7 +204,7 @@ const OpponentSeat = memo(function OpponentSeat({ readOnly, room, you, onTurn, p
         ) : null}
         {/* a watcher's table carries no looks, so its seats keep their names alone */}
         {!companions || readOnly || player.is_bot || player.left ? null : (
-          <span className="opp-portrait" aria-hidden="true"><Portrait look={player.look} size={20} /></span>
+          <SeatPortrait className="opp-portrait" look={player.look} ring={player.ring} size={20} state={liveState ?? null} team={player.team} />
         )}
         {/* a seat whose owner left is the bot's now: "Bot (Alice left)" is its name */}
         <span className={`opp-name-text${player.left ? " left-tag" : ""}`}>{player.left ? status : shownName}</span>
@@ -273,7 +246,6 @@ const OpponentSeat = memo(function OpponentSeat({ readOnly, room, you, onTurn, p
 function useTableHaptics(state: GameState) {
   const turn = isYourTurnCue(state);
   const canDeclare = (state.phase === "deal" || state.phase === "declare") && state.declare_options.length > 0;
-  const myTeam = state.players.find((p) => p.seat === state.you)?.team ?? null;
   const prev = useRef({ turn, canDeclare });
   useEffect(() => {
     if (turn && !prev.current.turn) haptic("turn");
@@ -282,14 +254,13 @@ function useTableHaptics(state: GameState) {
   }, [turn, canDeclare]);
   // every server state is a fresh object, so the round's arrival is the
   // transition from no result to one, not a change of identity
-  const wonRound = state.round_result !== null && myTeam !== null && state.round_result.winner_team === myTeam;
+  const won = state.round_result?.winner_team === myTeam(state) && (state.round_result.point_scored ? "game" : "won");
   const hadResult = state.round_result !== null;
-  const wonGame = wonRound && state.round_result?.point_scored === true;
   const prevResult = useRef(hadResult);
   useEffect(() => {
-    if (hadResult && !prevResult.current && wonRound) haptic(wonGame ? "game" : "won");
+    if (hadResult && !prevResult.current && won) haptic(won);
     prevResult.current = hadResult;
-  }, [hadResult, wonRound, wonGame]);
+  }, [hadResult, won]);
 }
 
 /** The joins still outstanding at each room, once told, so a remount of the
@@ -387,6 +358,8 @@ function TableContent({ state }: { state: GameState }) {
   const lastLive = useRef<{ receipt: Receipt; levels: [string, string] } | null>(null);
   if (state.round_result === null) lastLive.current = receipt ? { receipt, levels: state.levels } : null;
   const liveHere = lastLive.current !== null && sameSocket(lastLive.current.receipt, receipt);
+  const board = useBoard();
+  const dressed = useDressed();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [shownLastTrick, setShownLastTrick] = useState<LastTrick | null>(null);
   // Hidden debug overlay — only reachable when localStorage["shengji.debug"]
@@ -544,6 +517,7 @@ function TableContent({ state }: { state: GameState }) {
   const lead = state.phase === "play" ? leadToFollow(state.trick, state.you) : null;
 
   useTableHaptics(state);
+  useWinSound(state, liveHere);
   useReviewPrompt(state, liveHere);
   const away = me?.away ?? false;
   // a bot holds your seat: one pill, and any tap or key counts as back; while
@@ -783,10 +757,11 @@ function TableContent({ state }: { state: GameState }) {
   }
 
   return (
-    <div className={`table-screen phase-${state.phase}${showingLast ? " showing-last" : ""}${isYourTurnCue(state) ? " my-turn" : ""}`}>
+    <div className={`table-screen phase-${state.phase}${showingLast ? " showing-last" : ""}${isYourTurnCue(state) ? " my-turn" : ""}`} {...boardProps(board)}>
       <Hud state={state} />
       <PopLayer />
       <div className="felt">
+        {dressed ? <Suspense fallback={null}><TableBoard board={dressed} state={state} /></Suspense> : null}
         <TableCompanions state={state} shared={shared} onShare={(m) => conn.send(m)} />
         {opponents.map((p) => seatPanel(p, state))}
 
@@ -806,7 +781,7 @@ function TableContent({ state }: { state: GameState }) {
           winner={showingLast && shownLastTrick ? shownLastTrick.winner : null}
           declaration={showingLast ? null : declaration}
           handRects={handRects}
-          sweepAfterMs={showingLast ? SWEEP_AFTER_MS : null}
+          sweepAfterMs={showingLast ? SWEEP_AFTER_MS : null} mark={!dressed}
         />
 
         <div className="you-area">

@@ -21,7 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from shengji.ai.refusal import observe_refusal, refusal_consistent
+from shengji.ai.belief_numpy import decision_inputs
+from shengji.ai.refusal import RefusalLedger, observe_refusal, plays_since, refusal_consistent
 from shengji.engine.legal import validate_lead
 
 from shengji.ai.history_legality import (first_throw_violation, first_violation, follow_events,
@@ -32,8 +33,10 @@ from shengji.engine.round import Round, actual_play_after
 from shengji.harvest.legal import enumerate_legal
 from shengji.ladder import view as ladder_view
 from shengji.ladder.actions import autoplay
+from shengji.ladder.model_worker import rebuild
 from shengji.ladder.view import (DEAL_CARDS, LadderSeat, Strikes, Unreconstructable, seat_view,
                                  view_to_round)
+from shengji.rl.encode import CARD_INDEX
 
 REDEALS = 200
 DEAL_POINTS = frozenset({3, 22, 47, 71, 99})
@@ -290,6 +293,60 @@ def _continue(rnd: Round, view: dict) -> None:
     assert actual_play_after(rnd, you, prev)
 
 
+def _replay_deal(world: Round) -> None:
+    """Deal the reconstructed deck through the engine, including the public calls."""
+    if world.ordering is None:
+        return
+    replay = Round(world.trump_rank, None if world.first_round else world.banker, random.Random(0))
+    replay.deck = list(world.deck)
+    replay.kitty = replay.deck[DEAL_CARDS:]
+    assert replay.kitty == world.kitty
+    while replay.phase == "deal":
+        replay.deal_next()
+    for call in world.declarations:
+        replay.declare(call["seat"], call["cards"])
+    replay.finalize_declare()
+    assert replay.trump_suit == world.trump_suit
+    assert replay.banker is not None and replay.banker == world.banker
+    if world.buried:
+        replay.bury(replay.banker, world.buried)
+    # Replaying just the forced cards would accept a world where the throw stood.
+    refusal = observe_refusal(world)
+    if world.notice and world.notice["kind"] == "failed_throw":
+        assert refusal is not None
+    for index, trick in enumerate([*world.history, world.trick]):
+        if trick is None:
+            continue
+        for play in trick.plays:
+            if refusal is not None and index == refusal.trick_index and play.seat == refusal.seat:
+                replay.play(play.seat, list(refusal.attempted))
+            else:
+                replay.play(play.seat, list(play.cards))
+    assert observe_refusal(replay) == refusal
+    assert list(map(Counter, replay.hands)) == list(map(Counter, world.hands))
+
+
+def test_buried_declaration_was_in_the_original_hand():
+    table = _shown_pair_buried(12)
+    for seat in range(4):
+        _replay_deal(rebuild(seat_view(table, seat), 0))
+
+
+def test_no_call_replays_the_public_trump_flip_before_and_after_bury():
+    table = StubTable(Game(rng=random.Random(0)))
+    rnd = table.game.start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.finalize_declare()
+    for seat in range(4):
+        _replay_deal(rebuild(seat_view(table, seat), 0))
+    suit = rnd.trump_suit
+    assert suit is not None
+    rnd.bury(0, [c for c in rnd.hands[0] if not c.startswith(suit)][:8])
+    for seat in range(4):
+        _replay_deal(rebuild(seat_view(table, seat), 0))
+
+
 def test_the_round_rebuilt_from_a_view_shows_that_view():
     rng = random.Random(17)
     rebuilt = 0
@@ -299,6 +356,8 @@ def test_the_round_rebuilt_from_a_view_shows_that_view():
             for _ in range(3):
                 rnd = view_to_round(view, rng)
                 assert _deck_of(rnd) == Counter(make_deck())
+                assert rnd._deal_pos == view["round"]["deal"]["dealt"]
+                _replay_deal(rnd)
                 twin = copy.copy(table)
                 twin.game = copy.copy(table.game)
                 twin.game.round = rnd
@@ -445,11 +504,11 @@ def _rebuilds_fit(rnd: Round, view: dict, world: Round) -> None:
         assert refusal_consistent(rnd, rnd.hands, refusal)
         assert observe_refusal(world) == refusal
         assert refusal_consistent(world, world.hands, refusal)
-    notice = rnd.notice
-    if notice is not None and notice["seat"] != you:
-        back = Counter(notice["attempted"]) - Counter(notice["forced"])
-        true_back = back & Counter(rnd.hands[notice["seat"]])
-        assert not true_back - Counter(world.hands[notice["seat"]])
+    if rnd.notice is not None and rnd.notice["seat"] != you:
+        assert refusal is not None
+        # The throw and subsequent plays reveal a minimum, even when the real hand holds another copy.
+        played = plays_since(rnd, refusal.trick_index)[refusal.seat]
+        assert Counter(refusal.attempted) - played <= Counter(world.hands[refusal.seat])
 
 
 def test_the_rebuilt_world_keeps_every_public_fact():
@@ -489,6 +548,40 @@ def _lead_check(rnd: Round, hands: list[list[str]]) -> tuple[list[str], str | No
                          [then[s] for s in range(4) if s != seat], rnd.ordering)
 
 
+def _past_throw_notice():
+    table = _state("101/r1/play1")
+    rnd = table.game.round
+    seat = rnd.turn
+    before = seat_view(table, seat)
+    while rnd.notice is not None or rnd.turn != seat:
+        rnd.play(rnd.turn, list(autoplay(rnd, rnd.turn, "play").cards))
+        table.rev += 1
+    return before, seat_view(table, seat), seat_view(table, (seat + 1) % 4)
+
+
+def test_house_belief_keeps_seen_throw_when_hidden_cards_are_redrawn():
+    before, view, neighbor = _past_throw_notice()
+    seat = view["you"]
+    ledger = RefusalLedger()
+    first = rebuild(before, 3)
+    refusal, = ledger.observe(first)
+    later = rebuild(view, 12)
+    assert first.deck != later.deck and later.notice is None
+    assert type(later) is Round
+    pins = decision_inputs(later, seat, ledger.observe(later))["K"]
+    unseen = decision_inputs(later, seat, [])["K"]
+    holder = (refusal.seat - seat) % 4 - 1
+    for card in ("D8", "DK"):
+        assert pins[CARD_INDEX[card], holder] == 1
+        assert unseen[CARD_INDEX[card], holder] == 0
+    assert ledger.refusals == [refusal]
+
+    # Keep the identical history so on_record alone cannot mask a missing reset.
+    for other in (dict(view, game_id="another"), dict(view, match={**view["match"], "round_no": 2}),
+                  neighbor):
+        assert copy.deepcopy(ledger).observe(rebuild(other, 12)) == []
+
+
 def test_a_posted_failed_throw_still_fails_in_the_rebuilt_world():
     table = _state("101/r1/play49")
     rnd = table.game.round
@@ -501,6 +594,7 @@ def test_a_posted_failed_throw_still_fails_in_the_rebuilt_world():
     view = seat_view(table, 0)
     for draw in [3, *range(40)]:
         world = view_to_round(view, random.Random(draw))
+        _replay_deal(world)
         forced, message = _lead_check(world, world.hands)
         assert Counter(forced) == Counter(["HQ"]) and message is not None, draw
 
@@ -553,11 +647,43 @@ def test_a_shown_pair_the_banker_buried_rebuilds_for_an_opponent(tricks):
                 assert Counter(world.buried)["S2"] == 2
 
 
+def test_playing_a_returned_card_does_not_reveal_its_twin():
+    table = _shown_pair_buried(0)
+    rnd = table.game.round
+    assert rnd is not None
+    for play in (["D6", "D8"], ["D9"], ["DJ"], ["D3"], ["D7"], ["DA"], ["D8"], ["D5"]):
+        assert rnd.turn is not None
+        rnd.play(rnd.turn, play)
+    assert rnd.notice is not None and rnd.notice["forced"] == ["D6"]
+    assert rnd.turn == 3 and "D8" in rnd.hands[0]
+    view = seat_view(table, 3)
+    world = rebuild(view, 0)
+    assert "D8" not in world.hands[0]
+    _rebuilds_fit(rnd, view, world)
+
+
 def _twin(table: StubTable, world: Round) -> StubTable:
     twin = copy.copy(table)
     twin.game = copy.copy(table.game)
     twin.game.round = world
     return twin
+
+
+@pytest.mark.parametrize("you", [0, 1])
+def test_worker_refuses_a_declared_pair_split_across_seats(you):
+    table = StubTable(Game(rng=random.Random(0)))
+    rnd = table.game.start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.declare(0, ["S2", "S2"])
+    view = seat_view(table, you)
+    hand = view["round"]["hand"]
+    if you == 0:
+        hand[hand.index("S2")] = rnd.hands[1][0]
+    else:
+        hand[0] = "S2"
+    with pytest.raises(Unreconstructable):
+        rebuild(view, 0)
 
 
 def test_a_view_that_contradicts_itself_is_refused():
@@ -668,4 +794,5 @@ def test_a_view_the_rejection_draw_missed_rebuilds_on_every_seed(case):
     assert _breaks(view, case["true_hands"], case["true_buried"]) == []
     for draw in range(30):
         world = view_to_round(view, random.Random(draw))
+        _replay_deal(world)
         assert _breaks(view, world.hands, world.buried) == [], draw

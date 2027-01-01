@@ -16,11 +16,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from shengji.ladder import TABLES, ratings, routes
+from shengji.ladder import TABLES, matchmaker, ratings, routes
 from shengji.ladder.house import NAMES
 from shengji.ladder.store import ActionRow, LadderStore, RoundRow, StrikeRow
-from tests.ladder_routes_helpers import Env
-from tests.ladder_table_helpers import _new, _play_out
+from tests.ladder_routes_helpers import ADMIN, Env, answer_until
+from tests.ladder_table_helpers import _new, _play_out, seeded_policy, settle
+from tests.test_ladder_matchmaker import _fail
+from tests.test_ladder_routes import run
 
 # true strengths; the two anchors sit at their pins
 TRUE = {"h_random": 600.0, "b_low": 760.0, "b_mid": 900.0, "h_standard": 1000.0, "h_r56": 1059.0,
@@ -100,7 +102,7 @@ def test_a_bot_that_wins_every_round_still_has_a_finite_rating():
     assert math.isfinite(got["b_lose"].rating) and got["b_lose"].rating < 1000
 
 
-def test_provisional_needs_thirty_rounds_and_three_distinct_partners():
+def test_provisional_needs_enough_rounds_and_distinct_partners():
     def rounds_with(partners: list[str], n: int) -> list[tuple[list[str], RoundRow]]:
         return [(["b_new", "h_standard", partners[i % len(partners)], "h_r56"],
                  RoundRow("g", i, 0, True, "S", 0, 0, i % 2, 1)) for i in range(n)]
@@ -108,11 +110,12 @@ def test_provisional_needs_thirty_rounds_and_three_distinct_partners():
     def provisional(partners: list[str], n: int) -> bool:
         return {r.bot_id: r for r in ratings.fit(rounds_with(partners, n)).ratings}["b_new"].provisional
 
-    three = ["p1", "p2", "p3"]
-    assert provisional(three, 29) and not provisional(three, 30)
-    assert provisional(three[:2], 60)
-    assert provisional(["b_new"], 60)  # a bot seated as its own partner has no partner
-    anchors = {r.bot_id: r for r in ratings.fit(rounds_with(three, 2)).ratings}
+    enough = [f"p{i}" for i in range(ratings.PROVISIONAL_PARTNERS)]
+    rounds = ratings.PROVISIONAL_ROUNDS
+    assert provisional(enough, rounds - 1) and not provisional(enough, rounds)
+    assert provisional(enough[:-1], 2 * rounds)
+    assert provisional(["b_new"], 2 * rounds)  # a bot seated as its own partner has no partner
+    anchors = {r.bot_id: r for r in ratings.fit(rounds_with(enough, 2)).ratings}
     assert not anchors["h_standard"].provisional and anchors["h_standard"].rounds == 2
 
 
@@ -121,9 +124,59 @@ def test_first_round_forfeit_has_no_rating_effect(tmp_path):
     asyncio.run(_play_out(table, clock, lambda _seat, _view: None))
     store = table._rt.store
     assert table.forfeited == {2}
+    card, = store.recent_games()
+    assert not card["rated"] and card["rated_rounds"] == 0
+    assert "house_fallbacks" not in card
     assert store.rated_rounds() == []
     assert store.rated_exposure("b_r2") == (0, 0)
     assert ratings.refit(store) is None
+
+
+def test_live_rounds_stop_at_a_forfeit_and_do_not_dip_when_the_game_ends(tmp_path):
+    table, clock = _new(tmp_path, remote=(2,))
+    store = table._rt.store
+    seen: list[tuple[int, int]] = []
+
+    def probe() -> bool:
+        seen.append((table.game.round_no, store.live_exposure().get("b_r2", (0, 0))[0]))
+        return False
+
+    asyncio.run(_play_out(table, clock, lambda s, v: seeded_policy(s, v) if v["match"]["round_no"] < 3 else None,
+                          until=probe))
+    assert table.status == "finished" and table.forfeited == {2} and table.game.round_no == 3
+    counted = [n for _, n in seen]
+    assert counted == sorted(counted) and counted[-1] == 2
+    assert store.live_exposure()["b_r2"] == store.rated_exposure("b_r2") == (2, 1)
+
+
+def test_record_counts_rated_games_with_a_winner_on_one_side(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    sides = ["a", "b", "c", "d"], ["b", "a", "c", "d"], ["a", "a", "c", "d"], ["a", "b", "a", "d"]
+    for i, seats in enumerate(sides):
+        _add_game(store, f"g{i}", seats, [])                    # seats 0 and 2 win each
+    _add_game(store, "unrated", sides[0], [], rated=False)
+    _add_game(store, "running", sides[0], [], status="active")
+    store.create_game(game_id="forfeit", seed_secret=b"s" * 32, config={}, seats=sides[0], engine_digest="e")
+    store.finish_game("forfeit", status="finished", rated=True, result={"winner_team": None, "forfeited": [1]})
+    assert store.record("a") == {"wins": 2, "losses": 1}
+    assert store.record("c") == {"wins": 3, "losses": 0}
+    assert store.record("d") == {"wins": 0, "losses": 4}
+    assert store.record("nobody") == {"wins": 0, "losses": 0}
+
+
+def test_forfeited_game_with_a_stored_winner_has_none(tmp_path):
+    """Play once went on after a forfeit, so a stored result can name a winner too."""
+    store = LadderStore(tmp_path / "ladder.db")
+    seats = ["a", "b", "c", "d"]
+    store.create_game(game_id="g", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    store.append_action(ActionRow("g", 0, 3, 2, 1, "pass", (), auto=1), StrikeRow("g", "c", 2, 1, "timeout"))
+    for n in range(1, 5):
+        store.record_round(RoundRow("g", n, 0, True, "S", 40, 0, 0, 1))
+    store.finish_game("g", status="finished", rated=True, result={"forfeited": [2], "winner_team": 0, "rounds": 4})
+    assert [store.record(b) for b in seats] == [{"wins": 0, "losses": 0}] * 4
+    card, = store.recent_games()
+    assert card["winner_team"] is None and card["rated"] and card["rated_rounds"] == 2
+    assert [store.rated_exposure(b) for b in seats] == [(2, 1)] * 4
 
 
 def test_first_forfeit_limits_all_seats_and_corrupt_game_is_skipped(tmp_path, caplog):
@@ -135,13 +188,18 @@ def test_first_forfeit_limits_all_seats_and_corrupt_game_is_skipped(tmp_path, ca
                             StrikeRow("g", seats[seat], seat, seq, "timeout"))
     for n in range(1, 5):
         store.record_round(RoundRow("g", n, 0, True, "S", 40, 0, 0, 1))
-    store.finish_game("g", status="finished", rated=True, result={"forfeited": [0, 1]})
+    store.finish_game("g", status="finished", rated=True, result={"forfeited": [0, 1], "rounds": 4})
+    card, = store.recent_games("b")
+    assert card["rated"] and card["rated_rounds"] == 1 and card["rounds"] == 4
     observations = store.rated_rounds()
     assert [(bots, r.round_no) for bots, r in observations] == [(seats, 1)]
     assert [store.rated_exposure(b) for b in seats] == [(1, 1)] * 4
     assert ratings.fit(observations).converged
     store.create_game(game_id="bad", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
     store.finish_game("bad", status="finished", rated=True, result={"forfeited": [3]})
+    cards = {g["id"]: g for g in store.recent_games()}
+    assert not cards["bad"]["rated"] and cards["bad"]["rated_rounds"] == 0
+    assert cards["g"] == card
     assert store.rated_rounds() == observations
     assert store.rated_exposure("a") == (1, 1)
     assert "missing forfeit strike game=bad" in caplog.text
@@ -214,6 +272,170 @@ def test_an_empty_store_has_no_fit_and_an_empty_board(tmp_path):
         ("h_r56", 1059.0, 0), ("h_standard", 1000.0, 0)]
 
 
+HOUSE = ["h_random", "h_heuristic", "h_standard", "h_r56"]
+
+
+def _all_house(store: LadderStore) -> None:
+    _house(store)
+    store.ensure_house_bot(bot_id="h_heuristic", name=NAMES["heuristic"], policy="heuristic")
+
+
+def test_before_any_fit_the_board_lists_the_anchors_ranked_and_other_house_bots_new(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+    store.create_bot(bot_id="b_x", name="X", description="", reg_tag=f"{1:016x}", key_hash=f"{1:064x}")
+    board = ratings.leaderboard(store, [*HOUSE, "b_x", "h_absent"])
+    assert board["fit"] is None
+    assert [(b["rank"], b["id"], b["rating"], b["provisional"], b["pinned"]) for b in board["bots"]] == [
+        (1, "h_r56", 1059.0, False, True), (2, "h_standard", 1000.0, False, True),
+        (None, "h_heuristic", None, True, False), (None, "h_random", None, True, False)]
+    assert all(b["house"] and b["rounds"] == 0 for b in board["bots"])
+    assert board["bots"][0]["ci95"] == [1059.0, 1059.0] and board["bots"][2]["ci95"] is None
+    # only the bots the server seats: none listed, none shown
+    assert ratings.leaderboard(store) == {"bots": [], "fit": None}
+    assert [b["id"] for b in ratings.leaderboard(store, ["h_random"])["bots"]] == ["h_random"]
+
+
+def test_the_board_lists_a_new_bot_after_its_first_round_and_counts_rounds_as_they_end(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+    store.create_bot(bot_id="b_x", name="X", description="", reg_tag=f"{1:016x}", key_hash=f"{1:064x}")
+    seats = ["b_x", "h_standard", "h_random", "h_standard"]
+    store.create_game(game_id="g_1", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+
+    def row(bot_id: str) -> tuple | None:
+        found = [b for b in ratings.leaderboard(store, HOUSE)["bots"] if b["id"] == bot_id]
+        return (found[0]["rank"], found[0]["rating"], found[0]["rounds"], found[0]["partners"],
+                found[0]["provisional"], found[0]["house"]) if found else None
+
+    assert row("b_x") is None
+    for n in (1, 2, 3):
+        store.record_round(RoundRow("g_1", n, 0, True, "S", 40, 0, 0, 1))
+        assert row("b_x") == (None, None, n, 1, True, False)
+        # seated twice, and its own partner: each round counts once
+        assert row("h_standard") == (2, 1000.0, n, 0, False, True)
+    assert store.rated_exposure("b_x") == (0, 0)      # placement waits for the game to finish
+    store.finish_game("g_1", status="finished", rated=True, result={"winner_team": 0})
+    assert row("b_x") == (None, None, 3, 1, True, False)
+    assert ratings.refit(store) is not None
+    rated = row("b_x")
+    assert rated is not None and rated[1] is not None and rated[2:] == (3, 1, True, False)
+
+    # after a fit: rounds of a running game, then of one that ended since
+    store.create_game(game_id="g_2", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    store.record_round(RoundRow("g_2", 1, 0, True, "S", 40, 0, 0, 1))
+    assert row("b_x") == (None, rated[1], 4, 1, True, False)
+    store.finish_game("g_2", status="finished", rated=True, result={"winner_team": 0})
+    assert row("b_x") == (None, rated[1], 4, 1, True, False)
+    # a game that is thrown out takes its rounds back
+    with closing(store._open()) as conn, conn:
+        conn.execute("UPDATE ladder_games SET rated = 0 WHERE id = 'g_2'")
+    assert row("b_x") == (None, rated[1], 3, 1, True, False)
+
+
+def test_the_board_counts_a_game_that_ends_in_the_second_of_a_fit_and_unites_partners_across_it(tmp_path):
+    clock = [100.1]
+    store = LadderStore(tmp_path / "ladder.db", clock=lambda: clock[0])
+    _all_house(store)
+    store.create_bot(bot_id="b_x", name="X", description="", reg_tag=f"{1:016x}", key_hash=f"{1:064x}")
+
+    def play(game_id: str, partner: str) -> None:
+        store.create_game(game_id=game_id, seed_secret=b"s" * 32, config={},
+                          seats=["b_x", "h_standard", partner, "h_standard"], engine_digest="e")
+        store.record_round(RoundRow(game_id, 1, 0, True, "S", 40, 0, 0, 1))
+        seen.append(board())
+        store.finish_game(game_id, status="finished", rated=True, result={"winner_team": 0})
+        seen.append(board())
+
+    def board() -> tuple[int, int]:
+        entry = next(b for b in ratings.leaderboard(store, HOUSE)["bots"] if b["id"] == "b_x")
+        return entry["rounds"], entry["partners"]
+
+    seen: list[tuple[int, int]] = []
+    play("g_1", "h_random")
+    assert ratings.refit(store) is not None
+    clock[0] = 100.6      # the same whole second as the fit
+    play("g_2", "h_heuristic")
+    clock[0] = 102.6
+    play("g_3", "h_random")
+    assert seen == [(1, 1), (1, 1), (2, 2), (2, 2), (3, 2), (3, 2)]
+    assert store.rated_exposure("b_x") == (3, 2)
+    for bot_id, exposure in store.live_exposure().items():
+        assert exposure == store.rated_exposure(bot_id)
+
+
+def test_an_unseated_anchor_is_listed_only_once_it_has_played(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+
+    def play(game_id: str, seats: list[str]) -> list[str]:
+        store.create_game(game_id=game_id, seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+        store.record_round(RoundRow(game_id, 1, 0, True, "S", 40, 0, 0, 1))
+        store.finish_game(game_id, status="finished", rated=True, result={"winner_team": 0})
+        assert ratings.refit(store) is not None      # a fit rates every registered anchor
+        return [b["id"] for b in ratings.leaderboard(store, ["h_r56"])["bots"]]
+
+    assert play("g_1", ["h_r56", "h_random"] * 2) == ["h_r56"]
+    assert play("g_2", ["h_r56", "h_standard"] * 2) == ["h_r56", "h_standard"]
+
+
+def test_a_banned_or_unseated_bot_stays_off_the_board_while_its_game_runs(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+    store.create_bot(bot_id="b_x", name="X", description="", reg_tag=f"{1:016x}", key_hash=f"{1:064x}")
+    store.create_game(game_id="g_1", seed_secret=b"s" * 32, config={},
+                      seats=["b_x", "h_standard", "h_random", "h_standard"], engine_digest="e")
+    store.record_round(RoundRow("g_1", 1, 0, True, "S", 40, 0, 0, 1))
+    # an unseated anchor stays, since its rating sets the scale; an unseated Random does not
+    assert [(b["id"], b["rating"]) for b in ratings.leaderboard(store)["bots"]] == [("h_standard", 1000.0), ("b_x", None)]
+    with closing(store._open()) as conn, conn:
+        conn.execute("UPDATE ladder_bots SET status = 'banned' WHERE id = 'b_x'")
+    assert [b["id"] for b in ratings.leaderboard(store)["bots"]] == ["h_standard"]
+
+
+def test_a_fit_that_left_out_a_seated_house_bot_lists_it_new_after_the_fitted_rows(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _all_house(store)
+    _league(store, games=60)
+    ratings.refit(store)
+    fitted = ratings.leaderboard(store, ["h_random", "h_standard", "h_r56"])
+    board = ratings.leaderboard(store, HOUSE)
+    assert board["fit"] == fitted["fit"] and board["bots"][:-1] == fitted["bots"]
+    assert "h_heuristic" not in {b["id"] for b in fitted["bots"]}
+    assert board["bots"][-1] == {"rank": None, "id": "h_heuristic", "name": "House Heuristic", "rating": None,
+                                 "se": None, "ci95": None, "rounds": 0, "partners": 0, "provisional": True,
+                                 "house": True, "pinned": False, "wins": 0, "losses": 0, "rounds_won": 0,
+                                 "rounds_lost": 0, "last_played": None}
+
+
+def test_the_ladder_board_and_house_pages_show_every_seated_house_bot_before_any_game(tmp_path, monkeypatch):
+    from shengji.ladder.model_worker import ModelWorker
+    from tests.ladder_routes_helpers import SETTINGS
+    monkeypatch.setattr(ModelWorker, "offers", lambda self, policy: True)
+
+    async def main() -> None:
+        env = Env(tmp_path, settings=replace(SETTINGS, house=("heuristic", "standard", "r56")))
+        await env.start()
+        try:
+            board = (await env.call("GET", "/leaderboard")).json()
+            assert board["fit"] is None
+            assert [(b["rank"], b["name"]) for b in board["bots"]] == [
+                (1, "House R56"), (2, "House Standard"), (None, "House Heuristic")]
+            for entry in board["bots"]:
+                page = (await env.call("GET", f"/bots/{entry['id']}")).json()
+                assert page["bot"] == {"id": entry["id"], "name": entry["name"], "house": True}
+                assert page["standing"] == entry and page["rank"] == entry["rank"]
+                assert page["games"] == [] and page["playing_now"] is False
+                assert page["record"] == {"wins": 0, "losses": 0}
+            assert (await env.call("GET", "/bots/h_smart")).status_code == 404
+            info = (await env.call("GET", "/info")).json()
+            assert info["house"] == ["heuristic", "standard", "r56"]
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
 def test_a_fit_is_written_whole_and_only_the_newest_are_kept(tmp_path):
     store = LadderStore(tmp_path / "ladder.db")
     _house(store)
@@ -274,26 +496,31 @@ def test_placement_updates_between_fits_without_publishing_a_rank_early(tmp_path
             await env.register("Builder", "198.51.100.1")
             bot = env.ids["Builder"]
             _house(env.store)
-            for i, partner in enumerate(("h_standard", "h_random", "h_standard", "h_r56")):
+            # The first three games stay one partner short; the fourth adds the last one.
+            houses = ("h_standard", "h_random", "h_r56")
+            short = houses[:ratings.PROVISIONAL_PARTNERS - 1]
+            partners = [short[i % len(short)] for i in range(3)] + [houses[len(short)]]
+            for i, partner in enumerate(partners):
                 gid = f"g_{i}"
-                left, right = sorted({"h_standard", "h_random", "h_r56"} - {partner})
+                left, right = sorted(set(houses) - {partner})
                 seats = [bot, left, partner, right]
-                rounds = [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1) for n in range(1, 11)]
+                rounds = [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1) for n in range(1, 41)]
                 _add_game(env.store, gid, seats, rounds)
                 if i == 2:
                     ratings.refit(env.store)
                     mine = (await env.call("GET", "/bots/me", bot="Builder")).json()
                     assert mine["placement_needed"] == {"rounds": 0, "partners": 1}
             profile = (await env.call("GET", f"/bots/{bot}")).json()
-            assert profile["standing"]["rounds"] == 30 and profile["rounds"] == 40
+            assert profile["standing"]["rounds"] == profile["rounds"] == 160
+            assert profile["standing"]["provisional"]
             assert profile["placement_needed"] == {"rounds": 0, "partners": 0}
             assert profile["rank"] is None
             assert profile["history"] == [{"at": int(env.now()), "rating": profile["standing"]["rating"],
-                                           "rounds": 30, "provisional": True}]
+                                           "rounds": 120, "provisional": True}]
             ratings.refit(env.store)
             updated = (await env.call("GET", f"/bots/{bot}")).json()
             assert updated["history"] == [{"at": int(env.now()), "rating": updated["standing"]["rating"],
-                                           "rounds": 40, "provisional": False}]
+                                           "rounds": 160, "provisional": False}]
             assert (await env.call("GET", "/bots/me", bot="Builder")).json()["rank"] is not None
         finally:
             await env.close()
@@ -301,9 +528,13 @@ def test_placement_updates_between_fits_without_publishing_a_rank_early(tmp_path
     asyncio.run(main())
 
 
-def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path):
+def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path, monkeypatch):
+    from shengji.ladder.model_worker import ModelWorker
+    from tests.ladder_routes_helpers import SETTINGS
+    monkeypatch.setattr(ModelWorker, "offers", lambda self, policy: True)
+
     async def main() -> None:
-        env = Env(tmp_path)
+        env = Env(tmp_path, settings=replace(SETTINGS, house=("random", "standard", "r56")))
         await env.start()
         try:
             for name in ("Low", "Mid", "Good", "Top", "Fresh"):
@@ -324,11 +555,13 @@ def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path):
             body = r.json()
             assert set(body["fit"]) == {"at", "rounds", "anchors", "banker"} and body["fit"]["rounds"] == 1201
             bots = body["bots"]
-            assert {tuple(sorted(b)) for b in bots} == {("ci95", "house", "id", "name", "partners", "pinned",
-                                                        "provisional", "rank", "rating", "rounds", "se")}
+            assert {tuple(sorted(b)) for b in bots} == {("ci95", "house", "id", "last_played", "losses", "name",
+                                                        "partners", "pinned", "provisional", "rank", "rating",
+                                                        "rounds", "rounds_lost", "rounds_won", "se", "wins")}
             ranked = [b for b in bots if b["rank"] is not None]
             assert [b["rank"] for b in ranked] == list(range(1, len(ranked) + 1))
-            assert [b["rating"] for b in ranked] == sorted((b["rating"] for b in ranked), reverse=True)
+            low = [b["rating"] - 2 * b["se"] for b in ranked]
+            assert low == sorted(low, reverse=True)
             assert [b["name"] for b in ranked][:2] == ["Top", "Good"]
             for entry in (ranked[0], bots[-1]):
                 profile = await env.call("GET", f"/bots/{entry['id']}")
@@ -414,3 +647,151 @@ def test_forfeit_pause_survives_restart_and_ages_from_third_event(tmp_path):
             await env.close()
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize("after", [False, True])
+def test_ban_reconciles_uncertain_commit_before_resuming(tmp_path, monkeypatch, after):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            mm = env.ladder.mm
+            [table] = await mm.tick()
+            bot_id = env.ids["Ann"]
+            _fail(monkeypatch, env.store, "ban", after=after)
+            if after:
+                assert await mm.ban(bot_id, "farming") == 1
+                assert not TABLES and bot_id not in mm.queue
+                assert env.store.ban_count(bot_id) == 1
+            else:
+                with pytest.raises(sqlite3.OperationalError):
+                    await mm.ban(bot_id, "farming")
+                assert TABLES[table.game_id] is not table and bot_id in mm.queue
+                assert env.store.ban_count(bot_id) is None
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_ban_voids_games_and_rebuilds_public_ratings(tmp_path):
+    async def body(env: Env) -> None:
+        admin = {"authorization": f"Bearer {ADMIN}"}
+        for i, name in enumerate(("Ann", "Bob", "Cat", "Dan", "Eve")):
+            assert (await env.register(name, f"10.0.{i}.1")).status_code == 201
+        target = env.ids["Ann"]
+        peer = env.ids["Bob"]
+        path = f"/admin/bots/{target}/ban"
+        reason = {"reason": "collusion"}
+        for gid, first in [("dirty", target), ("clean", env.ids["Eve"])]:
+            seats = [first, peer, env.ids["Cat"], env.ids["Dan"]]
+            env.store.create_game(game_id=gid, seed_secret=b"x" * 32, config={}, seats=seats, engine_digest="e")
+            env.store.record_round(RoundRow(gid, 1, 0, True, "S", 40, 0, 0, 1))
+            env.store.finish_game(gid, status="finished", rated=True, result={"winner_team": 0})
+        assert ratings.refit(env.store) is not None
+        assert env.store.rating_history(peer)[0]["rounds"] == 2
+        await env.queued("Ann", "10.0.0.1")
+        [live] = await env.ladder.mm.tick()
+        await env.queued("Bob", "10.0.1.1")
+        env.ladder.mm.queue[peer].cooldown_until = int(env.now()) + 60
+        assert (await env.call("POST", path, bot="Ann", json=reason)).status_code == 401
+        assert (await env.call("POST", path, headers=admin, json={})).status_code == 400
+        assert (await env.call("POST", "/admin/bots/h_random/ban", headers=admin, json=reason)).status_code == 404
+        assert live.status == "active"
+        stale = env.store.bot(target)
+        assert stale is not None
+        for _ in range(2):
+            result = await env.call("POST", path, headers=admin, json=reason)
+            assert result.json() == {"banned": True, "voided": 2}
+        assert env.store.moderation_generation() == 1 and not TABLES
+        assert set(env.ladder.mm.queue) == {peer} and env.ladder.mm.queue[peer].cooldown_until == 0
+        assert [b.id for b in env.store.queued_bots()] == [peer]
+        with pytest.raises(KeyError):
+            await env.ladder.mm.join(stale)
+        assert (await env.call("GET", "/bots/me", bot="Ann")).status_code == 401
+        assert (await env.call("GET", f"/bots/{target}")).status_code == 404
+        assert (await env.call("GET", "/games/dirty/replay")).status_code == 404
+        assert {g.id for g in env.store.games_with_status("void")} == {"dirty", live.game_id}
+        board = (await env.call("GET", "/leaderboard")).json()
+        assert board["fit"]["rounds"] == 1 and target not in {b["id"] for b in board["bots"]}
+        assert env.store.rating_history(peer)[0]["rounds"] == 1
+        await env.stop()
+        await env.start()
+        assert not TABLES and target not in env.ladder.mm.queue
+        assert env.store.rated_exposure(peer) == (1, 1)
+
+    run(tmp_path, body)
+
+
+def test_ban_during_fit_cannot_republish_a_void_round(tmp_path, monkeypatch):
+    async def body(env: Env) -> None:
+        await env.register("Ann", "198.51.100.1")
+        target = env.ids["Ann"]
+        env.store.create_game(game_id="g", seed_secret=b"x" * 32, config={}, engine_digest="e",
+                              seats=[target, "b_a", "b_b", "b_c"])
+        env.store.record_round(RoundRow("g", 1, 0, True, "S", 40, 0, 0, 1))
+        env.store.finish_game("g", status="finished", rated=True, result={"winner_team": 0})
+        assert ratings.refit(env.store) is not None
+        assert env.store.rating_history(target)
+        real = env.store.save_fit
+
+        def interrupted(**kwargs):
+            assert env.store.ban(target, "abuse") == 2
+            return real(**kwargs)
+
+        monkeypatch.setattr(env.store, "save_fit", interrupted)
+        env.store.create_game(game_id="g2", seed_secret=b"y" * 32, config={}, engine_digest="e",
+                              seats=[target, "b_a", "b_b", "b_c"])
+        env.store.record_round(RoundRow("g2", 1, 0, True, "S", 40, 0, 0, 1))
+        env.store.finish_game("g2", status="finished", rated=True, result={"winner_team": 0})
+        assert ratings.refit(env.store) is None
+        assert env.store.latest_fit() is None and not env.store.rating_history("b_a")
+        assert ratings.leaderboard(env.store) == {"bots": [], "fit": None}
+
+    run(tmp_path, body)
+
+
+def test_fifth_finish_publishes_completed_placement_before_the_hour(tmp_path, monkeypatch):
+    # Keep five real games within the hourly window on the virtual clock.
+    config = matchmaker.table_config
+    monkeypatch.setattr(matchmaker, "table_config", lambda s: replace(config(s), start_level="A", deal_card_s=0.01))
+
+    async def body(env: Env) -> None:
+        await env.register("Builder", "198.51.100.1")
+        bot = env.ids["Builder"]
+        _house(env.store)
+        # Existing partners from previous sessions stay one short. The live
+        # games add Random as the last one, without needing a model worker.
+        prior = ("h_standard", "h_r56")[:ratings.PROVISIONAL_PARTNERS - 1]
+        for i in range(2):
+            gid, partner = f"prior_{i}", prior[i % len(prior)]
+            seats = [bot, "h_random", partner, "h_random"]
+            _add_game(env.store, gid, seats, [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1)
+                                             for n in range(1, 51)])
+        await env.drive(lambda: env.store.latest_fit() is not None)
+        expected = 100
+        # A different bot finishes the fifth game. The counter is global.
+        for i in range(5):
+            name = "Builder" if i < 4 else "Other"
+            await env.queued(name, "198.51.100.1" if i < 4 else "203.0.113.1")
+            [table] = await env.ladder.mm.tick()
+            await env.call("DELETE", "/queue", bot=name)
+            await answer_until(env, table, lambda table=table: table.status != "active")
+            await settle()
+            assert table.status == "finished"
+            if name == "Builder":
+                expected += len(env.store.rounds(table.game_id))
+            end = env.clock.t
+            await env.drive(lambda end=end: env.clock.t >= end + 2 * env.settings.tick_s)
+            await settle()
+            mine = (await env.call("GET", "/bots/me", bot="Builder")).json()
+            assert mine["page_url"].endswith(f"/ladder/bots/{bot}")
+            assert mine["placement_needed"] == {"rounds": 0, "partners": 0}
+            assert mine["partners"] == ratings.PROVISIONAL_PARTNERS and mine["rounds"] == expected
+            assert (mine["rank"] is not None) == (i == 4)
+        assert env.clock.t < 3600
+        profile = (await env.call("GET", f"/bots/{bot}")).json()
+        assert profile["standing"]["rank"] == mine["rank"]
+        assert profile["standing"]["rounds"] == mine["rounds"]
+
+    run(tmp_path, body)

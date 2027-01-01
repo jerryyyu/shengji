@@ -21,6 +21,7 @@ import GuestChip from "./GuestChip";
 import { forgetHomeSession } from "../home/session";
 import { guestLookFor, lookCatalogue } from "../companion/look";
 import { setLanguageChoice } from "../i18n";
+import { clearToast, currentToast } from "../toast";
 
 /** The name line of a look in English, as the stage writes it. */
 const lookNameEn = (id: string) => {
@@ -98,6 +99,16 @@ describe("one page", () => {
     expect(puts).toEqual([{ look: "chick/yellow" }]);
   });
 
+  it("Use with no connection says so in our words", async () => {
+    authState.current = { status: "in", clientId: "cid", user };
+    await draw();
+    await act(async () => { tile("Chick").click(); });
+    clearToast();
+    globalThis.fetch = vi.fn(async () => { throw new TypeError("Load failed"); }) as unknown as typeof fetch;
+    await act(async () => { host.querySelector<HTMLButtonElement>(".coll-use")!.click(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(currentToast()?.text).toBe("Could not save: no connection.");
+  });
+
   it("a link to a character selects it and leaves the plain address, with no history entry", async () => {
     window.history.replaceState(null, "", "/#/collection/sparrow");
     const entries = window.history.length;
@@ -145,7 +156,7 @@ describe("the stage's line and button", () => {
     const swatch = (name: string) => [...host.querySelectorAll<HTMLButtonElement>(".char-swatches .coll-swatch")]
       .find((s) => s.getAttribute("aria-label")!.startsWith(name))!;
     await act(async () => { swatch("Imperial yellow").click(); });
-    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Imperial yellow · Win 10 ranked rounds to unlock · 0 of 10");
+    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Win 10 ranked rounds to unlock · 0 of 10");
     const use = host.querySelector<HTMLButtonElement>(".coll-use")!;
     expect(use.textContent).toBe("Use");
     expect(use.disabled).toBe(true);
@@ -196,6 +207,8 @@ describe("a guest", () => {
     const portrait = () => host.querySelector(".guest-pill .portrait")?.getAttribute("data-look");
     expect(portrait()).toBe(guestLookFor(key));
     expect(host.querySelector(".coll-swatch.on .coll-tick")).not.toBeNull();
+    expect(host.querySelector(".coll-use")?.textContent).toBe("In use");
+    expect(host.querySelector<HTMLButtonElement>(".coll-use")?.disabled).toBe(true);
     await act(async () => { tile(preview).click(); });
     expect(tile(worn).querySelector(".coll-tick")).not.toBeNull();
     expect(tile(preview).querySelector(".coll-tick")).toBeNull();
@@ -259,7 +272,7 @@ describe("the stage's one line says how an owned look was got", () => {
     signIn({ look: "tractor/red" });
     await draw();
     await act(async () => { host.querySelector<HTMLButtonElement>('.char-swatches [aria-label^="Jade"]')!.click(); });
-    expect(line()).toBe("Jade · Win 50 ranked rounds to unlock · 30 of 50");
+    expect(line()).toBe("Win 50 ranked rounds to unlock · 30 of 50");
   });
 
   it("a purchase: the colour, then the date it was bought in the viewer's own date format, the year only when not this one", async () => {
@@ -348,29 +361,38 @@ describe("the stage's move chips", () => {
   });
 });
 
-describe("the Stage · Table switch", () => {
-  it("holds Table across a tile tap within the visit with storage blocked, the switch kept mounted and focused", async () => {
+describe("the Close-up · In game switch", () => {
+  it("holds In game across a tile tap within the visit with storage blocked, the switch kept mounted and focused", async () => {
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
     try {
       authState.current = { status: "in", clientId: "cid", user };
       await draw();
       const opt = (name: string) => [...host.querySelectorAll<HTMLButtonElement>(".char-view .segmented-btn")].find((b) => b.textContent === name)!;
-      const table = opt("Table");
+      const table = opt("In game");
       table.focus();
       await act(async () => { table.click(); });
       expect(host.querySelector(".char-table")).not.toBeNull();
       await act(async () => { tile("Bun").click(); });
       await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-      expect(opt("Table")).toBe(table);
+      expect(opt("In game")).toBe(table);
       expect(table.getAttribute("aria-pressed")).toBe("true");
       expect(document.activeElement).toBe(table);
       expect(host.querySelector(".char-table")).not.toBeNull();
-      // Stage comes back on the next tile too
-      await act(async () => { opt("Stage").click(); });
+      // Close-up comes back on the next tile too
+      await act(async () => { opt("Close-up").click(); });
       await act(async () => { tile("Chick").click(); });
       expect(host.querySelector(".char-table")).toBeNull();
-      expect(opt("Stage").getAttribute("aria-pressed")).toBe("true");
+      expect(opt("Close-up").getAttribute("aria-pressed")).toBe("true");
     } finally { get.mockRestore(); set.mockRestore(); }
   });
+});
+
+it("a companion still to come stands as a table does: its moves to try, its own picture where the colours would be, and one line", async () => {
+  authState.current = { status: "in", clientId: "cid", user };
+  await draw();
+  await act(async () => { host.querySelector<HTMLButtonElement>(".coll-soon .coll-tile")!.click(); });
+  const all = (sel: string) => host.querySelectorAll(`.char-page ${sel}`).length;
+  expect([all(".char-move"), all(".coll-profile .portrait"), all(".coll-swatch"), all(".coll-use")]).toEqual([4, 1, 0, 0]);
+  expect(host.querySelector(".char-page .coll-status")?.textContent).toMatch(/^.+ · Coming soon$/);
 });

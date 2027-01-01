@@ -345,4 +345,4 @@ async def auth_apple(body: AppleLogin, request: Request, response: Response) -> 
         token = await store.run(store.create_session, user["id"])
     accounts._set_session_cookie(response, request, token)   # noqa: SLF001
     telemetry.signin_count("apple", new)
-    return accounts.sign_in_payload(await accounts.account_payload(store, user), device_token)
+    return accounts.sign_in_payload(await accounts.account_payload(store, user, request), device_token)

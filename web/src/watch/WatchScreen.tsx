@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { GameState, HandCard, LastTrick, RoundResult } from "../protocol";
 import { buildReplay } from "../replay/reducer";
 import type { Replay, RoundEndRecord } from "../replay/reducer";
@@ -20,18 +20,26 @@ import { showToast } from "../toast";
 import { fetchWatch, followWatch, leaveWatch, nextWatchSession } from "./api";
 import type { WatchDoc, WatchFetch } from "./api";
 import {
-  backTrick, beatMs, beatsOf, forwardTrick, handAt, liftedIds, nextSpeed, saveSpeed, savedSpeed, tabOrder,
+  ALL_HANDS, backTrick, beatMs, beatsOf, forwardTrick, handAt, liftedIds, nextSpeed, savePanel, saveSpeed, savedPanel, savedSpeed, tabOrder,
 } from "./playback";
 import type { Beat, Speed } from "./playback";
+import { FOLLOW_MS } from "./follow";
+import Levels from "./Levels";
+import { Icon, Transport } from "./Transport";
+import WatchPanel from "./WatchPanel";
+import { ICON } from "./icons";
 import { watch } from "./store";
 import { watchUsage } from "./usage";
 import type { WatchBy } from "../telemetry";
 import TableCompanions, { CHEER_POINTS } from "../companion/TableCompanions";
+import { boardProps } from "../boards/tokens";
+import { useBoard, useDressed } from "../boards/use";
+import { TableBoard } from "../components/tableParts";
 import { PopLayer, usePopLayer } from "../popLayer";
 import "./watch.css";
 
-/** How often a caught-up watcher asks whether the round in play finished. */
-export const FOLLOW_MS = 15000;
+
+export { FOLLOW_MS };
 /** The round-end card stays at least this long before the next round plays. */
 export const CARD_HOLD_MS = 5000;
 /** How long the table takes to turn to another player. */
@@ -167,8 +175,9 @@ function useTurn(root: React.RefObject<HTMLDivElement | null>, seat: number) {
           const dx = before.left - now.left;
           const dy = before.top - now.top;
           if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-          n.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
-                    { duration: TURN_MS, easing: EASE.outExpo });
+          // a played card rests by `translate` and a nameplate by `transform`: each slides by the other
+          n.animate(n.dataset.play ? [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }]
+            : [{ translate: `${dx}px ${dy}px` }, { translate: "none" }], { duration: TURN_MS, easing: EASE.outExpo });
         }
       }
     }
@@ -199,23 +208,11 @@ function KittyPeek({ cards, onClose }: { cards: string[]; onClose: () => void })
   );
 }
 
-function Icon({ d }: { d: string }) {
-  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
-}
-const ICON = {
-  back: "M7 6v12M18 6l-8 6 8 6z",
-  forward: "M17 6v12M6 6l8 6-8 6z",
-  pause: "M8 6v12M16 6v12",
-  play: "M8 5l11 7-11 7z",
-  eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
-  close: "M6 6l12 12M18 6L6 18",
-};
-
 /** Watching a table, one round behind: the table drawn from the seat whose
  *  tab is selected, four tabs, that player's hand, and the round end. */
 export default function WatchScreen({ mode, ladder }: {
   mode: "ranked" | "casual";
-  ladder?: { round: Loaded; leave: () => void; advance: () => void };
+  ladder?: { round: Loaded; trick?: number; leave: () => void; advance: () => void };
 }) {
   const t = useT();
   const [loaded, setLoaded] = useState<Loaded | null>(ladder?.round ?? null);
@@ -223,7 +220,8 @@ export default function WatchScreen({ mode, ladder }: {
   const loadedRef = useRef<Loaded | null>(null);
   loadedRef.current = loaded;
   const [none, setNone] = useState(false);
-  const [at, setAt] = useState(0);
+  // a shared link names the trick its replay opens on
+  const [at, setAt] = useState(() => Math.max(0, ladder?.round.beats.findIndex((b) => b.trickNo === ladder.trick) ?? 0));
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<Speed>(savedSpeed);
   const [seat, setSeatNow] = useState(ladder?.round.doc.seat ?? 0);
@@ -231,6 +229,10 @@ export default function WatchScreen({ mode, ladder }: {
   // play: the companions keep still for it
   const [jumped, setJumped] = useState(false);
   const setSeat = (s: number) => { setJumped(true); setSeatNow(s); };
+  // everyone's hand beside a smaller table, in place of one seat's view; a bots' game has no other view
+  const [opened, setPanel] = useState(savedPanel);
+  const panel = !!ladder || opened;
+  const openPanel = (open: boolean) => { setPanel(open); savePanel(open); setKitty(null); setMenu(false); setJumped(true); };
   const [menu, setMenu] = useState(false);
   const menuAnchor = useRef<HTMLDivElement | null>(null);
   const menuBox = useRef<HTMLDivElement | null>(null);
@@ -256,6 +258,8 @@ export default function WatchScreen({ mode, ladder }: {
   // what a waiting reply says now: the round in play, and the code Take a seat joins
   const [live, setLive] = useState<{ round: number | null; code: string | null; watchers?: number | undefined }>({ round: null, code: null });
   const root = useRef<HTMLDivElement>(null);
+  const board = useBoard();
+  const dressed = useDressed();
   const handRects = useRef<HandRects>(new Map());
 
   const dropNext = () => {
@@ -417,13 +421,14 @@ export default function WatchScreen({ mode, ladder }: {
   const [endClosed, setEndClosed] = useState(false);
   useEffect(() => { if (!atEnd) setEndClosed(false); }, [atEnd]);
 
+  const pace = panel ? ALL_HANDS : undefined;
   // the steady rhythm; nothing advances past the finished round's end
   useEffect(() => {
     if (!loaded || !beat || paused || atEnd) return;
     const timer = window.setTimeout(() => { setJumped(false); setAt((i) => Math.min(i + 1, beats.length - 1)); },
-                                    beatMs(beat, loaded.replay.frames[beat.frame], speed));
+                                    beatMs(beat, loaded.replay.frames[beat.frame], speed, pace));
     return () => window.clearTimeout(timer);
-  }, [loaded, beat, paused, atEnd, speed, beats.length]);
+  }, [loaded, beat, paused, atEnd, speed, beats.length, pace]);
 
   // While a live table's round plays back, the same read every FOLLOW_MS in
   // the foreground keeps this watcher counted at the table (the server's
@@ -495,7 +500,7 @@ export default function WatchScreen({ mode, ladder }: {
     };
     let poll: number | undefined;
     if (ladder) {
-      if (loaded.replay.frames.at(-1)?.result?.game_over === false) hold(ladder.advance);
+      if (!loaded.doc.last) hold(ladder.advance);
     } else {
       if (next.current) play(next.current);
       else ask();
@@ -523,11 +528,12 @@ export default function WatchScreen({ mode, ladder }: {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (menu) setMenu(false);
       else if (ladder) ladder.leave();
+      else if (panel) openPanel(false);
       else watch.close("escape");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [kitty, cardShown, menu, ladder]);
+  }, [kitty, cardShown, menu, panel, ladder]);
   if (!loaded || !beat) {
     return (
       <div className="table-screen watch-screen watch-empty">
@@ -548,10 +554,16 @@ export default function WatchScreen({ mode, ladder }: {
   const buried = loaded.buried ?? setup.kitty ?? [];
   const kittyShown = beat.kind !== "bury" && beat.kind !== "buryLift" && buried.length > 0;
   const end = frame.result;
-  const roundLabel = doc.rerun ? t("watch.replay") : t("watch.previousRound", { n: doc.round ?? 0 });
+  // a phone's strip ends short of the top seat's name, so watch.css leaves the round's number off there
+  const roundLabel = doc.rerun ? t("watch.replay")
+    : <span><span className="watch-round-n">{t("me.games.round", { n: doc.round ?? 0 })} · </span><span className="watch-round-was">{t("watch.previousRound")}</span></span>;
   const caughtUp = live.round !== null && doc.round !== undefined && live.round > doc.round
     ? t("watch.inPlay", { n: live.round }) : null;
   const goTo = (i: number) => { setKitty(null); setJumped(true); setAt(i); };
+  const transport = {
+    atStart: at === 0, atEnd, paused, speed, toggle: () => setPaused((p) => !p),
+    faster: () => { const s = nextSpeed(speed); setSpeed(s); saveSpeed(s); },
+  };
   // a trick worth 10 or more, as it is won: the watcher's own companion cheers it
   const big = frame.winner !== null && (frame.trickPoints ?? 0) >= CHEER_POINTS && beat.kind === "play" ? beat.frame : null;
   const takeSeat = () => {
@@ -564,10 +576,16 @@ export default function WatchScreen({ mode, ladder }: {
       codes.open(live.code);
     }
   };
+  const kittyButton = kittyShown ? (
+    <button type="button" className="watch-kitty" aria-label={t("watch.kitty")}
+            aria-haspopup="dialog" {...tapHandlers<HTMLButtonElement>((e) => setKitty(e.currentTarget))}>
+      <Card className="stacked" /><Card className="stacked" /><Card className="stacked" />
+    </button>
+  ) : null;
   const seatLabel = doc.mode === "ranked" || !live.code ? t("home.play") : t("watch.takeSeat");
 
   return (
-    <div ref={root} className="table-screen watch-screen phase-play">
+    <div ref={root} className="table-screen watch-screen phase-play" {...boardProps(board)}>
       <div className="hud watch-hud">
         <div className="hud-bar">
           <div className="hud-group" />
@@ -576,6 +594,7 @@ export default function WatchScreen({ mode, ladder }: {
             <span className="chip watch-round"><Icon d={ICON.eye} />
               {!doc.rerun && live.watchers ? <span className="watch-count" aria-label={t("watch.watching", { n: live.watchers })}>{live.watchers}</span> : null}
               {ladder ? <><span className="ladder-beta">{t("watch.beta")}</span> {t("me.games.round", { n: doc.round ?? 0 })}</> : roundLabel}</span>
+            <Levels state={state} />
             <TrumpChip state={state} />
             <span className="chip points-chip">
               <span className="points-big">{frame.attackerPoints}</span>
@@ -586,7 +605,11 @@ export default function WatchScreen({ mode, ladder }: {
             {/* the table changes under these on every play, and iOS WebKit
                 holds a tap's click back until it settles: they answer the
                 touch itself (tap.ts) */}
-            {doc.rerun ? (
+            {ladder ? null : <div className="hud-more watch-hands-btn">
+              <button type="button" className="hud-more-btn watch-close" aria-label={t(panel ? "watch.closeHands" : "watch.allHands")}
+                      aria-expanded={panel} {...tapHandlers(() => openPanel(!panel))}><Icon d={panel ? ICON.close : ICON.hands} /></button>
+            </div>}
+            {panel && !ladder ? null : doc.rerun ? (
               // a replay has nothing but Leave there: one tap, no menu
               <div className="hud-more">
                 <button type="button" className="hud-more-btn watch-close" aria-label={t("common.leave")}
@@ -610,7 +633,9 @@ export default function WatchScreen({ mode, ladder }: {
         </div>
       </div>
       <PopLayer />
-      <div className="felt">
+      {panel ? <WatchPanel loaded={loaded} at={at} seat={seat} go={goTo} transport={transport} kitty={atEnd ? null : kittyButton}
+                           href={ladder ? `/ladder/games/${doc.table}/${doc.round}` : null} /> : <div className="felt">
+        {dressed ? <Suspense fallback={null}><TableBoard board={dressed} state={state} watching /></Suspense> : null}
         <TableCompanions key={doc.table} state={state} watch={{ quiet: jumped, fast: speed === 2, cardShown, cheer: big }} />
         {opponents.map((p) => (
           <div key={p.seat} className="watch-seat" onClick={() => setSeat(p.seat)}>
@@ -619,20 +644,11 @@ export default function WatchScreen({ mode, ladder }: {
         ))}
         <TrickArea state={state} trick={state.trick}
                    winner={beat.kind === "play" || beat.kind === "end" ? frame.winner : null}
-                   declaration={null} handRects={handRects} />
+                   declaration={null} handRects={handRects} mark={!dressed} />
         <div className="you-area">
           <div className="watch-tabs-row">
             <div className="watch-controls">
-              <button type="button" className="watch-ctl" aria-label={t("watch.back")}
-                      disabled={at === 0} {...tapHandlers(() => goTo(backTrick(beats, at)))}><Icon d={ICON.back} /></button>
-              <button type="button" className="watch-ctl" aria-label={paused ? t("watch.resume") : t("watch.pause")}
-                      aria-pressed={paused} {...tapHandlers(() => setPaused((p) => !p))}>
-                <Icon d={paused ? ICON.play : ICON.pause} />
-              </button>
-              <button type="button" className="watch-ctl" aria-label={t("watch.forward")}
-                      disabled={atEnd} {...tapHandlers(() => goTo(forwardTrick(beats, at)))}><Icon d={ICON.forward} /></button>
-              <button type="button" className="watch-ctl watch-speed" aria-label={t("watch.speed", { n: speed })}
-                      {...tapHandlers(() => { const s = nextSpeed(speed); setSpeed(s); saveSpeed(s); })}>{speed}×</button>
+              <Transport {...transport} back={() => goTo(backTrick(beats, at))} forward={() => goTo(forwardTrick(beats, at))} />
             </div>
             <div className="watch-tabs" role="tablist" aria-label={t("watch.players")}>
               {order.map((s) => {
@@ -649,18 +665,13 @@ export default function WatchScreen({ mode, ladder }: {
                 );
               })}
             </div>
-            <div className="watch-kitty-slot">{kittyShown ? (
-              <button type="button" className="watch-kitty" aria-label={t("watch.kitty")}
-                      aria-haspopup="dialog" {...tapHandlers<HTMLButtonElement>((e) => setKitty(e.currentTarget))}>
-                <Card className="stacked" /><Card className="stacked" /><Card className="stacked" />
-              </button>
-            ) : null}</div>
+            <div className="watch-kitty-slot">{kittyButton}</div>
           </div>
           <div className="watch-hand" key={seat}>
             <Hand hand={hand} selected={lifted} selectable={false} onToggle={noToggle} rects={handRects} />
           </div>
         </div>
-      </div>
+      </div>}
       {kitty && kittyShown && !cardShown ? (
         <KittyPeek cards={buried} onClose={() => {
           setKitty(null);
@@ -672,7 +683,7 @@ export default function WatchScreen({ mode, ladder }: {
                        watch={{
                          note: caughtUp,
                          onDismiss: () => setEndClosed(true),
-                         primary: ladder ? (!end.game_over && <button type="button" className="btn primary big gold"
+                         primary: ladder ? (!doc.last && <button type="button" className="btn primary big gold"
                            onClick={ladder.advance}>{t("roundend.nextRound")}</button>) :
                            <button type="button" className="btn primary big gold" onClick={takeSeat}>{seatLabel}</button>,
                          leave: <button type="button" className="btn danger big dialog-leave-btn" onClick={leave}>{t("common.leave")}</button>,

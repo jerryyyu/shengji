@@ -298,7 +298,7 @@ def round_ended(room: Any, result: Any, finish: "accounts.RoundFinish | None" = 
         _submit("record_round_end", link.id, link.last_result, incomplete=link.incomplete)
     finish = finish or accounts.round_finish(room)
     if finish.accounts:
-        _submit("record_play_days", finish)
+        _submit("record_round_finish", finish)
 
 
 @_guarded
@@ -353,7 +353,7 @@ PUBLIC_KEYS: dict[str, tuple[str, ...]] = {
 }
 # The fixed prefix ``Room.log_event`` writes, so a scan can find each
 # record's round and kind without decoding the whole line.
-_PREFIX = re.compile(rb'^\{"t": [^,]*, "room": "[^"]*", "round": (\d+), "e": "([a-z_]+)"')
+_PREFIX = re.compile(rb'^\{"t": [^,]*, ?"room": "[^"]*", ?"round": (\d+), ?"e": "([a-z_]+)"')
 _CACHE_MAX = 256
 _segments: dict[tuple[str, int], tuple[int, "Segment"]] = {}
 _names: dict[str, list[str]] = {}

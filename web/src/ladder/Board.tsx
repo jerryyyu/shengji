@@ -1,178 +1,89 @@
-import { useEffect, useState } from "react";
-import { useT, useLocale } from "../i18n";
-
+import { useEffect, useLayoutEffect, useState } from "react";
+import { tx, useLocale, useT } from "../i18n";
+import { BOT_GUIDE_PATH } from "../site/links";
+import BotPage from "./BotPage";
+import Compare from "./Compare";
+import { NoBot, readLadder, readPair, type BoardData, type Profile } from "./data";
+import { useLive } from "./Live";
+import LiveBoard from "./LiveBoard";
+import Replays from "./Replays";
 import SiteFrame from "./SiteFrame";
+import Standings from "./Standings";
 
-interface Standing {
-  id: string;
-  name: string;
-  rank: number | null;
-  provisional: boolean;
-  pinned: boolean;
-  rounds: number;
-  rating: number;
-  ci95: [number, number];
-}
-interface Game {
-  id: string;
-  seats: { name: string }[];
-  rounds: number;
-  ended_at: number;
-  rated: boolean;
-}
-interface Data {
-  bots: Standing[];
-  fit: { at: number } | null;
-  games: Game[];
-}
-
-interface Profile {
-  bot: { id: string; name: string };
-  standing: Standing | null;
-  games: Game[];
-  playing_now?: boolean;
-  placement_target?: { rounds: number; partners: number };
-  placement_needed?: { rounds: number; partners: number };
-  rounds?: number;
-  partners?: number;
-  history?: { at: number; rating: number; rounds: number; provisional: boolean }[];
-}
-
-async function readBoard(signal: AbortSignal, id?: string): Promise<Data | Profile | null> {
-  if (id) {
-    const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}?current_engine=true`, { signal });
-    if (response.status === 503) return null;
-    if (!response.ok) throw new Error("profile unavailable");
-    const result: Profile = await response.json();
-    if (result.bot.id !== id) throw new Error("wrong profile");
-    return result;
-  }
-  const [board, recent] = await Promise.all(["leaderboard", "games/recent?current_engine=true"]
-    .map(path => fetch("/api/ladder/" + path, { signal })));
-  if (board.status === 503 || recent.status === 503) return null;
-  if (!board.ok || !recent.ok) throw new Error("ladder unavailable");
-  const { bots, fit } = await board.json();
-  const { games } = await recent.json();
-  return { bots, fit, games };
-}
-
-function Standings({ bots, profile = false }: { bots: Standing[]; profile?: boolean }) {
-  const t = useT();
-  if (!bots.length) return <p>{t("watch.noRatings")}</p>;
-  return <table className={profile ? "summary" : "standings"}>
-    <thead><tr>
-      <th scope="col">#</th>{!profile && <th scope="col">{t("watch.bot")}</th>}
-      <th scope="col">{t("watch.rating")}</th><th scope="col">{t("me.games.roundsHead")}</th>
-    </tr></thead>
-    <tbody>{bots.map(bot => <tr key={bot.id}>
-      <td>{bot.provisional ? "—" : bot.rank}</td>
-      {!profile && <th scope="row">
-        <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
-        {bot.provisional && <small className="new-bot">{t("watch.newBot")}</small>}
-      </th>}
-      <td>{bot.rating.toFixed(0)}{!bot.pinned &&
-        <span> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(0)}</span>}</td>
-      <td>{bot.rounds}</td>
-    </tr>)}</tbody>
-  </table>;
-}
-
-function Replays({ games }: { games: Game[] }) {
+/** How to enter a bot, linked to the guide that explains it. */
+function Build() {
   const t = useT();
   const locale = useLocale();
-  if (!games.length) return <p>{t("me.games.noRounds")}</p>;
-  return <ul>{games.map(game => <li key={game.id}>
-    <a href={`/ladder/games/${game.id}`}>
-      <div>
-        <strong>{t("watch.partnership", { a: game.seats[0].name, b: game.seats[2].name })}</strong>
-        {" "}{t("me.games.vs")}{" "}
-        <strong>{t("watch.partnership", { a: game.seats[1].name, b: game.seats[3].name })}</strong>
-        <div className="detail">
-          {new Date(game.ended_at * 1000).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
-          {" · "}{t("me.games.rounds", { n: game.rounds })}
-          {!game.rated && <small>{t("watch.excluded")}</small>}
-        </div>
-      </div>
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <path fill="currentColor" d="M4 2 L15 8 L4 14 Z" />
-      </svg>
-    </a>
-  </li>)}</ul>;
-}
-
-function Placement({ profile }: { profile: Profile }) {
-  const t = useT();
-  const { standing, placement_needed: needed, placement_target: target, rounds, partners } = profile;
-  if (!target || !needed || rounds === undefined || partners === undefined || (standing && !standing.provisional)) return null;
-  if (!needed.rounds && !needed.partners) return <p>{t("watch.awaitFit")}</p>;
-  const roundProgress = Math.min(rounds, target.rounds);
-  const partnerProgress = Math.min(partners, target.partners);
-  return <div className="placement">
-    <label>{t("me.games.roundsHead")} <strong>{roundProgress} / {target.rounds}</strong>
-      <progress value={roundProgress} max={target.rounds} />
-    </label>
-    <label>{t("watch.partners")} <strong>{partnerProgress} / {target.partners}</strong>
-      <progress value={partnerProgress} max={target.partners} />
-    </label>
-  </div>;
-}
-
-function BotPage({ profile }: { profile: Profile }) {
-  const t = useT();
-  const locale = useLocale();
-  const { bot, standing, history } = profile;
-  return <>
-    <h1><bdi>{bot.name}</bdi> <small>{t("watch.beta")}</small></h1>
-    <div className="status">
-      {(!standing || standing.provisional) && <small className="new-bot">{t("watch.newBot")}</small>}
-      {profile.playing_now && <small>{t("watch.playingNow")}</small>}
+  return <section className="build">
+    <div>
+      <h2>{t("watch.enter")}</h2>
+      <p>{tx("watch.ladderHow", { guide: <a href={BOT_GUIDE_PATH[locale]}>{t("watch.ladderGuide")}</a> })}</p>
     </div>
-    {standing && <Standings bots={[standing]} profile />}
-    <Placement profile={profile} />
-    <h2>{t("watch.recent")}</h2>
-    <Replays games={profile.games} />
-    {history && history.length > 0 && <>
-      <h2>{t("watch.daily")}</h2>
-      <table>
-        <thead><tr>
-          <th scope="col">{t("watch.day")}</th>
-          <th scope="col">{t("watch.rating")}</th>
-          <th scope="col">{t("me.games.roundsHead")}</th>
-        </tr></thead>
-        <tbody>{history.slice().reverse().map(point => <tr key={point.at}>
-          <th scope="row">{new Date(point.at * 1000).toLocaleDateString(locale, { timeZone: "UTC" })}</th>
-          <td>{point.rating.toFixed(0)}{point.provisional && <small className="new-bot">{t("watch.newBot")}</small>}</td>
-          <td>{point.rounds}</td>
-        </tr>)}</tbody>
-      </table>
-    </>}
+    <a className="btn secondary" href="/ladder/start">{t("watch.build")}</a>
+    <a className="report" href={locale === "en" ? "/report" : "/zh/report"}>{t("watch.report")}</a>
+  </section>;
+}
+
+function BoardPage({ data }: { data: BoardData }) {
+  const t = useT();
+  const live = useLive(data.live);
+  return <>
+    <div className="intro">
+      <h1 className="large-title ladder-title">{t("watch.ladder")} <span className="tag">{t("watch.beta")}</span></h1>
+      <p className="lead">{t("watch.ladderAbout")}</p>
+    </div>
+    <LiveBoard games={live} />
+    <Standings data={{ ...data, live }} />
+    <Build />
+    <Replays games={data.games} />
   </>;
 }
 
-export default function Board({ botId }: { botId?: string }) {
-  const t = useT();
-  const locale = useLocale();
-  const [data, setData] = useState<Data | Profile | null | "loading" | "failed">("loading");
+const FIRST_RETRY_MS = 5000;
+const LAST_RETRY_MS = 60000;
+
+type Both = { one: Profile; two: Profile };
+type State = BoardData | Profile | Both | null | "loading" | "failed" | "missing";
+
+/** The page's data. A failed read is asked for again, less often each time, so a busy minute heals by itself. */
+function useLadder(botId: string | undefined, versus: string | undefined): State {
+  const [data, setData] = useState<State>("loading");
   useEffect(() => {
     const controller = new AbortController();
-    void readBoard(controller.signal, botId).then(result => {
-      if (!controller.signal.aborted) setData(result);
-    }).catch(() => {
-      if (!controller.signal.aborted) setData("failed");
-    });
-    return () => controller.abort();
-  }, [botId]);
+    let timer = 0;
+    const read = (wait: number) => {
+      const reading: Promise<BoardData | Profile | Both | null> = botId && versus
+        ? readPair(controller.signal, [botId, versus]) : readLadder(controller.signal, botId);
+      reading.then(result => {
+        if (!controller.signal.aborted) setData(result);
+      }).catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setData(error instanceof NoBot ? "missing" : "failed");
+        if (!(error instanceof NoBot)) timer = window.setTimeout(read, wait, Math.min(LAST_RETRY_MS, wait * 2));
+      });
+    };
+    read(FIRST_RETRY_MS);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [botId, versus]);
+  return data;
+}
+
+const NOTICE = { loading: "common.loading", failed: "watch.boardFailed", missing: "watch.noBot" } as const;
+
+function Page({ data }: { data: BoardData | Profile | Both }) {
+  if ("one" in data) return <Compare {...data} />;
+  return "bot" in data ? <BotPage profile={data} /> : <BoardPage data={data} />;
+}
+
+/** `versus` sets a second bot beside the first. `onSettled` runs once the data is drawn, or its failure is. */
+export default function Board({ botId, versus, onSettled }: {
+  botId?: string | undefined; versus?: string | undefined; onSettled?: (() => void) | undefined;
+}) {
+  const t = useT();
+  const data = useLadder(botId, versus);
+  const settled = data !== "loading";
+  useLayoutEffect(() => { if (settled) onSettled?.(); }, [settled, onSettled]);
   if (data === null) return null;
-  if (typeof data === "string") return <>
-    <p role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>
-    {botId && data === "failed" && <a href="/ladder">{t("watch.ladder")}</a>}
-  </>;
-  if ("bot" in data) return <SiteFrame back><BotPage profile={data} /></SiteFrame>;
-  return <SiteFrame>
-    <h1>{t("watch.ladder")} <small>{t("watch.beta")}</small></h1>
-    {data.fit && <p>{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
-    <Standings bots={data.bots} />
-    <h2>{t("watch.recent")}</h2>
-    <Replays games={data.games} />
-  </SiteFrame>;
+  if (typeof data === "string") return <SiteFrame><p className="ladder-note" role="status">{t(NOTICE[data])}</p></SiteFrame>;
+  return <SiteFrame wide atTab={"bots" in data}><Page data={data} /></SiteFrame>;
 }

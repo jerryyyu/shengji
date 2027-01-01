@@ -1,0 +1,54 @@
+{
+  "seed": 217,
+  "windows": 12,
+  "phase_samples": {
+    "play": 4625,
+    "bury": 88
+  },
+  "pairs_per_trial": 54,
+  "trials_per_case": 5000,
+  "bootstrap_draws": 10000,
+  "assumptions": {
+    "arms": "Two independently drawn arms per pair. Whole pairs are resampled for the bound.",
+    "independent": "Three independently sampled room windows per arm.",
+    "shared": "One sampled room window is repeated in all three rooms per arm.",
+    "either": "FAIL if either phase fails, otherwise INCONCLUSIVE if either is inconclusive.",
+    "scope": "Timing bars only. Rates are conditional on this empirical control library."
+  },
+  "rates": {
+    "independent": {
+      "play": {
+        "PASS": 0.9996,
+        "INCONCLUSIVE": 0.0004,
+        "FAIL": 0.0
+      },
+      "bury": {
+        "PASS": 0.7488,
+        "INCONCLUSIVE": 0.2486,
+        "FAIL": 0.0026
+      },
+      "either": {
+        "PASS": 0.7484,
+        "INCONCLUSIVE": 0.249,
+        "FAIL": 0.0026
+      }
+    },
+    "shared": {
+      "play": {
+        "PASS": 0.9862,
+        "INCONCLUSIVE": 0.0134,
+        "FAIL": 0.0004
+      },
+      "bury": {
+        "PASS": 0.7156,
+        "INCONCLUSIVE": 0.2826,
+        "FAIL": 0.0018
+      },
+      "either": {
+        "PASS": 0.7028,
+        "INCONCLUSIVE": 0.295,
+        "FAIL": 0.0022
+      }
+    }
+  }
+}

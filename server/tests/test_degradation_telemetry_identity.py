@@ -4,7 +4,7 @@ split, ``leaf_greedy_deadline_fired_lead_confirm``, the bury record reset).
 
 The telemetry only reads what the search already computed.  Witness: a fixed
 set of seeded decisions (leads and follows with the history-legal draw and the
-lead confirmation, with adaptive worlds, with the belief proposal; burys;
+lead confirmation, with the belief proposal; burys;
 declarations) plays the same cards and leaves every RNG stream in the same
 state as the code before the telemetry, pinned as one digest per fixture.
 A digest changes only when a decision or an RNG draw changes.
@@ -24,11 +24,9 @@ from test_cwv_leaf_policy_first_trick import bury_state
 from test_policy_world_search import state
 from test_pv_belief_worlds import package  # noqa: F401
 from test_pv_declare_served_bury import bot as declare_bot
-from test_pv_doomed_throw_reselect import HashNoiseEvaluator
 from test_pv_lead_confirm import OutsideBallotEvaluator, short_loving_scores
 from test_pv_leaf_greedy_finish import R46_RULES, leaf_bot
 from test_pv_value_declare import drive
-from test_world_history_legal import served
 
 #: decisions per play fixture: the self-play continues from ``state()`` with
 #: the bot at every seat, so leads and follows alternate
@@ -38,7 +36,6 @@ PLAYS = 16
 #: compiled engines alike
 GOLDEN = {
     "play_whl_lcc": "63a8bdd79d7155e9c4014bcde26185766ec5757f8d6432338b59b5e276fb6cb8",
-    "play_whl_adaptive": "6bab4f929809a6c4449cf4bfd0361a21e3283b2e496bc58cb86a2ecc2b5a04f6",
     "play_belief_lcc": "0b3ebc6867eae0d31bb6a1af94cf3b16017d1c8d5e74b42056d0ce234aed3fe2",
     "bury_wide": "05839e2300259b22d4a1c3e95e72eb1b104730bea4379a949a2af3319e2540e8",
     "declare_vd": "3fd2c9a9ca678b31395dd6a3c69f8cb00d48db4e006384b3971b2a03cf6b3723",
@@ -73,13 +70,6 @@ def play_whl_lcc():
     return _play_rows(bot)
 
 
-def play_whl_adaptive():
-    bot = served(worlds=8, world_history_legal=True, world_history_draw=True,
-                 adaptive_worlds=True)
-    bot.evaluator = HashNoiseEvaluator()
-    return _play_rows(bot)
-
-
 def play_belief_lcc(package):
     bot = leaf_bot(OutsideBallotEvaluator(1.0), worlds=8, world_history_legal=True,
                    world_history_draw=True, belief_worlds=True,
@@ -110,8 +100,7 @@ def declare_vd():
     return rows
 
 
-FIXTURES = {"play_whl_lcc": play_whl_lcc, "play_whl_adaptive": play_whl_adaptive,
-            "bury_wide": bury_wide, "declare_vd": declare_vd}
+FIXTURES = {"play_whl_lcc": play_whl_lcc, "bury_wide": bury_wide, "declare_vd": declare_vd}
 
 
 @pytest.mark.parametrize("name", sorted(FIXTURES))

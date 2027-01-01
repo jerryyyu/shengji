@@ -19,14 +19,14 @@ def test_the_default_look_and_what_parses(accounts_on):
     assert a.DEFAULT_LOOK == "tractor/red"
     assert a.parse_look("tractor/red") == ("tractor", "red")
     assert a.parse_look("tractor/green") == ("tractor", "green")
-    for bad in ("tractor/mauve", "goat/mauve", "dragon/jade", "tractor", "", None, 3, "tractor/red/x"):
+    for bad in ("tractor/mauve", "goat/mauve", "dragon/moon", "tractor", "", None, 3, "tractor/red/x"):
         assert a.parse_look(bad) is None
     assert a.look_id(None) == "tractor/red"
     assert a.look_id({"look_companion": None, "look_colour": None}) == "tractor/red"
     # a row that chose nothing shows the free look it will be given
     assert a.look_id({"id": 5, "look_companion": None, "look_colour": None}) == a.first_look(5)
     # a stored look no longer offered falls back to the default
-    assert a.look_id({"look_companion": "dragon", "look_colour": "jade"}) == "tractor/red"
+    assert a.look_id({"look_companion": "dragon", "look_colour": "moon"}) == "tractor/red"
     assert a.account_look(None) == "tractor/red"
 
 
@@ -37,7 +37,7 @@ def test_a_new_account_has_its_first_look_and_put_persists_it(accounts_on, keypa
     session = {"cookie": cookie}
     assert client.get("/api/me", headers=session).json()["look"] == accounts_on.first_look(1)
     assert client.put("/api/me/look", json={"look": "tractor/red"}).status_code == 401
-    assert client.put("/api/me/look", json={"look": "dragon/jade"}, headers=session).status_code == 400
+    assert client.put("/api/me/look", json={"look": "dragon/moon"}, headers=session).status_code == 400
     resp = client.put("/api/me/look", json={"look": "tractor/red"}, headers=session)
     assert resp.status_code == 200 and resp.json()["look"] == "tractor/red"
     row = accounts_on.STORE.user(1)
@@ -150,7 +150,7 @@ def test_the_web_client_draws_the_same_default(accounts_on):
         table = re.search(rf"^export const {kind.upper()}_COLOURS = \{{\n(.*?)^\}} as const", store, re.M | re.S)
         assert tuple(re.findall(r"^  ([a-z]+): \{", table.group(1), re.M)) == accounts_on.LOOKS[kind]
     # the store's characters on sale: the same colours and the same App Store product
-    for kind in ("lamb", "panda", "cat", "lion"):
+    for kind in accounts_on.COMPANION_PRODUCTS:
         table = re.search(rf"^export const {kind.upper()}_COLOURS = \{{\n(.*?)^\}} as const", store, re.M | re.S)
         assert tuple(re.findall(r"^  ([a-z]+): \{", table.group(1), re.M)) == accounts_on.LOOKS[kind]
     characters = (Path(__file__).resolve().parents[2] / "web" / "src" / "companion" / "characters.ts").read_text()
@@ -586,7 +586,7 @@ def test_a_v12_database_gains_look_uses_and_keeps_every_look(accounts_on, tmp_pa
     for p in path.parent.glob("*.bak"):
         p.unlink()
     store = accounts_on.Store(path)
-    assert store.schema_version() == len(accounts_on.SCHEMA) == 14
+    assert store.schema_version() == len(accounts_on.SCHEMA)
     assert store.backup_path(12).exists()
     assert (store.user(1)["look_companion"], store.user(1)["look_colour"]) == ("tractor", "green")
     assert store.recent_looks(1) == []              # no use recorded before the table
@@ -610,3 +610,68 @@ def test_a_merged_device_account_brings_its_looks_last_uses(accounts_on):
     assert store.recent_looks(target) == ["bun/taro", "chick/ink", "sparrow/java"]
     assert store.recent_looks(device) == []
     assert store.user(target)["look_companion"] == "chick"        # the target keeps the look it wears
+
+
+@pytest.fixture
+def ios_app(request, monkeypatch):
+    """The accounts module with device accounts on and a budget of its own, and a client."""
+    a = request.getfixturevalue("accounts_on")
+    monkeypatch.setenv(a.DEVICE_FLAG, "1")
+    monkeypatch.setattr(a, "DEVICE_HOURLY", a.RateLimiter(a.DEVICE_CREATES_PER_HOUR, 3600.0))
+    monkeypatch.setattr(a, "DEVICE_DAILY", a.RateLimiter(a.DEVICE_CREATES_PER_DAY, 86400.0))
+    return a, request.getfixturevalue("client")
+
+
+def test_a_new_account_keeps_the_companion_the_app_showed(ios_app):
+    """The guest's portrait, drawn from the device's key, is the account's too:
+    in the answer, on the table's socket and in the Collection's last used."""
+    a, app = ios_app
+    # one the account's own id would not have drawn, so the test can fail
+    device = next(d for d in (f"{n:022d}" for n in range(50)) if a.guest_look(d) != a.first_look(1))
+    look = a.guest_look(device)
+    resp = app.post("/api/auth/device", headers={"x-shengji-client": "ios-app"}, json={"name": "Bold Spades", "look": look})
+    user = resp.json()["user"]
+    assert user["look"] == look and user["recent_looks"] == [look]
+    cookie = {"cookie": f"sj_session={resp.cookies['sj_session']}"}
+    assert app.get("/api/me", headers=cookie).json()["look"] == look
+    with app.websocket_connect(f"/ws?device={device}", headers=cookie) as ws:
+        ws.send_json({"type": "create_room", "name": "Bold Spades"})
+        while (msg := ws.receive_json())["type"] != "room":
+            pass
+        assert [p["look"] for p in msg["players"] if p["name"] == "Bold Spades"] == [look]
+
+
+def test_a_look_that_cannot_be_written_leaves_no_account_behind(ios_app, monkeypatch):
+    """The account, its credential and its look are one write: a failed one is
+    none of them, so the retry makes the player's only account, unnumbered."""
+    import sqlite3
+
+    a, app = ios_app
+    real, fail = a.Store._record_use, [True]
+
+    def once(*args):
+        if fail:
+            fail.clear()
+            raise sqlite3.OperationalError("database is locked")
+        real(*args)
+
+    monkeypatch.setattr(a.Store, "_record_use", staticmethod(once))
+
+    def play():
+        return app.post("/api/auth/device", headers={"x-shengji-client": "ios-app"}, json={"name": "Mei", "look": "bun/plain"})
+
+    with pytest.raises(sqlite3.OperationalError):
+        play()
+    got = play().json()
+    with a.closing(a.STORE._open()) as conn:
+        assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("users", "device_credentials", "sessions")] == [1, 1, 1]
+    assert got["token"] and (got["user"]["name_shown"], got["user"]["look"]) == ("Mei", "bun/plain")
+
+
+def test_only_a_look_free_from_the_start_is_kept():
+    from shengji.api.looks import kept_look
+
+    assert [kept_look(x) for x in ("bun/plain", "chick/ink")] == ["bun/plain", "chick/ink"]
+    sold, won = "lamb/newyear", "tractor/ink"
+    for refused in (sold, won, "bun/red", "goose/white", "bun", "", 7, None, ["bun/plain"], "bun/plain/x"):
+        assert kept_look(refused) is None, refused

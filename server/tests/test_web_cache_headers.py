@@ -109,6 +109,20 @@ def test_a_versioned_sound_is_cached_for_good_and_an_unversioned_one_is_not(tmp_
     assert c.get("/sounds/bi.mp3").headers["cache-control"] == "no-cache"
     assert c.get("/sounds/bi.mp3?x=9").headers["cache-control"] == "no-cache"
 
+
+def test_the_reports_files_are_cached_for_good_by_version_and_a_film_can_be_sought(tmp_path):
+    c = _client(tmp_path)
+    (tmp_path / "report" / "fonts").mkdir(parents=True)
+    (tmp_path / "report" / "fonts" / "a.woff2").write_bytes(b"wOF2")
+    r = c.get("/report/fonts/a.woff2?v=9")
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable" and r.headers["content-type"] == "font/woff2"
+    assert c.get("/report/fonts/a.woff2").headers["cache-control"] == "no-cache"
+    (tmp_path / "report" / "media").mkdir()
+    (tmp_path / "report" / "media" / "a.mp4").write_bytes(bytes(range(100)))
+    film = c.get("/report/media/a.mp4?v=9", headers={"Range": "bytes=10-19"})
+    assert film.status_code == 206 and film.content == bytes(range(10, 20)) and film.headers["content-type"] == "video/mp4"
+    assert film.headers["cache-control"] == "public, max-age=31536000, immutable"
+
 def test_ladder_game_links_serve_the_shell_only_when_enabled(tmp_path, monkeypatch):
     client = _client(tmp_path)
     path = "/ladder/games/g_0123456789abcdef"
@@ -118,25 +132,44 @@ def test_ladder_game_links_serve_the_shell_only_when_enabled(tmp_path, monkeypat
     monkeypatch.setattr(routes, "LADDER", object())
     for url in (path, path + "/1"):
         response = client.get(url)
-        assert response.status_code == 200 and "<title>t</title>" in response.text
+        assert response.status_code == 200 and "<title>Replay · Sheng Ji</title>" in response.text
         assert response.headers["cache-control"] == "no-store"
     assert client.get(path + "/0").status_code == 404
 
 
+class _NoData:
+    """A ladder that is on and has nothing to say."""
+
+    def now(self) -> float:
+        return 0.0
+
+    async def standings(self) -> list[object]:
+        return []
+
+
 def test_ladder_board_only_at_the_enabled_entry(tmp_path, monkeypatch):
     client = _client(tmp_path)
-    (tmp_path / "ladder.html").write_text("<title>ladder</title>")
+    (tmp_path / "ladder.html").write_text("<head><title>ladder</title></head><p>page</p>")
     monkeypatch.setattr(routes, "LADDER", None)
-    entries = ("/ladder", "/ladder/", "/ladder/bots/b_abcdef012345", "/ladder/bots/h_random",
-               "/ladder/bots/h_standard", "/ladder/bots/h_r56")
+    entries = ("/ladder", "/ladder/", "/ladder/start", "/ladder/start/", "/ladder/bots/b_abcdef012345", "/ladder/bots/h_random",
+               "/ladder/bots/h_standard", "/ladder/bots/h_r56", "/ladder/bots/h_heuristic")
     for path in (*entries, "/ladder.html"):
         assert client.get(path).status_code == 404
-    monkeypatch.setattr(routes, "LADDER", object())
+    monkeypatch.setattr(routes, "LADDER", _NoData())
     assert client.get("/ladder.html").status_code == 404
-    for path in ("/ladder/bots/me", "/ladder/bots/b_abc", "/ladder/bots/h_other", "/ladder/bots/h_r56/more"):
+    for path in ("/ladder/bots/me", "/ladder/bots/b_abc", "/ladder/bots/h_other", "/ladder/bots/h_r56/more",
+                 "/ladder/start/more", "/ladder/starts"):
         assert client.get(path).status_code == 404
     for path in entries:
         response = client.get(path)
-        assert response.status_code == 200 and response.text == "<title>ladder</title>"
+        assert response.status_code == 200 and response.text.endswith("</head><p>page</p>")
         assert response.headers["cache-control"] == "no-store"
-        assert response.headers["x-robots-tag"] == "noindex"
+        assert response.headers.get("x-robots-tag") == (None if path.rstrip("/") == "/ladder" else "noindex"), path
+
+
+def test_a_tables_sound_is_served_as_mp4_audio(tmp_path):
+    c = _client(tmp_path)
+    (tmp_path / "sounds" / "globe.m4a").write_bytes(b"....ftypM4A ")
+    r = c.get("/sounds/globe.m4a?v=1")
+    assert (r.status_code, r.headers["content-type"]) == (200, "audio/mp4")
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable"

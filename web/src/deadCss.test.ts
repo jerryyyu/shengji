@@ -1,6 +1,6 @@
 // @vitest-environment node
 /// <reference types="node" />
-// Every class an index.css selector names is one the app can set: its name
+// Every class an index.css or site/chrome.css selector names is one the app can set: its name
 // appears as a word in a source file under src or in index.html (tests,
 // snapshots and stylesheets do not count), or it is built from one of the few
 // template prefixes below. A rule for a class nothing sets styles nothing.
@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 
 const srcDir = new URL("./", import.meta.url);
-const css = readFileSync(new URL("./index.css", srcDir), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = ["./site/chrome.css", "./index.css"].map((f) => readFileSync(new URL(f, srcDir), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
 
 function sourceText(): string {
   const files = readdirSync(srcDir, { recursive: true, encoding: "utf8" })
@@ -46,7 +46,7 @@ function selectorClasses(): Set<string> {
   return out;
 }
 
-describe("index.css", () => {
+describe("index.css and site/chrome.css", () => {
   it("styles only classes the app sets", () => {
     const unused = [...selectorClasses()].filter((c) => !words.has(c)
       && !Object.keys(PREFIXES).some((p) => c.startsWith(p)) && !(c in PINNED));

@@ -1456,24 +1456,24 @@ def _seed(store, now, specs):
     return ids
 
 
-def test_leaderboard_orders_by_rating_with_top_50_and_the_viewers_own_row(env):
+def test_leaderboard_orders_by_rating_with_top_100_and_the_viewers_own_row(env):
     from shengji.api import ratings
 
     srv, store, _ = env
     now = time.time()
-    specs = [(f"p{i:02d}", f"Pl{i:02d} Smith", 2000 - 10 * i, 25, 1, 3600, True) for i in range(54)]
+    specs = [(f"p{i:02d}", f"Pl{i:02d} Smith", 2000 - 5 * i, 25, 1, 3600, True) for i in range(104)]
     specs.append(("low", "Lowly", 1100, 5, -1, 3600, True))
     specs.append(("hidden", "Hidden", 2500, 30, 1, 3600, False))
     specs.append(("stale", "Stale", 2400, 30, 1, 30 * 86400, True))
     ids = _seed(store, now, specs)
     board = ratings.leaderboard(store, "all", ids["low"], now=now)
     names = [row["name"] for row in board["players"]]
-    assert len(names) == 50 and names[0] == "Stale" and "Hidden" not in names
+    assert len(names) == 100 and names[0] == "Stale" and "Hidden" not in names
     assert names[1:3] == ["Pl00", "Pl01"]       # first names only
-    assert [r["rank"] for r in board["players"]] == list(range(1, 51))
+    assert [r["rank"] for r in board["players"]] == list(range(1, 101))
     ratings_shown = [r["rating"] for r in board["players"]]
     assert ratings_shown == sorted(ratings_shown, reverse=True)
-    assert board["me"]["rank"] == 56 and board["me"]["rating"] == 1100
+    assert board["me"]["rank"] == 106 and board["me"]["rating"] == 1100
     assert board["me"]["provisional"] is True and board["me"]["levels_per_round"] == -1.0
     assert board["anchor"] == {"name": "Sheng Ji bot", "rating": 1059}
     assert board["anchors"] == {"advanced": 1059, "standard": 1000, "beginner": 1000}
@@ -2151,10 +2151,10 @@ def test_a_round_end_at_eastern_midnight_lands_on_the_eastern_day(env):
     _, store, _ = env
     uid, _ = _user(store, "night")
     # 2026-12-02 04:30Z is 23:30 EST on 12-01; 05:30Z is 00:30 EST on 12-02
-    store.record_play_days(_finish(_ts(2026, 12, 2, 4, 30), uid))
-    store.record_play_days(_finish(_ts(2026, 12, 2, 5, 30), uid))
-    store.record_play_days(_finish(_ts(2026, 12, 2, 20), uid))      # same day: one row
-    store.record_play_days(_finish(_ts(2026, 12, 2, 20), 999_999))  # no such account: skipped
+    store.record_round_finish(_finish(_ts(2026, 12, 2, 4, 30), uid))
+    store.record_round_finish(_finish(_ts(2026, 12, 2, 5, 30), uid))
+    store.record_round_finish(_finish(_ts(2026, 12, 2, 20), uid))      # same day: one row
+    store.record_round_finish(_finish(_ts(2026, 12, 2, 20), 999_999))  # no such account: skipped
     d = accounts.et_day(_ts(2026, 12, 2, 12))
     assert _play_days(store, uid) == [d - 1, d]
     assert _events(store, "SELECT COUNT(*) AS n FROM play_days")[0]["n"] == 2
@@ -2228,13 +2228,13 @@ def test_a_rated_finish_across_eastern_midnight_is_one_day_from_both_writers(
 
     monkeypatch.setattr(ratings, "apply_round", late_apply)
     saved_writes = []
-    real_record = accounts.Store.record_play_days
+    real_record = accounts.Store.record_round_finish
 
     def record(self, finish):
         saved_writes.append(finish)
         return real_record(self, finish)
 
-    monkeypatch.setattr(accounts.Store, "record_play_days", record)
+    monkeypatch.setattr(accounts.Store, "record_round_finish", record)
     table = Table(srv, [a, b, "bot", "bot"])
     table.start_round(banker=0)
     table.room.log_dir = tmp_path
@@ -2251,8 +2251,8 @@ def test_a_rated_finish_across_eastern_midnight_is_one_day_from_both_writers(
     ratings.flush()
     saved_games.flush()
     assert len(applied) == 1 and len(saved_writes) == 2
-    assert applied[0].finish == saved_writes[0] == accounts.RoundFinish(ended, frozenset({a}))
-    assert saved_writes[1] == accounts.RoundFinish(ended, frozenset({c}))
+    assert applied[0].finish == saved_writes[0] == accounts.RoundFinish(ended, frozenset({a}), saved_writes[0].key)
+    assert saved_writes[1] == accounts.RoundFinish(ended, frozenset({c}), saved_writes[1].key)
     events = {e["user_id"]: e for e in _events(store)}
     assert set(events) == {a, b}                    # the casual table rates nobody
     # the rating worker ran at 00:01; the round is dated by the room's finish
@@ -2266,11 +2266,12 @@ def test_a_rated_finish_across_eastern_midnight_is_one_day_from_both_writers(
     # the v14 backfill run against this same database
     with closing(store._open()) as conn:
         conn.execute("DROP TABLE play_days")
+        conn.execute("ALTER TABLE users DROP COLUMN board")
         conn.execute("UPDATE schema_version SET version = 13")
     for p in store.path.parent.glob("*.bak"):
         p.unlink()
     rebuilt = accounts.Store(store.path)
-    assert rebuilt.schema_version() == 14
+    assert rebuilt.schema_version() == len(accounts.SCHEMA)
     migrated = _events(rebuilt, "SELECT user_id, day FROM play_days ORDER BY user_id, day")
     migrated = [(r["user_id"], r["day"]) for r in migrated]
     assert [r for r in migrated if r[0] in (a, b)] == [(a, day)]    # the rated table: exact
@@ -2354,11 +2355,12 @@ def test_the_migration_backfills_play_days_from_rated_rounds_only(accounts_on, t
         conn.execute("INSERT INTO game_players VALUES ('c1', ?, 0, 1, NULL, 0)", (b,))
         conn.execute("INSERT INTO game_players VALUES ('r', ?, 0, 1, NULL, 0)", (a,))
         conn.execute("DROP TABLE play_days")
+        conn.execute("ALTER TABLE users DROP COLUMN board")
         conn.execute("UPDATE schema_version SET version = 13")
     for p in path.parent.glob("*.bak"):
         p.unlink()
     store = accounts_on.Store(path)
-    assert store.schema_version() == len(accounts_on.SCHEMA) == 14
+    assert store.schema_version() == len(accounts_on.SCHEMA)
     today = accounts.et_day(now)
     # the 23:30 EST round counts on its Eastern day (11-28), not on 11-29
     assert _play_days(store, a) == [today - 4, today - 2, today - 1]

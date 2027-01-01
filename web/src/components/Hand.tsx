@@ -93,14 +93,18 @@ function recordCards(el: HTMLElement | null, reg: HandRects | undefined, codes: 
   }
 }
 
-/** Slot x within the hand, without any running reflow transform. */
+/** Whether the table is drawn turned a quarter turn: the hand then runs down the screen. */
+const isTurned = (el: Element | null) => !!el?.closest(".app.rotated");
+
+/** Slot x within the hand, along its row, without any running reflow transform. */
 function measureLayout(el: HTMLElement | null, translations?: Map<number, number>): Map<number, number> {
   const next = new Map<number, number>();
   if (!el) return next;
-  const base = el.getBoundingClientRect().left - el.scrollLeft;
+  const edge = isTurned(el) ? "top" : "left";
+  const base = el.getBoundingClientRect()[edge] - el.scrollLeft;
   for (const slot of el.querySelectorAll<HTMLElement>(".hand-slot")) {
     const id = Number(slot.dataset.id);
-    const left = slot.getBoundingClientRect().left;
+    const left = slot.getBoundingClientRect()[edge];
     const dx = currentTranslate(slot).dx;
     next.set(id, left - base - dx);
     translations?.set(id, dx);
@@ -113,20 +117,44 @@ function drawnCardWidth(el: HTMLElement | null): number {
   return el?.querySelector<HTMLElement>(".hand-slot .card")?.offsetWidth ?? 0;
 }
 
+/** Where dealt cards come from: the deck, or the middle of the table where
+ *  none is drawn (the wide table, and the kitty). */
+function dealtFrom(table: Element | null): DOMRect | undefined {
+  const deck = table?.querySelector(".deal-deck-stack")?.getBoundingClientRect();
+  return deck?.width ? deck : table?.querySelector(".trick-area")?.getBoundingClientRect();
+}
+
 /** A finger must travel this far along the hand before a press becomes a
  *  slide; less is a tap on the card it went down on. */
 export const SLIDE_SLOP = 10;
 
-/** The hand slot's card id under a viewport point, if it is in `hand`. */
-function slotIdAt(hand: HTMLElement, x: number, y: number): number | null {
-  const slot = document.elementFromPoint?.(x, y)?.closest<HTMLElement>(".hand-slot");
-  return slot && hand.contains(slot) ? Number(slot.dataset.id) : null;
+/** Whether a viewport point is on a card of `hand`. */
+function onHand(hand: HTMLElement, x: number, y: number): boolean {
+  const slot = document.elementFromPoint?.(x, y)?.closest(".hand-slot");
+  return !!slot && hand.contains(slot);
+}
+
+/** The cards a finger passes on its way to `x` from the card `from` (null: it
+ *  has just come onto the hand), in order, the one now under it last. They
+ *  are read from where the slots rest: the pressed card is drawn over its
+ *  neighbours, so what is on top at `x` is often not the card there. */
+function cardsCrossed(rest: Map<number, number>, from: number | null, x: number): number[] {
+  const ids = [...rest.keys()];
+  // each card lies over the one before, so the last to start by x shows there
+  // (a loop: iOS 15.0, which the app allows, has no findLastIndex)
+  let to = ids.length - 1;
+  while (to > 0 && rest.get(ids[to])! > x) to -= 1;
+  const start = from === null ? -1 : ids.indexOf(from);
+  if (start < 0) return ids.slice(to, to + 1);
+  return start <= to ? ids.slice(start, to + 1) : ids.slice(to, start + 1).reverse();
 }
 
 interface Drag {
   pointerId: number;
   start: number;
-  /** Where the finger went down; a slide starts past SLIDE_SLOP from here. */
+  /** The card last under the finger; null while it is off the hand. */
+  at: number | null;
+  /** Where along the hand the finger went down; a slide starts past SLIDE_SLOP from here. */
   x0: number;
   /** The state every card the finger crosses is set to: the first card's
    *  state flipped. */
@@ -148,6 +176,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
   selectedRef.current = selected;
   const drag = useRef<Drag | null>(null);
   const swallowUntil = useRef(0);
+  const along = (e: PointerEvent) => (isTurned(handRef.current) ? e.clientY : e.clientX);
   const setTo = (id: number, on: boolean) => {
     if (selectedRef.current.has(id) !== on) onToggle(id);
   };
@@ -158,7 +187,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     const slot = (e.target as HTMLElement).closest<HTMLElement>(".hand-slot");
     if (!slot) return;
     const id = Number(slot.dataset.id);
-    drag.current = { pointerId: e.pointerId, start: id, x0: e.clientX, target: !selectedRef.current.has(id), seen: new Set([id]), moved: false };
+    drag.current = { pointerId: e.pointerId, start: id, at: id, x0: along(e), target: !selectedRef.current.has(id), seen: new Set([id]), moved: false };
     setPressed(id);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -166,16 +195,24 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     if (!d || e.pointerId !== d.pointerId || !handRef.current) return;
     // a finger's jitter is still a tap: under SLIDE_SLOP it never reaches
     // a neighbour, however thin the neighbour's sliver
-    if (!d.moved && Math.abs(e.clientX - d.x0) < SLIDE_SLOP) return;
-    const id = slotIdAt(handRef.current, e.clientX, e.clientY);
-    if (id !== null) setPressed(id);
-    if (id === null || d.seen.has(id)) return;
-    if (!d.moved) {
-      d.moved = true;
-      setTo(d.start, d.target);
+    if (!d.moved && Math.abs(along(e) - d.x0) < SLIDE_SLOP) return;
+    const el = handRef.current;
+    if (!onHand(el, e.clientX, e.clientY)) {
+      d.at = null;
+      return;
     }
-    d.seen.add(id);
-    setTo(id, d.target);
+    const base = el.getBoundingClientRect()[isTurned(el) ? "top" : "left"] - el.scrollLeft;
+    for (const id of cardsCrossed(layoutX.current, d.at, along(e) - base)) {
+      d.at = id;
+      if (d.seen.has(id)) continue;
+      if (!d.moved) {
+        d.moved = true;
+        setTo(d.start, d.target);
+      }
+      d.seen.add(id);
+      setTo(id, d.target);
+    }
+    setPressed(d.at);
   };
   const endDrag = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -184,7 +221,11 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     // lifted, under the pressed card's lift, so it can land on a neighbour
     // or be dropped; it is swallowed, as is the click after a slide.
     if (d && e.pointerId === d.pointerId) {
-      if (!d.moved && e.type === "pointerup") onToggle(d.start);
+      if (e.type === "pointerup") {
+        // A fast slide can reach its last card between the last move and lift.
+        if (d.moved) onPointerMove(e);
+        else onToggle(d.start);
+      }
       swallowUntil.current = performance.now() + 600;
     }
     drag.current = null;
@@ -291,7 +332,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
       }
     }
     if (el) {
-      // Dealt cards fly in from the middle of the table to their slot. A
+      // Dealt cards fly in from the deck to their slot. A
       // reconnect that lands a full hand at once just shows it; up to a
       // kitty's worth of new cards (the deal, the banker's pickup) fly.
       const fresh = [...el.querySelectorAll<HTMLElement>(".hand-slot")]
@@ -299,7 +340,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
       // only cards dealt while watching: after an empty hand, or into one already drawn
       const watching = prev.size > 0 || sawEmpty.current;
       const origin = watching && fresh.length > 0 && fresh.length <= MAX_ARRIVALS
-        ? el.closest(".table-screen")?.querySelector(".trick-area")?.getBoundingClientRect() : undefined;
+        ? dealtFrom(el.closest(".table-screen")) : undefined;
       if (origin) {
         // every box is read before the first flight starts, so no write
         // forces a layout for the next card's read

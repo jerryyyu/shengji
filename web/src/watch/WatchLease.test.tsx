@@ -16,7 +16,7 @@ import WatchScreen, { FOLLOW_MS, RETRY_MS } from "./WatchScreen";
 import { forgetWatcherToken } from "./api";
 import { clearToast } from "../toast";
 
-vi.mock("../companion/feature", () => ({ useCollection: () => false }));
+vi.mock("../companion/feature", () => ({ useCompanions: () => false }));
 vi.mock("../audio", () => ({ prewarmAudio: () => {}, isMuted: () => true, setMuted: () => {},
   subscribeMuted: () => () => {}, play: () => {}, resetAnnouncer: () => {}, announceState: () => {} }));
 vi.mock("../queue/store", () => ({ queue: { setPlayMode: () => {}, join: () => {} } }));

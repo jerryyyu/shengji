@@ -1,5 +1,5 @@
-// Builds the /guides pages from web/content/guides/ into web/public/ (see
-// src/guides/site.ts). `--check` writes nothing and exits 1 when a generated
+// Builds the /guides pages from web/content/guides/ and the /rules pages from
+// web/content/rules/ into web/public/ (see src/guides/site.ts). `--check` writes nothing and exits 1 when a generated
 // file is missing, differs from its sources or is left over from a removed
 // guide. Runs before every `npm run build`.
 /// <reference types="node" />
@@ -10,6 +10,7 @@ import { CONTENT_DIRS, GUIDE_DIRS, LANGS, buildSite, type Source } from "../src/
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CONTENT = join(WEB, "content", "guides");
+const RULES = join(WEB, "content", "rules");
 const PUBLIC = join(WEB, "public");
 
 function readSources(): Source[] {
@@ -33,7 +34,8 @@ function existingPages(): string[] {
     if (!existsSync(dir)) continue;
     if (existsSync(join(dir, "index.html"))) out.push(`${base}/index.html`);
     for (const name of readdirSync(dir)) {
-      if (existsSync(join(dir, name, "index.html"))) out.push(`${base}/${name}/index.html`);
+      if (name.endsWith(".md")) out.push(`${base}/${name}`);
+      else if (existsSync(join(dir, name, "index.html"))) out.push(`${base}/${name}/index.html`);
     }
   }
   return out;
@@ -43,7 +45,8 @@ function main(): number {
   const check = process.argv.includes("--check");
   const sitemap = readFileSync(join(PUBLIC, "sitemap.xml"), "utf8");
   const llms = readFileSync(join(PUBLIC, "llms.txt"), "utf8");
-  const files = buildSite(readSources(), sitemap, llms);
+  const rules = readdirSync(RULES).filter((n) => n.endsWith(".md")).map((name) => ({ path: name, text: readFileSync(join(RULES, name), "utf8") }));
+  const files = buildSite(readSources(), sitemap, llms, rules);
   const stale = existingPages().filter((p) => !files.has(p));
   const changed = [...files].filter(([p, text]) => {
     const file = join(PUBLIC, p);

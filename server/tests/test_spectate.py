@@ -105,6 +105,72 @@ def _deck_cards(doc):
     return start["deck"]
 
 
+def _keys(p):
+    return {k: p[k] for k in ("watch", "rerun")}
+
+
+def _playing(p):
+    return p["playing_ranked"], p["playing_casual"]
+
+
+def _seat(t, seat, connected=True):
+    """A second person at the table, in a bot's seat."""
+    t.room.seats[seat] = t.srv.Seat(name=f"P{seat}", user_id=100 + seat, connected=connected)
+
+
+def test_the_people_playing_are_counted_by_mode_where_a_tap_can_watch_them(feed):
+    srv, spectate, web = feed
+    ranked = Table(srv, code="RNKD", ranked=True, allow_joiners=False)
+    for seat in (1, 2, 3):
+        _seat(ranked, seat)
+    ranked.deal()
+    # its first round is not over: nobody can watch it yet, so nobody counts
+    assert _playing(spectate.presence()) == (0, 0)
+    ranked.declare()
+    ranked.act()
+    casual = Table(srv, code="CSUL")
+    casual.play_round()
+    private = Table(srv, code="PRIV", allow_joiners=False)
+    private.play_round()
+    # the four at the full ranked table, the one person beside three bots,
+    # and nobody from the friends' table no stranger can watch
+    p = srv.MATCHMAKER.presence_payload()
+    assert _playing(p) == (4, 1) and p["watch"] == 2
+    # the older number keeps its meaning: people at tables with a seat to take
+    assert p["playing"] == 1 and p["tables"] == 1
+    # a tap on either count lands on a table of that mode
+    for mode, t in (("ranked", ranked), ("casual", casual)):
+        assert _watch(web, mode=mode).json()["table"] == t.room.watch.id
+    # someone whose connection is away is not playing now
+    ranked.room.seats[2].connected = False
+    assert _playing(spectate.presence()) == (3, 1)
+
+
+def test_someone_leaving_a_full_table_sends_the_presence_again(feed):
+    from shengji.api import matchmaking
+
+    srv, spectate, _client = feed
+    t = Table(srv, ranked=True)
+    for seat in (1, 2, 3):
+        _seat(t, seat)
+    t.play_round()
+
+    got, now = [], [0.0]
+    mm = matchmaking.Matchmaker(clock=lambda: now[0], open_tables=list, watch=spectate.presence,
+                                watch_key=spectate.presence_key, autorun=False)
+    mm.lobby[type("Conn", (), {"user_id": None, "push": staticmethod(got.append)})] = None
+
+    def tick():
+        now[0] += matchmaking.COUNT_DEBOUNCE
+        mm._flush_presence()
+        return [_playing(m) for m in got]
+
+    assert tick() == [(4, 0)]
+    assert tick() == [(4, 0)]                # nothing changed: nothing sent
+    t.room.seats[3].connected = False
+    assert tick() == [(4, 0), (3, 0)]
+
+
 def test_the_feed_is_off_without_the_flag(client, monkeypatch):
     from shengji.api import server as srv, spectate
 
@@ -240,9 +306,9 @@ def test_watchable_tables_are_ranked_or_casual_with_joiners_and_someone_there(fe
     assert spectate.watchable(ranked.room)
     ranked.room.seats[0].connected = False
     assert not spectate.watchable(ranked.room)
-    assert spectate.presence() == {"watch": 0, "rerun": True}
+    assert _keys(spectate.presence()) == {"watch": 0, "rerun": True}
     ranked.room.seats[0].connected = True
-    assert spectate.presence() == {"watch": 1, "rerun": True}
+    assert _keys(spectate.presence()) == {"watch": 1, "rerun": True}
     payload = srv.MATCHMAKER.presence_payload()
     assert payload["watch"] == 1 and payload["rerun"] is True
 
@@ -657,7 +723,7 @@ def test_only_the_allowlisted_account_hears_the_watch_keys(listed):
     srv, spectate, client, (jerry, _h), (other, _o) = listed
     t = Table(srv, ranked=True)
     t.play_round()
-    assert spectate.presence(jerry) == {"watch": 1, "rerun": True}
+    assert _keys(spectate.presence(jerry)) == {"watch": 1, "rerun": True}
     assert spectate.presence(other) is None
     assert spectate.presence(None) is None
     assert srv.MATCHMAKER.presence_payload(jerry)["watch"] == 1
@@ -671,10 +737,12 @@ def test_an_allowlisted_account_may_watch_any_live_table(listed):
     t = Table(srv, code="PRIV", allow_joiners=False)
     t.play_round()
     t.deal()
-    assert spectate.presence(jerry) == {"watch": 1, "rerun": False}
+    assert _keys(spectate.presence(jerry)) == {"watch": 1, "rerun": False}
     doc = client.get("/api/watch", headers=jerry_h).json()
     assert doc["table"] == t.room.watch.id and doc["code"] is None
     assert "PRIV" not in json.dumps(doc)
+    # and hears its people, as the tap leads there
+    assert _playing(spectate.presence(jerry)) == (0, 1)
 
 
 def test_with_no_flag_and_no_list_the_presence_line_is_unchanged(client, monkeypatch):
@@ -808,7 +876,7 @@ def test_a_closed_tables_rerun_keeps_its_last_whole_round(feed):
     assert doc["rerun"] is True and doc["round"] == 1
     assert doc["events"][-1]["e"] == "round_end"
     assert [f.round for f in spectate._reruns] == [1]     # the broken round was dropped
-    assert spectate.presence() == {"watch": 0, "rerun": True}
+    assert _keys(spectate.presence()) == {"watch": 0, "rerun": True}
 
 
 def test_a_rerun_names_its_players_by_seat_and_a_live_table_by_name(feed):
@@ -959,14 +1027,14 @@ def test_the_count_leaves_out_a_full_table(feed, monkeypatch):
     t.deal()
     for _ in range(spectate.WATCH_CAP - 1):
         _watch(client)
-    assert spectate.presence() == {"watch": 1, "rerun": True}
+    assert _keys(spectate.presence()) == {"watch": 1, "rerun": True}
     _watch(client)
     # full: the line offers the replay, not a live table it cannot give
-    assert spectate.presence() == {"watch": 0, "rerun": True}
-    assert spectate.presence_key() == (0, 0, True)
+    assert _keys(spectate.presence()) == {"watch": 0, "rerun": True}
+    assert spectate.presence_key() == (0, True, 0, 0)
     for tok in list(t.room.watch.watchers):
         t.room.watch.watchers[tok] -= spectate.WATCH_TTL + 1
-    assert spectate.presence() == {"watch": 1, "rerun": True}
+    assert _keys(spectate.presence()) == {"watch": 1, "rerun": True}
 
 
 def test_a_finished_round_is_read_once_and_served_as_the_same_bytes(feed, monkeypatch):
@@ -1029,7 +1097,7 @@ def test_reruns_survive_a_restart(feed, monkeypatch):
     assert not list(index.parent.glob("*.tmp"))
 
     _restart(spectate, monkeypatch)
-    assert spectate.presence() == {"watch": 0, "rerun": True}
+    assert _keys(spectate.presence()) == {"watch": 0, "rerun": True}
     after = _watch(client).json()
     assert after["rerun"] is True and after["round"] == 2
     assert after["events"] == before["events"] and after["players"] == before["players"]
@@ -1047,7 +1115,7 @@ def test_a_missing_or_corrupt_index_starts_empty(feed, monkeypatch, content):
     if content is not None:
         index.write_bytes(content)
     _restart(spectate, monkeypatch)
-    assert spectate.presence() == {"watch": 0, "rerun": False}
+    assert _keys(spectate.presence()) == {"watch": 0, "rerun": False}
     assert list(spectate._reruns) == []
     assert _watch(client).status_code == 404
     # the next ranked round end writes a good index over it
@@ -1131,7 +1199,7 @@ def test_a_damaged_replay_drops_alone_and_the_healthy_one_still_plays(feed, monk
         doc = resp.json()
         assert doc["rerun"] is True and doc["round"] == 1
         assert _deck_cards(doc) == list(good.room.round.deck)
-        assert spectate.presence() == {"watch": 0, "rerun": True}
+        assert _keys(spectate.presence()) == {"watch": 0, "rerun": True}
     assert [Path(f.path).name for f in spectate._reruns] == ["GOOD.jsonl"]
     assert [Path(e["path"]).name for e in json.loads(index.read_text())["rounds"]] == ["GOOD.jsonl"]
 
@@ -1146,11 +1214,11 @@ def test_a_live_table_with_no_whole_round_is_neither_counted_nor_held(feed, monk
     live.play_round()
     live.deal()
     assert spectate.watchable(live.room)          # a table with someone there ...
-    assert spectate.presence() == {"watch": 0, "rerun": True}   # ... but nothing whole to show
+    assert _keys(spectate.presence()) == {"watch": 0, "rerun": True}   # ... but nothing whole to show
     doc = _watch(client).json()
     assert doc["rerun"] is True and doc["table"] == spectate.RERUN_ID
     assert live.room.watch.watchers == {}         # the replay viewer holds no live place
-    assert spectate.presence() == {"watch": 0, "rerun": True}
+    assert _keys(spectate.presence()) == {"watch": 0, "rerun": True}
 
 
 def test_an_undealt_room_beside_a_live_table_does_not_break_the_pick(feed):
@@ -1160,7 +1228,7 @@ def test_an_undealt_room_beside_a_live_table_does_not_break_the_pick(feed):
     t.play_round()
     t.deal()
     srv.rooms["UND2"] = srv.Room(code="UND2")
-    assert spectate.presence() == {"watch": 1, "rerun": True}
+    assert _keys(spectate.presence()) == {"watch": 1, "rerun": True}
     for params in ({}, {"mode": "ranked"}, {"mode": "casual"}, {"skip": "nope"}):
         resp = _watch(client, **params)
         assert resp.status_code == 200, params
@@ -1176,7 +1244,7 @@ def test_an_incomplete_ranked_round_is_never_kept_to_replay(feed, monkeypatch):
     assert list(spectate._reruns) == []
     index = spectate._index_path()
     assert not index.exists() or json.loads(index.read_text())["rounds"] == []
-    assert spectate.presence() == {"watch": 0, "rerun": False}
+    assert _keys(spectate.presence()) == {"watch": 0, "rerun": False}
     assert _watch(client).status_code == 404               # and nothing promised it
 
 
@@ -1194,7 +1262,7 @@ def test_an_incomplete_round_never_pushes_out_a_good_replay(feed, monkeypatch):
     assert [Path(f.path).name for f in spectate._reruns] == ["GOOD.jsonl"]
     assert [Path(e["path"]).name for e in json.loads(spectate._index_path().read_text())["rounds"]] \
         == ["GOOD.jsonl"]
-    assert spectate.presence() == {"watch": 0, "rerun": True}
+    assert _keys(spectate.presence()) == {"watch": 0, "rerun": True}
     doc = _watch(client).json()
     assert doc["rerun"] is True and _deck_cards(doc) == list(good.room.round.deck)
 
@@ -1242,6 +1310,8 @@ def test_presence_and_serve_agree_over_random_rooms(feed, monkeypatch, seed):
                  rng.random() < 0.5, rng.random() < 0.8)
     for _ in range(rng.randint(1, 4)):
         watch, rerun = spectate.presence()["watch"], spectate.presence()["rerun"]
+        # every table that can be watched has someone to count, and nobody else is counted
+        assert (watch > 0) == (sum(_playing(spectate.presence())) > 0), seed
         mode = rng.choice([None, "ranked", "casual"])
         resp = _watch(client, **({"mode": mode} if mode else {}))
         assert resp.status_code in (200, 404), resp.text

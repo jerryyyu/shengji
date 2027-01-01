@@ -165,7 +165,7 @@ def _auth(handler: Callable[..., object]) -> str | None:
     source = inspect.getsource(handler)
     if "ladder.admin(" in source:
         return None
-    return "key" if "ladder.bot(request)" in source else "none"
+    return "key" if "ladder.bot(request" in source else "none"
 
 
 def render_routes() -> str:

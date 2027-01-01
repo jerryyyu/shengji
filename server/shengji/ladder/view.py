@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
 from ..api.table_view import round_core, trick_json
-from ..engine.cards import Ordering, make_deck
+from ..engine.cards import Ordering, card_suit, make_deck
 from ..engine.game import Game
 from ..engine.round import HAND_SIZE, KITTY_SIZE, Round, Trick, TrickPlay
 from ..ai.history_legality import (FollowEvent, accepted_throw_forbidden, draw_constraints, first_throw_violation,
@@ -343,6 +343,13 @@ def _mask(spots: Sequence[int]) -> int:
 
 # every set of places, as a bitmask over the four hands and ``REST``
 _SUBSETS = range(1 << (REST + 1))
+_SUPERSETS = tuple(tuple(t for t in _SUBSETS if m & ~t == 0) for m in _SUBSETS)
+# Placing a card consumes slack only in sets containing its destination
+# but not all its options. In every superset the reservation cancels it.
+_CONSUMED = tuple(
+    tuple(tuple(t for t in _SUBSETS if t >> p & 1 and m & ~t) for p in range(REST + 1))
+    for m in _SUBSETS
+)
 
 
 def _slack(items: Sequence[tuple[str, tuple[int, ...]]], left: Sequence[int]) -> list[int] | None:
@@ -351,10 +358,8 @@ def _slack(items: Sequence[tuple[str, tuple[int, ...]]], left: Sequence[int]) ->
     slack is negative. None when some already is."""
     room = [sum(left[p] for p in range(REST + 1) if t >> p & 1) for t in _SUBSETS]
     for _, spots in items:
-        m = _mask(spots)
-        for t in _SUBSETS:
-            if m & ~t == 0:
-                room[t] -= 1
+        for t in _SUPERSETS[_mask(spots)]:
+            room[t] -= 1
     return None if min(room) < 0 else room
 
 
@@ -372,7 +377,13 @@ def _items(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]
             items.append((code, (s,)))
         for code in shown[s].elements():
             free[code] -= 1
-            items.append((code, (s, REST) if s == places.burial_of else (s,)))
+            spots: tuple[int, ...] = (s,)
+            if s == places.burial_of:
+                # A declaration predates burial. A later void or forbidden twin
+                # can leave the burial as the only place for the shown card.
+                suit = ordering.eff_suit(code) if ordering is not None else None
+                spots = (REST,) if suit in places.voids[s] or code in places.forbidden[s] else (s, REST)
+            items.append((code, spots))
     others = [s for s in range(4) if s != places.you]
     for code in free.elements():
         suit = ordering.eff_suit(code) if ordering is not None else None
@@ -381,7 +392,7 @@ def _items(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]
     return items
 
 
-def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]]], places: _Places,
+def _draw_once(items: list[tuple[str, tuple[int, ...]]], slack: list[int], places: _Places,
                *, rnd: Round, rng: random.Random) -> list[list[str]] | None:
     """One random placement honouring every capacity, held card, void,
     forbidden code and pair ban; None at a dead end. The most constrained
@@ -392,28 +403,22 @@ def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[
     card-by-card deal can honour."""
     ordering = rnd.ordering
     left = [*places.need, places.rest]
-    items = _items(pool, held, places, ordering=ordering)
-    slack = _slack(items, left)
-    if slack is None:
-        return None
     rng.shuffle(items)
     items.sort(key=lambda item: len(item[1]))
     out: list[list[str]] = [[] for _ in range(5)]
     for code, spots in items:
         suit = ordering.eff_suit(code) if ordering is not None else None
-        m = _mask(spots)
-        # placing the card in p uses a unit of room of every set holding p
-        # and frees one of every set holding all its spots
+        consumed = _CONSUMED[_mask(spots)]
         open_spots = [p for p in spots if left[p] > 0
                       and not (p < REST and suit in places.no_pair[p] and code in out[p])
-                      and all(slack[t] > 0 for t in _SUBSETS if t >> p & 1 and m & ~t)]
+                      and all(slack[t] > 0 for t in consumed[p])]
         if not open_spots:
             return None
         spot = rng.choices(open_spots, weights=[left[p] for p in open_spots])[0]
         out[spot].append(code)
         left[spot] -= 1
-        for t in _SUBSETS:
-            slack[t] += int(m & ~t == 0) - (t >> spot & 1)
+        for t in consumed[spot]:
+            slack[t] -= 1
     return out
 
 
@@ -479,10 +484,14 @@ def _problem(rnd: Round, view: Mapping[str, Any]) -> _Problem:
     buried = _known_buried(view)
     pool = Counter(make_deck()) - Counter(rv["hand"]) - sum(played, Counter()) - Counter(buried or [])
     shown, back = _held(view, played)
+    # Only the banker can put a declared card in a visible burial.
+    # Returned cards must still be in hand, even if also declared.
+    if buried is not None and rnd.banker is not None:
+        shown[rnd.banker] -= Counter(buried)
+    if (shown[you] | back[you]) - Counter(rv["hand"]):
+        raise Unreconstructable("public cards missing from the viewing seat")
     shown[you] = back[you] = Counter()
-    back = [b & pool for b in back]
-    # a card both shown and handed back is one card, held in the hand
-    shown = [(shown[s] - back[s]) & (pool - sum(back, Counter())) for s in range(4)]
+    shown = [shown[s] - back[s] for s in range(4)]
     held = (shown, back)
     events = follow_events(rnd, you) if rnd.ordering is not None else []
     places = _places(rnd, view, pool=pool, events=events)
@@ -498,48 +507,69 @@ def _deal_hidden(rnd: Round, view: Mapping[str, Any], rng: random.Random) -> Non
     rv = view["round"]
     you = view["you"]
     problem = _problem(rnd, view)
+    places = problem.places
+    items = _items(problem.pool, problem.held, places, ordering=rnd.ordering)
+    slack = _slack(items, [*places.need, places.rest])
+    if slack is None:
+        raise Unreconstructable("unseen cards cannot fit the available places")
     for _ in range(MAX_DRAWS):
-        out = _draw_once(problem.pool, problem.held, problem.places, rnd=rnd, rng=rng)
+        # Every shuffle starts in the same card order with all reservations intact.
+        out = _draw_once(items.copy(), slack.copy(), places, rnd=rnd, rng=rng)
         if out is None:
             continue
         hands = [list(rv["hand"]) if s == you else out[s] for s in range(4)]
         if not _history_fits(rnd, hands, events=problem.events, throws=problem.throws):
             continue
         rnd.hands = hands
-        _place_kitty(rnd, view, rest=out[REST], played=problem.played,
-                     held=[a + b for a, b in zip(*problem.held, strict=True)])
-        return
+        if _place_kitty(rnd, view, rest=out[REST], played=problem.played):
+            return
     raise Unreconstructable(f"no world fits the view in {MAX_DRAWS} draws")
 
 
 def _place_kitty(rnd: Round, view: Mapping[str, Any], *, rest: list[str],
-                 played: list[Counter[str]], held: list[Counter[str]]) -> None:
-    """Fill the kitty, burial and deck from what the hands left over."""
+                 played: list[Counter[str]]) -> bool:
+    """Can the sampled hands come from a deal with these calls and trump?"""
     rv = view["round"]
-    buried = _known_buried(view)
-    phase = rnd.phase
-    if phase == "deal":
+    rnd._deal_pos = rv["deal"]["dealt"]
+    if rnd.phase in ("deal", "declare"):
         rnd.deck = _round_robin(rnd.hands, rest)
         rnd.kitty = rnd.deck[DEAL_CARDS:]
-        rnd._deal_pos = rv["deal"]["dealt"]
-        return
-    if phase == "declare":
-        rnd.kitty = rest
-        rnd.deck = _round_robin(rnd.hands, rest)
-        return
+        return True
     banker = rnd.banker
     assert banker is not None
-    if phase == "bury":
-        # the banker's hand holds the kitty: its own view names it, otherwise
-        # eight of its cards stand in, never one it showed while the deal ran
-        spare = list((Counter(rnd.hands[banker]) - held[banker]).elements())
-        rnd.kitty = list(rv["kitty"]) if rv["kitty"] is not None else spare[-KITTY_SIZE:]
-    else:
+    if rnd.phase != "bury":
+        buried = _known_buried(view)
         rnd.buried = buried if buried is not None else rest
-        rnd.kitty = list(rnd.buried)
     dealt = [Counter(rnd.hands[s]) + played[s] for s in range(4)]
-    dealt[banker] = dealt[banker] + Counter(rnd.buried) - Counter(rnd.kitty)
+    dealt[banker].update(rnd.buried)
+    # The banker may bury a declared card, but had to hold it before pickup.
+    # Successive calls can show the same copy again.
+    shown: Counter[str] = Counter()
+    for call in rnd.declarations:
+        if call["seat"] == banker:
+            shown |= Counter(call["cards"])
+    spare = dealt[banker] - shown
+    if rv["kitty"] is not None:
+        kitty = list(rv["kitty"])
+    else:
+        # Keep the burial as the stand-in where it fits, replacing only
+        # cards needed in the original hand or for the public flip.
+        keep = Counter(rnd.buried) & spare
+        kitty = [*keep.elements(), *(spare - keep).elements()]
+    if not rnd.declarations:
+        # The public suit came from the first non-joker. Kitty order is hidden
+        # even from the banker in the sorted view.
+        flip = next((c for c in kitty if card_suit(c) == rnd.trump_suit), None)
+        if flip is None or rnd.trump_suit is None:
+            return False
+        kitty.remove(flip)
+        kitty.insert(0, flip)
+    rnd.kitty = kitty[:KITTY_SIZE]
+    if len(rnd.kitty) != KITTY_SIZE or not Counter(rnd.kitty) <= spare:
+        return False
+    dealt[banker] -= Counter(rnd.kitty)
     rnd.deck = _round_robin([list(c.elements()) for c in dealt], list(rnd.kitty))
+    return True
 
 
 def view_to_round(view: Mapping[str, Any], rng: random.Random) -> Round:
@@ -557,6 +587,9 @@ def view_to_round(view: Mapping[str, Any], rng: random.Random) -> Round:
     fits."""
     rv = view["round"]
     rnd = Round(rv["trump_rank"], rv["banker"], rng)
+    # Keep the exact Round type for search while identifying the same public
+    # history across fresh draws of the unseen cards.
+    vars(rnd)["refusal_round_key"] = (view["game_id"], view["match"]["round_no"], view["you"])
     _restore_public(rnd, view)
     _deal_hidden(rnd, view, rng)
     return rnd

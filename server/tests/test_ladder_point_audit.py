@@ -11,7 +11,7 @@ from shengji.ladder.pair_audit import PairAudit
 from shengji.ladder.store import ActionRow
 from shengji.ladder.table import AUTO_HOUSE, AUTO_ILLEGAL, AUTO_TIMEOUT
 from shengji.ladder.timing_audit import PlayClock, TimingAudit
-from tests.ladder_routes_helpers import Env, answer_until
+from tests.ladder_routes_helpers import ONE_TABLE, Env, answer_until
 from tests.test_ladder_routes import run
 
 
@@ -29,6 +29,7 @@ def test_point_audit_counts_played_cards_and_rejects_corrupt_games(tmp_path: Pat
         day = datetime.fromtimestamp(env.now(), UTC).date()
         report = point_audit.report(path, day)
         assert report["games"] == {"included": 1}
+        assert report["banker_pins"]["rounds"] == len(env.store.rounds(gid))
         assert report["bots"] == 1 and report["house"]["games"] == 1
         assert report["compared"] == 0 and report["review_only"] == []
         assert not point_audit.report(path, day - timedelta(days=1))["games"]
@@ -51,6 +52,7 @@ def test_point_audit_counts_played_cards_and_rejects_corrupt_games(tmp_path: Pat
         broken = point_audit.report(path, day)
         assert broken["timing"] == TimingAudit().report()
         assert broken["games"] == {"invalid": 1}
+        assert broken["banker_pins"] == {"rounds": 0, "banker_calls": 0, "conflict_rounds": 0, "missing_copies": 0}
         assert broken["house"]["scoring"] == broken["bots"] == 0
     run(tmp_path, body)
 
@@ -110,7 +112,7 @@ def test_one_timeout_excludes_only_the_automatic_play(tmp_path: Path) -> None:
         assert changed["house"]["scoring"] + changed["house"]["plain"] == (
             50 * len(sample.winners) - len(house.played or house.cards))
 
-    run(tmp_path, body)
+    run(tmp_path, body, ONE_TABLE)
 
 
 def test_random_reference_is_independent_of_other_house_policies() -> None:
@@ -150,7 +152,7 @@ def test_pair_review_uses_only_complete_remote_matchups(tmp_path: Path) -> None:
             db.execute("UPDATE ladder_actions SET auto = 99 WHERE game_id = ?", (table.game_id,))
         assert point_audit.report(path, day)["pairs"] == PairAudit().report()
 
-    run(tmp_path, body)
+    run(tmp_path, body, ONE_TABLE)
 
 
 def test_concentrated_losses_are_directional_and_count_house_losses_once() -> None:
@@ -268,3 +270,27 @@ def test_play_clock_uses_the_table_deadline_and_skips_incomplete_seats() -> None
     assert result["short_seats"] == 1 and result["incomplete_seats"] == 3
     assert result["measured_seats"] == 2 and result["flagged_bots"] == 1
     assert result["review_only"] == [{"bot_id": "edge", "flagged_seats": 1, "measured_seats": 2}]
+
+
+def test_banker_pins_follow_the_final_call_and_actual_plays() -> None:
+    from tests.test_ladder_view import _shown_pair_buried
+
+    rnd = _shown_pair_buried(25).game.round
+    assert rnd is not None
+    pair = {"e": "declare", "seat": 0, "cards": ["S2", "S2"]}
+    plays = [{"e": "play", "seat": p.seat, "cards": p.cards} for trick in rnd.history for p in trick.plays]
+    pins = point_audit.BankerPins()
+    pins.record(0, [pair, *plays])
+    assert pins.conflict_rounds == 1 and pins.missing_copies == 2
+
+    single = {"e": "declare", "seat": 0, "cards": ["S2"]}
+    own = {"e": "play", "seat": 0, "cards": ["S2"]}
+    other = {"e": "play", "seat": 1, "cards": ["S2"]}
+    pins.record(0, [single, {"e": "bury", "cards": ["S2"]}, own])
+    pins.record(0, [single, dict(pair, seat=1)])
+    pins.record(0, [other])
+    assert pins.banker_calls == 2 and pins.conflict_rounds == 1
+    pins.record(0, [single, other])
+    pins.record(0, [single, pair, own])
+    assert pins.rounds == 6 and pins.banker_calls == 4
+    assert pins.conflict_rounds == 3 and pins.missing_copies == 4

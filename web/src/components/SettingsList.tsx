@@ -1,7 +1,7 @@
 import { Fragment, useState, useSyncExternalStore } from "react";
 import { useAuth } from "../auth";
 import { setCompanionMode, shownAtTable, useCompanionMode } from "../companion/mode";
-import { useCollection } from "../companion/feature";
+import { useCompanions } from "../companion/feature";
 import { useCoach } from "../firstTurns";
 import { useMuted } from "../useMuted";
 import { hapticsEnabled, isNative, setHapticsEnabled, subscribeHaptics } from "../native";
@@ -114,7 +114,7 @@ function CompanionsRow() {
 export function SettingsGroup() {
   const rows = useSettings();
   const t = useT();
-  const companions = useCollection();
+  const companions = useCompanions();
   const howto = rows.findIndex((r) => r.key === "howto");
   return (
     <>

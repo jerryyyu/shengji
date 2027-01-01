@@ -15,6 +15,7 @@ cut greedy finish keep the base decision and its records; (d) exact-stage leads
 and follows are untouched; (e) env, name token, payload and refusals.
 """
 import copy
+import hashlib
 import types
 
 import numpy as np
@@ -23,11 +24,61 @@ import pytest
 from shengji.train import pv_search_policy as pv
 from shengji.train.policy_value_search import leading
 from test_policy_world_search import state
-from test_pv_adaptive_worlds import ClockEvaluator, FakeClock, _action_value, _root_cards
 from test_pv_admission_rules import PRODUCTION_ENV, names, predict, production_package  # noqa: F401
 from test_pv_doomed_throw_reselect import HashNoiseEvaluator, throw_loving_scores
 from test_pv_leaf_greedy_finish import R46_RULES, leaf_bot
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
+
+
+# ------------------------------------------------------- stub value heads and a fake clock
+
+def _root_cards(leaf, seat):
+    trick = leaf.last_trick
+    return tuple(sorted(next(p.cards for p in trick.plays if p.seat == seat)))
+
+
+def _action_value(cards):
+    """A distinct, world-independent value per card multiset."""
+    return int(hashlib.sha256(" ".join(cards).encode()).hexdigest()[:8], 16) / 2 ** 32
+
+
+class NoisyEvaluator:
+    """A tiny action term under large leaf noise (seeded): a near-tie."""
+    backend = "numpy"
+    max_batch = 128
+
+    def __init__(self, seed=5):
+        self.rng = np.random.default_rng(seed)
+
+    def score(self, leaves, seat):
+        base = np.asarray([1e-4 * _action_value(_root_cards(leaf, seat)) for leaf in leaves])
+        return base + self.rng.normal(0.0, 1.0, len(leaves))
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def perf_counter(self):
+        return self.now
+
+
+class ClockEvaluator:
+    """Advances the fake clock by ``steps[i]`` on its i-th call (0 after)."""
+    backend = "numpy"
+    max_batch = 128
+
+    def __init__(self, clock, steps, inner=None):
+        self.clock, self.steps, self.calls = clock, list(steps), 0
+        self.inner = inner or NoisyEvaluator()
+
+    def score(self, leaves, seat):
+        out = self.inner.score(leaves, seat)
+        if self.calls < len(self.steps):
+            self.clock.now += self.steps[self.calls]
+        self.calls += 1
+        return out
+
 
 ENV = "SHENGJI_PV_LEAD_CONFIRM"
 KEYS = {"lead_confirm_status", "lead_confirm_pool", "lead_confirm_screen_worlds",
@@ -322,8 +373,6 @@ def test_env_refuses_bad_values(raw, production_package):
 
 
 @pytest.mark.parametrize("bad", [dict(lead_confirm=8), dict(lead_confirm=True), dict(lead_confirm=65),
-                                 dict(lead_confirm=24, adaptive_worlds=True),
-                                 dict(lead_confirm=24, adaptive_worlds_leads=True),
                                  dict(lead_confirm=12, candidates=12)])
 def test_config_refusals(bad):
     with pytest.raises(pv.PVSearchPolicyError):
@@ -378,32 +427,6 @@ def test_the_trajectory_harvest_refuses_an_lcc_bot(monkeypatch):
     rec = bot.last_decision_record
     with pytest.raises(trajectory.TrajectoryError, match="unpriced"):
         trajectory.pv_fields_from_record(rec, rec["admitted"])
-
-
-def test_the_m9_panel_refuses_an_lcc_bot(monkeypatch):
-    from shengji.eval import m9_panel_worker
-    rnd, seat = _lead()
-    # the panel's own factory wrapper refuses the built bot before any panel is collected
-    job = dict(fixture_id=m9_panel_worker.ROOTS[0], seed=7, control_ballot=[], treatment_ballot=[], mode="m",
-               fill_seed=0, expected_legal_count=1, require_m9_replay_match=False)
-    monkeypatch.setattr(m9_panel_worker, "build_m9_panel_plan", lambda analysis: [job])
-    collected = []
-
-    def panel(factory, fixture, *a, **kw):
-        factory()
-        collected.append(fixture)
-    monkeypatch.setattr(m9_panel_worker, "collect_public_fixture_panel", panel)
-    fixtures = [types.SimpleNamespace(id=r) for r in m9_panel_worker.ROOTS]
-    with pytest.raises(ValueError, match="lead_confirm"):
-        m9_panel_worker.collect_m9_panels({}, fixtures, lambda seed: _lcc_bot(), on_panel=lambda p: None)
-    assert collected == []
-    from shengji.eval.m9_panel_plan import _validated_ballot
-    evaluator = OutsideBallotEvaluator(1.0)
-    _prime(evaluator, rnd, seat)
-    bot = _on(_bot(evaluator))
-    bot.decide_play(copy.deepcopy(rnd), seat)
-    with pytest.raises(ValueError, match="finite"):
-        _validated_ballot(bot.last_decision_record, "decision", len(bot.last_decision_record["admitted"]))
 
 
 def test_the_tactical_spread_is_unknown_with_an_unpriced_entry():

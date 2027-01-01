@@ -1,4 +1,8 @@
-"""Rebuild one finished ladder round for the room replay player."""
+"""Rebuild one finished ladder round for the room replay player.
+
+A game still being played shows the rounds already recorded and no more.
+Each round is a new deal from a seed of its own (``table.round_seed``), so a
+finished one says nothing of the cards in play."""
 from __future__ import annotations
 
 import random
@@ -13,13 +17,18 @@ from .table import HOUSE_FALLBACK, TableConfig, round_seed
 from .view import DEAL_CARDS
 
 
+# the games whose finished rounds anyone may watch
+WATCHED = ("finished", "active")
+
+
 class InvalidReplay(ValueError):
     """The current engine cannot reproduce the recorded result."""
 
 
-def _start(row: GameRow, rounds: list[RoundRow], number: int) -> Game:
-    """Restore levels and the next banker without replaying earlier hands."""
-    config = TableConfig(**row.config)
+def game_before(row: GameRow, rounds: list[RoundRow], number: int) -> Game:
+    """The match as round ``number`` begins: its levels and banker, taken from
+    the recorded rounds without replaying their hands."""
+    config = TableConfig.from_json(row.config)
     game = Game(random.Random(round_seed(row.seed_secret, row.id, number)),
                 start_level=config.start_level, games_to_win=config.games_to_win)
     for prior in rounds[:number - 1]:
@@ -39,15 +48,22 @@ def _advance(game: Game, prior: RoundRow) -> None:
         game.level_idx[team] = min(A_INDEX, game.level_idx[team] + prior.level_change)
 
 
-def round_listing(row: GameRow, rounds: list[RoundRow]) -> list[dict[str, int | str]]:
-    """Recover trump ranks in a single pass with the replay's level rules."""
-    game = _start(row, [], 1)
+def round_listing(row: GameRow, rounds: list[RoundRow]) -> dict[str, Any]:
+    """The rounds with their trump ranks, and the level each team is on after
+    them, in a single pass with the replay's level rules. The round that wins
+    the match leaves the levels it was played at; a game won before that
+    returns both teams to the start, as the engine does."""
+    game = game_before(row, [], 1)
     result: list[dict[str, int | str]] = []
+    levels = game.levels
     for r in rounds:
         result.append({"round": r.round_no, "winner_team": r.winner_team, "level_change": r.level_change,
                        "trump": r.trump, "trump_rank": game.levels[r.banker % 2], "banker": r.banker})
+        played = game.levels
         _advance(game, r)
-    return result
+        won = game.games_to_win is not None and max(game.games_won) >= game.games_to_win
+        levels = played if won else game.levels
+    return {"rounds": result, "levels": list(levels)}
 
 
 def _apply(rnd: Round, action: ActionRow, events: list[dict[str, Any]]) -> None:
@@ -80,9 +96,11 @@ def _apply(rnd: Round, action: ActionRow, events: list[dict[str, Any]]) -> None:
     events.append({"e": action.kind, "seat": seat, "cards": cards})
 
 
-def watch_round(store: LadderStore, game_id: str, number: int, *, engine: str) -> dict[str, Any] | None:
+def watch_round(store: LadderStore, game_id: str, number: int) -> dict[str, Any] | None:
+    """A finished round of a game, whichever engine it was played on: it is
+    shown only if playing its log again gives the recorded result."""
     row = store.game(game_id)
-    if row is None or row.status != "finished" or row.engine_digest != engine:
+    if row is None or row.status not in WATCHED:
         return None
     rounds = store.rounds(game_id)
     if not 1 <= number <= len(rounds) or any(r.round_no != i for i, r in enumerate(rounds, 1)):
@@ -95,7 +113,7 @@ def replay_round(row: GameRow, rounds: list[RoundRow], actions: list[ActionRow],
                  number: int, names: list[str]) -> dict[str, Any] | None:
     """Replay a finished round from the same log slice for Watch and private review."""
     game_id = row.id
-    game = _start(row, rounds, number)
+    game = game_before(row, rounds, number)
     rnd = game.start_round()
     events: list[dict[str, Any]] = [
         {"e": "round_start", "deck": rnd.deck, "banker": rnd.banker, "trump_rank": rnd.trump_rank,
@@ -116,11 +134,13 @@ def replay_round(row: GameRow, rounds: list[RoundRow], actions: list[ActionRow],
     reconstructed = RoundRow(game_id, number, rnd.banker, rnd.first_round and rnd.declaration is not None,
                              rnd.trump_suit or "NT", result.attacker_points, result.kitty_points,
                              result.winner_team, result.level_change)
-    if reconstructed != rounds[number - 1] or result.game_over != (number == len(rounds)):
+    last = number == len(rounds)
+    unfinished = (row.result or {}).get("winner_team") is None      # a forfeit ended it between rounds
+    if reconstructed != rounds[number - 1] or result.game_over != (last and not unfinished):
         return None
     end = asdict(result)
     end["kitty"] = end.pop("kitty_cards")
     events.append({"e": "round_end", **end})
     return {"table": game_id, "watcher": "", "mode": "ranked", "live_round": None, "code": None,
-            "rerun": True, "waiting": False, "finished": True, "round": number, "seat": rnd.banker,
-            "players": names, "events": events}
+            "rerun": True, "waiting": False, "finished": True, "last": last and row.status == "finished",
+            "round": number, "seat": rnd.banker, "players": names, "events": events}

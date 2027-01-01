@@ -3,6 +3,8 @@ title: 難題精選：五個升級實戰局面，逐一模擬檢驗
 description: 從我們 AI 的對局裡挑出的五個升級（拖拉機）難題：一次扣底、四次出牌。每種出法都模擬打完 256 局，每篇給出數字和道理。
 slug: toughest-decisions
 order: 10
+section: tough
+short: "五個局面，逐一檢驗"
 related: [counting-cards, pairs-tractors-throws, burying-the-kitty, scoring-and-levels]
 updated: 2026-12-05
 published: 2026-12-05

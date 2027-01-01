@@ -153,6 +153,38 @@ def test_model_house_seats_play_legal_moves_through_full_games(tmp_path, cheap_e
     assert (worker.spawns, worker.failures) == (1, 0)
 
 
+def test_worker_scores_worlds_with_the_cards_returned_by_an_earlier_throw():
+    from shengji.ladder.model_worker import _Bots
+    from tests.test_ladder_view import _past_throw_notice
+    from test_world_history_legal import served
+
+    before, later, _ = _past_throw_notice()
+    scored = []
+
+    def build(policy, seed):
+        bot = served(seed=seed, worlds=4, refusal_constraints=True, world_history_legal=True,
+                     world_history_draw=True)
+        bot.policy_name = policy
+        score = bot.scores
+
+        def capture(rnd, seat, actions, worlds):
+            scored.append([set(hands[2]) for hands, _ in worlds])
+            return score(rnd, seat, actions, worlds)
+
+        bot.scores = capture
+        return bot
+
+    bots = _Bots(build, {"test": "test"})
+    for seq, (view, seed) in enumerate([(before, 3), (later, 12), (dict(later, game_id="fresh"), 12)]):
+        reply = bots.answer((seq, "test", view["game_id"], view["you"], "play", view, seed))
+        assert reply[1] == "ok", reply
+    # Only the cached seat saw the failed throw. The same later view alone cannot pin both cards.
+    _, remembered, fresh = scored
+    assert len(remembered) == len(fresh) == 4
+    assert all({"D8", "DK"} <= hand for hand in remembered)
+    assert any(not {"D8", "DK"} <= hand for hand in fresh)
+
+
 def test_the_model_bots_are_the_ones_a_room_builds(cheap_env, sf_package, monkeypatch):
     from shengji.api import server
     from tests.ladder_house_helpers import build
@@ -402,18 +434,19 @@ def test_shutdown_during_the_search_brake_releases_the_idle_worker(tmp_path, che
 
 def test_registration_refuses_house_names():
     from shengji.ladder.routes import ApiError, _name
-    for name in ("House R56", "house standard", "Housebot", "random"):
+    for name in ("House R56", "house standard", "Housebot", "random", "Heuristic", "House Heuristic"):
         with pytest.raises(ApiError):
             _name({"name": name})
     assert _name({"name": "My Bot"}) == "My Bot"
 
 
 # ------------------------------------------------------------ identity
-def test_the_reference_identities_are_release_56_and_its_standard_level():
+def test_the_reference_identities_are_the_served_release_and_its_standard_level():
     import json
     from shengji.api import server
     from shengji.ladder.config import IDENTITIES, R56_BOT, STANDARD_SUFFIX
-    manifest = json.loads((Path(__file__).resolve().parents[1] / "releases" / "r56.json").read_text())
+    # release 57: release 56's replayed decisions (observed parity) under the name without the unconsulted packages
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "releases" / "r57.json").read_text())
     assert R56_BOT == manifest["bot_name"] == manifest["env"]["SHENGJI_BOT"]
     assert STANDARD_SUFFIX == server.RELAXED_BOT == rp.casual_suffix(server.RELAXED_SF_SHA256)
     assert {"r56": R56_BOT, "standard": f"{R56_BOT}-{STANDARD_SUFFIX}"} == IDENTITIES
@@ -641,6 +674,31 @@ def _declares_only_when_asked(seat, view):
     if view["decision"]["type"] == "declare" and not view["round"]["deal"]["final"]:
         return None
     return seeded_policy(seat, view)
+
+
+@pytest.mark.parametrize("bot", [_Absent, _OffMenu])
+def test_house_fallback_excludes_live_rounds_before_game_end(tmp_path, monkeypatch, bot):
+    from tests.ladder_table_helpers import _new, _play_out
+    table, clock = _new(tmp_path, remote=(1,), house={s: bot() for s in (0, 2, 3)},
+                        config=TableConfig(start_level="K"))
+    store = table._rt.store
+    record = store.record_round
+    seen = []
+
+    def observe(row):
+        record(row)
+        if table.house_fallbacks:
+            profile = routes._profile(store, "b_r1", None, house=("h_random",), vs=None)
+            seen.append((profile["standing"], profile["rounds"], profile["partners"]))
+
+    monkeypatch.setattr(store, "record_round", observe)
+    asyncio.run(_play_out(table, clock))
+    assert seen and all(snapshot == (None, 0, 0) for snapshot in seen)
+    assert store.live_exposure() == {}
+    game = store.game(table.game_id)
+    assert game is not None and game.rated is False
+    card, = routes._profile(store, "b_r1", None, house=("h_random",), vs=None)["games"]
+    assert card["rated"] is False and card["house_fallbacks"] == table.house_fallbacks
 
 
 def test_a_refused_house_answer_is_a_fallback_through_replay_and_unrates_the_game(tmp_path):

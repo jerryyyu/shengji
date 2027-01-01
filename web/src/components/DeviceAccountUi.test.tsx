@@ -25,10 +25,15 @@ vi.mock("../auth", async (importOriginal) => {
 import { AccountExists } from "../auth";
 import MePage from "./MePage";
 import AccountChip from "./AccountChip";
-import GuestChip, { IdentitySheet } from "./GuestChip";
-import { RankedSection } from "../queue/Ranked";
+import { IdentitySheet } from "./GuestChip";
+import Leaderboard from "./Leaderboard";
+import Lobby from "./Lobby";
+import HowTo from "../howto/HowTo";
+import { setOffline } from "../offlineMode";
+import { beforeOnlineSetup } from "../deviceAccount";
 import { forgetHomeSession } from "../home/session";
 import { guestName } from "../guestName";
+import { setLanguageChoice } from "../i18n";
 import { resetNativeForTests } from "../native";
 import { resetNativeAuthForTests } from "../nativeAuth";
 import { telemetry } from "../telemetry";
@@ -38,6 +43,9 @@ const DEVICE = { name: "Gentle Tractor", email: "", picture: null, display_name:
 const STATS = { name: "Gentle Tractor", rating: 962, rank: 7, rounds: 12, provisional: true, levels_per_round: 0.31,
                 won_pct: 58, defender_won_pct: 61, attacker_won_pct: 54, best_streak: 7, games_won: 1,
                 week_delta: -38, history: [1000, 962], visible: true, recent_games: [] };
+
+/** Under the name: what a signed-in player's header says of the same stats. */
+const LINE = "962 · #7 all time · ▼ 38 this week";
 
 let STATS_BODY: typeof STATS & { day_streak?: number } = STATS;
 
@@ -49,7 +57,7 @@ beforeAll(() => {
 let calls: { url: string; method: string; body?: unknown }[];
 let patch: { status: number; body: unknown };
 
-function iosShell(withGoogle = false, idiom = "phone") {
+function iosShell(withGoogle = false, idiom = "phone", keychain = false) {
   const shell = { ShengjiShell: { idiom: vi.fn(() => Promise.resolve({ idiom })) } };
   const Plugins: Record<string, unknown> = withGoogle ? {
     ...shell,
@@ -59,6 +67,7 @@ function iosShell(withGoogle = false, idiom = "phone") {
       logout: vi.fn(),
     },
   } : { ...shell };
+  if (keychain) Plugins.ShengjiKeychain = { get: vi.fn(() => Promise.resolve({ value: null })) };
   (window as unknown as { Capacitor: unknown }).Capacitor = {
     isNativePlatform: () => true,
     getPlatform: () => "ios",
@@ -90,6 +99,7 @@ beforeEach(() => {
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 afterEach(() => {
+  setLanguageChoice("system");
   act(() => root.unmount());
   host.remove();
   delete (window as unknown as { Capacitor?: unknown }).Capacitor;
@@ -196,7 +206,7 @@ describe("the identity sheet", () => {
     iosShell(false, "pad");
     await render(<MePage section="stats" />);
     await settle();
-    expect(host.querySelector(".me-sub")?.textContent).toBe("On this iPad only");
+    expect(here()).toEqual(["On this iPad only"]);
     act(() => guestName.open());
     await settle();
     expect(sheet()?.querySelector(".identity-status")?.textContent).toBe("On this iPad only");
@@ -210,16 +220,21 @@ describe("the identity sheet", () => {
   });
 });
 
+/** Under Me's Sign in: where the account lives. */
+const here = () => [...host.querySelectorAll(".me-signin + .me-here")].map((e) => e.textContent);
+const signInButton = () => host.querySelector<HTMLButtonElement>(".me-signin");
+
 describe("Me", () => {
-  it("in the app: 'On this device only', Stats and Games, the name row, the switch and Delete account, no Sign out", async () => {
+  it("in the app: the rating, rank and week, 'On this iPhone only' under Sign in, Stats and Games, the name row, the switch and Delete account, no Sign out", async () => {
     iosShell();
     await render(<MePage section="stats" />);
     expect(host.querySelector(".me-name")?.textContent).toBe("Gentle Tractor");
-    expect(host.querySelector(".me-sub")?.textContent).toBe("On this iPhone only");
+    expect(host.querySelector(".me-sub")?.textContent).toBe(LINE);
+    expect(here()).toEqual(["On this iPhone only"]);
     expect([...host.querySelectorAll(".segmented-btn")].map((b) => b.textContent)).toEqual(["Stats", "Games"]);
     expect(host.querySelectorAll(".me-tile")).toHaveLength(3);
     const labels = rowLabels();
-    expect(labels.slice(labels.indexOf("How to play") + 1)).toEqual(["Gentle Tractor", "Sign in", "Show me on the leaderboard",
+    expect(labels.slice(labels.indexOf("How to play") + 1)).toEqual(["Gentle Tractor", "Show me on the leaderboard",
       "Privacy policy", "Terms of use", "Support", "Delete account"]);
     expect(labels).not.toContain("Sign out");
     expect(labels).not.toContain("Edit name");
@@ -227,14 +242,14 @@ describe("Me", () => {
     expect(sheet()).not.toBeNull();
   });
 
-  it("in the app a signed-in device account sees the server's day streak after its name, and keeps its device line", async () => {
+  it("in the app a signed-in device account sees the server's day streak after its name, over the rating line", async () => {
     iosShell();
     STATS_BODY = { ...STATS, day_streak: 6 };
     await render(<MePage section="stats" />);
     const line = host.querySelector(".me-name-line")!;
     expect([...line.children].map((c) => [c.className, c.textContent]))
       .toEqual([["me-name", "Gentle Tractor"], ["streak-chip", "🔥6"]]);
-    expect(host.querySelector(".me-sub")?.textContent).toBe("On this iPhone only");
+    expect(host.querySelector(".me-sub")?.textContent).toBe(LINE);
   });
 
   it("Sign in opens the same identity sheet at its sign-in buttons, with no keyboard", async () => {
@@ -244,7 +259,7 @@ describe("Me", () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
     const focused = vi.spyOn(HTMLInputElement.prototype, "focus");
-    act(() => rowNamed("Sign in").click());
+    act(() => signInButton()!.click());
     await settle();
     const s = sheet()!;
     expect(document.querySelectorAll(".identity-sheet")).toHaveLength(1);
@@ -268,23 +283,32 @@ describe("Me", () => {
     focused.mockRestore();
   });
 
-  it("no Sign in row without the sign-in config (the sheet would have no buttons)", async () => {
+  it("no Sign in without the sign-in config (the sheet would have no buttons)", async () => {
     iosShell();
     authState.current = { status: "in", clientId: null, user: DEVICE };
     await render(<MePage section="stats" />);
     expect(rowLabels()).toContain("Gentle Tractor");
-    expect(rowLabels()).not.toContain("Sign in");
+    expect(signInButton()).toBeNull();
   });
 
-  it("on the website: no Sign in row for a web guest or a signed-in account", async () => {
-    authState.current = { status: "out", clientId: "cid", user: null };
+  it.each([["en", "Sign in"], ["zh-Hans", "登录"], ["zh-Hant", "登入"]] as const)("one Sign in under the name and above the numbers for whoever has not signed in (%s)", async (lang, label) => {
+    iosShell();
+    setLanguageChoice(lang);
+    const out: AuthState = { status: "out", clientId: "cid", user: null };
+    const whole = { ...DEVICE, email: "g@x", linked: true };
+    for (const [state, shown] of [[out, true], [authState.current, true], [{ ...out, clientId: null, status: "off" }, false],
+      [{ ...authState.current, user: whole }, false]] as [AuthState, boolean][]) {
+      authState.current = state;
+      await render(<MePage section="stats" />);
+      expect([...host.querySelectorAll("button")].filter((b) => b.textContent === label)).toEqual(shown ? [signInButton()] : []);
+      if (shown) {
+        const order = [...host.querySelectorAll(".me-who, .me-signin, .me-tiles")].map((e) => e.classList[0]);
+        expect(order).toEqual(["me-who", "btn", "me-tiles"]);
+      }
+      act(() => root.unmount());
+      host.remove();
+    }
     await render(<MePage section="stats" />);
-    expect(rowLabels()).not.toContain("Sign in");
-    act(() => root.unmount());
-    host.remove();
-    authState.current = { status: "in", clientId: "cid", user: { ...DEVICE, email: "g@x", linked: true } };
-    await render(<MePage section="stats" />);
-    expect(rowLabels()).not.toContain("Sign in");
   });
 
   it("Delete account deletes after the confirm and forgets the account", async () => {
@@ -305,8 +329,80 @@ describe("Me", () => {
     await render(<MePage section="stats" />);
     expect(rowLabels()).toContain("Sign out");
     expect(rowLabels()).toContain("Edit name");
-    expect(rowLabels()).not.toContain("Sign in");
-    expect(host.querySelector(".me-sub")?.textContent).not.toBe("On this iPhone only");
+    expect(signInButton()).toBeNull();
+    expect(host.querySelector(".me-sub")?.textContent).toBe(LINE);
+    expect(here()).toEqual([]);
+  });
+
+  it("before the first Play the app shows the name alone, and the website says Guest", async () => {
+    const pending: AuthState = { status: "out", clientId: "cid", user: null, deviceAccounts: true };
+    authState.current = pending;
+    await render(<MePage section="stats" />);
+    expect(host.querySelector(".me-sub")?.textContent).toBe("Guest");
+    expect(here()).toEqual([]);
+    act(() => root.unmount());
+    host.remove();
+    iosShell();
+    await render(<MePage section="stats" />);
+    expect(host.querySelector(".me-name")?.textContent).toBeTruthy();
+    expect(host.querySelector(".me-sub")).toBeNull();
+    expect(signInButton()).not.toBeNull();
+    expect(here()).toEqual([]);
+  });
+
+  it("opened with no network it is a guest's, settings and all, until the page is online and asks", async () => {
+    authState.current = { status: "loading", clientId: null, user: null };
+    await render(<MePage section="stats" />);
+    expect(host.querySelector(".lb-note")?.textContent).toBe("Loading…");
+    act(() => setOffline(true));
+    try {
+      expect(host.querySelector(".lb-note")).toBeNull();
+      expect(rowLabels()).toEqual(expect.arrayContaining(["Coach", "Sound", "Language", "How to play", "Support"]));
+      expect(signInButton()).toBeNull();
+    } finally {
+      act(() => setOffline(false));
+    }
+  });
+});
+
+describe("who is told to sign in to be ranked", () => {
+  const out: AuthState = { status: "out", clientId: "cid", user: null };
+  const said = async (state: AuthState) => {
+    authState.current = state;
+    await render(<><Leaderboard /><HowTo route={{ step: 10 }} game={null} onPractice={null} /></>);
+    return { row: host.querySelector(".lb-signin")?.textContent ?? null, howto: host.querySelector(".howto-caption")!.textContent! };
+  };
+  const RATED = "The top bar keeps the games score. A full Ranked round counts toward your rating; Casual rounds don't.";
+
+  it("a website guest is, on the Leaderboard and at How to play's end", async () => {
+    const { row, howto } = await said(out);
+    expect(row).toBe("Sign in to be ranked");
+    expect(howto).toContain("Signed in, a full Ranked round counts");
+  });
+
+  it.each<[string, AuthState]>([
+    ["the app before its first Play", { ...out, deviceAccounts: true }],
+    ["the app's own account", { status: "in", clientId: "cid", user: DEVICE }],
+  ])("%s is not", async (_, state) => {
+    iosShell(false, "phone", true);
+    expect(await said(state)).toEqual({ row: null, howto: RATED });
+  });
+
+  it("the app with the account service down is promised no rating, and its Join goes at once as a guest", async () => {
+    iosShell(false, "phone", true);
+    const { row, howto } = await said({ status: "error", clientId: null, user: null });
+    expect(row).toBeNull();
+    expect(howto).toContain("Signed in, a full Ranked round counts");
+    const join = vi.fn();
+    beforeOnlineSetup(join);
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(calls.filter((c) => c.url === "/api/auth/device")).toEqual([]);
+    expect(authState.current.user).toBeNull();
+  });
+
+  it("an app that can make no account is told as the website is", async () => {
+    iosShell();
+    expect((await said(out)).row).toBe("Sign in to be ranked");
   });
 });
 
@@ -322,6 +418,7 @@ describe("a guest's Sign in to buy", () => {
       act(() => guestName.open("shop"));
       await settle();
       const s = sheet()!;
+      expect(s.textContent).toMatch(/^Sign in/);
       expect(s.querySelector("[data-testid='google-signin']")).not.toBeNull();
       expect(focused).not.toHaveBeenCalled();
       expect(document.activeElement?.tagName).not.toBe("INPUT");
@@ -340,31 +437,41 @@ describe("a guest's Sign in to buy", () => {
 });
 
 describe("before the first Play", () => {
-  const pending = (on: boolean): AuthState => ({ status: "out", clientId: "cid", user: null, ...(on ? { deviceAccounts: true as const } : {}) });
+  const out = (on: boolean): AuthState => ({ status: "out", clientId: "cid", user: null, ...(on ? { deviceAccounts: true as const } : {}) });
 
-  it("with device accounts on: the chip is the name alone, and Play has no guest line", async () => {
+  it.each([["with device accounts on", true], ["with them off", false]])("%s, the app shows the name alone: no Guest, no unranked, no Sign in", async (_, on) => {
     iosShell();
-    authState.current = pending(true);
+    authState.current = out(on);
     guestName.getSnapshot();
     guestName.setName("Gentle Tractor");
-    await render(<><GuestChip /><RankedSection online /></>);
+    await render(<Lobby status="open" />);
     const chip = host.querySelector(".guest-pill")!;
     expect(chip.querySelector(".account-pill-name")?.textContent).toBe("Gentle Tractor");
     expect(chip.querySelector(".account-pill-rating")).toBeNull();
     expect(chip.getAttribute("aria-label")).toBe("Gentle Tractor, edit name");
-    expect(host.querySelector(".play-guest-line")).toBeNull();
+    expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Play offline");
+    expect(host.textContent).not.toMatch(/guest|ranked to|unranked|sign in/i);
     expect(host.querySelector(".q-find")).not.toBeNull();
   });
 
-  it("with them off: today's guest chip and guest line, exactly", async () => {
+  it("the app's own account and a signed-in one have the same foot, with no Sign in", async () => {
     iosShell();
-    authState.current = pending(false);
-    guestName.getSnapshot();
-    guestName.setName("Gentle Tractor");
-    await render(<><GuestChip /><RankedSection online /></>);
-    expect(host.querySelector(".guest-pill .account-pill-rating")?.textContent).toBe("Guest");
-    expect(host.querySelector(".guest-pill")?.getAttribute("aria-label")).toBe("Gentle Tractor, guest, edit name");
-    expect(host.querySelector(".play-guest-line")?.textContent).toBe("Playing as a guest · Sign in to be ranked");
+    for (const user of [DEVICE, { ...DEVICE, linked: true }]) {
+      authState.current = { status: "in", clientId: "cid", user };
+      await render(<Lobby status="open" />);
+      expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Play offline");
+      expect(host.querySelector(".account-pill-rating")?.textContent).toBe("962");
+      expect(host.textContent).not.toMatch(/guest|unranked|sign in/i);
+      if (user.linked) break;
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it("signed in on the website the foot is How to play and Guides", async () => {
+    authState.current = { status: "in", clientId: "cid", user: { ...DEVICE, linked: true } };
+    await render(<Lobby status="open" />);
+    expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Guides");
   });
 });
 
@@ -444,5 +551,23 @@ describe("the linking conflict", () => {
     expect(document.querySelector(".switch-account-confirm")?.textContent)
       .toContain("This account is suspended.");
     expect(signedIn).not.toHaveBeenCalled();
+  });
+});
+
+describe("the sheet's title", () => {
+  const OUT_STATE: AuthState = { status: "out", clientId: "cid", user: null };
+  const IN_STATE: AuthState = { status: "in", clientId: "cid", user: DEVICE };
+  it.each([["the guest's", OUT_STATE], ["the app's own account's", IN_STATE]] as const)("%s says Sign in from every way to sign in, and Your name from the name", async (_, state) => {
+    iosShell(true);
+    authState.current = state;
+    await render(null);
+    const title = (from?: Parameters<typeof guestName.open>[0]) => {
+      act(() => guestName.open(from));
+      const said = document.querySelector(".identity-sheet h2, .identity-sheet [class*=title]")?.textContent;
+      act(() => guestName.close());
+      return said;
+    };
+    for (const from of ["shop", "me_signin", "collection", "leaderboard_row", "round_end", "play_line", "lapsed", "report", "moved"] as const) expect(title(from), from).toBe("Sign in");
+    for (const from of ["chip", "me_row", undefined] as const) expect(title(from), String(from)).toBe("Your name");
   });
 });

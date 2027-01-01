@@ -236,7 +236,7 @@ def test_round_coverage_is_bound():
 # ---- the run: mocked build_production_bot and _one_round only ----
 
 def fake_bot():
-    return SimpleNamespace(bury_wide_value=True, bury_wide_k=64, bury_wide_swaps=1)
+    return SimpleNamespace(bury_wide_value=True, bury_wide_k=64)
 
 
 @pytest.fixture

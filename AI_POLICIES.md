@@ -49,7 +49,10 @@ the readout leaves (`server/releases/r53.json`; release 54 `r54.json`). Release 
 `ut-rt4-e2951d35` and its belief package `ut-rt4-belief-35e225cf` in place of release 53's pair, nothing else
 changed (`server/releases/r55.json`). Release 56: the unified readout `ut-rt5-a-d87eed7e` and its belief package
 `ut-rt5-a-belief-1885595c` in place of release 55's pair, and the bury scored by that readout (`ubv`); G3 Stage A
-still scores the declaration (`server/releases/r56.json`). **Latency switches** (48): prefix-cached and batched encoding and a streamed greedy finish, no name token; on completed decisions the cards played are the switch-off ones. **Logging:** the belief log is on
+still scores the declaration (`server/releases/r56.json`). Release 57 (merged, not yet deployed): release 56 without
+JS-M1's prior keys and without FT1, so G3 Stage A's own policy head ranks any reply the readout leaves; the decision
+replay matches release 56's row for row (observed parity on the replayed rounds; a reply the readout leaves now goes to G3 A's
+head, a path no traced decision reached) (`server/releases/r57.json`). **Latency switches** (48): prefix-cached and batched encoding and a streamed greedy finish, no name token; on completed decisions the cards played are the switch-off ones. **Logging:** the belief log is on
 by default (#1068): each play record carries `belief_seed` and a marginal snapshot; no decision depends on it.
 
 Served name, package SHA256s, `fly.toml`, deploy record and rollback: `DEPLOY.md` "Current production" and the
@@ -86,7 +89,7 @@ packet required it.
 
 ## The ladder: every production change and what it measured
 
-Newest first; rows 7–24 (releases 29–55) are the README's "Served results by release" plot plus the correctness
+Newest first; rows 7–24 (releases 29–55) are the "Served results by release" plot in `docs/BOT.md` plus the correctness
 fixes; row 25 is not yet on the plot. Row numbers are stable; other documents cite them.
 
 | row | rel. | change (token) | vs | result [95% CI] | status | reading | External benchmarks | pointer |
@@ -239,9 +242,8 @@ If this summary and `server/shengji/ai/registry.py` differ, the registry is auth
 | `mc-s0-*`, nulls, prefix policies | Frozen search/report experiments and matched controls. | Experiment/reproduction only unless `fly.toml` names one. |
 | structured-bury, point-banking, pair/throw and ballot variants | Mechanism-specific constructors; some stay outside the global registry to preserve evidence identity. | No production authority. |
 | learned checkpoint policies (`rl`, V11, teacher, Direct-Q and successors) | Offline diagnostics, bounded proposals/rankers, or reviewed experiments. | Lazy/opt-in only; production serves only the `pv-search` package. |
-| `mc-cwv-<ckpt8>-w<W>`, `mc-cwv-prior-<ckpt8>-w<W>` | One-ply search whose ENTIRE evaluator is the complete-world value net (`ai/cwv_policy.py`): production's ballot and sampler, every (candidate, world) afterstate over W worlds scored in one batch, argmax of the mean. The `prior` twin is the no-learning control (the training receipt's stratified prior as the value, in its own utility scale: PT0 integer levels for the `baselines` prior, exact terminals converted to match). Registered by `register_cwv_policies` or `SHENGJI_CWV_CKPT`; the checkpoint id is in the name, and a checkpoint whose encoder identity differs from `value_afterstate`'s is refused. | Dev screen only (`scripts/cwv_duel.py`, budget ladder 1x/3x/10x of production's wall). No strength claim; no production authority. |
 | `mc-s0-report-lcb-x3`, `-x10` | MC-LCB with selection and report doses scaled together (N=90/R=900, N=300/R=3000): its own compute curve, the bar a learned arm must beat at each budget. | Reference arms only. |
-| `mc-shortlist-<ckpt8>-w<W>` (`CWVShortlistBot`) | Every legal action ranked by the complete-world model over W worlds; K4 or K8 alternatives plus the incumbent go to full N30/R300 MC, so unlike `mc-cwv-*` the model does not replace the final evaluator. Registered by `register_cwv_shortlist_policies` or `SHENGJI_CWV_SHORTLIST_CKPT` so `make_bot` and `harvest/trajectory.py --policy` reach it; the entry point refuses anything that is not a `CWVShortlistBot` (`mc-cwv-<ckpt8>-w32` is the one-ply bot). | Production 22–28 (W32 play, hybrid bury, bounded heuristic fallback); since 29 a registered rollback (its keys stay in `fly.toml`). |
+| `mc-shortlist-<ckpt8>-w<W>` (`CWVShortlistBot`) | Every legal action ranked by the complete-world model over W worlds; K4 or K8 alternatives plus the incumbent go to full N30/R300 MC, so the model does not replace the final evaluator. Registered by `register_cwv_shortlist_policies` or `SHENGJI_CWV_SHORTLIST_CKPT` so `make_bot` and `harvest/trajectory.py --policy` reach it; the entry point refuses anything that is not a `CWVShortlistBot`; the value file is a NumPy package (`.npz`). | Production 22–28 (W32 play, hybrid bury, bounded heuristic fallback); since 29 a registered rollback (its keys stay in `fly.toml`). |
 | `pv-search-<ckpt8>-w<W>-k<K>[-<rule tokens>]-r<recipe8>[-bury-hybrid-<id>]` (`PVSearchBot`, `PVSearchBuryBot`; `train/pv_search_policy.py`) | The policy/value search and its bury on the same package; registered by `register_pv_search_policies` when `SHENGJI_PV_CKPT` and `SHENGJI_PV_SHA256` are set, name derived from the environment. | PRODUCTION since 29; release 56 is the [production contract](#production-contract). Since release 53 a unified package (`SHENGJI_PV_UNIFIED_*`, `train/unified_serving.py`) adds `-ushare…-uvalue…-ureply…` and `-ufast` to the name; release 56's unified bury adds `-ubv`. |
 
 Local: `SHENGJI_BOT=smart uv run shengji-server`. In code, always pass a deterministic seed:

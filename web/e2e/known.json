@@ -13,5 +13,11 @@
     "suite": "client",
     "match": "chat-phone-port-safari: panel, field, Send and Close above the keyboard",
     "why": "QA1-5: the turned table's chat panel stays behind Mobile Safari's keyboard"
+  },
+  {
+    "suite": "boards",
+    "match": "^phone-land-safari-short \\w+: with four seated every main object is drawn and nothing stands on another \\[\"long\",\"deal\",\"prop [13] on control 2 opponent\\.pos-top\"\\]$",
+    "why": "the longest top name touches a small prop during the deal, in Safari sideways with its toolbar, in Linux's wider fonts",
+    "platform": "linux"
   }
 ]

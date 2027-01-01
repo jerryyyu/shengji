@@ -80,6 +80,25 @@ describe("fields", () => {
   });
 });
 
+describe("the focus ring", () => {
+  it("is not drawn on a button after a tap, wherever focus was moved to, and is after a key", () => {
+    expect(decls(':root[data-input="pointer"] button:focus-visible')).toMatch(/outline: none/);
+    expect(decls(".hud-more-btn:focus-visible")).toMatch(/outline: 2px solid var\(--gold\)/);
+  });
+});
+
+describe("Increase Contrast", () => {
+  it("makes the phone header's pills solid and never its bar, which lies over the top seat", () => {
+    const from = css.lastIndexOf("@media (prefers-contrast: more)");
+    const block = css.slice(css.indexOf("{", from) + 1, css.indexOf("\n}", from));
+    const solid = [...block.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /background: var\(--ground\)/.test(m[2]))
+      .flatMap((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, "").split(",").map((one) => one.trim()));
+    expect(solid).not.toContain(".hud");
+    expect(solid).toContain(":root:not(.phone-landscape) .hud");
+    expect(decls(".hud", block)).toMatch(/--pill-bg: var\(--ground\)/);
+  });
+});
+
 describe("the turned table on a phone browser", () => {
   it("keeps the hand 8px off the phone's edge", () => {
     expect(decls(".app.rotated .table-screen")).toMatch(/--hand-under: max\(8px, calc\(var\(--safe-b\) - 16px\)\)/);

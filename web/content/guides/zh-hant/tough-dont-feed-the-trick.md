@@ -3,6 +3,8 @@ title: 難題精選 3：最後一家還管得上，就別送分
 description: 對家的 ♠10 暫時最大，你黑桃已絕。墊 ♥10，還是斃？數一下就知道：比 ♠10 大的黑桃只剩一張。模擬 256 局檢驗。
 slug: tough-dont-feed-the-trick
 order: 13
+section: tough
+short: "3. 對家的 ♠10 最大"
 related: [toughest-decisions, counting-cards, pairs-tractors-throws, scoring-and-levels]
 updated: 2026-12-05
 published: 2026-12-05

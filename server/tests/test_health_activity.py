@@ -16,7 +16,6 @@ from types import SimpleNamespace
 import pytest
 
 from tests.test_server_ws import _drain, _refuse_the_first_start, client  # noqa: F401
-from native_switches import NATIVE_OFF
 
 ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 ZERO = {"rooms_created": 0, "games_started": 0, "rounds_recorded": 0,
@@ -185,16 +184,9 @@ def test_errno_without_a_platform_name_is_reported_as_its_number():
     assert activity.record_write_failures == 2
 
 
-LATENCY_SWITCHES = ("SHENGJI_PV_ENCODE_PREFIX_CACHE", "SHENGJI_PV_SINGLE_CANDIDATE_FAST",
-                    "SHENGJI_PV_LEAF_GREEDY_STREAM", "SHENGJI_PV_ENCODE_BATCH_FAST",
-                    "SHENGJI_PV_LEGAL_NATIVE", "SHENGJI_PV_ENCODE_NATIVE",
-                    "SHENGJI_PV_LEAF_CACHE_RELEASE", "SHENGJI_PV_LEAF_CLONE_FAST",
-                    "SHENGJI_PV_LEAF_TRICK_CACHE")
-
-
 def test_healthz_reports_the_latency_switches_from_the_process_environment(
         client, tmp_path, monkeypatch):
-    """The latency switches enter no served name, so ``/healthz`` shows them under
+    """The latency switch enters no served name, so ``/healthz`` shows it under
     ``pv_search``, read from the process environment the bot factory reads."""
     # imported before SHENGJI_PV_CKPT is set: its import registers the env's
     # served package, which this stand-in file is not
@@ -203,19 +195,15 @@ def test_healthz_reports_the_latency_switches_from_the_process_environment(
     package = tmp_path / "package.npz"
     package.write_bytes(b"stand-in")
     monkeypatch.setenv("SHENGJI_PV_CKPT", str(package))
-    for key in LATENCY_SWITCHES:
-        monkeypatch.delenv(key, raising=False)
+    switch = "SHENGJI_PV_SINGLE_CANDIDATE_FAST"
+    monkeypatch.delenv(switch, raising=False)
     health = client.get("/healthz").json()["pv_search"]
-    assert health["latency_switches"] == {"encode_prefix_cache": False, "single_candidate_fast": False,
-                                          "leaf_greedy_stream": False, "encode_batch_fast": False, **NATIVE_OFF}
-    for key in ("SHENGJI_PV_ENCODE_PREFIX_CACHE", "SHENGJI_PV_LEAF_GREEDY_STREAM",
-                "SHENGJI_PV_ENCODE_BATCH_FAST"):
-        monkeypatch.setenv(key, "1")
+    assert health["latency_switches"] == {"single_candidate_fast": False}
+    monkeypatch.setenv(switch, "1")
     health = client.get("/healthz").json()["pv_search"]
-    assert health["latency_switches"] == {"encode_prefix_cache": True, "single_candidate_fast": False,
-                                          "leaf_greedy_stream": True, "encode_batch_fast": True, **NATIVE_OFF}
+    assert health["latency_switches"] == {"single_candidate_fast": True}
     # a malformed switch is reported, not raised: health must answer
-    monkeypatch.setenv("SHENGJI_PV_ENCODE_BATCH_FAST", "yes")
+    monkeypatch.setenv(switch, "yes")
     assert "must be 0 or 1" in client.get("/healthz").json()["pv_search"]["error"]
 
 

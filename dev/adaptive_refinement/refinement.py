@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-SCHEMA = "adaptive-refinement-paired-duel-v1"
+SCHEMA = "adaptive-refinement-paired-duel-v2"
 ARMS = ("contender_w256", "contender_w256_lcc32")
 
 

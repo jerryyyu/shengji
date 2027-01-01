@@ -404,10 +404,13 @@ export class CodeStore {
         && msg.seats.some((st) => st.you && st.seat === msg.you && st.state === "taken")) this.settleInvite(msg.code);
     const j = this.view;
     if (!j) return;
-    if (j.step === "resume" && (msg.type === "room" || msg.type === "state") && msg.room === j.code) {
-      // the seat is back (a game in progress answers with its state alone,
-      // and the Table, not the Play screen, shows it): the link is spent
+    if ((msg.type === "state" || (j.step === "resume" && msg.type === "room")) && msg.room === j.code) {
+      // you sit at the code's table (a game in progress answers with its
+      // state alone, and the Table, not the Play screen, shows it): the flow
+      // is over; a Join waiting for its handover keeps the invite's claim
+      const claim = this.invite;
       this.drop();
+      this.invite = claim;
       return;
     }
     if (msg.type === "room_seats") {

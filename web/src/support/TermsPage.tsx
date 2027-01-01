@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import InfoHead from "./InfoHead";
 import { followInfoLink } from "./route";
 
-export const TERMS_UPDATED = "2026-11-27";
+export const TERMS_UPDATED = "2026-12-23";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -36,7 +36,7 @@ export default function TermsPage() {
           <p>
             Sheng Ji is a free four-player card game. You can play with friends, with strangers through
             the queue, or against the game’s own computer players, and you can chat with the people at
-            your table. Some companion looks can be bought in the iOS app through Apple. There are no
+            your table. Some companion looks and tables can be bought in the iOS app through Apple. There are no
             ads.
           </p>
         </Section>
@@ -52,10 +52,10 @@ export default function TermsPage() {
 
         <Section title="Purchases">
           <p>
-            Companion looks are sold in the iOS app through Apple, and Apple’s terms and refund rules
-            apply to them; to buy one, sign in with Apple or Google. A look you buy belongs to the
+            Companion looks and tables are sold in the iOS app through Apple, and Apple’s terms and refund rules
+            apply to them; to buy one, sign in with Apple or Google. What you buy belongs to the
             account you bought it with: sign in to that account on another device, or choose Restore
-            purchases, to get it back. If Apple refunds a purchase, its look is removed.
+            purchases, to get it back. If Apple refunds a purchase, what it bought is removed.
           </p>
         </Section>
 

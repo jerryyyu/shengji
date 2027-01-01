@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import InfoHead from "./InfoHead";
 import { followInfoLink } from "./route";
 
-export const PRIVACY_UPDATED = "2026-11-27";
+export const PRIVACY_UPDATED = "2026-12-23";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -161,18 +161,18 @@ export default function PrivacyPage() {
 
         <Section title="Purchases">
           <p>
-            In the iOS app you can buy companion looks through Apple; buying one needs an Apple or
-            Google sign-in. When you buy or restore a look, the app sends our server Apple’s signed
+            In the iOS app you can buy companion looks and tables through Apple; buying one needs an Apple or
+            Google sign-in. When you buy or restore one, the app sends our server Apple’s signed
             record of the purchase, and the server checks Apple’s signature before using it. For each
             purchase we store the account that holds it, the product, Apple’s transaction ids, the
             purchase date, the App Store country, whether it was a test purchase, and when we checked
-            it. We keep it with your account so the look stays yours on every device you sign in on.
+            it. We keep it with your account so what you bought stays yours on every device you sign in on.
           </p>
           <p>
             An account signed in with Apple or Google, where the store is offered, gets a random
             purchase code, which the app gives Apple with a purchase so that Apple’s record names the
             account that paid. Apple tells our server about refunds: a
-            refunded purchase is kept, marked with the refund date, and its look is removed from the
+            refunded purchase is kept, marked with the refund date, and what it bought is removed from the
             account. A purchase never gives us your card or other payment details.
           </p>
           <p>
@@ -187,13 +187,21 @@ export default function PrivacyPage() {
             To find where the app is confusing or slow, it sends our server short usage events: which
             screen you opened and how long you stayed on the one before, which of a fixed set of
             buttons you tapped, how long a turn took and how often you changed your selection, which
-            notices you saw, the steps of a sign-in (which button, and whether it went through), when
+            notices you saw, which screen you were on when you took a screenshot in the app (never the
+            picture), the steps of a sign-in (which button, and whether it went through), when
             you joined or left the queue (ranked or casual) and how long you waited, when the app opened,
             which How to play steps you saw, and when a round started and how it ended (the kind of
             table, how many bots, how many tricks, whether your side won, or whether you left). Rounds
             played on your device, offline or nearby, are only counted, and the counts are sent the next
-            time you are online. Each event also says whether you
-            were a guest, signed in only on this device, or signed in with Apple or Google (not who),
+            time you are online. When a sign-in fails, its event gives a general reason, such as no
+            connection, and never anything about who you are. In the Collection we count
+            whether you saw a price, a sign-in button, “Coming soon” or a link to the app, and whether a
+            purchase was started, cancelled or failed. We record only whether it was a companion or a table,
+            never which one or what it cost. We also count which screen you were on when you left, and
+            whether this device came back within a week or later. We mark events from our own team’s
+            accounts so we can leave them out. The Collection counts are kept only as daily totals,
+            with none of the details that follow. Our other events also say whether you were a guest,
+            signed in only on this device, or signed in with Apple or Google (not who),
             whether you were in the iPhone app, a browser or the site added to your home screen, whether
             the screen is a phone, a phone on its side or wide, whether this is the first visit on this
             device, roughly how long ago this device first opened the game (the same day, the next day,
@@ -202,7 +210,7 @@ export default function PrivacyPage() {
             browser reports it, so our own tests are left out of the counts), and a random id that
             lasts for one connection.
             To tell those, your device keeps the day it first opened the game, a count of its
-            visits, whether it has played a round, and, while a round is open, that round's kind and
+            visits, whether it has played a round or come back, and, while a round is open, that round's kind and
             trick count; only the rough ranges are sent. Each browser, and in the iPhone app each of
             its online and offline pages, keeps these on its own. Each sign-in is also
             counted, by Apple or Google and whether it made a new account, with no id at all.

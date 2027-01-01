@@ -83,6 +83,9 @@ whole-game comparison; every strength claim goes through `scripts/evaluate.py` w
 | **ii — selection screen** | choosing between designs | tier i + pre-registered comparison, literal parent, matched control | the tier iii machinery |
 | **iii — confirmation** | a deploy or strength claim | exact-head freeze, one-shot admission, independent reconstruction, ledger markers | — |
 
+No tier waits for hosted CI or a merge to start: the reviewed commit, its focused tests and the other agent's PASS are
+the gate (`AGENTS.md`, "Starting a run"). A tier ii or iii result counts once that commit's CI is green.
+
 A lane enters tier iii only when a candidate beats the comparator on a tier ii paired screen and a confirmation is
 owed. Confirmation is Jerry's call per change (2026-10-13, #663 issuecomment-6142998363): a positive screen can
 ship on his word; a fresh-seed confirmation runs when he asks or when the effect is small or borderline.

@@ -3,6 +3,8 @@ title: 牌爛怎麼打？升級爛牌5招
 description: 主少、沒對子、分還散著，這手升級（拖拉機）牌怎麼打？5 招：送分、跟小牌、出對家缺的門、短門出完就斃、當莊不埋分。每個局面都問過 app 裡的高級機器人。
 slug: bad-hand
 order: 10
+section: better
+short: "爛牌怎麼打"
 related: [how-to-win, toughest-decisions, burying-the-kitty, counting-cards]
 updated: 2026-12-05
 published: 2026-12-05

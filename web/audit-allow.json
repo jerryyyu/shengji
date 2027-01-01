@@ -1,1 +1,8 @@
-[]
+[
+  {
+    "id": "GHSA-rwwr-mcmf-whxp",
+    "package": "plist",
+    "reason": "Capacitor CLI uses plist 3.1.1 only in development. Its XML parser has no parseBinary implementation. Overriding to 5.0.1 changes decoded data from Buffer to Uint8Array and breaks native-run pairing. Recheck on any plist change.",
+    "until": "2027-01-04"
+  }
+]

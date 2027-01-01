@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./ws", () => ({ conn: { send: () => true } }));
 
 import { FLUSH_AT, FLUSH_MS, MAX_BYTES, Telemetry, TurnClock, leadKind, telemetry } from "./telemetry";
+import { RETURN_KEY } from "./telemetryStamps";
 import { noteLink } from "./link";
+import { conn } from "./ws";
 
 type Msg = { type: string; v: number; form: string; first_visit: boolean; events: Record<string, unknown>[] };
 
@@ -93,6 +95,57 @@ describe("telemetry transport", () => {
   });
 });
 
+describe("the last screen", () => {
+  const visible = (state: "hidden" | "visible") => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  const ends = () => vi.mocked(conn.send).mock.calls.flatMap(([m]) => (m as unknown as Msg).events).filter((e) => e.e === "screen_end");
+  beforeEach(() => { telemetry.reset(); telemetry.screenBack(); vi.spyOn(conn, "send").mockClear(); });
+  afterEach(() => { telemetry.reset(); vi.restoreAllMocks(); });
+
+  it("is sent once when the page is hidden and then closed, at once, with the time on it", () => {
+    telemetry.screenView("play");
+    vi.advanceTimersByTime(4000);
+    visible("hidden");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(ends()).toEqual([{ e: "screen_end", t: expect.any(Number), name: "play", ms: 4000 }]);
+    expect(telemetry.pending()).toHaveLength(0);
+  });
+
+  it("is sent once for a page closed with no hiding before it, and for one hidden after its close", () => {
+    telemetry.screenView("collection");
+    window.dispatchEvent(new Event("pagehide"));
+    visible("hidden");
+    expect(ends().map((e) => e.name)).toEqual(["collection"]);
+  });
+
+  it("is said again only after the page was seen again", () => {
+    telemetry.screenView("play");
+    visible("hidden");
+    visible("visible");
+    telemetry.screenView("table");
+    visible("hidden");
+    expect(ends().map((e) => e.name)).toEqual(["play", "table"]);
+  });
+
+  it("neither starts a session nor keeps one going, and says nothing with no screen or no server", () => {
+    const touch = vi.spyOn(telemetry.stamps, "touch");
+    visible("hidden");
+    expect(ends()).toEqual([]);
+    visible("visible");
+    telemetry.screenView("play");
+    touch.mockClear();
+    visible("hidden");
+    expect(ends()).toHaveLength(1);
+    expect(touch).not.toHaveBeenCalled();
+    const off = new Telemetry(sender(), false);
+    off.screenView("table");
+    off.screenEnd();
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("turn telemetry", () => {
   it("names the lead's shape from its codes", () => {
     expect(leadKind(["S5"])).toBe("single");
@@ -119,11 +172,30 @@ describe("funnel events and batch stamps", () => {
     t.flush();
     const m = sent[0] as unknown as Record<string, unknown>;
     expect(m).toMatchObject({ days_since_first: "0", session_n: "1", lang: "en" });
-    expect(m.events).toEqual([{ e: "app_open", t: expect.any(Number), cold: true, ms_to_socket: 813 }]);
+    expect(m.events).toEqual([{ e: "app_open", t: expect.any(Number), cold: true, ms_to_socket: 813, back: "first_day" }]);
     expect(JSON.stringify(m)).not.toMatch(/\d{4}-\d{2}-\d{2}/);    // never the first-seen date itself
   });
 
+  it("a device says each return word once, on an app_open", () => {
+    localStorage.clear();
+    vi.setSystemTime(new Date(2026, 10, 25, 12));
+    const opens = (day: number) => {
+      vi.setSystemTime(new Date(2026, 10, 25 + day, 12));
+      const t = new Telemetry(sender(), true);       // a page load of its own
+      t.appOpen(true);
+      t.appOpen(false);
+      return t.pending().map((e) => (e as { back?: string }).back ?? null);
+    };
+    expect([0, 0, 2, 6, 9, 40].map(opens)).toEqual([
+      ["first_day", null], [null, null], ["week", null], [null, null], ["later", null], [null, null]]);
+    localStorage.clear();
+    const off = new Telemetry(sender(), false);
+    off.appOpen(true);
+    expect(localStorage.getItem(RETURN_KEY)).toBeNull();        // an offline page uses up no word
+  });
+
   it("caps app_open's time to the socket and each round count", () => {
+    localStorage.setItem(RETURN_KEY, "later");
     const t = new Telemetry(sender(), true);
     t.appOpen(true, 10 * 60_000);
     t.appOpen(false);

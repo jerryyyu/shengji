@@ -15,12 +15,6 @@ export function zhText(lang: Lang, hans: string, hant: string): string {
   return lang === "hant" ? hant : hans;
 }
 
-let resetInteractive = () => {};
-/** interactive.ts registers its own id counter here, so resetIds resets both. */
-export function onResetIds(f: () => void): void {
-  resetInteractive = f;
-}
-
 const SUIT = { S: "♠", H: "♥", D: "♦", C: "♣" } as Record<string, string>;
 const SUIT_EN = { S: "spades", H: "hearts", D: "diamonds", C: "clubs" } as Record<string, string>;
 const SUIT_ZH = { S: "黑桃", H: "红桃", D: "方块", C: "梅花" } as Record<string, string>;
@@ -343,7 +337,6 @@ let counter = 0;
 /** Resets the id counter, so a page renders to the same bytes every build. */
 export function resetIds(): void {
   counter = 0;
-  resetInteractive();
 }
 
 /** The figure for one ```cards block. */

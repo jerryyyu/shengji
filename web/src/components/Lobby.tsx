@@ -1,5 +1,4 @@
 import type { RoomMsg } from "../protocol";
-import { openHowto } from "../howto/route";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ConnStatus } from "../ws";
 import { effectiveName, useAuth } from "../auth";
@@ -7,6 +6,9 @@ import { randomName } from "../randomName";
 import AccountChip from "./AccountChip";
 import GuestChip from "./GuestChip";
 import LobbyPreview from "./LobbyPreview";
+import PlayFoot from "./PlayFoot";
+import { useNearbyPanel } from "../joinUnderWay";
+import { UpdateRow, useUpdateRow } from "./AppUpdate";
 import { RankedSection, TrophyIcon } from "../queue/Ranked";
 import { JoinCodePanel } from "../queue/TablePanel";
 import { useQueue } from "../queue/store";
@@ -19,7 +21,7 @@ import { useNearbyJoinView, useNearbyUi, type NearbyUi } from "../nearbyGate";
 import { codeFromLink, normalizeCode } from "../codes";
 import { WIDE } from "../home/route";
 import { useMediaQuery } from "../phoneLayout";
-import { offlineGame, offlineOffered, useOfflineTable } from "./offlineGame";
+import { offlineOffered, useOfflineTable } from "./offlineGame";
 import { isNative } from "../native";
 import { telemetry, type Screen } from "../telemetry";
 import { rounds } from "../roundTelemetry";
@@ -36,6 +38,8 @@ interface LobbyProps {
   status: ConnStatus;
   /** The room this socket sits in before its game's first state. */
   room?: RoomMsg | null;
+  /** Online with nothing going on (App): when an old app's update may be offered. */
+  idle?: boolean;
 }
 
 /** After this long without a connection the Play tab shows its offline state. */
@@ -123,7 +127,7 @@ export function CodeRow({ disabled, code = "", looking = false, onCode, onJoin, 
   );
 }
 
-export default function Lobby({ status, room = null }: LobbyProps) {
+export default function Lobby({ status, room = null, idle = false }: LobbyProps) {
   const t = useT();
   const stalled = useStalled(status);
   // Offline, the socket talks to the on-device server: Play's controls are
@@ -205,7 +209,7 @@ export default function Lobby({ status, room = null }: LobbyProps) {
     if (nearbyView && nearbyView.step === "denied") nb?.nearbyJoin.cancel();
     setRoomCode(c);
   };
-  const nearbyPanel = nearbyView !== null && nearbyView.step !== "denied" ? nearbyView : null;
+  const nearbyPanel = useNearbyPanel();
 
   // Not now: the panel goes and the link with it; Play is back.
   const closeJoin = () => {
@@ -247,6 +251,7 @@ export default function Lobby({ status, room = null }: LobbyProps) {
   const ranked = account.status === "error" && !room
     ? <RankedUnavailable /> : <RankedSection online={status === "open"} room={room} />;
 
+  const update = useUpdateRow(idle);
   return (
     <div ref={screenRef} className={`screen lobby-screen play-tab${offlineUp || offline ? " play-offline" : ""}${panelUp ? " play-table-up" : ""}`}>
       <div className="panel lobby-panel">
@@ -290,20 +295,15 @@ export default function Lobby({ status, room = null }: LobbyProps) {
           </>
         )}
 
-        <p className="howto-entry">
-          <button className="howto-link" onClick={() => { telemetry.tap("howto_open"); openHowto(); }}>{t("home.howto")}</button>
-          {/* the bots on this device, on purpose: a game started here stays
-              offline when the network comes back */}
-          {stalled || offline || seated || joinUp || !offlineOffered() ? null : (
-            <>
-              <span className="howto-sep" aria-hidden="true">·</span>
-              <button className="howto-link" onClick={() => { telemetry.tap("play_bots"); offlineGame.startFromPlay(); }}>{t("home.playOffline")}</button>
-            </>
-          )}
-        </p>
-        {/* the website's way to the iOS app: Apple's badge as Apple draws it,
-            under the controls and gone while a table panel is the page */}
-        {isNative() || panelUp ? null : <AppStoreBadge />}
+        {/* the links that leave the page wait while a table, a queue or a join is the page */}
+        <PlayFoot site={!(panelUp || seated || joinUp || offline)}
+                  offline={!stalled && !offline && !seated && !joinUp && offlineOffered()}>
+          {/* the website's way to the iOS app: Apple's badge as Apple draws it,
+              under the controls and gone while a table panel is the page */}
+          {isNative() || panelUp ? null : <AppStoreBadge />}
+          {/* in its place in the app: the newer version, when there is one */}
+          {update ? <UpdateRow to={update.to} onLater={update.later} /> : null}
+        </PlayFoot>
         </div>
       </div>
     </div>

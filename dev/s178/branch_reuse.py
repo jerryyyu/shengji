@@ -56,7 +56,7 @@ class ReplaySide:
         bot = self.side.make(seed)
         budgets = (bot.serving_budget_seconds, bot.leaf_greedy_deadline_ms)
         if (not bot.leaf_greedy_finish or not bot.unified_fast
-                or bot.config.tree is not None or budgets not in ((None, 0), (3, 2000))
+                or budgets not in ((None, 0), (3, 2000))
                 or bot.worlds != 64):
             raise ValueError("expected the R55 unified greedy finish")
         prefill, finish, score = bot._greedy_prefill, bot._greedy_finish, bot._score_leaves

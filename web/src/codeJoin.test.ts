@@ -18,7 +18,7 @@ vi.mock("./ws", () => ({
 }));
 const saved = vi.hoisted(() => ({ room: null as string | null, token: null as string | null }));
 
-import { CLOSED_LOOK_MS, codes, panelShown } from "./codeJoin";
+import { CLOSED_LOOK_MS, JOIN_TIMEOUT_MS, codes, panelShown } from "./codeJoin";
 import { fromCode } from "./queue/tableModel";
 import { setInviteReporter } from "./codes";
 import { queue } from "./queue/store";
@@ -709,5 +709,85 @@ describe("device setup before taking a seat", () => {
     codes.join("Bo");
     expect(sent.map((m) => m.type)).toEqual(["table_peek", "table_peek"]);
     expect(fromCode(codes.view!, false).primary?.disabled).toBe(false);
+  });
+});
+
+// The table takes the lobby's place as its first state arrives, so the lobby
+// never reports that seat: the state alone finishes the flow.
+describe("a seat in a game already on", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const joinByLink = () => {
+    window.history.replaceState(null, "", "/?code=WXYZ");
+    status("open");
+    codes.setPlace(lobby);
+    say(ROOM);
+    codes.join("Bo");
+    sent.length = 0;
+  };
+  const looks = () => sent.filter((m) => m.type === "table_peek");
+  /** The timeout runs out, and the player leaves the page and comes back. */
+  const awayAndBack = () => {
+    vi.advanceTimersByTime(JOIN_TIMEOUT_MS * 2);
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+
+  it("is the end of the join: no timeout, and no look-up on a return to the page", () => {
+    joinByLink();
+    say({ type: "state", room: "WXYZ", you: 1 });
+    awayAndBack();
+    expect(looks()).toEqual([]);
+    expect(codes.view).toBeNull();
+  });
+
+  it("that waits for its handover is the end of it too", () => {
+    joinByLink();
+    say({ type: "state", room: "WXYZ", you: 1, joining_you: true });
+    awayAndBack();
+    expect(looks()).toEqual([]);
+    expect(codes.view).toBeNull();
+  });
+
+  it("confirmed only after the timeout gave Join back still is", () => {
+    joinByLink();
+    vi.advanceTimersByTime(JOIN_TIMEOUT_MS);
+    expect(codes.view?.step).toBe("panel");
+    say({ type: "state", room: "WXYZ", you: 1 });
+    awayAndBack();
+    expect(looks()).toEqual([]);
+    expect(codes.view).toBeNull();
+  });
+
+  it("once left, opens from the same code again as a new join", () => {
+    joinByLink();
+    say({ type: "state", room: "WXYZ", you: 1 });
+    codes.release();
+    codes.setPlace(lobby);
+    expect(looks()).toEqual([]);
+    expect(codes.open("WXYZ")).toBe(true);
+    say(ROOM);
+    expect(codes.view).toMatchObject({ code: "WXYZ", step: "panel" });
+    codes.join("Bo");
+    expect(looks()).toHaveLength(1);
+    expect(sent.at(-1)).toMatchObject({ type: "table_join", code: "WXYZ" });
+  });
+
+  it("at a waiting table ends it as well, by the lobby's word", () => {
+    codes.setPlace(lobby);
+    codes.open("FG3K");
+    say(TABLE);
+    codes.join("Bo");
+    sent.length = 0;
+    codes.setPlace({ ready: true, seatedAt: "FG3K" });
+    awayAndBack();
+    expect(looks()).toEqual([]);
+    expect(codes.view).toBeNull();
+  });
+
+  it("not taken, at another table's state, leaves the Join waiting for its answer", () => {
+    joinByLink();
+    say({ type: "state", room: "ABCD", you: 1 });
+    expect(codes.view?.step).toBe("joining");
   });
 });

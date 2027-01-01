@@ -24,12 +24,11 @@ import argparse
 import contextlib
 import os
 import sys
-import tomllib
 from pathlib import Path
 from collections.abc import Iterable, Mapping
 
 from ..native_check import require_all_native
-from ..release_env import RELEASE, expand
+from ..release_env import RELEASE, fly_settings
 
 FLY_TOML = Path(__file__).resolve().parents[3] / "fly.toml"
 
@@ -75,12 +74,8 @@ class ServedConfigError(ValueError):
 
 def fly_env(path: str | os.PathLike | None = None) -> dict[str, str]:
     """``fly.toml``'s ``[env]``, every value a string, with the ``SHENGJI_RELEASE`` line written
-    out as the settings that build that release's bot: those in the checkout ``path`` is in, so
-    another checkout's ``fly.toml`` never takes this one's."""
-    fly = Path(path or FLY_TOML)
-    config = tomllib.loads(fly.read_text())
-    env = {str(k): str(v) for k, v in config["env"].items()}
-    return expand(env, fly.parent / "server" / "releases")
+    out as the settings that build that release's bot (`release_env.fly_settings`)."""
+    return fly_settings(Path(path or FLY_TOML))
 
 
 def apply_overrides(env: Mapping[str, str], names: Iterable[str]) -> dict[str, str]:

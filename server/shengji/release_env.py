@@ -8,6 +8,7 @@ the engine from the process environment, which both set up first.
 from __future__ import annotations
 
 import json
+import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -53,11 +54,14 @@ def read_manifest(number: int, directory: Path) -> dict[str, Any]:
     return manifest
 
 
-def expand(env: Mapping[str, str], directory: Path) -> dict[str, str]:
-    """``env`` with its release line written out as that release's settings, from ``directory``."""
+def fly_settings(fly: Path, directory: Path | None = None) -> dict[str, str]:
+    """``fly``'s ``[env]``, every value a string, with its release line written out as that release's
+    settings.  The release file is in ``directory``, by default that of the checkout ``fly`` is in, so
+    another checkout's ``fly.toml`` never takes this one's."""
+    env = {str(key): str(value) for key, value in tomllib.loads(fly.read_text())["env"].items()}
     number = release_number(env)
     if number is None:
-        return dict(env)
+        return env
     refuse_bot_settings(env)
     beside = {key: value for key, value in env.items() if key != RELEASE and not is_bot_setting(key)}
-    return {**read_manifest(number, directory)["env"], **beside}
+    return {**read_manifest(number, directory or fly.parent / "server" / "releases")["env"], **beside}

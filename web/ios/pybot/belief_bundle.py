@@ -9,7 +9,6 @@ import json
 import shutil
 import struct
 import sys
-import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -127,9 +126,7 @@ def _bundle_belief(src: Path, dest: Path, shared: Path, *, pin: str) -> None:
 def served_settings(config: Path, releases: Path) -> dict[str, str]:
     """``fly.toml``'s ``[env]`` with its ``SHENGJI_RELEASE`` line written out as that release's
     settings, as ``served_config.fly_env`` gives them, without importing shengji."""
-    with config.open("rb") as handle:
-        env = {str(k): str(v) for k, v in tomllib.load(handle)["env"].items()}
-    return _release_env().expand(env, releases)
+    return _release_env().fly_settings(config, releases)
 
 
 def _release_env() -> ModuleType:

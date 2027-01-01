@@ -38,7 +38,7 @@ line() {  # line PATH LABEL
 }
 
 release_file() {
-  local n; n=$(sed -n "s/^[[:space:]]*SHENGJI_RELEASE = '\([0-9]*\)'.*/\1/p" "$REPO/fly.toml")
+  local n; n=$(sed -n "s/^[[:space:]]*SHENGJI_RELEASE *= *['\"]\{0,1\}\([0-9][0-9]*\).*/\1/p" "$REPO/fly.toml")
   [ -n "$n" ] || { echo "fly.toml names no SHENGJI_RELEASE" >&2; exit 2; }
   echo "server/releases/r$n.json"
 }

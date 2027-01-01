@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -37,7 +38,7 @@ def test_a_release_recipe_is_the_bot_its_settings_describe(number):
 
 
 def test_fly_toml_plays_release_57_from_one_line():
-    env = served_config.tomllib.loads(served_config.FLY_TOML.read_text())["env"]
+    env = tomllib.loads(served_config.FLY_TOML.read_text())["env"]
     release_env.refuse_bot_settings(env)
     release = served_release.served_release(env)
     assert release is not None and release.number == 57

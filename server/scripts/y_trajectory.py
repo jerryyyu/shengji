@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import sys
-import tomllib
 from types import ModuleType
 
 #: the served budgets this runner captures under (the served release's; trajectory.py's
@@ -29,8 +28,7 @@ def _release_env() -> ModuleType:
 
 
 def recipe_environment(fly: Path, models: Path) -> dict[str, str]:
-    # the release file of the checkout ``fly`` is in, as `served_config.fly_env` reads it
-    env = _release_env().expand(tomllib.loads(fly.read_text())["env"], fly.parent / "server" / "releases")
+    env = _release_env().fly_settings(fly)
     selected = {k: str(v) for k, v in env.items()
                 if k.startswith("SHENGJI_PV_")
                 or k in ("SHENGJI_FAST", "SHENGJI_REQUIRE_VOIDS", "SHENGJI_BOT")}

@@ -54,15 +54,20 @@ def read_release(number: int) -> ServedRelease:
     return ServedRelease(number, manifest["bot_name"], read_recipe(json.loads(recipe.read_text())))
 
 
-def served_release(env: Mapping[str, str] | None = None) -> ServedRelease | None:
-    """The release ``env`` (default: this process's) names, or None."""
-    env = os.environ if env is None else env
+def release_number(env: Mapping[str, str]) -> int | None:
+    """The number of the release ``env`` names, or None."""
     raw = env.get(RELEASE, "")
     if not raw:
         return None
     if not raw.isascii() or not raw.isdigit():
         raise RecipeError(f"{RELEASE} is a release number such as 57, not {raw!r}")
-    return read_release(int(raw))
+    return int(raw)
+
+
+def served_release(env: Mapping[str, str] | None = None) -> ServedRelease | None:
+    """The release ``env`` (default: this process's) names, or None."""
+    number = release_number(os.environ if env is None else env)
+    return None if number is None else read_release(number)
 
 
 def served_bot_name(env: Mapping[str, str] | None = None) -> str:

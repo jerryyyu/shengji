@@ -54,6 +54,9 @@ def _edited_fly(tmp_path, old, new):
     assert text.count(old) == 1
     path = tmp_path / "fly.toml"
     path.write_text(text.replace(old, new))
+    (tmp_path / "server").mkdir(exist_ok=True)
+    if not (tmp_path / "server" / "releases").exists():
+        (tmp_path / "server" / "releases").symlink_to(releases.RELEASES_DIR)
     return path
 
 

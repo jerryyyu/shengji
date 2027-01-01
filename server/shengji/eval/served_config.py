@@ -30,7 +30,7 @@ from collections.abc import Iterable, Mapping
 
 from .. import releases
 from ..native_check import require_all_native
-from ..served_release import RELEASE, refuse_bot_settings, served_release
+from ..served_release import RELEASE, refuse_bot_settings, release_number
 
 FLY_TOML = Path(__file__).resolve().parents[3] / "fly.toml"
 
@@ -76,15 +76,17 @@ class ServedConfigError(ValueError):
 
 def fly_env(path: str | os.PathLike | None = None) -> dict[str, str]:
     """``fly.toml``'s ``[env]``, every value a string, with the ``SHENGJI_RELEASE`` line written
-    out as the settings that build that release's bot."""
-    config = tomllib.loads(Path(path or FLY_TOML).read_text())
+    out as the settings that build that release's bot: those in the checkout ``path`` is in, so
+    another checkout's ``fly.toml`` never takes this one's."""
+    fly = Path(path or FLY_TOML)
+    config = tomllib.loads(fly.read_text())
     env = {str(k): str(v) for k, v in config["env"].items()}
-    release = served_release(env)
-    if release is None:
+    number = release_number(env)
+    if number is None:
         return env
     refuse_bot_settings(env)
     del env[RELEASE]
-    return {**releases.load(release.number)["env"], **env}
+    return {**releases.load(fly.parent / "server" / "releases" / f"r{number}.json")["env"], **env}
 
 
 def apply_overrides(env: Mapping[str, str], names: Iterable[str]) -> dict[str, str]:

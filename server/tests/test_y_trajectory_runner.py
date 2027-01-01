@@ -1,4 +1,5 @@
 """The data runner binds its candidate to the deployed recipe."""
+import json
 import importlib.util
 from pathlib import Path
 
@@ -445,3 +446,15 @@ def test_archive_retains_targets_without_trajectory_shards(tmp_path):
     refused = subprocess.run([*command[:-1], str(fresh)], capture_output=True, text=True)
     assert refused.returncode and "outcome member digest differs" in refused.stderr
     assert not fresh.exists()
+
+
+def test_another_checkouts_release_is_read_from_that_checkout(tmp_path):
+    fly = tmp_path / "fly.toml"
+    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n")
+    with pytest.raises(FileNotFoundError):
+        runner.recipe_environment(fly, tmp_path)
+    (tmp_path / "server" / "releases").mkdir(parents=True)
+    manifest = json.loads((_PATH.parents[1] / "releases" / "r57.json").read_text())
+    manifest["env"]["SHENGJI_PV_BATCH_SIZE"] = "77"
+    (tmp_path / "server" / "releases" / "r57.json").write_text(json.dumps(manifest))
+    assert runner.recipe_environment(fly, tmp_path)["SHENGJI_PV_BATCH_SIZE"] == "77"

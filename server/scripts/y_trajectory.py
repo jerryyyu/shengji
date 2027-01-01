@@ -14,16 +14,15 @@ import tomllib
 #: SERVED_PLAY_BUDGET_SECONDS / SERVED_BURY_BUDGET_SECONDS, held equal by a test)
 PLAY_SECONDS = 3
 BURY_SECONDS = 3
-#: where the release ``fly.toml`` names keeps its settings
-RELEASES = Path(__file__).resolve().parents[1] / "releases"
 
 
 def recipe_environment(fly: Path, models: Path) -> dict[str, str]:
     env = tomllib.loads(fly.read_text())["env"]
-    # read here, not with `served_config.fly_env`: importing shengji picks the engine from the environment
+    # from the checkout ``fly`` is in, as `served_config.fly_env` reads it; not through that
+    # function, because importing shengji picks the engine from the environment
     release = env.pop("SHENGJI_RELEASE", None)
     if release is not None:
-        env = {**json.loads((RELEASES / f"r{release}.json").read_text())["env"], **env}
+        env = {**json.loads((fly.parent / "server" / "releases" / f"r{release}.json").read_text())["env"], **env}
     selected = {k: str(v) for k, v in env.items()
                 if k.startswith("SHENGJI_PV_")
                 or k in ("SHENGJI_FAST", "SHENGJI_REQUIRE_VOIDS", "SHENGJI_BOT")}

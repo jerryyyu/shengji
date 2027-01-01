@@ -35,7 +35,7 @@ from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from ..ladder.house import HOUSE_POLICIES
 from ..ladder.pages import ladder_page
-from ..served_release import release_health, served_bot_name
+from ..served_release import release_health, served_bot_name, served_release
 from ..train.bot_recipe_build import register
 from . import accounts, blocks, boards, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, store_totals, support, tables, telemetry
 from .web_assets import accepted_encodings
@@ -74,6 +74,29 @@ def _served_file_sha256(path: str) -> str:
         from ..ai.cwv_policy import file_sha256
         digest = _FILE_SHA256[key] = file_sha256(path)
     return digest
+
+
+def _pv_search_health() -> dict | None:
+    """The served policy/value-search package, by the SHA256 of the file on disk: the release's,
+    else the one ``SHENGJI_PV_CKPT`` configures; ``None`` without either."""
+    if served_release() is not None:
+        return release_health(_served_file_sha256)
+    path = os.environ.get("SHENGJI_PV_CKPT")
+    if not path:
+        return None
+    try:
+        from ..train.pv_search_policy import DEFAULTS, latency_switches
+        return {"sha256": _served_file_sha256(path),
+                "worlds": int(os.environ.get("SHENGJI_PV_WORLDS", DEFAULTS["worlds"])),
+                "candidates": int(os.environ.get("SHENGJI_PV_CANDIDATES", DEFAULTS["candidates"])),
+                "budget_seconds": os.environ.get("SHENGJI_PV_SERVING_BUDGET_SECONDS"),
+                "bury_arm": os.environ.get("SHENGJI_PV_BURY_ARM") or "heuristic",
+                "bury_budget_seconds": os.environ.get("SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS"),
+                # read from the same process environment the bot factory reads them from;
+                # they enter no name, so this is where a deploy shows them
+                "latency_switches": latency_switches()}
+    except Exception as exc:                # noqa: BLE001 - health must answer
+        return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 def _prior_health() -> dict | None:
@@ -4799,7 +4822,7 @@ async def healthz() -> dict:
             # The served policy prior (#435), or null: a deploy that binds a
             # prior must show its SHA256 here, and a rollback must show null.
             "prior": _prior_health(),
-            "pv_search": release_health(_served_file_sha256),
+            "pv_search": _pv_search_health(),
             # Whether optional Google sign-in is configured (GOOGLE_CLIENT_ID).
             "accounts": accounts.health(),
             # Since this process started: rooms, games, records on disk and

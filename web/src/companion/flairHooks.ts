@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { prefersReducedMotion } from "../motion";
+import { mediaList } from "../phoneLayout";
 import { DEAL_TAGS, FlairLayer } from "./flairLayer";
 import type { TierSampler } from "./flairLayer";
 
 /** The felt's layer of pieces while `on` (a store character is drawn on
- *  it), painted on `back` and `front`, sized to the felt. While the hand is
+ *  it), painted on `back` and `front`, sized to the felt and, as the page is
+ *  zoomed or moved to another screen, to its pixel ratio. While the hand is
  *  dealt only a trail and the idle cue start, and the loud pieces in the air
  *  as the deal begins are taken off; with cards in play (`quiet`) the trail
  *  and the cue are fainter. */
@@ -21,7 +23,21 @@ export function useFlairLayer(on: boolean, back: RefObject<HTMLCanvasElement | n
     return () => { made.destroy(); setLayer(null); };
   }, [on, back, front]);
   const w = felt?.w, h = felt?.h;
-  useEffect(() => { if (layer && w && h) layer.resize(w, h); }, [layer, w, h]);
+  useEffect(() => {
+    if (!layer || !w || !h) return;
+    const fit = () => layer.resize(w, h);
+    fit();
+    // a query on the ratio answers once, as it stops matching: ask again at the new one
+    let ratio: MediaQueryList | null = null;
+    const watch = () => {
+      ratio = mediaList(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      ratio?.addEventListener?.("change", moved);
+    };
+    const unwatch = () => ratio?.removeEventListener?.("change", moved);
+    const moved = () => { unwatch(); fit(); watch(); };
+    watch();
+    return unwatch;
+  }, [layer, w, h]);
   useEffect(() => {
     if (!layer) return;
     layer.dealing = dealing;

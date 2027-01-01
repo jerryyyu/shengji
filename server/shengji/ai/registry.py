@@ -1,8 +1,8 @@
 """Named bot policies, so the server (and experiments) can swap them out.
 
 Add new policies here and document them in AI_POLICIES.md (repo root) with
-their measured win rate. The server picks its bot via the SHENGJI_BOT env
-var (default "smart")."""
+their measured win rate. The server plays the release SHENGJI_RELEASE names
+(`served_release`), or without one the policy SHENGJI_BOT names."""
 
 from __future__ import annotations
 

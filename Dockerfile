@@ -30,6 +30,8 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 WORKDIR /app/server
 COPY server/pyproject.toml server/uv.lock* ./
 COPY server/shengji ./shengji
+# The recipe of the bot SHENGJI_RELEASE names.
+COPY server/releases ./releases
 # The operator's account-suspension tool, run through `fly ssh console`.
 COPY server/scripts/suspend_account.py ./scripts/suspend_account.py
 RUN uv sync --no-dev --frozen 2>/dev/null || uv sync --no-dev

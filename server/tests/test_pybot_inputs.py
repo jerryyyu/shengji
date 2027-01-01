@@ -41,7 +41,9 @@ def tree(tmp_path):
     for rel in PYX:
         (pkg / f"{rel}.pyx").parent.mkdir(parents=True, exist_ok=True)
         (pkg / f"{rel}.pyx").write_text(f"# {rel}\n")
-    (tmp_path / "fly.toml").write_text("[env]\nSHENGJI_BOT = 'x'\n")
+    (tmp_path / "fly.toml").write_text("[env]\n  SHENGJI_RELEASE = '57'\n")
+    (tmp_path / "server/releases").mkdir()
+    (tmp_path / "server/releases/r57.json").write_text("{}\n")
     pybot = tmp_path / "web" / "ios" / "pybot"
     pybot.mkdir(parents=True)
     for name in SCRIPTS:
@@ -127,6 +129,7 @@ def test_unchanged_sources_are_reused_and_the_bundle_identity_printed(tree):
     ("server/shengji/engine/round.py", "payload"),
     ("server/shengji/ai/new_module.py", "payload"),
     ("fly.toml", "payload"),
+    ("server/releases/r57.json", "payload"),
     ("web/ios/pybot/MANIFEST.sha256", "payload"),
     ("web/ios/pybot/build_payload.sh", "payload"),
     ("web/ios/pybot/belief_bundle.py", "payload"),

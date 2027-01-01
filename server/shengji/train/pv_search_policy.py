@@ -547,6 +547,7 @@ from ..ai.belief_numpy import (PREP_SECONDS as BELIEF_PREP_SECONDS, PROPOSAL as 
                                PROPOSAL_FAITHFUL as BELIEF_PROPOSAL_FAITHFUL,
                                SCHEMA as BELIEF_SCHEMA)
 from ..harvest.legal import enumerate_legal
+from ..release_env import TEST_PATH_SUFFIX
 from .cwv_prior_admission import (CWVPriorAdmissionBot, load_prior_checked,
                                   prior_encoder_version, root_clone)
 from .policy_value_search import (ADMISSION_DEFAULTS, FORCED_EXTRA_SLOTS,
@@ -3502,8 +3503,6 @@ SETTINGS = frozenset({
     *BURY_WIDE_VALUE_PARAM, *BURY_KITTY_CHARGE_FLAG, *BURY_BELIEF_WORLDS_FLAG,
     *("BURY_" + field.name.upper() for field in fields(CWVBuryConfig)),
     *UNREAD_SETTINGS})
-#: names with this ending tell the tests where a package file is; they are not settings
-TEST_PATH_SUFFIX = "_PACKAGE_PATH"
 
 
 def refuse_unknown_settings(env: Mapping[str, str]) -> None:

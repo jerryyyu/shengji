@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import shutil
 import struct
 import sys
-import tomllib
 from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 from typing import BinaryIO
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
@@ -122,16 +123,30 @@ def _bundle_belief(src: Path, dest: Path, shared: Path, *, pin: str) -> None:
         shutil.copyfile(src, dest)
 
 
-def stage_models(
-    config: Path, manifest: Path, source: Path, *, dest: Path, casual: str,
-) -> None:
+def served_settings(config: Path, releases: Path) -> dict[str, str]:
+    """``fly.toml``'s ``[env]`` with its ``SHENGJI_RELEASE`` line written out as that release's
+    settings, as ``served_config.fly_env`` gives them, without importing shengji."""
+    return _release_env().fly_settings(config, releases)
+
+
+def _release_env() -> ModuleType:
+    """``shengji/release_env.py`` by path, in the payload or the checkout: importing the package
+    picks the engine from an environment that is not set up yet."""
+    here = Path(__file__).resolve().parent
+    package = here / "shengji"
+    path = (package if package.is_dir() else here.parents[2] / "server" / "shengji") / "release_env.py"
+    spec = importlib.util.spec_from_file_location("release_env", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def stage_models(env: dict[str, str], manifest: Path, source: Path, *, dest: Path, casual: str) -> None:
     """Verify the full input package pins and stage the offline model set."""
-    with config.open("rb") as handle:
-        env = tomllib.load(handle)["env"]
-    names = {v.removeprefix(MODEL_PREFIX) for v in env.values()
-             if isinstance(v, str) and v.startswith(MODEL_PREFIX)}
+    names = {v.removeprefix(MODEL_PREFIX) for v in env.values() if v.startswith(MODEL_PREFIX)}
     if not names:
-        raise ValueError("fly.toml names no /data/models/ weight file")
+        raise ValueError("the served release names no /data/models/ weight file")
     pins = {name: digest for digest, name in (line.split() for line in manifest.read_text().splitlines())}
     belief = env.get(BELIEF_KEY, "").removeprefix(MODEL_PREFIX)
     shared = env.get(SHARED_KEY, "").removeprefix(MODEL_PREFIX)
@@ -144,5 +159,5 @@ def stage_models(
 
 
 if __name__ == "__main__":
-    fly, manifest_path, weights, models, casual_name = sys.argv[1:]
-    stage_models(Path(fly), Path(manifest_path), Path(weights), dest=Path(models), casual=casual_name)
+    fly, release_dir, manifest_path, weights, models, casual_name = sys.argv[1:]
+    stage_models(served_settings(Path(fly), Path(release_dir)), Path(manifest_path), Path(weights), dest=Path(models), casual=casual_name)

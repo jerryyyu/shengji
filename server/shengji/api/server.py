@@ -27,7 +27,7 @@ import os
 import secrets
 
 from ..ai.heuristic import HeuristicBot
-from ..ai.registry import make_bot
+from ..ai.registry import REGISTRY, make_bot
 from ..engine.cards import RANKS
 from ..engine.game import Game
 from ..engine.legal import IllegalPlay
@@ -35,6 +35,8 @@ from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from ..ladder.house import HOUSE_POLICIES
 from ..ladder.pages import ladder_page
+from ..served_release import release_health, served_bot_name, served_release
+from ..train.bot_recipe_build import register
 from . import accounts, blocks, boards, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, store_totals, support, tables, telemetry
 from .web_assets import accepted_encodings
 from .model_serving import run_model_search
@@ -50,6 +52,9 @@ def _fast_active() -> bool:
     except Exception:
         return False
 
+
+# A server whose release cannot be built does not start.
+register(REGISTRY)
 
 _FILE_SHA256: dict[tuple, str] = {}
 
@@ -72,8 +77,10 @@ def _served_file_sha256(path: str) -> str:
 
 
 def _pv_search_health() -> dict | None:
-    """The served policy/value-search package (#585), by the SHA256 of the file on disk;
-    ``None`` unless the pv-search mode is configured."""
+    """The served policy/value-search package, by the SHA256 of the file on disk: the release's,
+    else the one ``SHENGJI_PV_CKPT`` configures; ``None`` without either."""
+    if served_release() is not None:
+        return release_health(_served_file_sha256)
     path = os.environ.get("SHENGJI_PV_CKPT")
     if not path:
         return None
@@ -117,7 +124,7 @@ BOT_DELAY = 0.7
 # declare and bury, and card play by the S136 search-free scorer with
 # near-best softmax noise (``relaxed_play.build_casual``). The room bot's
 # policy name is the served name plus this token. Ranked rooms never play
-# it; an Advanced room builds SHENGJI_BOT.
+# it; an Advanced room builds the served bot.
 RELAXED_BOT = "relax-sf516617b8-t1-d4"
 # The Beginner level (ranked opponents of players at 800 or less,
 # ``ranked_bots``): the same scorer package at wider near-best noise
@@ -574,7 +581,7 @@ class Room:
     # A ranked room's seats whose bots play Standard (``ranked_bots``), set
     # when its game starts and at each new game; None in a casual room.
     bot_levels: Any = field(default=None, repr=False)
-    # None builds the served policy (SHENGJI_BOT), or its relaxed wrap, in
+    # None builds the served policy (``served_bot_name``), or its relaxed wrap, in
     # `__post_init__` with this room's own seed, so rooms do not share one
     # sampler stream
     bot: HeuristicBot | None = None
@@ -675,7 +682,7 @@ class Room:
         if self.bot is None:
             if self.bot_seed is None:
                 self.bot_seed = secrets.randbits(31)
-            served = make_bot(os.environ.get("SHENGJI_BOT", "mc"), seed=self.bot_seed)
+            served = make_bot(served_bot_name(), seed=self.bot_seed)
             build = {"beginner": make_beginner_bot, "standard": make_relaxed_bot}.get(self.bot_level)
             self.bot = build(served, self.bot_seed) if build is not None else served
             # a missing or wrong package plays the served bot, and the room's
@@ -4806,7 +4813,7 @@ def _detach(seat: Seat, room: Room | None = None,
 @app.get("/healthz")
 async def healthz() -> dict:
     return {"ok": True, "rooms": len(rooms),
-            "bot": os.environ.get("SHENGJI_BOT", "mc"),
+            "bot": served_bot_name(),
             # Whether the compiled hot-path engine actually ACTIVATED, not
             # merely whether the .so shipped. `fast.py` falls back silently, so
             # without this a mismatched or missing extension is invisible and

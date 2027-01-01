@@ -37,10 +37,12 @@ import pytest
 
 PYBOT = Path(__file__).resolve().parents[2] / "web" / "ios" / "pybot"
 sys.path.insert(0, str(PYBOT))
+import belief_bundle  # noqa: E402
 import bridge_harness  # noqa: E402
 import gen_bridge_fixtures  # noqa: E402
 import offline_bot  # noqa: E402
 from shengji.ai.registry import make_bot  # noqa: E402
+from shengji.eval import served_config  # noqa: E402
 from shengji.train import relaxed_play  # noqa: E402
 
 FIXTURE = PYBOT.parents[2] / "web" / "src" / "offline" / "fixtures" / gen_bridge_fixtures.FIXTURE
@@ -305,13 +307,12 @@ def test_the_offline_levels_are_the_servers():
     assert f"{relaxed_play.CASUAL_SHA256}  {relaxed_play.CASUAL_PACKAGE}" in manifest
 
 
-def test_the_manifest_pins_the_weights_fly_toml_serves():
-    """MANIFEST.sha256 pins every weight file fly.toml names under /data/models/ at
-    fly.toml's own sha256, and no other release weight, so the payload bundles the
+def test_the_manifest_pins_the_weights_the_served_release_loads():
+    """MANIFEST.sha256 pins every weight file of the release fly.toml names at
+    that release's own sha256, and no other release weight, so the payload bundles the
     served release's packages and drops a replaced release's."""
-    import tomllib
-    with open(PYBOT.parents[2] / "fly.toml", "rb") as f:
-        env = {str(k): str(v) for k, v in tomllib.load(f)["env"].items()}
+    env = belief_bundle.served_settings(PYBOT.parents[2] / "fly.toml", PYBOT.parents[2] / "server/releases")
+    assert env == served_config.fly_env()
     served = {}
     for key, value in env.items():
         if key.endswith("_CKPT") and value.startswith(offline_bot.MODEL_PREFIX):
@@ -503,7 +504,7 @@ def test_packaged_belief_restores_original_bytes_only_during_boot(tmp_path):
     from hashlib import sha256
 
     import numpy as np
-    from belief_bundle import BELIEF_KEY, SHARED_KEY, sidecar, stage_models
+    from belief_bundle import BELIEF_KEY, SHARED_KEY, served_settings, sidecar, stage_models
 
     source, models, reused = (tmp_path / name for name in ("weights", "models", "reused"))
     for folder in (source, models, reused):
@@ -522,8 +523,9 @@ def test_packaged_belief_restores_original_bytes_only_during_boot(tmp_path):
 {SHARED_KEY} = "/data/models/shared.npz"
 SHENGJI_PV_BELIEF_SHA256 = "{pin}"
 ''')
-    stage_models(fly, manifest, source, dest=models, casual="casual.npz")
-    stage_models(fly, manifest, models, dest=reused, casual="casual.npz")
+    settings = served_settings(fly, tmp_path)
+    stage_models(settings, manifest, source, dest=models, casual="casual.npz")
+    stage_models(settings, manifest, models, dest=reused, casual="casual.npz")
     belief = reused / "belief.npz"
     assert not belief.exists()
     assert sidecar(belief).stat().st_size < len(original)
@@ -553,6 +555,8 @@ def test_packaged_decisions_match_live_room(tmp_path, level, monkeypatch):
     app = Path(os.environ["SHENGJI_OFFLINE_NATIVE_PAYLOAD"]).resolve()
     config = PYBOT.parents[2] / "fly.toml"
     assert (app / "fly.toml").read_bytes() == config.read_bytes()
+    releases = {path.name: path.read_bytes() for path in (PYBOT.parents[2] / "server/releases").glob("r*.json")}
+    assert {path.name: path.read_bytes() for path in (app / "releases").iterdir()} == releases
     fly = served_config.fly_env(config)
     expected = fly["SHENGJI_BOT"]
     paths = {v: str(app / "models" / v.removeprefix("/data/models/"))

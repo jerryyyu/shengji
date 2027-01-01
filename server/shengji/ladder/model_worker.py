@@ -12,13 +12,13 @@ exists then.
 - The child sees what a remote bot sees: the seat view. It rebuilds a round
   from it with ``view_to_round`` (every unseen card dealt at random from the
   decision's seed) and asks a bot built the way a room builds its bots:
-  ``server.make_bot(SHENGJI_BOT)`` for R56 and ``server.make_relaxed_bot``
+  ``server.make_bot(served_bot_name())`` for R56 and ``server.make_relaxed_bot``
   over it for Standard. Each seat of each game gets its own bot, built with
   a seed from that seat's first decision, as a room seeds its bot.
 - Each seat is bound to its reference identity (``config.IDENTITIES``): a
   bot built under another name is refused (``refused``), and the matchmaker
-  offers a model policy only while the server's own ``SHENGJI_BOT`` is the
-  reference's served bot and the child has not refused it.
+  offers a model policy only while the bot this server serves is the
+  reference's and the child has not refused it.
 - A decision the child cannot make (a bot that raises, a view that cannot
   be rebuilt, a Standard package that is missing) raises
   ``HouseUnavailable`` and the table autoplays it, with no strike. A child
@@ -51,6 +51,7 @@ from typing import Any, Literal, Protocol, cast
 
 from ..api import model_serving
 from ..engine.round import Round
+from ..served_release import served_bot_name
 from .config import IDENTITIES
 from .view import Unreconstructable, view_to_round
 
@@ -114,7 +115,7 @@ def build_house_bot(policy: str, seed: int) -> SeatBot:
     be the served bot under Standard's name, so it raises instead. The
     server module is imported here, in the child: it imports the ladder."""
     server = importlib.import_module("shengji.api.server")
-    served = server.make_bot(os.environ.get("SHENGJI_BOT", "mc"), seed=seed)
+    served = server.make_bot(served_bot_name(), seed=seed)
     if policy == "r56":
         return served
     if policy == "standard":
@@ -300,7 +301,7 @@ class ModelWorker:
         """Whether a model policy may be seated: the server's served bot is
         its reference's and the child has not refused it."""
         return (policy in self.identities and policy not in self.refused
-                and os.environ.get("SHENGJI_BOT") == self.identities["r56"])
+                and served_bot_name() == self.identities["r56"])
 
     @property
     def wanted(self) -> bool:

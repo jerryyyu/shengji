@@ -4,6 +4,14 @@ from pathlib import Path
 
 import pytest
 
+from shengji.eval.served_config import fly_env
+from release_env_cases import (  # noqa: F401 - the cases, here on `read` below
+    test_a_bot_setting_beside_the_release_is_refused,
+    test_a_file_that_holds_another_release_is_refused,
+    test_the_release_is_read_from_the_checkout_fly_toml_is_in,
+    test_toml_values_are_read_as_the_strings_fly_exports,
+    test_what_the_server_accepts_beside_a_release_changes_no_setting,
+)
 from release_fixtures import release50_packages  # noqa: F401
 from test_release_manifests import release56_pair  # noqa: F401
 
@@ -48,7 +56,7 @@ def test_capture_budgets_are_fly_tomls():
     ("/data/models/g3a-e04-f4f4127e.npz", "/data/models/../g3a-e04-f4f4127e.npz"),
 ])
 def test_recipe_refuses_budget_width_and_model_path_drift(tmp_path, old, new):
-    text = (_PATH.parents[2] / "fly.toml").read_text()
+    text = "[env]\n" + "".join(f"{key} = '{value}'\n" for key, value in fly_env().items())
     assert old in text
     changed = tmp_path / "fly.toml"
     changed.write_text(text.replace(old, new))
@@ -64,10 +72,9 @@ def test_runner_constructs_exact_served_bot(release50_packages, release56_pair, 
     import os
     import subprocess
     import sys
-    import tomllib
 
     fly = _PATH.parents[2] / "fly.toml"
-    env = tomllib.loads(fly.read_text())["env"]
+    env = fly_env()
     models = tmp_path / "models"
     models.mkdir()
     packages = {"SHENGJI_PV_CKPT": release50_packages["value"],
@@ -138,7 +145,6 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
     import json
     import subprocess
     import sys
-    import tomllib
     import hashlib
 
     source = _PATH.parents[2]
@@ -146,7 +152,7 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
     launcher = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(launcher)
     fly = source/'fly.toml'
-    env = tomllib.loads(fly.read_text())['env']
+    env = fly_env()
     models = tmp_path/'models'
     models.mkdir()
     packages = {'SHENGJI_PV_CKPT': release50_packages['value'], 'SHENGJI_PV_BELIEF_CKPT': release56_pair['belief'],
@@ -446,3 +452,8 @@ def test_archive_retains_targets_without_trajectory_shards(tmp_path):
     refused = subprocess.run([*command[:-1], str(fresh)], capture_output=True, text=True)
     assert refused.returncode and "outcome member digest differs" in refused.stderr
     assert not fresh.exists()
+
+
+@pytest.fixture
+def read():
+    return lambda fly: runner.recipe_environment(fly, fly.parent)

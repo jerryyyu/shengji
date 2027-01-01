@@ -4,8 +4,8 @@ Everything is off by default: with ``SHENGJI_LADDER`` unset or 0 every
 ladder route answers 503 ``ladder_disabled``, no table runs, the matchmaker
 never ticks and the ladder database is never opened.
 
-None of these keys belongs in ``fly.toml [env]``: the served bot's
-configuration is that block verbatim (``eval/served_config``). The switch
+None of these keys belongs in ``fly.toml [env]``: every harness of the
+served bot reads that block (``eval/served_config``). The switch
 and the two secrets are Fly secrets; the rest keep their defaults.
 
 Secrets:

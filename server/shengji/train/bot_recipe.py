@@ -235,6 +235,17 @@ class BotRecipe:
     play: SearchPlay
     leaf_first_trick: Literal["heuristic", "policy"]
 
+    def packages(self) -> list[Package]:
+        """Every model file this bot loads."""
+        out = [self.value]
+        if self.prior is not None:
+            out.append(self.prior)
+        if isinstance(self.play.worlds, BeliefWorlds):
+            out.append(self.play.worlds.package)
+        if isinstance(self.readout, Readout):
+            out.append(self.readout.package)
+        return out
+
 
 # ---------------------------------------------------------------- JSON
 

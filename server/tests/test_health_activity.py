@@ -9,6 +9,7 @@ while the game carries on.
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import re
 from types import SimpleNamespace
@@ -194,11 +195,15 @@ def test_healthz_reports_the_latency_switches_from_the_process_environment(
 
     package = tmp_path / "package.npz"
     package.write_bytes(b"stand-in")
+    monkeypatch.delenv("SHENGJI_RELEASE", raising=False)
     monkeypatch.setenv("SHENGJI_PV_CKPT", str(package))
+    monkeypatch.setenv("SHENGJI_PV_WORLDS", "32")
     switch = "SHENGJI_PV_SINGLE_CANDIDATE_FAST"
     monkeypatch.delenv(switch, raising=False)
     health = client.get("/healthz").json()["pv_search"]
     assert health["latency_switches"] == {"single_candidate_fast": False}
+    # without a release the package, its settings and the switch are the environment's
+    assert health["sha256"] == hashlib.sha256(b"stand-in").hexdigest() and health["worlds"] == 32
     monkeypatch.setenv(switch, "1")
     health = client.get("/healthz").json()["pv_search"]
     assert health["latency_switches"] == {"single_candidate_fast": True}
@@ -212,7 +217,6 @@ def test_healthz_hashes_each_served_file_once(client, tmp_path, monkeypatch):
     call only, and again only when the file itself changes."""
     import os
 
-    import shengji.train.pv_search_policy  # noqa: F401
     from shengji.ai import cwv_policy
     from shengji.api import server
 
@@ -225,10 +229,11 @@ def test_healthz_hashes_each_served_file_once(client, tmp_path, monkeypatch):
 
     monkeypatch.setattr(cwv_policy, "file_sha256", counting)
     monkeypatch.setattr(server, "_FILE_SHA256", {})
-    package, prior = tmp_path / "package.npz", tmp_path / "prior.pt"
+    package, prior = tmp_path / "g3a-e04-f4f4127e.npz", tmp_path / "prior.pt"
     package.write_bytes(b"value stand-in")
     prior.write_bytes(b"prior stand-in")
-    monkeypatch.setenv("SHENGJI_PV_CKPT", str(package))
+    monkeypatch.setenv("SHENGJI_RELEASE", "57")
+    monkeypatch.setenv("SHENGJI_MODEL_DIR", str(tmp_path))
     monkeypatch.setenv("SHENGJI_CWV_PRIOR_CKPT", str(prior))
     first = client.get("/healthz").json()
     assert sorted(hashed) == sorted([str(package), str(prior)])

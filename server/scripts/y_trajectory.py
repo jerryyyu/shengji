@@ -4,20 +4,31 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import sys
-import tomllib
+from types import ModuleType
 
-#: the served budgets this runner captures under (fly.toml's; trajectory.py's
+#: the served budgets this runner captures under (the served release's; trajectory.py's
 #: SERVED_PLAY_BUDGET_SECONDS / SERVED_BURY_BUDGET_SECONDS, held equal by a test)
 PLAY_SECONDS = 3
 BURY_SECONDS = 3
 
 
+def _release_env() -> ModuleType:
+    """``shengji/release_env.py`` by path: importing the package here would pick the engine too early."""
+    path = Path(__file__).resolve().parents[1] / "shengji" / "release_env.py"
+    spec = importlib.util.spec_from_file_location("release_env", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def recipe_environment(fly: Path, models: Path) -> dict[str, str]:
-    env = tomllib.loads(fly.read_text())["env"]
+    env = _release_env().fly_settings(fly)
     selected = {k: str(v) for k, v in env.items()
                 if k.startswith("SHENGJI_PV_")
                 or k in ("SHENGJI_FAST", "SHENGJI_REQUIRE_VOIDS", "SHENGJI_BOT")}

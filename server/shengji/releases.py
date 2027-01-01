@@ -2,15 +2,19 @@
 
 A manifest (``server/releases/r<N>.json``, schema `SCHEMA`) states, for one release:
 
-* ``release`` (int) and ``bot_name``, the full served ``SHENGJI_BOT`` name;
-* ``env``: the exact environment lines the server builds the bot from (``fly.toml``'s
-  ``[env]`` without `NON_BOT_KEYS`), volume paths included;
+* ``release`` (int) and ``bot_name``, the served bot's full name;
+* ``env``: the bot as environment settings (volume paths included), which the harnesses and
+  experiments build from; `fly_env` is this for the release ``fly.toml`` names;
 * ``packages``: name -> ``sha256``, ``basename`` (of the volume path), ``env_path`` (the env
   keys naming that path) and ``env_sha256`` (the env keys pinning that hash); a package no
   stage consults carries a ``why``;
 * ``stages``: for each of `STAGES`, ``value`` and ``prior`` (a package name or null) and
   ``worlds`` (`SAMPLERS`, or ``belief:<package>``), with a ``why`` whenever ``value`` or
   ``prior`` is null or the worlds are not a belief package's.
+
+``releases/recipes/r<N>.json`` (`recipe_path`) is the same bot as a `train.bot_recipe`, which the
+server builds when ``SHENGJI_RELEASE`` names the release (`served_release`).  Only a release the
+server can play has one.  It is a file of its own because experiments pin their manifest's sha256.
 
 The manifest documents what the code does; it configures nothing.  `wiring` is the check
 that it is true: it builds the served bot from the manifest's env as the server builds it,
@@ -76,6 +80,10 @@ class ManifestError(ValueError):
 
 def manifest_path(release: int) -> Path:
     return RELEASES_DIR / f"r{int(release)}.json"
+
+
+def recipe_path(release: int) -> Path:
+    return RELEASES_DIR / "recipes" / f"r{int(release)}.json"
 
 
 def load(path_or_release) -> dict:
@@ -178,7 +186,8 @@ def validate(manifest: Mapping[str, Any]) -> None:
 
 
 def fly_env(fly_toml=None) -> dict[str, str]:
-    """``fly.toml``'s ``[env]`` without `NON_BOT_KEYS`: what a manifest's ``env`` must equal."""
+    """The settings of the release ``fly.toml`` names and its process settings, without
+    `NON_BOT_KEYS`: what that release's ``env`` must equal."""
     from .eval.served_config import fly_env as served_fly_env
     return {k: v for k, v in served_fly_env(fly_toml).items() if k not in NON_BOT_KEYS}
 
@@ -372,8 +381,17 @@ class _Witness:
         return out
 
 
+def _build_recipe(manifest: Mapping[str, Any], paths: Mapping[str, str | os.PathLike], seed: int):
+    """``(registration, bot)``: the bot of the release's recipe, as `bot_recipe_build.register`
+    gives it to the server, with its model files at ``paths`` (package name -> file)."""
+    from .train.bot_recipe_build import br, served_factory
+    files = {manifest["packages"][name]["sha256"]: str(path) for name, path in paths.items()}
+    make = served_factory(br.read_recipe(json.loads(recipe_path(manifest["release"]).read_text())), manifest["bot_name"], files)
+    return "recipe", make(seed=seed)
+
+
 def _build(env: Mapping[str, str], full: bool, seed: int):
-    """``(registration, bot)``: the served bot built from ``env`` as the server builds it.
+    """``(registration, bot)``: the served bot built from ``env``, for a release without a recipe.
     ``full``: every registration the server makes at boot (`served_config.build_served_bot`,
     which needs every package of the env locally); else only the pv-search registration
     (`registry._register_pv_search_from_env`, the only one that builds this bot), on a
@@ -495,7 +513,8 @@ def wiring(manifest: Mapping[str, Any], paths: Mapping[str, str | os.PathLike], 
     witness = _Witness(names_by_sha)
     prep = belief_numpy.PREP_SECONDS
     with served_config.process_env(process):
-        registration, bot = _build(process, full, seed)
+        registration, bot = (_build_recipe(manifest, paths, seed) if recipe_path(manifest["release"]).exists()
+                             else _build(process, full, seed))
         if lift_budgets:
             _lift_budgets(bot)
             belief_numpy.PREP_SECONDS = 60.0

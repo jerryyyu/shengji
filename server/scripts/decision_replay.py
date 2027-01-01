@@ -2,9 +2,9 @@
 """Decision replay: the served bot, built and driven as the server drives it, decides the
 same as the recording.
 
-The bot is built from the release manifest's env as a server ``Room`` builds it: the
-server's boot registrations, then ``make_bot(SHENGJI_BOT, seed)`` (`releases._build`, as
-the release wiring witness builds it).  Seeded games run through the server's deal task
+The process starts as the live server does, with ``SHENGJI_RELEASE`` and no bot setting: importing
+the server registers the release's bot (`served_release.register`), and each ``Room`` builds it
+by name.  Seeded games run through the server's deal task
 (`server.run_deal`, which calls `_bot_declares`) and its bot pump (`server.pump_bots`:
 `_paced_bot_step` deep-copies the bot and the round as `_snapshot_bot_turn` does, and
 `_commit_bot_turn` commits).  Every declare call, bury and play is one row: the cards the
@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import dataclasses
 import hashlib
 import importlib
 import json
@@ -75,8 +74,6 @@ PLAY_LIMIT: dict[str, int | None] = {"compiled": None, "pure": 12}
 BOT_SEED = 13
 #: every wall-clock budget of a replayed decision (`_lift`)
 LIFTED_SECONDS = 600.0
-#: modules that register bots from the environment when imported
-SELF_REGISTERING = ("shengji.train.pv_search_policy", "shengji.eval.served_config")
 #: a record field holding a wall-clock measurement is named ``seconds`` or ends so
 CLOCK_SUFFIXES = ("seconds", "_ms")
 #: what a float becomes in the digested record
@@ -196,34 +193,12 @@ def _engine() -> str:
     return "pure" if pure else "compiled"
 
 
-@dataclass(frozen=True)
-class _Served:
-    """The release's env on the local packages, and how the bot is built from it."""
-
-    env: dict[str, str]
-    bot_name: str
-    #: every package is local: the build makes all the server's boot registrations
-    full: bool
-
-
-def _served(package_dir: Path) -> _Served:
-    """A package absent from ``package_dir`` keeps its volume path, as in
-    `releases.wiring`; with every package present the build makes all the server's boot
-    registrations."""
-    releases = importlib.import_module("shengji.releases")
-    manifest = releases.load(RELEASE)
-    paths = releases.package_paths(manifest, package_dir)
-    env = releases.local_env(manifest, paths)
-    return _Served(env={k: v for k, v in env.items() if k not in releases.PROCESS_KEYS},
-                   bot_name=manifest["bot_name"], full=set(paths) == set(manifest["packages"]))
-
-
-def _build_bot(served: _Served) -> object:
-    """The served bot as the server's ``Room`` makes it (``make_bot(SHENGJI_BOT, seed)``),
-    after the server's boot registrations (`releases._build`)."""
-    releases = importlib.import_module("shengji.releases")
-    _registration, bot = releases._build(served.env, served.full, BOT_SEED)
-    return bot
+def _start_server(package_dir: Path) -> ModuleType:
+    """The server module, started on `RELEASE` with its model files in ``package_dir``."""
+    for key in [key for key in os.environ if key.startswith(("SHENGJI_BOT", "SHENGJI_PV_", "SHENGJI_CWV_"))]:
+        del os.environ[key]
+    os.environ.update(SHENGJI_RELEASE=str(RELEASE), SHENGJI_MODEL_DIR=str(package_dir))
+    return importlib.import_module("shengji.api.server")
 
 
 def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer, *,
@@ -258,13 +233,13 @@ def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer, *,
 
 
 async def _play_games(server: ModuleType, games: tuple[tuple[int, int], ...], *,
-                      capture: _Capture, served: _Served, log_dir: Path) -> set[str]:
-    """Plays ``games``, a freshly built bot per room; returns the names of those bots."""
+                      capture: _Capture, log_dir: Path) -> set[str]:
+    """Plays ``games``, a bot the room builds itself in each; returns the names of those bots."""
     game_module = importlib.import_module("shengji.engine.game")
     names: set[str] = set()
     for index, (game_seed, rounds) in enumerate(games):
         room = server.Room(code="REPLAY", game=game_module.Game(random.Random(game_seed)),
-                           bot=_build_bot(served), bot_seed=BOT_SEED, log_dir=log_dir,
+                           bot_seed=BOT_SEED, log_dir=log_dir,
                            seats=[server.Seat(str(seat), is_bot=True) for seat in range(4)])
         names.add(str(getattr(room.bot, "policy_name", None)))
         _lift(room.bot)
@@ -309,29 +284,16 @@ def _lift(bot: object) -> None:
 
 def replay(package_dir: Path, log_dir: Path) -> dict[str, object]:
     """The recording this tree produces: the release, the bot's name and every row."""
-    served = _served(package_dir)
-    # Imported before the env is set, as in the release wiring tests: these modules also
-    # register bots from the env at import, which `_build_bot` does explicitly, and no
-    # module reads a release key at import.  A package absent here (keeping its volume
-    # path) is then only named, never opened.
-    server = importlib.import_module("shengji.api.server")
-    for module in SELF_REGISTERING:
-        importlib.import_module(module)
-    os.environ.update(served.env)
+    server = _start_server(package_dir)
     engine = _engine()
-    if engine == "pure":
-        # the server's boot path refuses pure-Python fallbacks (`require_all_native`); the
-        # pv-search registration alone builds the same bot
-        served = dataclasses.replace(served, full=False)
-    print(f"engine: {engine}; boot registrations: {'all' if served.full else 'pv-search'}",
-          flush=True)
+    bot_name = importlib.import_module("shengji.served_release").served_bot_name()
+    print(f"engine: {engine}; release {RELEASE}", flush=True)
     capture = _Capture(play_limit=PLAY_LIMIT[engine])
     games = GAMES[engine]
-    built = asyncio.run(_play_games(server, games, capture=capture, served=served,
-                                    log_dir=log_dir))
-    if built != {served.bot_name}:
-        raise ReplayError(f"the rooms built {sorted(built)}, not the manifest's {served.bot_name}")
-    return {"schema": SCHEMA, "release": RELEASE, "bot_name": served.bot_name,
+    built = asyncio.run(_play_games(server, games, capture=capture, log_dir=log_dir))
+    if built != {bot_name}:
+        raise ReplayError(f"the rooms built {sorted(built)}, not {bot_name}")
+    return {"schema": SCHEMA, "release": RELEASE, "bot_name": bot_name,
             "games": [list(game) for game in games], "play_limit": PLAY_LIMIT[engine],
             "bot_seed": BOT_SEED,
             "rows": capture.rows, "records": capture.records}

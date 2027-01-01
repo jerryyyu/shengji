@@ -71,7 +71,7 @@ ENGINE_TESTS = (
     "test_action_semantics", "test_offline_fixture_gen", "test_offline_server_fixture_gen",
     "test_encoder_round_compat",
 )
-RELEASE_IDENTITY_TESTS = ("test_release_manifests", "test_served_config", "test_deploy_web_only")
+RELEASE_IDENTITY_TESTS = ("test_release_manifests", "test_served_config", "test_served_release", "test_deploy_web_only")
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -91,8 +91,8 @@ RULES: tuple[Rule, ...] = (
           "web/src/components/Table.tsx", "web/src/components/ChatPanel.tsx",
           "web/src/components/leaveCopy.ts", "web/src/offline/server/server.ts"),
          pure=("test_client_server_constants",)),
-    Rule("fly.toml is the served release's configuration and identity",
-         ("fly.toml",),
+    Rule("fly.toml and its release file are the served bot's configuration and identity",
+         ("fly.toml", "server/releases/r*.json"),
          pure=RELEASE_IDENTITY_TESTS,
          compiled=("test_release_manifests",)),
     Rule("engine and encoder closure files run under both engines and bind checkpoint identity",

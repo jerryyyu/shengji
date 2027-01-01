@@ -1,7 +1,7 @@
 """The served release (57) and its rollback (56): manifests, ``fly.toml`` and the bot built from them.
 
-* ``fly.toml``'s served env is release 57's manifest env, key for key: editing one without the
-  other fails here.  Release 57 is release 56 without the JS-M1 and FT1 lines, and release 56
+* ``fly.toml`` names release 57, and the settings it stands for are that release's ``env``, key for
+  key.  Release 57 is release 56 without the JS-M1 and FT1 lines, and release 56
   differs from release 55 only in the unified and belief pair and the unified bury value; each
   release's name is the one the registry derives from its env.
 * The schema refuses a manifest whose null value, null prior or non-belief worlds carry no ``why``,
@@ -29,7 +29,7 @@ import pytest
 from shengji import releases
 from shengji.eval import served_config
 from release_fixtures import (PRIOR_SHA, RELEASE55, RELEASE56, RT4_BELIEF_SHA, RT4_SHA, RT5_BELIEF_SHA, RT5_SHA,
-                              VALUE_SHA, apply_to_process, r53_served_bot, release_env)
+                              VALUE_SHA, r53_served_bot, release_env)
 from release_fixtures import release50_packages, release55_pair, release56_pair  # noqa: F401
 from test_unified_serving import served_functions  # noqa: F401
 from test_pv_search_serving import _play_state
@@ -72,11 +72,14 @@ def test_telemetry_sink_stays_in_server_config_but_out_of_bot_manifest(tmp_path,
 def test_fly_toml_check_fails_when_either_side_is_edited(tmp_path):
     manifest = releases.load(57)
     # fly.toml edited, manifest not
-    fly = _edited_fly(tmp_path, "SHENGJI_PV_WORLDS = '64'", "SHENGJI_PV_WORLDS = '48'")
+    fly = _edited_fly(tmp_path, "SHENGJI_RELEASE = '57'", "SHENGJI_RELEASE = '56'")
+    assert releases.fly_env(fly) == releases.load(56)["env"] != manifest["env"]
+    fly = _edited_fly(tmp_path, "OPENBLAS_NUM_THREADS = '1'", "OPENBLAS_NUM_THREADS = '2'")
     assert releases.fly_env(fly) != manifest["env"]
-    fly = _edited_fly(tmp_path, "SHENGJI_PV_WORLDS = '64'",
-                      "SHENGJI_PV_WORLDS = '64'\n  SHENGJI_PV_PROPOSAL_CAPS = '1'")
-    assert releases.fly_env(fly) != manifest["env"]
+    # a bot setting beside the release refuses rather than changing nothing
+    fly = _edited_fly(tmp_path, "SHENGJI_RELEASE = '57'", "SHENGJI_RELEASE = '57'\n  SHENGJI_PV_WORLDS = '48'")
+    with pytest.raises(ValueError, match="remove SHENGJI_PV_WORLDS"):
+        releases.fly_env(fly)
     # manifest edited, fly.toml not
     edited = copy.deepcopy(manifest)
     edited["env"]["SHENGJI_PV_LEAD_CONFIRM"] = "24"
@@ -305,9 +308,7 @@ def test_pinned_packages_build_the_live_bot(release50_packages, release56_pair, 
         "ut-rt5-a-belief-1885595c": release56_pair["belief"],
     }
     report = _check_wiring(manifest, {k: v for k, v in paths.items() if k in manifest["packages"]})
-    # release 57 has every package local, so the build made all the server's boot registrations;
-    # release 56's JS-M1 is not fetched
-    assert report["registration"] == ("server" if release == 57 else "pv-search")
+    assert report["registration"] == "recipe"
 
 
 class _StampBot:
@@ -451,13 +452,15 @@ def test_the_volume_paths_derive_the_served_name(monkeypatch, release):
         pv.pv_env_recipe({**env, flag: "true"})
 
 
-def test_healthz_reports_the_value_package_and_the_latency_switches(release50_packages, monkeypatch):
+def test_healthz_reports_the_value_package_and_the_latency_switches(release50_packages, tmp_path, monkeypatch):
     from shengji.api import server as srv
 
-    monkeypatch.setenv("SHENGJI_PV_CKPT", str(release50_packages["value"]))
-    apply_to_process(monkeypatch, {key: value for key, value in release_env(57).items()
-                                   if value in ("0", "1")})
-    health = srv._pv_search_health()
+    (tmp_path / "g3a-e04-f4f4127e.npz").symlink_to(release50_packages["value"])
+    monkeypatch.setenv("SHENGJI_RELEASE", "57")
+    monkeypatch.setenv("SHENGJI_MODEL_DIR", str(tmp_path))
+    health = asyncio.run(srv.healthz())
+    assert health["bot"] == releases.load(57)["bot_name"]
+    health = health["pv_search"]
     assert health["sha256"] == VALUE_SHA
     assert health["latency_switches"] == {"single_candidate_fast": False}
 

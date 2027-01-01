@@ -2,6 +2,92 @@
   "schema": "shengji-release-manifest-v1",
   "release": 55,
   "bot_name": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+  "recipe": {
+    "value": {
+      "file": "g3a-e04-f4f4127e.npz",
+      "sha256": "f4f4127ec0c8821b4aa07f7d651a4258c696f97a874707da2c78ad26c0c9b9fd"
+    },
+    "prior": {
+      "file": "p0-ft1-1fa201b2.npz",
+      "sha256": "1fa201b288e78b3072979f55030aae44711ee214b50a14e155d0bbe11b6bb1bf"
+    },
+    "readout": {
+      "kind": "Readout",
+      "package": {
+        "file": "ut-rt4-e2951d35.npz",
+        "sha256": "e2951d35eeabd167347c3b5608a8065dffb9bd304b51aa4759eabbba1ce05883"
+      },
+      "fast": true,
+      "native_gelu": false,
+      "reuse_lead_branches": false,
+      "scores_bury": false,
+      "declare": "value package"
+    },
+    "declare": {
+      "kind": "ValueDeclare",
+      "world_count": 64,
+      "margin": 0.0,
+      "chances": "first-round",
+      "simulated_bury": "heuristic",
+      "read_passes": false
+    },
+    "bury": {
+      "kind": "WideValueBury",
+      "candidates": 64,
+      "belief_worlds": true,
+      "charge_kitty": false,
+      "budget_seconds": 3.0
+    },
+    "play": {
+      "worlds": {
+        "kind": "BeliefWorlds",
+        "package": {
+          "file": "ut-rt4-belief-35e225cf.npz",
+          "sha256": "35e225cf3afd460d231a44192e60be8595a5d7fce81c860f0bfe3153506f66e3"
+        },
+        "check_throws": true,
+        "fill_with_checked": false,
+        "faithful": false,
+        "read_declarations": false,
+        "cap_proposals": false
+      },
+      "world_count": 64,
+      "refusals": "event-complete",
+      "candidates": 8,
+      "enumeration_cap": 4000,
+      "batch_size": 128,
+      "diverse_candidates": true,
+      "anchor_leads": true,
+      "break_ties_on_points": true,
+      "doomed_throws": "guarded",
+      "singleton_challenger": true,
+      "policy_fallback": false,
+      "leaf": {
+        "kind": "GreedyLeaf",
+        "deadline_ms": 2000,
+        "yield_to_exact": true
+      },
+      "lead": {
+        "kind": "ServedLead"
+      },
+      "lead_endgame": {
+        "kind": "ExactLead",
+        "deep_cards": 7,
+        "first_trick": "minimax",
+        "ties": "baseline",
+        "max_seconds": 1.6
+      },
+      "follow_endgame": {
+        "kind": "ExactFollow",
+        "max_cards": 7,
+        "max_nodes": 50000000,
+        "solver": "compact-level",
+        "eight_cards_if_time": false
+      },
+      "budget_seconds": 3.0
+    },
+    "leaf_first_trick": "heuristic"
+  },
   "env": {
     "SHENGJI_BOT": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
     "SHENGJI_PV_ADMISSION_DIVERSITY": "1",

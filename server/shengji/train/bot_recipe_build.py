@@ -186,3 +186,9 @@ def recipe_entry(recipe: br.BotRecipe, run: RunSettings, name: str) -> tuple[str
         bot.policy_name = name
         return bot
     return name, build
+
+
+def served_factory(recipe: br.BotRecipe, name: str, paths: Mapping[str, str]) -> Callable[..., pv.PVSearchBot]:
+    """The factory of ``recipe`` as the server plays it, its model files at ``paths`` (sha256 -> file)."""
+    switches = pv.ProcessSwitches(belief_log=pv.BELIEF_LOG_DEFAULT, single_candidate_fast=False)
+    return recipe_entry(recipe, RunSettings(paths, pv.DEFAULTS["seed"], switches), name)[1]

@@ -1,7 +1,7 @@
 """The served bot's configuration, read from ``fly.toml``, for every harness that claims it.
 
 A harness that says it measures, teaches from or replays "the served bot" gets the environment
-here: the repo's ``fly.toml`` ``[env]`` verbatim (the recipe, the latency switches, the budgets),
+here: the settings of the release ``fly.toml`` names (`fly_env`; the rules, the budgets),
 with volume paths mapped to local copies and only NAMED overrides on top
 (`NAMED_OVERRIDES`).  A harness never writes its own copy of the recipe: a hand-set copy keeps
 the recipe of the day it was written while ``fly.toml`` moves on, so a "served" read silently
@@ -28,7 +28,9 @@ import tomllib
 from pathlib import Path
 from collections.abc import Iterable, Mapping
 
+from .. import releases
 from ..native_check import require_all_native
+from ..served_release import RELEASE, refuse_bot_settings, served_release
 
 FLY_TOML = Path(__file__).resolve().parents[3] / "fly.toml"
 
@@ -73,9 +75,16 @@ class ServedConfigError(ValueError):
 
 
 def fly_env(path: str | os.PathLike | None = None) -> dict[str, str]:
-    """``fly.toml``'s ``[env]`` as written, every value a string."""
+    """``fly.toml``'s ``[env]``, every value a string, with the ``SHENGJI_RELEASE`` line written
+    out as the settings that build that release's bot."""
     config = tomllib.loads(Path(path or FLY_TOML).read_text())
-    return {str(k): str(v) for k, v in config["env"].items()}
+    env = {str(k): str(v) for k, v in config["env"].items()}
+    release = served_release(env)
+    if release is None:
+        return env
+    refuse_bot_settings(env)
+    del env[RELEASE]
+    return {**releases.load(release.number)["env"], **env}
 
 
 def apply_overrides(env: Mapping[str, str], names: Iterable[str]) -> dict[str, str]:
@@ -166,11 +175,11 @@ def registry_name(env: Mapping[str, str]) -> str:
 def process_env(env: Mapping[str, str]):
     """``env`` exported into ``os.environ`` for the duration, then restored.
 
-    The server process boots with fly.toml's ``[env]`` in its environment, and some switches
-    are read where the bot is built rather than from the recipe (the pv-search latency
-    switches and the belief log flag enter no name).  Build-time keys the env leaves out are
-    cleared, so an ambient shell value cannot build a different bot under the same name."""
-    scoped = set(env) | {key for key in os.environ if key.startswith("SHENGJI_PV_")}
+    Some switches are read where the bot is built rather than from the settings that name it
+    (the pv-search latency switches and the belief log flag enter no name).  Build-time keys
+    the env leaves out are cleared, so an ambient shell value cannot build a different bot
+    under the same name."""
+    scoped = set(env) | {key for key in os.environ if key.startswith("SHENGJI_PV_") or key == RELEASE}
     saved = {key: os.environ.get(key) for key in scoped}
     for key in scoped - set(env):
         os.environ.pop(key, None)
@@ -186,7 +195,7 @@ def process_env(env: Mapping[str, str]):
 
 
 def build_served_bot(env: Mapping[str, str], *, seed: int = 13, expected_name: str | None = None):
-    """``(name, bot)``: register exactly what the server registers from ``env`` and build
+    """``(name, bot)``: register the bots the settings in ``env`` describe and build
     ``SHENGJI_BOT``, with ``env`` in the process environment while the bot is built.
     ``expected_name``: refuse unless ``SHENGJI_BOT`` is exactly that name."""
     env = dict(env)
@@ -209,12 +218,11 @@ def build_served_bot(env: Mapping[str, str], *, seed: int = 13, expected_name: s
         if play is not None:
             registered.update(registry.register_cwv_shortlist_policies(play[0], play[1], **play[2]))
         if env.get("SHENGJI_PV_CKPT"):
-            from ..train.pv_search_policy import pv_env_recipe
+            from ..train.pv_search_policy import pv_env_recipe, singleton_registry_entries
             recipe = pv_env_recipe(env)
             checkpoint = recipe.pop("checkpoint")
             registered.update(registry.register_pv_search_policies(checkpoint, **recipe))
             if _singleton_enabled(env):
-                from ..train.pv_search_policy import singleton_registry_entries
                 entries = singleton_registry_entries(checkpoint=checkpoint, **recipe)
                 registry.REGISTRY.update(entries)
                 registered.update(entries)

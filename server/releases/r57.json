@@ -2,6 +2,89 @@
   "schema": "shengji-release-manifest-v1",
   "release": 57,
   "bot_name": "pv-search-f4f4127e-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-a6b2b21dc5d2-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv",
+  "recipe": {
+    "value": {
+      "file": "g3a-e04-f4f4127e.npz",
+      "sha256": "f4f4127ec0c8821b4aa07f7d651a4258c696f97a874707da2c78ad26c0c9b9fd"
+    },
+    "prior": null,
+    "readout": {
+      "kind": "Readout",
+      "package": {
+        "file": "ut-rt5-a-d87eed7e.npz",
+        "sha256": "d87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f"
+      },
+      "fast": true,
+      "native_gelu": false,
+      "reuse_lead_branches": false,
+      "scores_bury": true,
+      "declare": "value package"
+    },
+    "declare": {
+      "kind": "ValueDeclare",
+      "world_count": 64,
+      "margin": 0.0,
+      "chances": "first-round",
+      "simulated_bury": "heuristic",
+      "read_passes": false
+    },
+    "bury": {
+      "kind": "WideValueBury",
+      "candidates": 64,
+      "belief_worlds": true,
+      "charge_kitty": false,
+      "budget_seconds": 3.0
+    },
+    "play": {
+      "worlds": {
+        "kind": "BeliefWorlds",
+        "package": {
+          "file": "ut-rt5-a-belief-1885595c.npz",
+          "sha256": "1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41"
+        },
+        "check_throws": true,
+        "fill_with_checked": false,
+        "faithful": false,
+        "read_declarations": false,
+        "cap_proposals": false
+      },
+      "world_count": 64,
+      "refusals": "event-complete",
+      "candidates": 8,
+      "enumeration_cap": 4000,
+      "batch_size": 128,
+      "diverse_candidates": true,
+      "anchor_leads": true,
+      "break_ties_on_points": true,
+      "doomed_throws": "guarded",
+      "singleton_challenger": true,
+      "policy_fallback": false,
+      "leaf": {
+        "kind": "GreedyLeaf",
+        "deadline_ms": 2000,
+        "yield_to_exact": true
+      },
+      "lead": {
+        "kind": "ServedLead"
+      },
+      "lead_endgame": {
+        "kind": "ExactLead",
+        "deep_cards": 7,
+        "first_trick": "minimax",
+        "ties": "baseline",
+        "max_seconds": 1.6
+      },
+      "follow_endgame": {
+        "kind": "ExactFollow",
+        "max_cards": 7,
+        "max_nodes": 50000000,
+        "solver": "compact-level",
+        "eight_cards_if_time": false
+      },
+      "budget_seconds": 3.0
+    },
+    "leaf_first_trick": "heuristic"
+  },
   "env": {
     "SHENGJI_BOT": "pv-search-f4f4127e-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-a6b2b21dc5d2-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv",
     "SHENGJI_PV_ADMISSION_DIVERSITY": "1",

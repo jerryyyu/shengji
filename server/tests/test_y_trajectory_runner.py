@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from shengji.eval.served_config import fly_env
 from release_fixtures import release50_packages  # noqa: F401
 from test_release_manifests import release56_pair  # noqa: F401
 
@@ -48,7 +49,7 @@ def test_capture_budgets_are_fly_tomls():
     ("/data/models/g3a-e04-f4f4127e.npz", "/data/models/../g3a-e04-f4f4127e.npz"),
 ])
 def test_recipe_refuses_budget_width_and_model_path_drift(tmp_path, old, new):
-    text = (_PATH.parents[2] / "fly.toml").read_text()
+    text = "[env]\n" + "".join(f"{key} = '{value}'\n" for key, value in fly_env().items())
     assert old in text
     changed = tmp_path / "fly.toml"
     changed.write_text(text.replace(old, new))
@@ -64,10 +65,9 @@ def test_runner_constructs_exact_served_bot(release50_packages, release56_pair, 
     import os
     import subprocess
     import sys
-    import tomllib
 
     fly = _PATH.parents[2] / "fly.toml"
-    env = tomllib.loads(fly.read_text())["env"]
+    env = fly_env()
     models = tmp_path / "models"
     models.mkdir()
     packages = {"SHENGJI_PV_CKPT": release50_packages["value"],
@@ -138,7 +138,6 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
     import json
     import subprocess
     import sys
-    import tomllib
     import hashlib
 
     source = _PATH.parents[2]
@@ -146,7 +145,7 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
     launcher = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(launcher)
     fly = source/'fly.toml'
-    env = tomllib.loads(fly.read_text())['env']
+    env = fly_env()
     models = tmp_path/'models'
     models.mkdir()
     packages = {'SHENGJI_PV_CKPT': release50_packages['value'], 'SHENGJI_PV_BELIEF_CKPT': release56_pair['belief'],

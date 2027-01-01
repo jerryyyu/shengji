@@ -1,10 +1,13 @@
-"""Per-release model manifests: which package each served decision stage consults.
+"""Per-release files: the bot a release plays and which package each decision stage consults.
 
 A manifest (``server/releases/r<N>.json``, schema `SCHEMA`) states, for one release:
 
-* ``release`` (int) and ``bot_name``, the full served ``SHENGJI_BOT`` name;
-* ``env``: the exact environment lines the server builds the bot from (``fly.toml``'s
-  ``[env]`` without `NON_BOT_KEYS`), volume paths included;
+* ``release`` (int) and ``bot_name``, the served bot's full name;
+* ``recipe``: the bot itself (`train.bot_recipe`), which the server builds when
+  ``SHENGJI_RELEASE`` names this release (`served_release`); absent from releases the server
+  no longer plays;
+* ``env``: the same bot as environment settings (volume paths included), which the harnesses
+  and experiments build from; `fly_env` is this for the release ``fly.toml`` names;
 * ``packages``: name -> ``sha256``, ``basename`` (of the volume path), ``env_path`` (the env
   keys naming that path) and ``env_sha256`` (the env keys pinning that hash); a package no
   stage consults carries a ``why``;
@@ -12,7 +15,7 @@ A manifest (``server/releases/r<N>.json``, schema `SCHEMA`) states, for one rele
   ``worlds`` (`SAMPLERS`, or ``belief:<package>``), with a ``why`` whenever ``value`` or
   ``prior`` is null or the worlds are not a belief package's.
 
-The manifest documents what the code does; it configures nothing.  `wiring` is the check
+``stages`` documents what the code does; it configures nothing.  `wiring` is the check
 that it is true: it builds the served bot from the manifest's env as the server builds it,
 takes a few seeded decisions of every stage, and reports which value and prior packages
 each stage's forwards actually ran on and which world sampler each stage drew from.
@@ -66,6 +69,8 @@ WITNESS_BUDGET_SECONDS = 12.0
 FALLBACK_SCHEMAS = ("pv-search-fallback-v1", "cwv-bury-fallback-v1")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 _TOP_KEYS = {"schema", "release", "bot_name", "env", "packages", "stages"}
+#: the bot itself (`train.bot_recipe`), in a release the server can play (`served_release`)
+_RECIPE_KEY = "recipe"
 _PACKAGE_KEYS = {"sha256", "basename", "env_path", "env_sha256", "why"}
 _STAGE_KEYS = {"value", "prior", "worlds", "why"}
 
@@ -94,8 +99,8 @@ def _require(condition, message):
 def validate(manifest: Mapping[str, Any]) -> None:
     """Refuses a manifest that breaks the schema (module docstring)."""
     _require(isinstance(manifest, Mapping), "a manifest is a JSON object")
-    _require(set(manifest) == _TOP_KEYS,
-             f"manifest keys must be {sorted(_TOP_KEYS)}, not {sorted(manifest)}")
+    _require(set(manifest) - {_RECIPE_KEY} == _TOP_KEYS,
+             f"manifest keys must be {sorted(_TOP_KEYS)} (+ {_RECIPE_KEY}), not {sorted(manifest)}")
     _require(manifest["schema"] == SCHEMA, f"schema must be {SCHEMA!r}")
     _require(type(manifest["release"]) is int and manifest["release"] > 0,
              "release must be a positive int")
@@ -178,7 +183,8 @@ def validate(manifest: Mapping[str, Any]) -> None:
 
 
 def fly_env(fly_toml=None) -> dict[str, str]:
-    """``fly.toml``'s ``[env]`` without `NON_BOT_KEYS`: what a manifest's ``env`` must equal."""
+    """The settings of the release ``fly.toml`` names and its process settings, without
+    `NON_BOT_KEYS`: what that release's ``env`` must equal."""
     from .eval.served_config import fly_env as served_fly_env
     return {k: v for k, v in served_fly_env(fly_toml).items() if k not in NON_BOT_KEYS}
 
@@ -372,8 +378,17 @@ class _Witness:
         return out
 
 
+def _build_recipe(manifest: Mapping[str, Any], paths: Mapping[str, str | os.PathLike], seed: int):
+    """``(registration, bot)``: the bot of the manifest's recipe, as `served_release.register`
+    gives it to the server, with its model files at ``paths`` (package name -> file)."""
+    from .train.bot_recipe_build import br, served_factory
+    files = {manifest["packages"][name]["sha256"]: str(path) for name, path in paths.items()}
+    make = served_factory(br.read_recipe(manifest["recipe"]), manifest["bot_name"], files)
+    return "recipe", make(seed=seed)
+
+
 def _build(env: Mapping[str, str], full: bool, seed: int):
-    """``(registration, bot)``: the served bot built from ``env`` as the server builds it.
+    """``(registration, bot)``: the served bot built from ``env``, for a release without a recipe.
     ``full``: every registration the server makes at boot (`served_config.build_served_bot`,
     which needs every package of the env locally); else only the pv-search registration
     (`registry._register_pv_search_from_env`, the only one that builds this bot), on a
@@ -495,7 +510,8 @@ def wiring(manifest: Mapping[str, Any], paths: Mapping[str, str | os.PathLike], 
     witness = _Witness(names_by_sha)
     prep = belief_numpy.PREP_SECONDS
     with served_config.process_env(process):
-        registration, bot = _build(process, full, seed)
+        registration, bot = (_build_recipe(manifest, paths, seed) if _RECIPE_KEY in manifest
+                             else _build(process, full, seed))
         if lift_budgets:
             _lift_budgets(bot)
             belief_numpy.PREP_SECONDS = 60.0

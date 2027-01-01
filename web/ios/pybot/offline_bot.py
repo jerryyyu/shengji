@@ -1,7 +1,7 @@
 """The app's offline bot: the served bot at each Bots level, deciding for the offline game.
 
 The iOS app bundles this module with the unmodified ``shengji`` package, the
-``fly.toml`` the release was cut from and the weight files it names.  The offline
+``fly.toml`` the release was cut from, the release it names and its weight files.  The offline
 game itself runs in the web page (``web/src/offline/server``); for a bot seat's
 turn the page sends a decision request through the native ``ShengjiBot``
 plugin, and this module answers it with the served bot.
@@ -60,7 +60,6 @@ import logging
 import os
 import sys
 import time
-import tomllib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -93,11 +92,11 @@ def _sha256(path: str) -> str:
 
 
 def served_env(payload_dir: str, out_dir: str) -> tuple[dict, dict]:
-    """``(fly, env)``: fly.toml's ``[env]`` as written, and the same with every
+    """``(fly, env)``: the settings of the release fly.toml names, and the same with every
     ``/data/models/<file>`` mapped to the bundled copy and the write paths
     under ``out_dir``.  Nothing else differs from the served environment."""
-    with open(os.path.join(payload_dir, "fly.toml"), "rb") as f:
-        fly = {str(k): str(v) for k, v in tomllib.load(f)["env"].items()}
+    payload = Path(payload_dir)
+    fly = belief_bundle.served_settings(payload / "fly.toml", payload / "releases")
     models = os.path.join(payload_dir, "models")
     env = {k: (os.path.join(models, v[len(MODEL_PREFIX):]) if v.startswith(MODEL_PREFIX) else v)
            for k, v in fly.items()}
@@ -122,7 +121,7 @@ def resolved_model_files(env: dict[str, str]) -> Iterator[dict[str, str]]:
 
 
 def verify_weights(env: dict) -> dict:
-    """Every bundled weight file must hash to the sha256 fly.toml pins for it."""
+    """Every bundled weight file must hash to the sha256 the release pins for it."""
     pins = {}
     for key, value in env.items():
         if key.endswith("_CKPT") and value.endswith(".npz"):

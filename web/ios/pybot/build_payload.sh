@@ -4,18 +4,18 @@
 #
 #   web/ios/pybot/build_payload.sh [WEIGHTS_DIR [DL_DIR]]
 #
-# WEIGHTS_DIR holds every weight file fly.toml's [env] names under
-# /data/models/ (the list is read from fly.toml, so it follows the release),
+# WEIGHTS_DIR holds every weight file of the release fly.toml names
+# (the list is read from server/releases, so it follows the release),
 # and the Standard level's scorer package (relaxed_play.CASUAL_PACKAGE, the
 # file server.py's RELAXED_SF_PACKAGE names under /data/models/);
 # without it (or with "-") the weights of the payload already built are
 # reused, checked again. DL_DIR (default web/ios/pybot/dl)
 # caches the downloads; the xcframework and numpy are unpacked only once.
 # The payload records its inputs (inputs.sh), and the Xcode phase refuses a
-# payload whose server/shengji sources or fly.toml have changed since.
+# payload whose server/shengji sources, fly.toml or release have changed since.
 # Outputs:
 #   Python.xcframework            BeeWare Python-Apple-support 3.14-b14
-#   payload/                      shengji package + fly.toml + offline_bot.py + models/
+#   payload/                      shengji package + fly.toml + releases/ + offline_bot.py + models/
 #   site/iphoneos|iphonesimulator numpy, unpacked from BeeWare's iOS wheels
 #
 # A clean checkout builds the app in four steps:
@@ -25,7 +25,7 @@
 #   open web/ios/App/App.xcodeproj, then Run or Product > Archive
 # The "Install Python (pybot)" build phase (xcode_install_python.sh) copies all
 # of it into the app and stops the build if a step above has not run.
-# Rerun build_payload.sh after a change to server/shengji or fly.toml.
+# Rerun build_payload.sh after a change to server/shengji, fly.toml or its release.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -77,11 +77,13 @@ mkdir -p "$NEW/models"
 # the bundled weights are exactly the files the served config loads
 CASUAL=$(sed -n 's/^CASUAL_PACKAGE = "\(.*\)"$/\1/p' "$REPO/server/shengji/train/relaxed_play.py")
 [ -n "$CASUAL" ] || { echo "relaxed_play.py names no CASUAL_PACKAGE" >&2; exit 2; }
-python3 "$HERE/belief_bundle.py" "$REPO/fly.toml" "$MAN" "${WEIGHTS:-$P/models}" "$NEW/models" "$CASUAL"
+python3 "$HERE/belief_bundle.py" "$REPO/fly.toml" "$REPO/server/releases" "$MAN" "${WEIGHTS:-$P/models}" "$NEW/models" "$CASUAL"
 rsync -a --exclude '__pycache__' --exclude '*.so' --exclude '*.c' --exclude '*.pyx' \
   --exclude '/shengji/api/' --exclude '/shengji/ladder/' --exclude '/shengji/oracle/' \
   --exclude '.DS_Store' "$REPO/server/shengji" "$NEW/"
 cp "$REPO/fly.toml" "$NEW/fly.toml"
+mkdir "$NEW/releases"
+cp "$REPO/$("$HERE/inputs.sh" release)" "$NEW/releases/"
 cp "$HERE/offline_bot.py" "$HERE/belief_bundle.py" "$NEW/"
 "$HERE/inputs.sh" record payload "$NEW"
 rm -rf "$P"

@@ -8,7 +8,8 @@ Release records through release 46 in full: [docs_archive/deploy-through-2026-10
 
 | term | meaning |
 |---|---|
-| served name | the `SHENGJI_BOT` value; the registry derives it from the `fly.toml` env, and `/healthz` reports it as `bot` |
+| release | the number `SHENGJI_RELEASE` names in `fly.toml`. `server/releases/r<N>.json` holds its `recipe`, the whole bot; the server refuses to start when the recipe, a model file's sha256 or the name does not hold, or when a `SHENGJI_BOT`, `SHENGJI_PV_*` or `SHENGJI_CWV_*` setting stands beside it |
+| served name | the release file's `bot_name`, checked against its recipe; `/healthz` reports it as `bot` |
 | play package | the NumPy value net (the evaluator at every stage): G3 Stage A's `g3a-e04-f4f4127e.npz` in release 50; `smv3out-491ee4bf.npz` in releases 36–49, where it was also the card-play policy head |
 | card-play prior | the policy net that admits the card-play candidates, under `SHENGJI_PV_PRIOR_*`: FT1's `p0-ft1-1fa201b2.npz` in releases 50–56; releases 36–49 and 57 bind none and use the play package's own head |
 | unified package | the all-data unified model's readout, under `SHENGJI_PV_UNIFIED_*` (releases 53 and 54: `ut-all-97c07be8.npz`): the root prior, the own-trick leaf values and the greedy-finish reply ranking, from the trunk forward the belief package's proposal runs |
@@ -24,6 +25,13 @@ Every deploy so far ran on machine `48e7e35a9597e8`, app `shengji`.
 Google sign-in is on when `GOOGLE_CLIENT_ID` (the web client) is set; the optional comma-separated `GOOGLE_IOS_CLIENT_IDS` adds native-app client ids that the login endpoint also accepts as a token audience. Set it as a Fly secret, since a `fly.toml` `[env]` line would need a `NON_BOT_KEYS` entry in `server/shengji/releases.py` first.
 
 Sign in with Apple (`POST /api/auth/apple`, iOS app only) needs no configuration to sign people in: the identity token is checked against Apple's public keys with the bundle id `com.jerryyu.shengji` as audience. Revoking the Apple grant on account deletion, which App Review requires, needs three Fly secrets: `APPLE_SIGNIN_KEY` (the PEM text of the Sign in with Apple `.p8` key; literal `\n` escapes are accepted), `APPLE_KEY_ID` and `APPLE_TEAM_ID`. Without them sign-in still works, the authorization code is not exchanged and deletion revokes nothing, each counted in `apple_auth.COUNTERS` and logged as a warning. The App ID needs the Sign in with Apple capability enabled in the developer portal for the `App.entitlements` entry to sign.
+
+## Changing the release
+
+Set `SHENGJI_RELEASE` in `fly.toml` to another release whose file holds a `recipe` (55, 56 and 57), check that its model
+files are on the volume, and deploy at 0 rooms. To roll back, name the earlier release the same way, or redeploy the
+earlier image with the `fly.toml` it was deployed with: an image older than `SHENGJI_RELEASE` does not read that line and
+needs its own settings. `SHENGJI_MODEL_DIR` says where the model files are (default `/data/models`).
 
 ## Current production
 
@@ -322,7 +330,7 @@ Release 55 changes four `fly.toml` lines and the name, and adds two packages (Ro
 1. **Review and CI.** A non-author PASS on the release PR at its exact head, and all CI checks green. The
    package-gate step fetches the pinned packages from the `serving-packages` release, sha256-verifies them, and
    runs `server/tests/test_release_manifests.py`: `fly.toml` against the served release's manifest, the served
-   name derived from its env, the served bot built through the server path on the pinned packages (one lead
+   name checked against its recipe, the served bot built through the server path on the pinned packages (one lead
    committed with no fallback), the rollback release's bot, and both releases' wiring witnesses. A release PR
    moves that module's served and rollback numbers forward.
 2. **Package upload, before the `fly.toml` switch.** The policy registers at server import and refuses a missing

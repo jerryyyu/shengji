@@ -122,16 +122,22 @@ def _bundle_belief(src: Path, dest: Path, shared: Path, *, pin: str) -> None:
         shutil.copyfile(src, dest)
 
 
-def stage_models(
-    config: Path, manifest: Path, source: Path, *, dest: Path, casual: str,
-) -> None:
-    """Verify the full input package pins and stage the offline model set."""
+def served_settings(config: Path, releases: Path) -> dict[str, str]:
+    """``fly.toml``'s ``[env]`` with its ``SHENGJI_RELEASE`` line written out as that release's
+    settings, as ``served_config.fly_env`` gives them, without importing shengji."""
     with config.open("rb") as handle:
-        env = tomllib.load(handle)["env"]
-    names = {v.removeprefix(MODEL_PREFIX) for v in env.values()
-             if isinstance(v, str) and v.startswith(MODEL_PREFIX)}
+        env = {str(k): str(v) for k, v in tomllib.load(handle)["env"].items()}
+    release = env.pop("SHENGJI_RELEASE", None)
+    if release is None:
+        return env
+    return {**json.loads((releases / f"r{release}.json").read_text())["env"], **env}
+
+
+def stage_models(env: dict[str, str], manifest: Path, source: Path, *, dest: Path, casual: str) -> None:
+    """Verify the full input package pins and stage the offline model set."""
+    names = {v.removeprefix(MODEL_PREFIX) for v in env.values() if v.startswith(MODEL_PREFIX)}
     if not names:
-        raise ValueError("fly.toml names no /data/models/ weight file")
+        raise ValueError("the served release names no /data/models/ weight file")
     pins = {name: digest for digest, name in (line.split() for line in manifest.read_text().splitlines())}
     belief = env.get(BELIEF_KEY, "").removeprefix(MODEL_PREFIX)
     shared = env.get(SHARED_KEY, "").removeprefix(MODEL_PREFIX)
@@ -144,5 +150,5 @@ def stage_models(
 
 
 if __name__ == "__main__":
-    fly, manifest_path, weights, models, casual_name = sys.argv[1:]
-    stage_models(Path(fly), Path(manifest_path), Path(weights), dest=Path(models), casual=casual_name)
+    fly, release_dir, manifest_path, weights, models, casual_name = sys.argv[1:]
+    stage_models(served_settings(Path(fly), Path(release_dir)), Path(manifest_path), Path(weights), dest=Path(models), casual=casual_name)

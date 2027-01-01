@@ -320,7 +320,8 @@ def belief_env(env):
 
 @pytest.fixture
 def belief_package(production_package, monkeypatch):
-    monkeypatch.setattr(pv, "file_sha256", lambda path: "b" * 64)
+    real, belief = pv.file_sha256, belief_env({})["SHENGJI_PV_BELIEF_CKPT"]
+    monkeypatch.setattr(pv, "file_sha256", lambda path: "b" * 64 if str(path) == belief else real(path))
 
 
 def test_the_token_follows_bwv_and_bkc_and_the_identity_carries_the_source(belief_package):

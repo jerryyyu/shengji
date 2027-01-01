@@ -1,8 +1,11 @@
 """A bot built from a recipe is the bot its settings build, field by field and card for card."""
+from dataclasses import replace
+
 import pytest
 import r50_flag_positions as positions
 from release_fixtures import release50_packages  # noqa: F401
 from release_fixtures import r50_local_env, release_env
+from test_pv_search_serving import package  # noqa: F401
 from test_unified_serving import (  # noqa: F401
     _random_pair,
     _timeless,
@@ -90,11 +93,10 @@ def test_a_package_that_is_not_the_recipes_refuses(tmp_path, env):
     recipe, run = settings.recipe_from_settings(env)
     other = tmp_path / recipe.value.file
     other.write_bytes(b"not the package")
-    swapped = build.RunSettings({**run.paths, recipe.value.sha256: str(other)}, run.seed, run.belief_log,
-                                run.single_candidate_fast)
+    swapped = build.RunSettings({**run.paths, recipe.value.sha256: str(other)}, run.seed, run.switches)
     with pytest.raises(pv.PVSearchPolicyError, match="on disk"):
         build.recipe_entry(recipe, swapped, "r99-00000000")
-    missing = build.RunSettings({}, run.seed, run.belief_log, run.single_candidate_fast)
+    missing = build.RunSettings({}, run.seed, run.switches)
     with pytest.raises(br.RecipeError, match="no path was given"):
         build.recipe_entry(recipe, missing, "r99-00000000")
 
@@ -105,3 +107,96 @@ def test_every_release_from_55_names_its_packages_by_file():
         files = {path.rsplit("/", 1)[-1] for path in run.paths.values()}
         assert recipe.value.file in files
         assert len(files) == len(run.paths)
+
+
+# ------------------------------------------------ the builders' edges, on files that need no package
+
+@pytest.fixture
+def small(tmp_path):
+    """A recipe and its run settings on three small files.  Registration reads only their sha256."""
+    recipe, run = settings.recipe_from_settings(release_env(50))
+    paths, pinned = {}, {}
+    for held in (recipe.value, recipe.prior, recipe.play.worlds.package):
+        path = tmp_path / held.file
+        path.write_bytes(held.file.encode())
+        pinned[held.file] = br.Package(held.file, pv.file_sha256(str(path)))
+        paths[pinned[held.file].sha256] = str(path)
+    worlds = replace(recipe.play.worlds, package=pinned[recipe.play.worlds.package.file])
+    recipe = replace(recipe, value=pinned[recipe.value.file], prior=pinned[recipe.prior.file],
+                     play=replace(recipe.play, worlds=worlds))
+    return recipe, replace(run, paths=paths)
+
+
+@pytest.mark.parametrize("wrapper", [pv.make_pv_search_bot, pv.pv_registry_entries])
+@pytest.mark.parametrize("keyword", ["bury_wide_valeu", "world", "encoding", "schema", "checkpoint_sha256"])
+def test_a_keyword_that_is_not_a_setting_refuses(small, wrapper, keyword):
+    recipe, run = small
+    with pytest.raises(TypeError, match=f"not pv-search settings: {keyword}"):
+        wrapper(run.path(recipe.value), sha256=recipe.value.sha256, **{keyword: True})
+
+
+def test_the_counts_are_whole_numbers_however_they_are_given(small, monkeypatch):
+    recipe, run = small
+    counts = {"worlds": 2, "candidates": 4, "cap": 400, "batch_size": 16}
+    spelled = {name: f"0{count}" for name, count in counts.items()}
+    configs = []
+    monkeypatch.setattr(pv, "build_pv_search_bot", lambda config, *args, **kwargs: configs.append(config))
+    names = [list(pv.pv_registry_entries(run.path(recipe.value), sha256=recipe.value.sha256, **given))
+             for given in (counts, spelled)]
+    for given in (counts, spelled):
+        pv.make_pv_search_bot(run.path(recipe.value), sha256=recipe.value.sha256, **given)
+    assert names[0] == names[1]
+    assert configs[0] == configs[1]
+
+
+@pytest.mark.parametrize("which", ["value", "prior"])
+def test_registration_compares_the_whole_digest(small, which):
+    recipe, run = small
+    held = getattr(recipe, which)
+    alike = replace(held, sha256=held.sha256[:8] + "0" * 56)
+    run = replace(run, paths={**run.paths, alike.sha256: run.path(held)})
+    assert build.recipe_entry(recipe, run, "r99-00000000")[0] == "r99-00000000"
+    with pytest.raises(pv.PVSearchPolicyError, match="on disk is"):
+        build.recipe_entry(replace(recipe, **{which: alike}), run, "r99-00000000")
+
+
+def test_the_run_settings_seed_is_the_default_and_a_call_may_replace_it(small, monkeypatch):
+    recipe, run = small
+    seeds = []
+
+    def build_bot(*_, seed, **__):
+        seeds.append(seed)
+        return object.__new__(pv.PVSearchBuryBot)
+    monkeypatch.setattr(pv, "build_pv_search_bot", build_bot)
+    _, make = build.recipe_entry(recipe, replace(run, seed=5), "r99-00000000")
+    make()
+    make(seed=7)
+    assert seeds == [5, 7]
+
+
+@pytest.mark.parametrize("seconds", [0.0, -1.0])
+def test_registration_refuses_a_play_budget_that_is_not_positive(small, seconds):
+    recipe, run = small
+    with pytest.raises(ValueError, match="serving_budget_seconds must be finite and positive"):
+        build.recipe_entry(replace(recipe, play=replace(recipe.play, budget_seconds=seconds)), run, "r99-00000000")
+
+
+@pytest.mark.parametrize("ambient", ["typo", "1", "0"])
+def test_a_recipe_bot_ignores_the_process_switches(env, monkeypatch, ambient):
+    recipe, run = settings.recipe_from_settings(env)
+    for key in ("SHENGJI_PV_SINGLE_CANDIDATE_FAST", "SHENGJI_PV_BELIEF_LOG"):
+        monkeypatch.setenv(key, ambient)
+    bot = build.recipe_entry(recipe, run, "r99-00000000")[1](seed=SEED)
+    assert pv.ProcessSwitches(bot.belief_log, bot.single_candidate_fast) == run.switches
+
+
+
+@pytest.mark.parametrize("ambient", ["typo", "1"])
+def test_explicit_switches_win_over_the_process(package, monkeypatch, ambient):  # noqa: F811
+    for key in ("SHENGJI_PV_SINGLE_CANDIDATE_FAST", "SHENGJI_PV_BELIEF_LOG"):
+        monkeypatch.setenv(key, ambient)
+    path, sha256 = package
+    config = pv.PVSearchConfig(checkpoint_sha256=sha256, worlds=2, candidates=4, cap=400, batch_size=16)
+    off = pv.ProcessSwitches(belief_log=True, single_candidate_fast=False)
+    _, make = pv.pv_search_entry(config, None, pv.PackageFiles(path), switches=off)
+    assert make(seed=SEED).single_candidate_fast is False

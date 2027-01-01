@@ -199,13 +199,11 @@ def test_the_volume_paths_derive_the_screened_name(monkeypatch):
     """fly.toml with the four unified lines, as written for the volume (hashes stood in for the
     files): the served part of the name is the screen's exploiter's, and the suffix its three
     tokens."""
-    from shengji.ai import cwv_policy
     from shengji.train import pv_search_policy as pv
     from shengji.train import unified_serving as serving
 
     by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
                UNIFIED_BELIEF_VOLUME_PATH: UNIFIED_BELIEF_SHA}
-    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
     env = {**release52_fly_env(), "SHENGJI_PV_BELIEF_CKPT": UNIFIED_BELIEF_VOLUME_PATH,
            "SHENGJI_PV_BELIEF_SHA256": UNIFIED_BELIEF_SHA}

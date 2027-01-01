@@ -120,7 +120,7 @@ def test_run_settings_are_kept_apart_from_the_recipe():
     env = {**_env(57), "SHENGJI_PV_SEED": "5", "SHENGJI_PV_BELIEF_LOG": "0", "SHENGJI_PV_SINGLE_CANDIDATE_FAST": "1"}
     recipe, run = settings.recipe_from_settings(env)
     assert recipe == _live()
-    assert (run.seed, run.belief_log, run.single_candidate_fast) == (5, False, True)
+    assert (run.seed, run.switches) == (5, pv.ProcessSwitches(belief_log=False, single_candidate_fast=True))
 
 
 @pytest.mark.parametrize("edit, error", [

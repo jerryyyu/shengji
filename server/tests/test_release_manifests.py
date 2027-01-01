@@ -431,7 +431,6 @@ def test_wiring_cli_requires_unified_provenance(
 def test_the_volume_paths_derive_the_served_name(monkeypatch, release):
     """The name the server registers from the release's env (volume paths, hashes standing in
     for the files) is the manifest's, byte for byte."""
-    from shengji.ai import cwv_policy
     from shengji.train import pv_search_policy as pv
     from shengji.train import unified_serving as serving
 
@@ -439,7 +438,6 @@ def test_the_volume_paths_derive_the_served_name(monkeypatch, release):
     env = manifest["env"]
     by_path = {releases.VOLUME_PREFIX + package["basename"]: package["sha256"]
                for package in manifest["packages"].values()}
-    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
     served, = pv.singleton_registry_entries(**pv.pv_env_recipe(env))
     path, sha = serving.unified_env(env)

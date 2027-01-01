@@ -384,8 +384,7 @@ def test_a_served_decision_under_budget_falls_back_to_the_anchor(monkeypatch):
 
 @pytest.fixture
 def production_package(monkeypatch):
-    import shengji.ai.cwv_policy as cwv
-    monkeypatch.setattr(cwv, "checkpoint_id", lambda path: PRODUCTION_SHA[:8])
+    monkeypatch.setattr(pv, "file_sha256", lambda path: PRODUCTION_SHA)
 
 
 def names(env):

@@ -47,8 +47,8 @@ def recipe_from_settings(env: Mapping[str, str]) -> tuple[br.BotRecipe, RunSetti
     if unified is not None:
         check_unified(unified, belief=belief, greedy_leaf=given.get("leaf_greedy_finish"),
                       read_passes=given.get("value_declare_pass_worlds"))
-    run = RunSettings(paths, given.pop("seed", pv.DEFAULTS["seed"]), pv.belief_log_enabled(env),
-                      pv.latency_switches(env)["single_candidate_fast"])
+    run = RunSettings(paths, given.pop("seed", pv.DEFAULTS["seed"]), pv.ProcessSwitches(
+        belief_log=pv.belief_log_enabled(env), **pv.latency_switches(env)))
     bury = _given_bury({key: given.pop(key) for key in list(given) if key.startswith("bury_")})
     config = pv.PVSearchConfig(checkpoint_sha256=given.pop("sha256"), **given)
     pv.recipe_payload(config)

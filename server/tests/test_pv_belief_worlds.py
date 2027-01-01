@@ -41,8 +41,7 @@ def package(tmp_path_factory):
 
 @pytest.fixture
 def production_package(monkeypatch):
-    import shengji.ai.cwv_policy as cwv
-    monkeypatch.setattr(cwv, "checkpoint_id", lambda path: PRODUCTION_SHA[:8])
+    monkeypatch.setattr(pv, "file_sha256", lambda path: PRODUCTION_SHA)
     monkeypatch.setattr(pv, "file_sha256", lambda path: _SHAS.get(str(path), PRODUCTION_SHA))
 
 

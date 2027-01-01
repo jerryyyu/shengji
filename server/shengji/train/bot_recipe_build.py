@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from . import bot_recipe as br
@@ -26,8 +27,7 @@ class RunSettings:
 
     paths: Mapping[str, str]
     seed: int
-    belief_log: bool
-    single_candidate_fast: bool
+    switches: pv.ProcessSwitches
 
     def path(self, package: br.Package) -> str:
         if package.sha256 not in self.paths:
@@ -168,8 +168,9 @@ def recipe_entry(recipe: br.BotRecipe, run: RunSettings, name: str) -> tuple[str
     belief = recipe.play.worlds.package if isinstance(recipe.play.worlds, br.BeliefWorlds) else None
     files = pv.PackageFiles(run.path(recipe.value), prior=recipe.prior and run.path(recipe.prior),
                             prior_sha256=recipe.prior and recipe.prior.sha256, belief=belief and run.path(belief))
-    entry = pv.pv_search_entry(config, bury_choice(recipe), files, seed=run.seed,
-                               bot_factory=pv.singleton_factory if sc8 else None)
+    entry = pv.pv_search_entry(config, bury_choice(recipe), files,
+                               bot_factory=pv.singleton_factory if sc8 else None,
+                               switches=run.switches)
     if sc8:
         entry = pv.singleton_entry(*entry)
     if isinstance(recipe.readout, br.Readout):
@@ -178,12 +179,10 @@ def recipe_entry(recipe: br.BotRecipe, run: RunSettings, name: str) -> tuple[str
                       read_passes=config.value_declare_pass_worlds)
         if belief is not None:   # check_unified refuses a bot without one
             entry = unified_entry(*entry, choice, belief=(run.path(belief), belief.sha256))
-    make = entry[1]
+    make = partial(entry[1], seed=run.seed)
 
     def build(**kwargs: int) -> pv.PVSearchBot:
         bot = make(**kwargs)
-        bot.belief_log = run.belief_log
-        bot.single_candidate_fast = run.single_candidate_fast
         bot.policy_name = name
         return bot
     return name, build

@@ -36,12 +36,10 @@ HISTORICAL_RECIPES = {
 @pytest.fixture
 def pinned_hashes(monkeypatch):
     """Package hashes from the env's own pins: a name derives without the files."""
-    import shengji.ai.cwv_policy as cwv
     from shengji.train import pv_search_policy as pv
     pins = {"/local/pv.npz": FLY["SHENGJI_PV_SHA256"], FLY["SHENGJI_PV_CKPT"]: FLY["SHENGJI_PV_SHA256"],
             "/local/belief.npz": FLY["SHENGJI_PV_BELIEF_SHA256"],
             FLY["SHENGJI_PV_BELIEF_CKPT"]: FLY["SHENGJI_PV_BELIEF_SHA256"]}
-    monkeypatch.setattr(cwv, "checkpoint_id", lambda path: pins[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: pins[str(path)])
     # the unified pair registers by loading both packages and matching their trunks; with the
     # files absent, the loads are stood in and only the names derive

@@ -530,6 +530,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
 from difflib import get_close_matches
+from functools import partial
 from collections.abc import Callable
 from typing import Any
 
@@ -3261,6 +3262,14 @@ class BuryChoice:
 
 
 @dataclass(frozen=True)
+class ProcessSwitches:
+    """What a process, rather than a recipe, chooses for the bots it builds."""
+
+    belief_log: bool
+    single_candidate_fast: bool
+
+
+@dataclass(frozen=True)
 class PackageFiles:
     """Where a pv-search bot's packages are.  Without a prior the value package is the policy too."""
 
@@ -3270,10 +3279,20 @@ class PackageFiles:
     belief: str | None = None
 
 
+#: the keywords `_typed_settings` takes: the config's own fields, the packages and the bury arm's
+_SETTING_KEYS = frozenset(
+    {field.name for field in fields(PVSearchConfig)} - {"checkpoint_sha256", "encoding", "schema"}
+    | {"prior_checkpoint", "prior_sha256", "belief_checkpoint", "bury_serving_budget_seconds"}
+    | {f"bury_{field.name}" for field in fields(BuryChoice) if field.name != "budget_seconds"})
+_COUNT_KEYS = ("worlds", "candidates", "cap", "batch_size")
+
+
 def _typed_settings(checkpoint: str, sha256: str, settings: dict[str, Any]
                     ) -> tuple[PVSearchConfig, BuryChoice | None, PackageFiles]:
     """`pv_env_recipe`'s keywords as the typed arguments of `build_pv_search_bot`."""
-    play = dict(settings)
+    if unknown := sorted(set(settings) - _SETTING_KEYS):
+        raise TypeError(f"not pv-search settings: {', '.join(unknown)}")
+    play = {**settings, **{name: int(settings[name]) for name in _COUNT_KEYS if name in settings}}
     files = PackageFiles(str(checkpoint), play.pop("prior_checkpoint", None), play.pop("prior_sha256", None),
                          play.pop("belief_checkpoint", None))
     bury = {name.removeprefix("bury_"): play.pop(name) for name in list(play) if name.startswith("bury_")}
@@ -3293,6 +3312,7 @@ def _typed_settings(checkpoint: str, sha256: str, settings: dict[str, Any]
 def _check_rules(config: PVSearchConfig, bury: BuryChoice | None, files: PackageFiles) -> None:
     """Refuse a combination of rules before anything loads."""
     recipe_payload(config)   # refuses a non-bool rule flag
+    _serving_budget(config.serving_budget_seconds)
     _check_belief_binding(config, files.belief)
     arm, wide = (None, False) if bury is None else (bury.arm, bury.wide_value)
     _check_leaf_policy_effect(config, arm)
@@ -3314,7 +3334,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, seed: int = DEFAULTS["se
 
 def build_pv_search_bot(config: PVSearchConfig, bury: BuryChoice | None, files: PackageFiles, *,
                         seed: int = DEFAULTS["seed"], threads: int | None = 1, name: str | None = None,
-                        bot_factory=None) -> PVSearchBot:
+                        bot_factory=None, switches: ProcessSwitches | None = None) -> PVSearchBot:
     """The served bot: one ``.npz`` package as value evaluator AND policy prior,
     hash-pinned, encoder version read from the package.
 
@@ -3328,6 +3348,8 @@ def build_pv_search_bot(config: PVSearchConfig, bury: BuryChoice | None, files: 
     something subtly different from what serves (#625).  Serving passes None and
     reaches exactly the classes below; whatever a factory returns is checked to
     be the class serving would have built, so it can only ever be a subclass.
+
+    ``switches`` None reads them from the process environment.
     """
     path = files.value
     if not path.lower().endswith(".npz"):
@@ -3376,15 +3398,13 @@ def build_pv_search_bot(config: PVSearchConfig, bury: BuryChoice | None, files: 
     if config.belief_worlds:
         bot.belief_model = _load_belief(files.belief, config.belief_sha256)
         bot.belief_checkpoint = str(files.belief)
-        # the log flag is read where the package is bound, from the serving
-        # environment: an instance attribute only when it differs from the default
-        if belief_log_enabled() != BELIEF_LOG_DEFAULT:
-            bot.belief_log = not BELIEF_LOG_DEFAULT
-    # the latency switch, read from the serving environment where the bot is
-    # built: an instance attribute only when on
-    for attr, on in latency_switches().items():
-        if on:
-            setattr(bot, attr, True)
+        # an instance attribute only when it differs from the default
+        log = belief_log_enabled() if switches is None else switches.belief_log
+        if log != BELIEF_LOG_DEFAULT:
+            bot.belief_log = log
+    fast = latency_switches()["single_candidate_fast"] if switches is None else switches.single_candidate_fast
+    if fast:
+        bot.single_candidate_fast = True
     if name is not None:
         bot.policy_name = name
     return bot
@@ -3426,32 +3446,33 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, seed: int = DEFAULTS["s
                         **settings) -> dict:
     """``{name: factory}`` of `pv_search_entry`, from `pv_env_recipe`'s keywords."""
     config, bury, files = _typed_settings(checkpoint, sha256, settings)
-    name, factory = pv_search_entry(config, bury, files, seed=seed, bot_factory=bot_factory)
-    return {name: factory}
+    name, factory = pv_search_entry(config, bury, files, bot_factory=bot_factory)
+    return {name: partial(factory, seed=seed)}
 
 
 def pv_search_entry(config: PVSearchConfig, bury: BuryChoice | None, files: PackageFiles, *,
-                    seed: int = DEFAULTS["seed"], bot_factory=None) -> tuple[str, Callable[..., PVSearchBot]]:
+                    bot_factory=None, switches: ProcessSwitches | None = None) -> tuple[str, Callable[..., PVSearchBot]]:
     """The registry name of one recipe and its factory, which takes ``seed=`` from `make_bot`.
     With a bury arm the name carries the bury identity (`bury_policy_name`)."""
-    from ..ai.cwv_policy import checkpoint_id
     _check_rules(config, bury, files)
     if config.belief_worlds and file_sha256(str(files.belief)) != config.belief_sha256:
         raise PVSearchPolicyError("belief package on disk does not match SHENGJI_PV_BELIEF_SHA256")
-    ckpt8 = checkpoint_id(files.value)
-    if ckpt8 != config.checkpoint_sha256[:8]:
+    value = file_sha256(files.value)
+    if value != config.checkpoint_sha256:
         raise PVSearchPolicyError(
-            f"pv-search package on disk is {ckpt8}, bound SHA256 says {config.checkpoint_sha256[:8]}")
+            f"pv-search package on disk is {value}, bound SHA256 says {config.checkpoint_sha256}")
     prior8 = None
-    if files.prior is not None:
-        prior8 = checkpoint_id(files.prior)
-        if prior8 != files.prior_sha256[:8]:
-            raise PVSearchPolicyError(f"prior package on disk is {prior8}, bound SHA256 says {files.prior_sha256[:8]}")
-    name, bury_identity = bury_policy_name(pv_policy_name(ckpt8, config, prior8), config, bury, files.prior_sha256)
+    if files.prior is not None and files.prior_sha256 is not None:
+        prior = file_sha256(files.prior)
+        if prior != files.prior_sha256:
+            raise PVSearchPolicyError(f"prior package on disk is {prior}, bound SHA256 says {files.prior_sha256}")
+        prior8 = prior[:8]
+    name, bury_identity = bury_policy_name(pv_policy_name(value[:8], config, prior8), config, bury, files.prior_sha256)
 
     def factory(**kw) -> PVSearchBot:
-        bot = _require_pv_search(build_pv_search_bot(config, bury, files, seed=int(kw.get("seed", seed)),
-                                                     name=name, bot_factory=bot_factory), name)
+        bot = _require_pv_search(build_pv_search_bot(config, bury, files, seed=int(kw.get("seed", DEFAULTS["seed"])),
+                                                     name=name, bot_factory=bot_factory, switches=switches),
+                                 name)
         if bury_identity is not None:
             if not isinstance(bot, PVSearchBuryBot):
                 raise PVSearchPolicyError(f"policy {name!r} built {type(bot).__name__}, not PVSearchBuryBot")

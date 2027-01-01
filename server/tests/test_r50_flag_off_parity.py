@@ -40,7 +40,6 @@ def test_the_pins_are_release50_on_every_position():
 
 
 def test_unset_rule_flags_at_zero_keep_the_recipe_and_the_name(monkeypatch):
-    from shengji.ai import cwv_policy
     from shengji.train import pv_search_policy as pv
 
     env = release_env(50)
@@ -48,7 +47,6 @@ def test_unset_rule_flags_at_zero_keep_the_recipe_and_the_name(monkeypatch):
     assert len(zeros) >= 10
     by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
                BELIEF_VOLUME_PATH: BELIEF_SHA}
-    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
     recipe = pv.pv_env_recipe(env)
     assert pv.pv_env_recipe({**env, **zeros}) == recipe

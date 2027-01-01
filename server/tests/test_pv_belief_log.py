@@ -101,8 +101,7 @@ def test_flag_refuses_anything_else(bad):
 
 
 def test_names_do_not_read_the_flag(monkeypatch):
-    import shengji.ai.cwv_policy as cwv
-    monkeypatch.setattr(cwv, "checkpoint_id", lambda path: PRODUCTION_SHA[:8])
+    monkeypatch.setattr(pv, "file_sha256", lambda path: PRODUCTION_SHA)
     monkeypatch.setattr(pv, "file_sha256",
                         lambda path: BELIEF_SHA if "s17long" in str(path) else PRODUCTION_SHA)
     arms = {RELEASE45_NAME: RELEASE45_ENV, V86_NAME: {**RELEASE45_ENV, **BELIEF_ENV},

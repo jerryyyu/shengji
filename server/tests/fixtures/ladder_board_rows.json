@@ -1,5 +1,6 @@
 {
   "now": 1900000000,
+  "top_players": 1021.6,
   "bots": [
     {"rank": 1, "id": "b_0123456789ab", "name": "<script>alert(\"x\")</script> & \\1 '>", "rating": 1101.5, "se": 21.0, "ci95": [1060.3, 1142.7], "rounds": 140, "partners": 5, "provisional": false, "house": false, "pinned": false, "wins": 31, "losses": 6, "rounds_won": 422, "rounds_lost": 258, "last_played": 1899997480},
     {"rank": 2, "id": "h_r56", "name": "House R56", "rating": 1059.0, "se": 0.0, "ci95": [1059.0, 1059.0], "rounds": 15, "partners": 5, "provisional": false, "house": true, "pinned": true, "wins": 2, "losses": 2, "rounds_won": 9, "rounds_lost": 10, "last_played": 1899988300},
@@ -9,6 +10,7 @@
   "rows": [
     ["1", "<script>alert(\"x\")</script> & \\1 '>", "", "1102 ± 41", "Games won 84% 31–6", "Rounds won 62% of 680", "42m ago"],
     ["2", "House R56The app’s Advanced level · Fixed rating", "", "1059", "Games won 2–2", "Rounds won — of 19", "3h ago"],
+    ["", "Top 5 playersPeople in ranked games · Average rating", "", "~1022", "", "", ""],
     ["Not ranked yet · needs 300 rounds and 2 partners"],
     ["—", "Sample Greedy", "", "1020 ± 234", "Games won —", "Rounds won — of 4", "6d ago"],
     ["—", "House HeuristicA hand-written rules bot.", "", "—", "Games won —", "Rounds won —", "—"]

@@ -301,6 +301,7 @@ jobs:
           tests/test_ladder_table_resume.py
           tests/test_ladder_routes.py
           tests/test_ladder_pages.py
+          tests/test_ladder_people.py
           tests/test_ladder_liveness.py
           tests/test_ladder_queue_order.py
           tests/test_ladder_rating_honesty.py
@@ -412,6 +413,7 @@ jobs:
           tests/test_ladder_table_resume.py
           tests/test_ladder_routes.py
           tests/test_ladder_pages.py
+          tests/test_ladder_people.py
           tests/test_ladder_liveness.py
           tests/test_ladder_queue_order.py
           tests/test_ladder_rating_honesty.py

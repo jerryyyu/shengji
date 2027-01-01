@@ -280,7 +280,6 @@ def test_the_guides_numbers_are_the_ladders():
             assert re.search(rf"(?:[Ff]ixed at|固定) {anchor:.0f}\b", text), (lang, anchor)
         [legal] = re.findall(r"cards: (.*)\ntrump: C\nrank: 2", text)
         assert all(Ordering("C", "2").is_trump(card) for card in legal.split(" | "))
-    assert ratings.RANK_SE == 2.0 and "two standard errors" in GUIDES["en"]
 
 
 def test_a_live_game_shows_its_finished_rounds_and_nothing_of_the_one_in_play(tmp_path):

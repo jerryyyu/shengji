@@ -43,8 +43,9 @@ ends the sample before its round for every seat.
 fewer than ``PROVISIONAL_PARTNERS`` distinct partners is listed without a
 rank. The pinned anchors never are.
 
-**Rank** follows the lower bound, the rating minus ``RANK_SE`` standard
-errors, so a few lucky games do not outrank a long record.
+**Rank** follows the rating alone, so a bot never passes a higher-rated one
+just by playing more. ``PROVISIONAL_ROUNDS`` is what keeps a few lucky games
+from taking a place: by then the 95% range is about ±30.
 
 The same rounds always give the same ratings: the store returns them in
 game and round order, bots are indexed in sorted order, and nothing is
@@ -77,7 +78,7 @@ PRIOR_MEAN = STANDARD_BOT_RATING
 PRIOR_GAMES = 2.0
 BANKER_PRIOR = (BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET)
 BANKER_PRIOR_SD = 50.0
-PROVISIONAL_ROUNDS = 100
+PROVISIONAL_ROUNDS = 300
 PROVISIONAL_PARTNERS = 2
 MAX_ITERATIONS = 100
 MAX_HALVINGS = 40
@@ -87,7 +88,6 @@ FIT_EVERY_S = 3600.0
 FIT_AFTER_GAMES = 5
 KEEP_FITS = 48
 Z95 = 1.96
-RANK_SE = 2.0
 # the dispersion of graded rounds between bots, measured on 352,404 engine
 # rounds, and the information (about 20 games) a young ladder starts it with
 DISPERSION_PRIOR = 0.10
@@ -343,8 +343,8 @@ def fit(rounds: Rounds, *, anchors: Mapping[str, float] = ANCHORS, include: Iter
 
 def refit(store: LadderStore) -> int | None:
     """Fit every rated round and save it as the newest fit. Returns its id,
-    or None when no rated round or replay has arrived since the last fit or
-    the fit did not converge; an unconverged fit is never saved, so the board
+    or None when no rated round or replay has arrived since the last fit,
+    made under the same placement rule, or the fit did not converge; an unconverged fit is never saved, so the board
     keeps the last good one and the next period fits the same rounds again."""
     generation = store.moderation_generation()
     rounds = store.rated_rounds()
@@ -354,13 +354,15 @@ def refit(store: LadderStore) -> int | None:
     replays = store.using(saved)
     if last is not None and len(rounds) == last.n_rounds:
         gauge = json.loads(last.gauge)
-        if "dispersion" in gauge and gauge.get("replays", 0) == len(replays):
+        if ("dispersion" in gauge and gauge.get("replays", 0) == len(replays)
+                and gauge.get("placement") == [PROVISIONAL_ROUNDS, PROVISIONAL_PARTNERS]):
             return None
     result = fit(rounds, include=[b for b in ANCHORS if store.bot(b) is not None], replays=replays)
     if not result.converged:
         log.warning("ladder ratings fit did not converge rounds=%d iterations=%d", result.n_rounds, result.iterations)
         return None
     written = json.dumps({"dispersion": result.dispersion, "anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
+                          "placement": [PROVISIONAL_ROUNDS, PROVISIONAL_PARTNERS],
                           "banker": {"declared": result.banker[0], "preset": result.banker[1]},
                           "replays": len(replays), "replayed": result.replayed,
                           "iterations": result.iterations, "converged": result.converged}, sort_keys=True)
@@ -410,10 +412,10 @@ def _anchor(bot_id: str) -> RatingRow | None:
 
 
 def _order(entry: Listed) -> tuple[object, ...]:
-    """Ranked bots by lower bound, then provisional ones, then unrated."""
+    """Ranked bots by rating, then provisional ones, then unrated."""
     row, bot, _ = entry
-    low = 0.0 if row is None else row.rating - RANK_SE * row.se
-    return row is None or row.provisional, row is None, -low, bot.name.lower(), bot.id
+    rating = 0.0 if row is None else row.rating
+    return row is None or row.provisional, row is None, -rating, bot.name.lower(), bot.id
 
 
 def _board(store: LadderStore, latest: FitRow | None, house: Iterable[str]) -> tuple[list[dict[str, Any]], list[Listed]]:
@@ -445,7 +447,7 @@ def newest(store: LadderStore) -> dict[str, float]:
 
 
 def leaderboard(store: LadderStore, house: Iterable[str] = ()) -> dict[str, Any]:
-    """The newest fit as the public board: ranked bots by lower bound, then
+    """The newest fit as the public board: ranked bots by rating, then
     the provisional ones unranked. A bot no fit includes yet is listed as
     provisional with no rating once it has finished a round. The house bots
     in ``house`` (the ones the server seats) are listed even before that, an

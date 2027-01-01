@@ -9,6 +9,8 @@ from .view import LadderSeat
 
 # a bot silent for no longer than this, a server restart included, keeps its place in line
 KEEP_PLACE_S = 300.0
+# an exhibition costs a bot a rated game, so it waits for this many counted rounds
+EXHIBITION_ROUNDS = 100
 
 
 @dataclass
@@ -43,7 +45,7 @@ class Entry:
     def may_exhibit(self) -> bool:
         """Never on an old reading: the game that made it stale may be an
         exhibition."""
-        return (not self.stale and not self.exhibited and self.rounds >= ratings.PROVISIONAL_ROUNDS
+        return (not self.stale and not self.exhibited and self.rounds >= EXHIBITION_ROUNDS
                 and not self.needs_partners)
 
     def back(self, now: float) -> None:

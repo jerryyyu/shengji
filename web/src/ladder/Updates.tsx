@@ -2,6 +2,7 @@ import { useLocale, useT, type MessageKey } from "../i18n";
 
 /** Changes a bot maker should know about, newest first. */
 const UPDATES: { day: string; text: MessageKey }[] = [
+  { day: "2026-12-31", text: "watch.updateRank" },
   { day: "2026-12-31", text: "watch.updateSummary" },
   { day: "2026-12-29", text: "watch.updateLive" },
   { day: "2026-12-29", text: "watch.updateSeating" },

@@ -1,5 +1,5 @@
 """What the board claims about a bot: an error that covers the truth, a rank
-that luck does not buy, and which bots it leaves off. Then House R56's replays
+that follows the rating, and which bots it leaves off. Then House R56's replays
 of rated rounds (``ladder.replays``), which take the cards' luck out of a
 rating: the deal and the turns each replay gets, giving way to games and
 rooms, failures, shutdown, and what a fit does with the results."""
@@ -82,7 +82,7 @@ def _fitted(store, rows: dict[str, tuple[float, float]]) -> None:
         RatingRow(bot_id=b, rating=r, se=se, rounds=200, partners=3, provisional=False) for b, (r, se) in rows.items()])
 
 
-def test_rank_follows_the_lower_bound(tmp_path):
+def test_rank_follows_the_rating_however_uncertain(tmp_path):
     async def body(env: Env) -> None:
         for i, name in enumerate(("Lucky", "Steady")):
             await env.register(name, f"10.0.{i}.1")
@@ -91,7 +91,32 @@ def test_rank_follows_the_lower_bound(tmp_path):
                             "h_standard": (1000.0, 0.0), "h_r56": (1059.0, 0.0)})
         board = ratings.leaderboard(env.store, ["h_standard", "h_r56"])["bots"]
         assert [(b["rank"], b["name"]) for b in board] == [
-            (1, "House R56"), (2, "Steady"), (3, "House Standard"), (4, "Lucky")]
+            (1, "Lucky"), (2, "House R56"), (3, "Steady"), (4, "House Standard")]
+
+    run(tmp_path, body)
+
+
+def test_a_raised_minimum_takes_ranks_away_at_the_next_start_without_a_new_round(tmp_path, monkeypatch):
+    async def body(env: Env) -> None:
+        await env.register("Ours", "10.0.0.1")
+        _all_house(env.store)
+        ours = env.ids["Ours"]
+        for g, partner in enumerate(("h_random", "h_heuristic")):
+            other = {"h_random": "h_heuristic", "h_heuristic": "h_random"}[partner]
+            _add_game(env.store, f"g{g}", [ours, other, partner, "h_standard"],
+                      [RoundRow(f"g{g}", n, 0, True, "S", 40, 0, n % 2, 1) for n in range(1, 101)])
+        with monkeypatch.context() as patch:
+            patch.setattr(ratings, "PROVISIONAL_ROUNDS", 100)
+            assert ratings.refit(env.store) is not None
+            assert (await env.call("GET", f"/bots/{ours}")).json()["rank"] is not None
+
+        reopened = LadderStore(tmp_path / "ladder.db")
+        assert ratings.refit(reopened) is not None
+        entry = next(b for b in ratings.leaderboard(reopened, ["h_standard"])["bots"] if b["id"] == ours)
+        assert entry["rounds"] == 200 and entry["rank"] is None and entry["provisional"]
+        profile = (await env.call("GET", f"/bots/{ours}")).json()
+        assert profile["rank"] is None and profile["placement_needed"] == {"rounds": 100, "partners": 0}
+        assert ratings.refit(reopened) is None      # once is enough
 
     run(tmp_path, body)
 

@@ -437,3 +437,14 @@ describe("the won game's crown", () => {
     expect(raw).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.game-won-crown\.flash \{ animation: none; \}/);
   });
 });
+
+describe("the live games beside the table", () => {
+  it("stay one column whichever of the page's style sheets loads last", () => {
+    const standings = readFileSync(new URL("./ladder/standings.css", import.meta.url), "utf8");
+    const classes = (sel: string) => sel.match(/\.[a-z-]+/g)!.filter((name) => name !== ".four").length;
+    const wide = [...standings.matchAll(/(\.scores[^\s{]*(?:, \.four\))?) \{ grid-template-columns: repeat/g)].map((m) => m[1]);
+    const side = rules.find((r) => r.sels.some((sel) => sel.endsWith(".lt-side .scores")) && /grid-template-columns: minmax\(0, 1fr\);/.test(r.body))!;
+    expect(wide.length).toBe(2);
+    for (const sel of wide) expect(classes(side.sels[0])).toBeGreaterThan(classes(sel));
+  });
+});

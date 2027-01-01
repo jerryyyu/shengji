@@ -629,6 +629,7 @@ jobs:
           tests/test_belief_debug_pins.py
           tests/test_pv_lead_confirm_release48.py
           tests/test_pv_release55_variants.py
+          tests/test_bot_recipe_build.py
           tests/test_unified_serving.py
           tests/test_pv_latency_switches_release46.py
           tests/test_pv_leaf_greedy_stream.py

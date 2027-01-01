@@ -346,20 +346,20 @@ def test_the_factory_binds_the_flag_and_the_identity_carries_the_source(belief_p
         **pv.pv_env_recipe(belief_env({**fly_env(), **WIDE, FLAG: "1"}))).items()
     seen = {}
 
-    def capture(*a, **kw):
-        seen.update(kw)
+    def capture(config, bury, files, **kw):
+        seen["bury"] = bury
         return bbw()
-    monkeypatch.setattr(pv, "make_pv_search_bot", capture)
+    monkeypatch.setattr(pv, "build_pv_search_bot", capture)
     monkeypatch.setattr(pv, "_require_pv_search", lambda bot, name: bot)
     bot = factory(seed=0)
-    assert seen["bury_belief_worlds"] is True
+    assert seen["bury"].belief_worlds is True
     assert bot.bury_recipe_identity["wide_value"]["belief_worlds"] == {
         "source": bwv.BELIEF_WORLDS_SOURCE, "proposal": bn.PROPOSAL}
     (_, plain), = pv.pv_registry_entries(
         **pv.pv_env_recipe(belief_env({**fly_env(), **WIDE}))).items()
     seen.clear()
     assert "belief_worlds" not in plain(seed=0).bury_recipe_identity["wide_value"]
-    assert seen["bury_belief_worlds"] is False
+    assert seen["bury"].belief_worlds is False
 
 
 def test_env_parses_the_flag_and_refuses_bad_values():

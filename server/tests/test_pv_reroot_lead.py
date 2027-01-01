@@ -197,9 +197,7 @@ def test_the_rule_refuses_a_cap_alone_and_the_rules_that_reprice_a_lead():
 
 
 def test_the_env_switch(monkeypatch):
-    from shengji.ai import cwv_policy
     from shengji.train import pv_search_policy as pv
-    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: "f4f4127e")
     monkeypatch.setattr(pv, "file_sha256", lambda path: "f" * 64)
     base = {"SHENGJI_PV_CKPT": "/x/value.npz", "SHENGJI_PV_SHA256": "f" * 64,
             "SHENGJI_PV_UNIFIED_CKPT": "/x/u.npz"}

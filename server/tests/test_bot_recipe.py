@@ -8,6 +8,7 @@ import pytest
 from shengji import releases
 from shengji.eval.served_config import NAMED_OVERRIDES, apply_overrides, fly_env
 from shengji.train import bot_recipe as br
+from shengji.train import bot_recipe_build as build
 from shengji.train import bot_recipe_settings as settings
 from shengji.train import pv_search_policy as pv
 from shengji.train import unified_serving
@@ -42,7 +43,7 @@ def _live():
 @pytest.mark.parametrize("release", RELEASES)
 def test_a_saved_release_converts_reads_back_and_keeps_its_name(release):
     recipe, run = settings.recipe_from_settings(_env(release))
-    assert settings.long_name(recipe) == releases.load(release)["bot_name"]
+    assert build.long_name(recipe) == releases.load(release)["bot_name"]
     saved = json.loads(json.dumps(br.write_recipe(recipe)))
     assert br.read_recipe(saved) == recipe
     assert all(path.startswith(releases.VOLUME_PREFIX) for path in run.paths.values())
@@ -58,7 +59,7 @@ def test_an_open_experiment_converts_and_reads_back(name):
     recipe, _ = settings.recipe_from_settings(env)
     assert br.read_recipe(br.write_recipe(recipe)) == recipe
     given = {key: value for key, value in pv.pv_env_recipe(env).items() if key in pv.PVSearchConfig.__dataclass_fields__}
-    config = settings.play_config(recipe)
+    config = build.play_config(recipe)
     assert {key: getattr(config, key) for key in given} == given
     # only an override that is already on leaves the live bot as it is
     unchanged = {key: value for key, value in env.items() if value} == fly_env()
@@ -70,7 +71,7 @@ def test_an_experiments_long_name_is_the_one_its_rules_spell(name):
     env = EXPERIMENTS[name](fly_env())
     recipe, _ = settings.recipe_from_settings(env)
     token = {"two-trick lead": "-tt2-tt2s900", "lcc32": "-lcc32", "udv-pool": "-udv-declare-pool"}.get(name, f"-{name}")
-    assert token in settings.long_name(recipe)
+    assert token in build.long_name(recipe)
 
 
 def test_settings_no_recipe_describes_refuse():
@@ -119,7 +120,7 @@ def test_run_settings_are_kept_apart_from_the_recipe():
     env = {**_env(57), "SHENGJI_PV_SEED": "5", "SHENGJI_PV_BELIEF_LOG": "0", "SHENGJI_PV_SINGLE_CANDIDATE_FAST": "1"}
     recipe, run = settings.recipe_from_settings(env)
     assert recipe == _live()
-    assert (run.seed, run.belief_log, run.single_candidate_fast) == (5, False, True)
+    assert (run.seed, run.switches) == (5, pv.ProcessSwitches(belief_log=False, single_candidate_fast=True))
 
 
 @pytest.mark.parametrize("edit, error", [

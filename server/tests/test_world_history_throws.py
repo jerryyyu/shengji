@@ -57,11 +57,9 @@ def attacker_points(rnd, seat, action) -> int:
 
 
 def names(monkeypatch, extra):
-    from shengji.ai import cwv_policy
 
     by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
                BELIEF_VOLUME_PATH: BELIEF_SHA}
-    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
     return list(pv.singleton_registry_entries(**pv.pv_env_recipe({**release_env(50), **extra})))
 

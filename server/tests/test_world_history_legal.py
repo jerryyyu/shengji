@@ -306,8 +306,7 @@ def test_composes_with_the_refusal_rule(pair_len):
 
 @pytest.fixture
 def production_package(monkeypatch):
-    import shengji.ai.cwv_policy as cwv
-    monkeypatch.setattr(cwv, "checkpoint_id", lambda path: PRODUCTION_SHA[:8])
+    monkeypatch.setattr(pv, "file_sha256", lambda path: PRODUCTION_SHA)
 
 
 def names(env):

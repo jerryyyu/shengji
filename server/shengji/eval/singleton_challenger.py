@@ -7,7 +7,7 @@ reducer still choose the move; the proxy never selects the played action.
 """
 import numpy as np
 
-from shengji.train.pv_search_policy import PVSearchBot, PVSearchBuryBot, make_pv_search_bot
+from shengji.train.pv_search_policy import PVSearchBot, PVSearchBuryBot, make_pv_search_bot, singleton_factory
 from shengji.train.policy_value_search import PolicyValueBot, leading
 from shengji.train import pv_search_policy as pv
 
@@ -97,10 +97,7 @@ def load_singleton_challenger(*, name, **recipe):
     belief and bury packages. This entry point adds a distinct research name;
     it does not register a serving flag or mutate an existing bot.
     """
-    def factory(*args, **kwargs):
-        cls = SingletonChallengerBuryBot if 'bury_arm' in kwargs else SingletonChallengerBot
-        return cls(*args, **kwargs)
-    return make_pv_search_bot(**recipe, name=name + '-sc8', bot_factory=factory)
+    return make_pv_search_bot(**recipe, name=name + '-sc8', bot_factory=singleton_factory)
 
 
 def candidate_from_env(environ, *, seed=0):
@@ -117,10 +114,7 @@ def candidate_from_env(environ, *, seed=0):
         raise ValueError('a named baseline SHENGJI_BOT is required')
     switches = pv.latency_switches(env)
     belief_log = pv.belief_log_enabled(env)
-    def factory(*args, **kwargs):
-        cls = SingletonChallengerBuryBot if 'bury_arm' in kwargs else SingletonChallengerBot
-        return cls(*args, **kwargs)
-    entries = pv.pv_registry_entries(**pv.pv_env_recipe(env), bot_factory=factory)
+    entries = pv.pv_registry_entries(**pv.pv_env_recipe(env), bot_factory=singleton_factory)
     if list(entries) != [expected]:
         raise ValueError('baseline recipe does not match SHENGJI_BOT')
     bot = entries[expected](seed=seed)

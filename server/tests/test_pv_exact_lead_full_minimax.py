@@ -47,11 +47,9 @@ PINNED_PICK = json.loads(P.PINNED.read_text())["decisions"][P.label(*MISPRICED)]
 def names(monkeypatch, extra):
     """The name the registry derives from release 50's env plus ``extra``
     (package hashes stood in for the files)."""
-    from shengji.ai import cwv_policy
 
     by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
                BELIEF_VOLUME_PATH: BELIEF_SHA}
-    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
     return list(pv.singleton_registry_entries(**pv.pv_env_recipe({**release_env(50), **extra})))
 

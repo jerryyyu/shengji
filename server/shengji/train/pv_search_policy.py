@@ -530,6 +530,8 @@ import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
 from difflib import get_close_matches
+from functools import partial
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -1531,6 +1533,10 @@ class PVSearchBot(PolicyValueBot):
     #: the belief proposal's log (module docstring), ON by default; it is read
     #: only while ``belief_worlds`` is on and enters no name or digest
     belief_log = BELIEF_LOG_DEFAULT
+    policy_name: str
+    prior_checkpoint: str | None
+    prior_sha256: str | None
+    belief_checkpoint: str
     belief_declarations = SAMPLER_DEFAULTS["belief_declarations"]
     belief_faithful = SAMPLER_DEFAULTS["belief_faithful"]
     #: the latency switch (module docstring), OFF by default; like the
@@ -3242,200 +3248,6 @@ def _load_belief(path, sha256: str):
     return _BELIEF_MODELS[key]
 
 
-def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["worlds"],
-                       candidates: int = DEFAULTS["candidates"], cap: int = DEFAULTS["cap"],
-                       batch_size: int = DEFAULTS["batch_size"], seed: int = DEFAULTS["seed"],
-                       serving_budget_seconds=None, threads: int | None = 1,
-                       name: str | None = None, bury_arm: str | None = None,
-                       bury_config: CWVBuryConfig | None = None,
-                       bury_serving_budget_seconds=None,
-                       bot_factory=None, prior_checkpoint: str | None = None,
-                       prior_sha256: str | None = None,
-                       refusal_constraints: bool = SAMPLER_DEFAULTS["refusal_constraints"],
-                       refusal_event_complete: bool = SAMPLER_DEFAULTS["refusal_event_complete"],
-                       world_history_legal: bool = SAMPLER_DEFAULTS["world_history_legal"],
-                       world_history_draw: bool = SAMPLER_DEFAULTS["world_history_draw"],
-                       world_history_throws: bool = SAMPLER_DEFAULTS["world_history_throws"],
-                       history_valid_fill: bool = SAMPLER_DEFAULTS["history_valid_fill"],
-                       proposal_caps: bool = SAMPLER_DEFAULTS["proposal_caps"],
-                       belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
-                       belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
-                       belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
-                       belief_checkpoint: str | None = None,
-                       belief_sha256: str | None = None,
-                       admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
-                       tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
-                       lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
-                       exact_lead_endgame: bool = False,
-                       exact_lead_tie_baseline: bool = False,
-                       exact_lead_policy_first: bool = False,
-                       exact_deep_cards: int = 0,
-                       exact_lead_full_minimax: bool = False,
-                       exact_lead_max_seconds: float = EXACT_LEAD_MAX_SECONDS_DEFAULT,
-                       exact_follow: bool = False,
-                       exact_follow_max_nodes: int = 250_000,
-                       exact_follow_solver: str = "reference",
-                       exact_follow_max_cards: int = 4,
-                       exact_follow_anytime_eight: bool = False,
-                       doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
-                       doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
-                       public_forced_singleton: bool = False,
-                       policy_fallback: bool = False,
-                       leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
-                       leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
-                       leaf_greedy_deadline_ms: int = 0,
-                       lead_confirm: int = 0,
-                       two_trick_lead: bool = False,
-                       two_trick_max_seconds: float = two_trick.TT2_MAX_SECONDS_DEFAULT,
-                       value_prune_lead: bool = False,
-                       value_prune_lead_max_seconds: float = reroot.VP2_MAX_SECONDS_DEFAULT,
-                       value_declare: bool = VALUE_DECLARE_DEFAULTS["value_declare"],
-                       value_declare_worlds: int = VALUE_DECLARE_DEFAULTS["value_declare_worlds"],
-                       value_declare_margin: float = VALUE_DECLARE_DEFAULTS["value_declare_margin"],
-                       value_declare_every_first: bool = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"],
-                       value_declare_every: bool = False,
-                       value_declare_served_bury: bool = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"],
-                       value_declare_pass_worlds: bool = VALUE_DECLARE_PASS_WORLDS_DEFAULTS["value_declare_pass_worlds"],
-                       leaf_policy_first_trick: bool = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"],
-                       bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
-                       bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
-                       bury_kitty_charge: bool = False,
-                       bury_belief_worlds: bool = False
-                       ) -> PVSearchBot:
-    """The served bot: one ``.npz`` package as value evaluator AND policy prior,
-    hash-pinned, encoder version read from the package.
-
-    ``prior_checkpoint`` + ``prior_sha256`` (both or neither) bind a SEPARATE
-    hash-pinned package as the policy prior while ``checkpoint`` stays the value
-    evaluator: the policy-isolation arm of #663 (each scorer on its own trunk;
-    production's value, recipe, bury and budgets fixed).  Both packages must
-    declare the same encoder version; a mismatch refuses at construction.
-
-    ``bot_factory`` substitutes the constructor for a DIAGNOSTIC subclass so a
-    probe does not have to restate the package pinning, the evaluator setup or
-    the backend check -- restating them is how a diagnostic ends up measuring
-    something subtly different from what serves (#625).  Serving passes None and
-    reaches exactly the classes below; whatever a factory returns is checked to
-    be the class serving would have built, so it can only ever be a subclass.
-    """
-    path = str(checkpoint)
-    if not path.lower().endswith(".npz"):
-        raise PVSearchPolicyError("pv-search serves a NumPy package (.npz); Torch checkpoints are not served")
-    actual = file_sha256(path)
-    if actual != sha256:
-        raise PVSearchPolicyError(f"pv-search package SHA256 mismatch: {actual[:8]} != {sha256[:8]}")
-    config = PVSearchConfig(checkpoint_sha256=sha256, worlds=int(worlds), candidates=int(candidates),
-                            cap=int(cap), batch_size=int(batch_size),
-                            serving_budget_seconds=_serving_budget(serving_budget_seconds),
-                            refusal_constraints=refusal_constraints,
-                            refusal_event_complete=refusal_event_complete,
-                            world_history_legal=world_history_legal,
-                            world_history_draw=world_history_draw,
-                            world_history_throws=world_history_throws,
-                            history_valid_fill=history_valid_fill,
-                            proposal_caps=proposal_caps,
-                            belief_worlds=belief_worlds, belief_sha256=belief_sha256,
-                            belief_faithful=belief_faithful,
-                            belief_declarations=belief_declarations,
-                            admission_diversity=admission_diversity,
-                            tiebreak_points=tiebreak_points,
-                            lead_anchor=lead_anchor,
-                            exact_lead_endgame=exact_lead_endgame,
-                            exact_lead_tie_baseline=exact_lead_tie_baseline,
-                            exact_lead_policy_first=exact_lead_policy_first,
-                            exact_deep_cards=exact_deep_cards,
-                            exact_lead_full_minimax=exact_lead_full_minimax,
-                            exact_lead_max_seconds=exact_lead_max_seconds,
-                            exact_follow=exact_follow,
-                            exact_follow_max_nodes=exact_follow_max_nodes,
-                            exact_follow_solver=exact_follow_solver,
-                            exact_follow_max_cards=exact_follow_max_cards,
-                            exact_follow_anytime_eight=exact_follow_anytime_eight,
-                            doomed_throw_reselect=doomed_throw_reselect,
-                            doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
-                            public_forced_singleton=public_forced_singleton,
-                            policy_fallback=policy_fallback,
-                            leaf_greedy_finish=leaf_greedy_finish,
-                            leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
-                            leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
-                            lead_confirm=lead_confirm,
-                            two_trick_lead=two_trick_lead,
-                            two_trick_max_seconds=two_trick_max_seconds,
-                            value_prune_lead=value_prune_lead,
-                            value_prune_lead_max_seconds=value_prune_lead_max_seconds,
-                            value_declare=value_declare,
-                            value_declare_worlds=value_declare_worlds,
-                            value_declare_margin=value_declare_margin,
-                            value_declare_every_first=value_declare_every_first,
-                            value_declare_every=value_declare_every,
-                            value_declare_served_bury=value_declare_served_bury,
-                            value_declare_pass_worlds=value_declare_pass_worlds,
-                            leaf_policy_first_trick=leaf_policy_first_trick)
-    recipe_payload(config)   # refuses a non-bool rule flag before anything loads
-    _check_belief_binding(config, belief_checkpoint)
-    _check_leaf_policy_effect(config, bury_arm)
-    _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k)
-    _check_bury_kitty_charge(config, bury_wide_value, bury_kitty_charge)
-    _check_bury_belief_worlds(config, bury_wide_value, bury_belief_worlds)
-    _check_served_bury_effect(config, bury_arm, bury_wide_value)
-    if (prior_checkpoint is None) != (prior_sha256 is None):
-        raise PVSearchPolicyError("a separate prior package needs BOTH prior_checkpoint and prior_sha256")
-    predict = NumpyPriorPredict(path, sha256)
-    if prior_checkpoint is not None:
-        prior_path = str(prior_checkpoint)
-        if not prior_path.lower().endswith(".npz"):
-            raise PVSearchPolicyError("the prior package must be a NumPy package (.npz)")
-        prior_actual = file_sha256(prior_path)
-        if prior_actual != prior_sha256:
-            raise PVSearchPolicyError(f"prior package SHA256 mismatch: {prior_actual[:8]} != {prior_sha256[:8]}")
-        prior_predict = NumpyPriorPredict(prior_path, prior_sha256)
-        if int(prior_predict.version) != int(predict.version):
-            raise PVSearchPolicyError(f"prior package is encoder v{prior_predict.version}, the value "
-                                      f"package v{predict.version}; they must agree")
-        predict = prior_predict
-    evaluator = shared_evaluator(path, threads=threads, max_batch=config.batch_size, encoding=ENCODING)
-    if getattr(evaluator, "backend", None) != "numpy":
-        raise PVSearchPolicyError("pv-search requires the numpy evaluator backend")
-    expected = PVSearchBot if bury_arm is None else PVSearchBuryBot
-    build = expected if bot_factory is None else bot_factory
-    if bury_arm is None:
-        bot = build(predict, evaluator=evaluator, version=predict.version, config=config,
-                    checkpoint=path, seed=int(seed))
-    else:
-        # the wide chooser's keywords only when on: a flag-off construction is
-        # the call it always was (a diagnostic ``bot_factory`` need not know them)
-        wide = ({"bury_wide_value": True, "bury_wide_k": bury_wide_k}
-                if bury_wide_value else {})
-        if bury_kitty_charge:
-            wide["bury_kitty_charge"] = True
-        if bury_belief_worlds:
-            wide["bury_belief_worlds"] = True
-        bot = build(predict, evaluator=evaluator, version=predict.version, config=config,
-                    checkpoint=path, seed=int(seed), bury_arm=bury_arm,
-                    bury_config=bury_config,
-                    bury_serving_budget_seconds=bury_serving_budget_seconds, **wide)
-    if not isinstance(bot, expected):
-        raise PVSearchPolicyError(
-            f"bot_factory built {type(bot).__name__}, not a {expected.__name__}")
-    bot.prior_checkpoint = None if prior_checkpoint is None else str(prior_checkpoint)
-    bot.prior_sha256 = prior_sha256
-    if config.belief_worlds:
-        bot.belief_model = _load_belief(belief_checkpoint, belief_sha256)
-        bot.belief_checkpoint = str(belief_checkpoint)
-        # the log flag is read where the package is bound, from the serving
-        # environment: an instance attribute only when it differs from the default
-        if belief_log_enabled() != BELIEF_LOG_DEFAULT:
-            bot.belief_log = not BELIEF_LOG_DEFAULT
-    # the latency switch, read from the serving environment where the bot is
-    # built: an instance attribute only when on
-    for attr, on in latency_switches().items():
-        if on:
-            setattr(bot, attr, True)
-    if name is not None:
-        bot.policy_name = name
-    return bot
-
-
 @dataclass(frozen=True)
 class BuryChoice:
     """A pv-search bot's bury arm and its settings (the ``bury_*`` arguments of its factory)."""
@@ -3447,6 +3259,155 @@ class BuryChoice:
     wide_k: int = BURY_WIDE_K_DEFAULT
     kitty_charge: bool = False
     belief_worlds: bool = False
+
+
+@dataclass(frozen=True)
+class ProcessSwitches:
+    """What a process, rather than a recipe, chooses for the bots it builds."""
+
+    belief_log: bool
+    single_candidate_fast: bool
+
+
+@dataclass(frozen=True)
+class PackageFiles:
+    """Where a pv-search bot's packages are.  Without a prior the value package is the policy too."""
+
+    value: str
+    prior: str | None = None
+    prior_sha256: str | None = None
+    belief: str | None = None
+
+
+#: the keywords `_typed_settings` takes: the config's own fields, the packages and the bury arm's
+_SETTING_KEYS = frozenset(
+    {field.name for field in fields(PVSearchConfig)} - {"checkpoint_sha256", "encoding", "schema"}
+    | {"prior_checkpoint", "prior_sha256", "belief_checkpoint", "bury_serving_budget_seconds"}
+    | {f"bury_{field.name}" for field in fields(BuryChoice) if field.name != "budget_seconds"})
+_COUNT_KEYS = ("worlds", "candidates", "cap", "batch_size")
+
+
+def _typed_settings(checkpoint: str, sha256: str, settings: dict[str, Any]
+                    ) -> tuple[PVSearchConfig, BuryChoice | None, PackageFiles]:
+    """`pv_env_recipe`'s keywords as the typed arguments of `build_pv_search_bot`."""
+    if unknown := sorted(set(settings) - _SETTING_KEYS):
+        raise TypeError(f"not pv-search settings: {', '.join(unknown)}")
+    play = {**settings, **{name: int(settings[name]) for name in _COUNT_KEYS if name in settings}}
+    files = PackageFiles(str(checkpoint), play.pop("prior_checkpoint", None), play.pop("prior_sha256", None),
+                         play.pop("belief_checkpoint", None))
+    bury = {name.removeprefix("bury_"): play.pop(name) for name in list(play) if name.startswith("bury_")}
+    play["serving_budget_seconds"] = _serving_budget(play.get("serving_budget_seconds"))
+    config = PVSearchConfig(checkpoint_sha256=sha256, **play)
+    if bury.get("arm") is None:
+        wide = bury.get("wide_value", False)
+        _check_bury_wide_value(None, wide, bury.get("wide_k", BURY_WIDE_K_DEFAULT))
+        _check_bury_kitty_charge(config, wide, bury.get("kitty_charge", False))
+        _check_bury_belief_worlds(config, wide, bury.get("belief_worlds", False))
+        return config, None, files
+    bury_config = bury.pop("config", None)
+    return config, BuryChoice(config=CWVBuryConfig() if bury_config is None else bury_config,
+                              budget_seconds=bury.pop("serving_budget_seconds", None), **bury), files
+
+
+def _check_rules(config: PVSearchConfig, bury: BuryChoice | None, files: PackageFiles) -> None:
+    """Refuse a combination of rules before anything loads."""
+    recipe_payload(config)   # refuses a non-bool rule flag
+    _serving_budget(config.serving_budget_seconds)
+    _check_belief_binding(config, files.belief)
+    arm, wide = (None, False) if bury is None else (bury.arm, bury.wide_value)
+    _check_leaf_policy_effect(config, arm)
+    if bury is not None:
+        _check_bury_wide_value(arm, wide, bury.wide_k)
+        _check_bury_kitty_charge(config, wide, bury.kitty_charge)
+        _check_bury_belief_worlds(config, wide, bury.belief_worlds)
+    _check_served_bury_effect(config, arm, wide)
+    if (files.prior is None) != (files.prior_sha256 is None):
+        raise PVSearchPolicyError("a separate prior package needs BOTH prior_checkpoint and prior_sha256")
+
+
+def make_pv_search_bot(checkpoint: str, *, sha256: str, seed: int = DEFAULTS["seed"], threads: int | None = 1,
+                       name: str | None = None, bot_factory=None, **settings) -> PVSearchBot:
+    """`build_pv_search_bot` from `pv_env_recipe`'s keywords."""
+    config, bury, files = _typed_settings(checkpoint, sha256, settings)
+    return build_pv_search_bot(config, bury, files, seed=seed, threads=threads, name=name, bot_factory=bot_factory)
+
+
+def build_pv_search_bot(config: PVSearchConfig, bury: BuryChoice | None, files: PackageFiles, *,
+                        seed: int = DEFAULTS["seed"], threads: int | None = 1, name: str | None = None,
+                        bot_factory=None, switches: ProcessSwitches | None = None) -> PVSearchBot:
+    """The served bot: one ``.npz`` package as value evaluator AND policy prior,
+    hash-pinned, encoder version read from the package.
+
+    ``files.prior`` binds a SEPARATE hash-pinned package as the policy prior
+    while ``files.value`` stays the value evaluator (#663).  Both packages must
+    declare the same encoder version; a mismatch refuses at construction.
+
+    ``bot_factory`` substitutes the constructor for a DIAGNOSTIC subclass so a
+    probe does not have to restate the package pinning, the evaluator setup or
+    the backend check -- restating them is how a diagnostic ends up measuring
+    something subtly different from what serves (#625).  Serving passes None and
+    reaches exactly the classes below; whatever a factory returns is checked to
+    be the class serving would have built, so it can only ever be a subclass.
+
+    ``switches`` None reads them from the process environment.
+    """
+    path = files.value
+    if not path.lower().endswith(".npz"):
+        raise PVSearchPolicyError("pv-search serves a NumPy package (.npz); Torch checkpoints are not served")
+    actual = file_sha256(path)
+    if actual != config.checkpoint_sha256:
+        raise PVSearchPolicyError(
+            f"pv-search package SHA256 mismatch: {actual[:8]} != {config.checkpoint_sha256[:8]}")
+    _check_rules(config, bury, files)
+    predict = NumpyPriorPredict(path, config.checkpoint_sha256)
+    if files.prior is not None:
+        prior_path = str(files.prior)
+        if not prior_path.lower().endswith(".npz"):
+            raise PVSearchPolicyError("the prior package must be a NumPy package (.npz)")
+        prior_actual = file_sha256(prior_path)
+        if prior_actual != files.prior_sha256:
+            raise PVSearchPolicyError(f"prior package SHA256 mismatch: {prior_actual[:8]} != {files.prior_sha256[:8]}")
+        prior_predict = NumpyPriorPredict(prior_path, files.prior_sha256)
+        if int(prior_predict.version) != int(predict.version):
+            raise PVSearchPolicyError(f"prior package is encoder v{prior_predict.version}, the value "
+                                      f"package v{predict.version}; they must agree")
+        predict = prior_predict
+    evaluator = shared_evaluator(path, threads=threads, max_batch=config.batch_size, encoding=ENCODING)
+    if getattr(evaluator, "backend", None) != "numpy":
+        raise PVSearchPolicyError("pv-search requires the numpy evaluator backend")
+    expected = PVSearchBot if bury is None else PVSearchBuryBot
+    build = expected if bot_factory is None else bot_factory
+    # an option is a keyword only when on: a diagnostic ``bot_factory`` need not know them all
+    options: dict[str, Any] = {}
+    if bury is not None:
+        options = {"bury_arm": bury.arm, "bury_config": bury.config,
+                   "bury_serving_budget_seconds": bury.budget_seconds}
+        if bury.wide_value:
+            options.update(bury_wide_value=True, bury_wide_k=bury.wide_k)
+        if bury.kitty_charge:
+            options["bury_kitty_charge"] = True
+        if bury.belief_worlds:
+            options["bury_belief_worlds"] = True
+    bot = build(predict, evaluator=evaluator, version=predict.version, config=config,
+                checkpoint=path, seed=int(seed), **options)
+    if not isinstance(bot, expected):
+        raise PVSearchPolicyError(
+            f"bot_factory built {type(bot).__name__}, not a {expected.__name__}")
+    bot.prior_checkpoint = None if files.prior is None else str(files.prior)
+    bot.prior_sha256 = files.prior_sha256
+    if config.belief_worlds:
+        bot.belief_model = _load_belief(files.belief, config.belief_sha256)
+        bot.belief_checkpoint = str(files.belief)
+        # an instance attribute only when it differs from the default
+        log = belief_log_enabled() if switches is None else switches.belief_log
+        if log != BELIEF_LOG_DEFAULT:
+            bot.belief_log = log
+    fast = latency_switches()["single_candidate_fast"] if switches is None else switches.single_candidate_fast
+    if fast:
+        bot.single_candidate_fast = True
+    if name is not None:
+        bot.policy_name = name
+    return bot
 
 
 def bury_policy_name(name: str, config: PVSearchConfig, bury: BuryChoice | None,
@@ -3481,162 +3442,43 @@ def bury_policy_name(name: str, config: PVSearchConfig, bury: BuryChoice | None,
     return f"{name}-bury-{bury.arm}{token}-{hashlib.sha256(encoded).hexdigest()[:12]}", identity
 
 
-def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["worlds"],
-                        candidates: int = DEFAULTS["candidates"], cap: int = DEFAULTS["cap"],
-                        batch_size: int = DEFAULTS["batch_size"], seed: int = DEFAULTS["seed"],
-                        serving_budget_seconds=None, bury_arm: str | None = None,
-                        bury_config: CWVBuryConfig | None = None,
-                        bury_serving_budget_seconds=None, bot_factory=None,
-                        prior_checkpoint: str | None = None,
-                        prior_sha256: str | None = None,
-                        refusal_constraints: bool = SAMPLER_DEFAULTS["refusal_constraints"],
-                        refusal_event_complete: bool = SAMPLER_DEFAULTS["refusal_event_complete"],
-                        world_history_legal: bool = SAMPLER_DEFAULTS["world_history_legal"],
-                        world_history_draw: bool = SAMPLER_DEFAULTS["world_history_draw"],
-                        world_history_throws: bool = SAMPLER_DEFAULTS["world_history_throws"],
-                        history_valid_fill: bool = SAMPLER_DEFAULTS["history_valid_fill"],
-                        proposal_caps: bool = SAMPLER_DEFAULTS["proposal_caps"],
-                        belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
-                        belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
-                        belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
-                        belief_checkpoint: str | None = None,
-                        belief_sha256: str | None = None,
-                        admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
-                        tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
-                        lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
-                        exact_lead_endgame: bool = False,
-                        exact_lead_tie_baseline: bool = False,
-                        exact_lead_policy_first: bool = False,
-                        exact_deep_cards: int = 0,
-                        exact_lead_full_minimax: bool = False,
-                        exact_lead_max_seconds: float = EXACT_LEAD_MAX_SECONDS_DEFAULT,
-                        exact_follow: bool = False,
-                        exact_follow_max_nodes: int = 250_000,
-                        exact_follow_solver: str = "reference",
-                        exact_follow_max_cards: int = 4,
-                        exact_follow_anytime_eight: bool = False,
-                        doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
-                        doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
-                        public_forced_singleton: bool = False,
-                        policy_fallback: bool = False,
-                        leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
-                        leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
-                        leaf_greedy_deadline_ms: int = 0,
-                        lead_confirm: int = 0,
-                        two_trick_lead: bool = False,
-                        two_trick_max_seconds: float = two_trick.TT2_MAX_SECONDS_DEFAULT,
-                        value_prune_lead: bool = False,
-                        value_prune_lead_max_seconds: float = reroot.VP2_MAX_SECONDS_DEFAULT,
-                        value_declare: bool = VALUE_DECLARE_DEFAULTS["value_declare"],
-                        value_declare_worlds: int = VALUE_DECLARE_DEFAULTS["value_declare_worlds"],
-                        value_declare_margin: float = VALUE_DECLARE_DEFAULTS["value_declare_margin"],
-                        value_declare_every_first: bool = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"],
-                        value_declare_every: bool = False,
-                        value_declare_served_bury: bool = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"],
-                        value_declare_pass_worlds: bool = VALUE_DECLARE_PASS_WORLDS_DEFAULTS["value_declare_pass_worlds"],
-                        leaf_policy_first_trick: bool = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"],
-                        bury_wide_value: bool = BURY_WIDE_VALUE_DEFAULTS["bury_wide_value"],
-                        bury_wide_k: int = BURY_WIDE_VALUE_DEFAULTS["bury_wide_k"],
-                        bury_kitty_charge: bool = False,
-                        bury_belief_worlds: bool = False
-                        ) -> dict:
-    """``{name: factory}`` for one recipe; the factory takes ``seed=`` from `make_bot`.
-    With ``bury_arm`` the name carries the bury identity exactly as the shortlist's
-    bury wrapper does: ``<play name>-bury-<arm>-<12 hex of the cwv-bury-recipe-v1 identity>``;
-    with ``bury_wide_value`` the identity gains ``wide_value`` (the chooser and its
-    ``k``) and the name the token: ``<play name>-bury-<arm>-bwv-<12 hex>``."""
-    from ..ai.cwv_policy import checkpoint_id
-    config = PVSearchConfig(checkpoint_sha256=sha256, worlds=int(worlds), candidates=int(candidates),
-                            cap=int(cap), batch_size=int(batch_size),
-                            serving_budget_seconds=_serving_budget(serving_budget_seconds),
-                            refusal_constraints=refusal_constraints,
-                            refusal_event_complete=refusal_event_complete,
-                            world_history_legal=world_history_legal,
-                            world_history_draw=world_history_draw,
-                            world_history_throws=world_history_throws,
-                            history_valid_fill=history_valid_fill,
-                            proposal_caps=proposal_caps,
-                            belief_worlds=belief_worlds, belief_sha256=belief_sha256,
-                            belief_faithful=belief_faithful,
-                            belief_declarations=belief_declarations,
-                            admission_diversity=admission_diversity,
-                            tiebreak_points=tiebreak_points,
-                            lead_anchor=lead_anchor,
-                            exact_lead_endgame=exact_lead_endgame,
-                            exact_lead_tie_baseline=exact_lead_tie_baseline,
-                            exact_lead_policy_first=exact_lead_policy_first,
-                            exact_deep_cards=exact_deep_cards,
-                            exact_lead_full_minimax=exact_lead_full_minimax,
-                            exact_lead_max_seconds=exact_lead_max_seconds,
-                            exact_follow=exact_follow,
-                            exact_follow_max_nodes=exact_follow_max_nodes,
-                            exact_follow_solver=exact_follow_solver,
-                            exact_follow_max_cards=exact_follow_max_cards,
-                            exact_follow_anytime_eight=exact_follow_anytime_eight,
-                            doomed_throw_reselect=doomed_throw_reselect,
-                            doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
-                            public_forced_singleton=public_forced_singleton,
-                            policy_fallback=policy_fallback,
-                            leaf_greedy_finish=leaf_greedy_finish,
-                            leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
-                            leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
-                            lead_confirm=lead_confirm,
-                            two_trick_lead=two_trick_lead,
-                            two_trick_max_seconds=two_trick_max_seconds,
-                            value_prune_lead=value_prune_lead,
-                            value_prune_lead_max_seconds=value_prune_lead_max_seconds,
-                            value_declare=value_declare,
-                            value_declare_worlds=value_declare_worlds,
-                            value_declare_margin=value_declare_margin,
-                            value_declare_every_first=value_declare_every_first,
-                            value_declare_every=value_declare_every,
-                            value_declare_served_bury=value_declare_served_bury,
-                            value_declare_pass_worlds=value_declare_pass_worlds,
-                            leaf_policy_first_trick=leaf_policy_first_trick)
-    recipe_payload(config)   # refuses a non-bool rule flag
-    _check_belief_binding(config, belief_checkpoint)
-    if config.belief_worlds and file_sha256(str(belief_checkpoint)) != config.belief_sha256:
-        raise PVSearchPolicyError("belief package on disk does not match SHENGJI_PV_BELIEF_SHA256")
-    _check_leaf_policy_effect(config, bury_arm)
-    _check_bury_wide_value(bury_arm, bury_wide_value, bury_wide_k)
-    _check_bury_kitty_charge(config, bury_wide_value, bury_kitty_charge)
-    _check_bury_belief_worlds(config, bury_wide_value, bury_belief_worlds)
-    _check_served_bury_effect(config, bury_arm, bury_wide_value)
-    ckpt8 = checkpoint_id(checkpoint)
-    if ckpt8 != sha256[:8]:
-        raise PVSearchPolicyError(f"pv-search package on disk is {ckpt8}, bound SHA256 says {sha256[:8]}")
-    prior8 = None
-    if (prior_checkpoint is None) != (prior_sha256 is None):
-        raise PVSearchPolicyError("a separate prior package needs BOTH prior_checkpoint and prior_sha256")
-    if prior_checkpoint is not None:
-        prior8 = checkpoint_id(prior_checkpoint)
-        if prior8 != prior_sha256[:8]:
-            raise PVSearchPolicyError(f"prior package on disk is {prior8}, bound SHA256 says {prior_sha256[:8]}")
-    name = pv_policy_name(ckpt8, config, prior8)
-    bury = None if bury_arm is None else BuryChoice(
-        bury_arm, CWVBuryConfig() if bury_config is None else bury_config, bury_serving_budget_seconds,
-        bury_wide_value, bury_wide_k, bury_kitty_charge, bury_belief_worlds)
-    name, bury_identity = bury_policy_name(name, config, bury, prior_sha256)
+def pv_registry_entries(checkpoint: str, *, sha256: str, seed: int = DEFAULTS["seed"], bot_factory=None,
+                        **settings) -> dict:
+    """``{name: factory}`` of `pv_search_entry`, from `pv_env_recipe`'s keywords."""
+    config, bury, files = _typed_settings(checkpoint, sha256, settings)
+    name, factory = pv_search_entry(config, bury, files, bot_factory=bot_factory)
+    return {name: partial(factory, seed=seed)}
 
-    def factory(**kw):
-        bot = _require_pv_search(
-            make_pv_search_bot(checkpoint, sha256=sha256, seed=int(kw.get("seed", seed)), name=name,
-                               **{field.name: getattr(config, field.name) for field in fields(config)
-                                  if field.name not in ("checkpoint_sha256", "encoding", "schema")},
-                               bury_arm=bury_arm, bury_config=bury_config,
-                               bury_serving_budget_seconds=bury_serving_budget_seconds,
-                               bot_factory=bot_factory, prior_checkpoint=prior_checkpoint,
-                               prior_sha256=prior_sha256, belief_checkpoint=belief_checkpoint,
-                               bury_wide_value=bury_wide_value, bury_wide_k=bury_wide_k,
-                               bury_kitty_charge=bury_kitty_charge,
-                               bury_belief_worlds=bury_belief_worlds),
-            name)
+
+def pv_search_entry(config: PVSearchConfig, bury: BuryChoice | None, files: PackageFiles, *,
+                    bot_factory=None, switches: ProcessSwitches | None = None) -> tuple[str, Callable[..., PVSearchBot]]:
+    """The registry name of one recipe and its factory, which takes ``seed=`` from `make_bot`.
+    With a bury arm the name carries the bury identity (`bury_policy_name`)."""
+    _check_rules(config, bury, files)
+    if config.belief_worlds and file_sha256(str(files.belief)) != config.belief_sha256:
+        raise PVSearchPolicyError("belief package on disk does not match SHENGJI_PV_BELIEF_SHA256")
+    value = file_sha256(files.value)
+    if value != config.checkpoint_sha256:
+        raise PVSearchPolicyError(
+            f"pv-search package on disk is {value}, bound SHA256 says {config.checkpoint_sha256}")
+    prior8 = None
+    if files.prior is not None and files.prior_sha256 is not None:
+        prior = file_sha256(files.prior)
+        if prior != files.prior_sha256:
+            raise PVSearchPolicyError(f"prior package on disk is {prior}, bound SHA256 says {files.prior_sha256}")
+        prior8 = prior[:8]
+    name, bury_identity = bury_policy_name(pv_policy_name(value[:8], config, prior8), config, bury, files.prior_sha256)
+
+    def factory(**kw) -> PVSearchBot:
+        bot = _require_pv_search(build_pv_search_bot(config, bury, files, seed=int(kw.get("seed", DEFAULTS["seed"])),
+                                                     name=name, bot_factory=bot_factory, switches=switches),
+                                 name)
         if bury_identity is not None:
             if not isinstance(bot, PVSearchBuryBot):
                 raise PVSearchPolicyError(f"policy {name!r} built {type(bot).__name__}, not PVSearchBuryBot")
             bot.bury_recipe_identity = {**bury_identity, "config": dict(bury_identity["config"])}
         return bot
-    return {name: factory}
+    return name, factory
 
 
 #: the settings the release manifests carry that no code reads; accepted so that a saved
@@ -3962,18 +3804,24 @@ def pv_env_recipe(environ=None) -> dict:
 
 def singleton_registry_entries(**recipe):
     """Register the same candidate under a distinct opt-in name, keeping the base available."""
-    def factory(*args, **kwargs):
-        from ..eval.singleton_challenger import SingletonChallengerBot, SingletonChallengerBuryBot
-        cls = SingletonChallengerBuryBot if 'bury_arm' in kwargs else SingletonChallengerBot
-        return cls(*args, **kwargs)
-    entries = pv_registry_entries(**recipe, bot_factory=factory)
-    def named(make, name):
-        def build(**kwargs):
-            bot = make(**kwargs)
-            bot.policy_name = name
-            return bot
-        return build
-    return {name + '-sc8': named(make, name + '-sc8') for name, make in entries.items()}
+    return dict(singleton_entry(name, make)
+                for name, make in pv_registry_entries(**recipe, bot_factory=singleton_factory).items())
+
+
+def singleton_factory(*args, **kwargs) -> PVSearchBot:
+    """The ``bot_factory`` of a bot with the singleton challenger, whose module imports this one."""
+    from ..eval.singleton_challenger import SingletonChallengerBot, SingletonChallengerBuryBot
+    cls = SingletonChallengerBuryBot if "bury_arm" in kwargs else SingletonChallengerBot
+    return cls(*args, **kwargs)
+
+
+def singleton_entry(name: str, make: Callable[..., PVSearchBot]) -> tuple[str, Callable[..., PVSearchBot]]:
+    """The entry ``name``, built with `singleton_factory`, under the singleton challenger's name."""
+    def build(**kwargs) -> PVSearchBot:
+        bot = make(**kwargs)
+        bot.policy_name = name + "-sc8"
+        return bot
+    return name + "-sc8", build
 
 
 # Complete deferred environment registration after the search types exist.

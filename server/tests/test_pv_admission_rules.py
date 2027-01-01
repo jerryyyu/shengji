@@ -184,8 +184,7 @@ def test_rule_off_admits_exactly_the_legacy_prefix_and_no_rule_keys():
 def production_package(monkeypatch):
     """The production package is not on disk here; its on-disk id check is the
     only thing `pv_registry_entries` needs from it."""
-    import shengji.ai.cwv_policy as cwv
-    monkeypatch.setattr(cwv, "checkpoint_id", lambda path: PRODUCTION_SHA[:8])
+    monkeypatch.setattr(pv, "file_sha256", lambda path: PRODUCTION_SHA)
 
 
 def names(env):

@@ -46,8 +46,7 @@ def _fly_env():
 
 
 def _names(monkeypatch, **overrides):
-    from shengji.ai import cwv_policy
-    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: SERVED_PV_SHA[:8])
+    monkeypatch.setattr(pv, "file_sha256", lambda path: SERVED_PV_SHA)
     env = {**_fly_env(), **overrides}
     return list(pv.pv_registry_entries(**pv.pv_env_recipe(env)))
 

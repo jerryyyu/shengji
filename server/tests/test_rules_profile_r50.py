@@ -32,13 +32,11 @@ def test_production_env_names_no_rules_profile():
 
 
 def test_the_profile_is_outside_the_recipe_and_the_name(monkeypatch):
-    from shengji.ai import cwv_policy
     from shengji.train import pv_search_policy as pv
 
     env = release_env(50)
     by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
                BELIEF_VOLUME_PATH: BELIEF_SHA}
-    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
     recipe = pv.pv_env_recipe(env)
     for value in (rp.DEFAULT, rp.SHENGJIORG):

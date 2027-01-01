@@ -16,7 +16,7 @@ about: Sheng Ji (card game)
 schema: FAQPage
 ---
 
-For four players with two decks, pick by how you want to play: in a browser, against bots on a plane, or with friends by code. For five or more, you need an app with Finding Friends, and ours doesn't have it.
+For four players with two decks, pick by how you want to play: in a browser, against bots on a plane, or with friends by code. Ours seats four, so for five or more you need another one: check how many it seats, and in which mode.
 
 We make the first one on this list, playshengji.com. We haven't reviewed the others hands-on: what we say about each comes from its own App Store page or website, read on January 1, 2027.
 
@@ -38,7 +38,7 @@ Ours and robertying.com both run on a web page. On ours you can start as a guest
 
 ### With five or more people
 
-Choose robertying.com or Ying Liu's Shengji. Both have Finding Friends, where the banker names a card and whoever plays it becomes their partner. [Names and variants](/guides/names-and-variants) explains how that differs from fixed partners.
+Look at robertying.com or Ying Liu's Shengji. Both have Finding Friends, where the banker names a card and whoever plays it becomes their partner. Ying Liu's page describes that mode for five, six or seven players and lists tables of up to eight, so with eight, check which mode you'd get. [Names and variants](/guides/names-and-variants) explains how that differs from fixed partners.
 
 ### With no internet
 
@@ -50,7 +50,7 @@ Ours is in English, Simplified Chinese and Traditional Chinese, on the web and i
 
 ### While you're still learning
 
-Ours has a coach that gives hints in your first rounds. Shengji Tractor describes a coached first game and a review after each round. To read the rules before you sit down, start with [how to play](/guides/how-to-play).
+Ours has a coach that gives new players hints on their first three plays. Shengji Tractor describes a coached first game and a review after each round. To read the rules before you sit down, start with [how to play](/guides/how-to-play).
 
 ## What they charge for
 
@@ -77,7 +77,7 @@ labels: A tractor when 8 is the level rank
 caption: At any other level rank below 7 or above 9, these are two separate pairs.
 ```
 
-**A throw that fails.** Lead several cards at once and one of them can be beaten: only that one is played.
+**A throw that fails.** Lead several cards at once when part of the lead can be beaten: you play only the lowest part that could be beaten and take the rest back.
 
 ```cards
 kind: throw

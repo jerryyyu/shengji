@@ -9,8 +9,11 @@ from shengji.eval.served_config import NAMED_OVERRIDES, apply_overrides, fly_env
 from shengji.train import bot_recipe as br
 from shengji.train import bot_recipe_settings as settings
 from shengji.train import pv_search_policy as pv
+from shengji.train.unified_serving import unified_registry_entries
 
 RELEASES = [46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
+NO_UNIFIED = dict.fromkeys(("SHENGJI_PV_UNIFIED_CKPT", "SHENGJI_PV_UNIFIED_SHA256", "SHENGJI_PV_UNIFIED_BURY_VALUE",
+                            "SHENGJI_PV_UNIFIED_DECLARE_VALUE", "SHENGJI_PV_UNIFIED_DECLARE_POOL"), "")
 #: the settings of the experiments kept open, over the live ones
 EXPERIMENTS = {
     **{name: lambda env, name=name: apply_overrides(env, [name]) for name in NAMED_OVERRIDES},
@@ -78,6 +81,25 @@ def test_settings_no_recipe_describes_refuse():
         settings.recipe_from_settings(env)
 
 
+@pytest.mark.parametrize("extra, error", [
+    ({"SHENGJI_PV_SINGLETON_CHALLENGER": "typo"}, "SINGLETON_CHALLENGER must be 0 or 1"),
+    ({"SHENGJI_PV_UNIFIED_NATIVE_GELU": "typo"}, "NATIVE_GELU must be 0 or 1"),
+    ({"SHENGJI_PV_UNIFIED_LEAD_BRANCH_REUSE": "typo"}, "LEAD_BRANCH_REUSE must be 0 or 1"),
+    ({"SHENGJI_PV_UNIFIED_BURY_VALUE": "typo"}, "UNIFIED_BURY_VALUE must be 0 or 1"),
+    ({"SHENGJI_PV_UNIFIED_LEAD_BRANCH_REUSE": "1", "SHENGJI_PV_UNIFIED_FAST": "0"}, "LEAD_BRANCH_REUSE needs"),
+    ({"SHENGJI_PV_UNIFIED_LEAD_BRANCH_REUSE": "1", **NO_UNIFIED}, "LEAD_BRANCH_REUSE needs"),
+    ({"SHENGJI_PV_UNIFIED_NATIVE_GELU": "1", **NO_UNIFIED}, "NATIVE_GELU needs"),
+    ({"SHENGJI_PV_LEAF_GREEDY_FINISH": "0", "SHENGJI_PV_LEAF_GREEDY_FINISH_EXACT_SKIP": "0",
+      "SHENGJI_PV_LEAF_GREEDY_DEADLINE": ""}, "needs the greedy-finished leaf"),
+])
+def test_settings_the_registry_refuses_do_not_convert(extra, error):
+    env = {**_env(57), **extra}
+    with pytest.raises(pv.PVSearchPolicyError, match=error):
+        unified_registry_entries(environ=env, **pv.pv_env_recipe(env))
+    with pytest.raises(pv.PVSearchPolicyError, match=error):
+        settings.recipe_from_settings(env)
+
+
 def test_run_settings_are_kept_apart_from_the_recipe():
     env = {**_env(57), "SHENGJI_PV_SEED": "5", "SHENGJI_PV_BELIEF_LOG": "0", "SHENGJI_PV_SINGLE_CANDIDATE_FAST": "1"}
     recipe, run = settings.recipe_from_settings(env)
@@ -92,6 +114,10 @@ def test_run_settings_are_kept_apart_from_the_recipe():
     (lambda d: d["play"].update(world_count=True), r"recipe\.play\.world_count: expected int"),
     (lambda d: d["play"].update(anchor_leads=1), r"recipe\.play\.anchor_leads: expected bool"),
     (lambda d: d["play"].update(budget_seconds=float("inf")), r"recipe\.play\.budget_seconds: expected float"),
+    (lambda d: d["play"].update(budget_seconds=10**400), r"recipe\.play\.budget_seconds: expected float"),
+    (lambda d: d["play"].update(refusals=[]), r"recipe\.play\.refusals: \[\] is not one of"),
+    (lambda d: d["bury"].update(kind=[]), r"recipe\.bury: 'kind' must be one of"),
+    (lambda d: d.update({1: 2}), r"recipe: .*unknown fields \[1\]"),
     (lambda d: d["play"].update(refusals="some"), r"recipe\.play\.refusals: 'some' is not one of"),
     (lambda d: d["bury"].update(kind="WideBury"), r"recipe\.bury: 'kind' must be one of"),
     (lambda d: d["bury"].pop("kind"), r"recipe\.bury: 'kind' must be one of"),

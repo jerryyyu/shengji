@@ -13,14 +13,7 @@ from typing import Any, Literal, cast
 from . import bot_recipe as br
 from . import pv_search_policy as pv
 from .cwv_bury_policy import CWVBuryConfig
-from .unified_serving import (
-    LEAD_BRANCH_REUSE_KEY,
-    NATIVE_GELU_KEY,
-    unified_env,
-    unified_fast,
-    unified_name,
-    unified_sites,
-)
+from .unified_serving import SINGLETON_KEY, UnifiedChoice, check_unified, switch, unified_choice, unified_name
 
 #: each choice and the switches it stands for
 REFUSALS = {"ignored": (False, False), "constrained": (True, False), "event-complete": (True, True)}
@@ -61,7 +54,10 @@ def recipe_from_settings(env: Mapping[str, str]) -> tuple[br.BotRecipe, RunSetti
     value = package(given.pop("checkpoint"), given["sha256"])
     prior = package(given.pop("prior_checkpoint"), given.pop("prior_sha256")) if "prior_sha256" in given else None
     belief = package(given.pop("belief_checkpoint"), given["belief_sha256"]) if "belief_sha256" in given else None
-    unified = unified_env(env)
+    unified = unified_choice(env)
+    if unified is not None:
+        check_unified(unified, belief=belief, greedy_leaf=given.get("leaf_greedy_finish"),
+                      read_passes=given.get("value_declare_pass_worlds"))
     run = RunSettings(paths, given.pop("seed", pv.DEFAULTS["seed"]), pv.belief_log_enabled(env),
                       pv.latency_switches(env)["single_candidate_fast"])
     bury = _given_bury({key: given.pop(key) for key in list(given) if key.startswith("bury_")})
@@ -69,9 +65,9 @@ def recipe_from_settings(env: Mapping[str, str]) -> tuple[br.BotRecipe, RunSetti
     pv.recipe_payload(config)
     recipe = br.BotRecipe(
         value=value, prior=prior,
-        readout=_readout(env, package(*unified)) if unified else br.NoReadout(),
+        readout=_readout(unified, package(unified.path, unified.sha256)) if unified else br.NoReadout(),
         declare=_declare(config), bury=_bury(bury),
-        play=_play(config, _worlds(config, belief), env.get(pv.ENV_PREFIX + "SINGLETON_CHALLENGER") == "1"),
+        play=_play(config, _worlds(config, belief), switch(env, SINGLETON_KEY)),
         leaf_first_trick="policy" if config.leaf_policy_first_trick else "heuristic")
     if play_config(recipe) != config or bury_choice(recipe) != bury:
         raise br.RecipeError("no recipe describes this combination of settings")
@@ -167,12 +163,11 @@ def _bury(bury: pv.BuryChoice | None) -> br.HeuristicBury | br.ShortlistBury | b
         budget_seconds=bury.budget_seconds)
 
 
-def _readout(env: Mapping[str, str], package: br.Package) -> br.Readout:
-    sites = unified_sites(env)
+def _readout(unified: UnifiedChoice, package: br.Package) -> br.Readout:
     return br.Readout(
-        package=package, fast=unified_fast(env), native_gelu=env.get(NATIVE_GELU_KEY) == "1",
-        reuse_lead_branches=env.get(LEAD_BRANCH_REUSE_KEY) == "1", scores_bury="bury" in sites,
-        declare=_choice(DECLARE_READOUTS, ("declare" in sites, pv.unified_declare_pool(env)), "declaration readouts"))
+        package=package, fast=unified.fast, native_gelu=unified.native_gelu,
+        reuse_lead_branches=unified.lead_branch_reuse, scores_bury="bury" in unified.sites,
+        declare=_choice(DECLARE_READOUTS, ("declare" in unified.sites, unified.declare_pool), "declaration readouts"))
 
 
 # ---------------------------------------------------------------- a recipe as what serves it

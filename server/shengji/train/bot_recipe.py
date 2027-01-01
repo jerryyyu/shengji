@@ -13,6 +13,7 @@ import dataclasses
 import hashlib
 import json
 import math
+import sys
 import types
 import typing
 from collections.abc import Mapping
@@ -288,7 +289,7 @@ def _read(hint: Any, data: object, where: str) -> Any:  # noqa: ANN401 - a type 
         return _read_union(hint, data, where)
     if dataclasses.is_dataclass(hint):
         return _read_dataclass(typing.cast("type", hint), data, where)
-    if hint is float and type(data) is int:
+    if hint is float and type(data) is int and abs(data) <= sys.maxsize:
         data = float(data)
     if type(data) is not hint or (isinstance(data, float) and not math.isfinite(data)):
         raise RecipeError(f"{where}: expected {hint.__name__}, not {data!r}")
@@ -303,9 +304,10 @@ def _read_union(hint: types.UnionType, data: object, where: str) -> Any:  # noqa
         (only,) = (choice for choice in choices if choice is not types.NoneType)
         return _read(only, data, where)
     kinds = {kind.__name__: kind for kind in choices}
-    if not isinstance(data, Mapping) or data.get(KIND) not in kinds:
+    named = data.get(KIND) if isinstance(data, Mapping) else None
+    if not isinstance(data, Mapping) or not isinstance(named, str) or named not in kinds:
         raise RecipeError(f"{where}: {KIND!r} must be one of {sorted(kinds)}, in {data!r}")
-    return _read_dataclass(kinds[data[KIND]], {k: v for k, v in data.items() if k != KIND}, where)
+    return _read_dataclass(kinds[named], {k: v for k, v in data.items() if k != KIND}, where)
 
 
 def short_name(release: int, recipe: BotRecipe) -> str:

@@ -16,13 +16,23 @@ PLAY_SECONDS = 3
 BURY_SECONDS = 3
 
 
-def recipe_environment(fly: Path, models: Path) -> dict[str, str]:
+def _fly_settings(fly: Path) -> dict[str, str]:
+    """``fly``'s ``[env]`` with its release written out as settings, from the checkout ``fly`` is in, as
+    `served_config.fly_env` gives them; importing shengji here would pick the engine too early."""
     env = tomllib.loads(fly.read_text())["env"]
-    # from the checkout ``fly`` is in, as `served_config.fly_env` reads it; not through that
-    # function, because importing shengji picks the engine from the environment
     release = env.pop("SHENGJI_RELEASE", None)
-    if release is not None:
-        env = {**json.loads((fly.parent / "server" / "releases" / f"r{release}.json").read_text())["env"], **env}
+    if release is None:
+        return env
+    manifest = json.loads((fly.parent / "server" / "releases" / f"r{release}.json").read_text())
+    if str(manifest["release"]) != str(release):
+        raise ValueError(f"r{release}.json holds release {manifest['release']}")
+    if left := sorted(key for key in env if key.startswith(("SHENGJI_BOT", "SHENGJI_PV_", "SHENGJI_CWV_"))):
+        raise ValueError(f"SHENGJI_RELEASE defines the whole bot; remove {', '.join(left)}")
+    return {**manifest["env"], **env}
+
+
+def recipe_environment(fly: Path, models: Path) -> dict[str, str]:
+    env = _fly_settings(fly)
     selected = {k: str(v) for k, v in env.items()
                 if k.startswith("SHENGJI_PV_")
                 or k in ("SHENGJI_FAST", "SHENGJI_REQUIRE_VOIDS", "SHENGJI_BOT")}

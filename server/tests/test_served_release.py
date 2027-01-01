@@ -100,7 +100,7 @@ def test_a_release_is_named_for_its_recipe(tmp_path, monkeypatch):
 
 def test_a_file_that_holds_another_release_is_refused(tmp_path, monkeypatch):
     _release_file(tmp_path, monkeypatch, number=57)
-    with pytest.raises(br.RecipeError, match=r"r58\.json holds release 57"):
+    with pytest.raises(releases.ManifestError, match=r"r58\.json holds release 57"):
         served_release.read_release(58)
 
 

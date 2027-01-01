@@ -86,7 +86,7 @@ def fly_env(path: str | os.PathLike | None = None) -> dict[str, str]:
         return env
     refuse_bot_settings(env)
     del env[RELEASE]
-    return {**releases.load(fly.parent / "server" / "releases" / f"r{number}.json")["env"], **env}
+    return {**releases.load_release(number, fly.parent / "server" / "releases")["env"], **env}
 
 
 def apply_overrides(env: Mapping[str, str], names: Iterable[str]) -> dict[str, str]:

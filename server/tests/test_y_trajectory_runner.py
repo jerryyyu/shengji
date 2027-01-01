@@ -458,3 +458,16 @@ def test_another_checkouts_release_is_read_from_that_checkout(tmp_path):
     manifest["env"]["SHENGJI_PV_BATCH_SIZE"] = "77"
     (tmp_path / "server" / "releases" / "r57.json").write_text(json.dumps(manifest))
     assert runner.recipe_environment(fly, tmp_path)["SHENGJI_PV_BATCH_SIZE"] == "77"
+
+
+def test_a_release_file_under_another_number_is_refused(tmp_path):
+    fly, directory = tmp_path / "fly.toml", tmp_path / "server" / "releases"
+    directory.mkdir(parents=True)
+    (directory / "r57.json").write_bytes((_PATH.parents[1] / "releases" / "r56.json").read_bytes())
+    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n")
+    with pytest.raises(ValueError, match=r"r57\.json holds release 56"):
+        runner.recipe_environment(fly, tmp_path)
+    (directory / "r57.json").write_bytes((_PATH.parents[1] / "releases" / "r57.json").read_bytes())
+    fly.write_text("[env]\n  SHENGJI_RELEASE = '57'\n  SHENGJI_PV_WORLDS = '64'\n")
+    with pytest.raises(ValueError, match=r"remove SHENGJI_PV_WORLDS"):
+        runner.recipe_environment(fly, tmp_path)

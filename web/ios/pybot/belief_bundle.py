@@ -130,7 +130,12 @@ def served_settings(config: Path, releases: Path) -> dict[str, str]:
     release = env.pop("SHENGJI_RELEASE", None)
     if release is None:
         return env
-    return {**json.loads((releases / f"r{release}.json").read_text())["env"], **env}
+    manifest = json.loads((releases / f"r{release}.json").read_text())
+    if str(manifest["release"]) != release:
+        raise ValueError(f"r{release}.json holds release {manifest['release']}")
+    if left := sorted(key for key in env if key.startswith(("SHENGJI_BOT", "SHENGJI_PV_", "SHENGJI_CWV_"))):
+        raise ValueError(f"SHENGJI_RELEASE defines the whole bot; remove {', '.join(left)}")
+    return {**manifest["env"], **env}
 
 
 def stage_models(env: dict[str, str], manifest: Path, source: Path, *, dest: Path, casual: str) -> None:

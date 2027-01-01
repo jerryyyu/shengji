@@ -45,9 +45,7 @@ class ServedRelease:
 @lru_cache(maxsize=4)
 def read_release(number: int) -> ServedRelease:
     """Release ``number``, from its files."""
-    manifest = releases.load(number)
-    if manifest["release"] != number:
-        raise RecipeError(f"{releases.manifest_path(number).name} holds release {manifest['release']}")
+    manifest = releases.load_release(number, releases.RELEASES_DIR)
     recipe = releases.recipe_path(number)
     if not recipe.exists():
         raise RecipeError(f"release {number} has no recipe, so the server cannot play it")

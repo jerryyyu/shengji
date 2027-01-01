@@ -47,6 +47,11 @@ run(T / 'added.json', '--undo'); assert table() == {server}              # the s
 for bad in ([['g1', 2, 4, 0, 1]], [['g1', 2, 0, 0, -1]], [['g1', 2, 0, 0, 1]] * 2, [['g1', 2, 0, 0, 1.5]]):
     (T / 'bad.json').write_text(json.dumps(bad)); run(T / 'bad.json', '--write', T / 'x.json', ok=False, flags=['-O'])
 assert table() == {server}
+# overlapping runs with one list: one adds the rows and keeps its list, the others stop before they touch anything
+runs = [subprocess.Popen([sys.executable, str(S), str(DB), str(ROWS), '--write', str(T / 'race.json')], stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(6)]
+assert sorted(p.wait() for p in runs) == [0, 1, 1, 1, 1, 1]
+assert json.loads((T / 'race.json').read_text()) == {'committed': True, 'rows': [['g1', 2, 0, 0, 20]]}
+run(T / 'race.json', '--undo'); assert table() == {server}
 # a void that arrives while the import holds the lock has to wait, so the checks still hold at the commit
 spec = importlib.util.spec_from_file_location('imp', S); imp = importlib.util.module_from_spec(spec); spec.loader.exec_module(imp)
 c.execute("UPDATE ladder_games SET rated = 1 WHERE id = 'g2'")

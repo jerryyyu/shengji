@@ -29,7 +29,9 @@ def publish(path, data):
 
 
 def read(path, undo):
-    data = json.loads(Path(path).read_text())
+    text = Path(path).read_text()
+    need(text, path, 'is empty: its import never got that far')
+    data = json.loads(text)
     if undo:
         need(isinstance(data, dict) and data.get('committed') is True, 'this list does not say its import committed; compare it with the backup by hand')
         data = data['rows']
@@ -75,7 +77,9 @@ def main():
     db, rows, todo = sys.argv[1], read(sys.argv[2], '--undo' in sys.argv), sys.argv[3:]
     need(todo in ([], ['--undo']) or len(todo) == 2 and todo[0] == '--write', 'usage: see the top of this file')
     out = Path(todo[1]) if todo[:1] == ['--write'] else None
-    need(out is None or not out.exists(), out, 'exists')
+    if out is not None:   # reserved before anything else, so an overlapping run can't replace this one's list
+        try: out.open('x').close()
+        except FileExistsError: need(False, out, 'exists')
     conn = sqlite3.connect(f'file:{db}?mode={"rw" if todo else "ro"}', uri=True, timeout=30, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA foreign_keys=ON')

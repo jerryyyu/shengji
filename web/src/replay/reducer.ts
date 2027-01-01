@@ -190,15 +190,16 @@ export function buildReplay(doc: RoundReplayDoc): Replay {
   }
   if (!kitty) kitty = cardList(rs?.kitty);
 
-  const sortAll = (hs: Hands): Hands => hs.map((h) => (h ? [...h].sort(order) : null));
+  // Sort only when cards enter a hand. Removing cards preserves that order.
+  // Plays replace the acting seat's array, so other seats can reuse their lines.
+  for (const hand of hands) hand?.sort(order);
   const cardsLeft = [HAND_SIZE, HAND_SIZE, HAND_SIZE, HAND_SIZE];
   const frames: ReplayFrame[] = [];
   const snapshot = (partial: Omit<ReplayFrame, "hand" | "hands" | "cardsLeft">, hs: Hands): ReplayFrame => {
-    const sorted = sortAll(hs);
-    return { ...partial, hands: sorted, hand: sorted[seat] ?? [], cardsLeft: [...cardsLeft] };
+    return { ...partial, hands: [...hs], hand: hs[seat] ?? [], cardsLeft: [...cardsLeft] };
   };
 
-  let current: Hands = hands.map((h) => (h ? [...h] : null));
+  let current = hands;
   frames.push(snapshot({ kind: "deal", trickNo: 0, playNo: -1, trick: null, winner: null,
                          trickPoints: null, attackerPoints: 0, turn: null, result: null }, current));
 
@@ -208,7 +209,7 @@ export function buildReplay(doc: RoundReplayDoc): Replay {
   const ownBury = buried && banker === seat ? buried : null;
   if (banker !== null) {
     if (kitty && current[banker]) {
-      current[banker] = [...current[banker]!, ...kitty.map((code, i) => ({ id: DEALT + i, code }))];
+      current[banker] = [...current[banker]!, ...kitty.map((code, i) => ({ id: DEALT + i, code }))].sort(order);
     }
     if (buried) current[banker] = removeCards(current[banker], buried);
     else if (banker !== seat) current[banker] = null;   // the kept cards are unknown

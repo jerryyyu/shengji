@@ -48,7 +48,7 @@ _STANDINGS = "<!-- standings -->"
 # the same words as watch.ts gives the standings page
 HOUSE_NOTES = {"h_r56": "The app’s Advanced level · Fixed rating", "h_standard": "The app’s Standard level · Fixed rating",
                "h_heuristic": "A hand-written rules bot.", "h_random": "Plays a random legal move."}
-NEW_GROUP = "New · ranked after 100 rounds and 2 partners"
+NEW_GROUP = "Not ranked yet · needs 500 rounds and 2 partners"
 # fewer than this are too few for a percentage (FEW and FEW_ROUNDS in data.ts)
 FEW_GAMES, FEW_ROUNDS = 5, 20
 

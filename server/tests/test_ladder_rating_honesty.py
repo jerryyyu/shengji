@@ -1,5 +1,5 @@
 """What the board claims about a bot: an error that covers the truth, a rank
-that luck does not buy, and which bots it leaves off. Then House R56's replays
+that follows the rating, and which bots it leaves off. Then House R56's replays
 of rated rounds (``ladder.replays``), which take the cards' luck out of a
 rating: the deal and the turns each replay gets, giving way to games and
 rooms, failures, shutdown, and what a fit does with the results."""
@@ -82,7 +82,7 @@ def _fitted(store, rows: dict[str, tuple[float, float]]) -> None:
         RatingRow(bot_id=b, rating=r, se=se, rounds=200, partners=3, provisional=False) for b, (r, se) in rows.items()])
 
 
-def test_rank_follows_the_lower_bound(tmp_path):
+def test_rank_follows_the_rating_however_uncertain(tmp_path):
     async def body(env: Env) -> None:
         for i, name in enumerate(("Lucky", "Steady")):
             await env.register(name, f"10.0.{i}.1")
@@ -91,7 +91,7 @@ def test_rank_follows_the_lower_bound(tmp_path):
                             "h_standard": (1000.0, 0.0), "h_r56": (1059.0, 0.0)})
         board = ratings.leaderboard(env.store, ["h_standard", "h_r56"])["bots"]
         assert [(b["rank"], b["name"]) for b in board] == [
-            (1, "House R56"), (2, "Steady"), (3, "House Standard"), (4, "Lucky")]
+            (1, "Lucky"), (2, "House R56"), (3, "Steady"), (4, "House Standard")]
 
     run(tmp_path, body)
 

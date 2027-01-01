@@ -500,27 +500,28 @@ def test_placement_updates_between_fits_without_publishing_a_rank_early(tmp_path
             houses = ("h_standard", "h_random", "h_r56")
             short = houses[:ratings.PROVISIONAL_PARTNERS - 1]
             partners = [short[i % len(short)] for i in range(3)] + [houses[len(short)]]
+            each = ratings.PROVISIONAL_ROUNDS // 3 + 1      # enough rounds by the third game
             for i, partner in enumerate(partners):
                 gid = f"g_{i}"
                 left, right = sorted(set(houses) - {partner})
                 seats = [bot, left, partner, right]
-                rounds = [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1) for n in range(1, 41)]
+                rounds = [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1) for n in range(1, each + 1)]
                 _add_game(env.store, gid, seats, rounds)
                 if i == 2:
                     ratings.refit(env.store)
                     mine = (await env.call("GET", "/bots/me", bot="Builder")).json()
                     assert mine["placement_needed"] == {"rounds": 0, "partners": 1}
             profile = (await env.call("GET", f"/bots/{bot}")).json()
-            assert profile["standing"]["rounds"] == profile["rounds"] == 160
+            assert profile["standing"]["rounds"] == profile["rounds"] == 4 * each
             assert profile["standing"]["provisional"]
             assert profile["placement_needed"] == {"rounds": 0, "partners": 0}
             assert profile["rank"] is None
             assert profile["history"] == [{"at": int(env.now()), "rating": profile["standing"]["rating"],
-                                           "rounds": 120, "provisional": True}]
+                                           "rounds": 3 * each, "provisional": True}]
             ratings.refit(env.store)
             updated = (await env.call("GET", f"/bots/{bot}")).json()
             assert updated["history"] == [{"at": int(env.now()), "rating": updated["standing"]["rating"],
-                                           "rounds": 160, "provisional": False}]
+                                           "rounds": 4 * each, "provisional": False}]
             assert (await env.call("GET", "/bots/me", bot="Builder")).json()["rank"] is not None
         finally:
             await env.close()
@@ -767,9 +768,9 @@ def test_fifth_finish_publishes_completed_placement_before_the_hour(tmp_path, mo
             gid, partner = f"prior_{i}", prior[i % len(prior)]
             seats = [bot, "h_random", partner, "h_random"]
             _add_game(env.store, gid, seats, [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1)
-                                             for n in range(1, 51)])
+                                             for n in range(1, ratings.PROVISIONAL_ROUNDS // 2 + 1)])
         await env.drive(lambda: env.store.latest_fit() is not None)
-        expected = 100
+        expected = ratings.PROVISIONAL_ROUNDS
         # A different bot finishes the fifth game. The counter is global.
         for i in range(5):
             name = "Builder" if i < 4 else "Other"

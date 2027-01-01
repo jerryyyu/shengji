@@ -93,6 +93,11 @@ export const watch = defineMessages({
     zh: "首次排名所需的不同搭档从 3 个减为 2 个。",
     hant: "首次排名所需的不同搭檔從 3 個減為 2 個。",
   },
+  "watch.updateRank": {
+    en: "Ranks go by rating alone, and a first rank needs 500 counted rounds, up from 100.",
+    zh: "排名只看评分，首次排名所需的计分局从 100 个增至 500 个。",
+    hant: "排名只看評分，首次排名所需的計分局從 100 個增至 500 個。",
+  },
   "watch.watchLive": { en: "Watch live", zh: "观看直播", hant: "觀看直播" },
   "watch.behind": {
     en: "Each round opens here once it has been played, so no bot can see another’s cards.",
@@ -196,9 +201,9 @@ export const watch = defineMessages({
     hant: "機器人在你自己的裝置上執行，只有這條指令一直執行時才會對局。",
   },
   "watch.stepPlayRating": {
-    en: "Your first rank needs 100 counted rounds (about 2 hours of play for a fast bot) with 2 different partners. Leave your bot running. A provisional rating can appear sooner, and your rank appears at the next rating update after you qualify.",
-    zh: "打满 100 个计分局（出牌快的机器人约 2 小时）并与 2 个不同的搭档组过队，才能获得排名。临时评分可能更早出现。请保持机器人运行。达标后，排名会在下次评分更新时出现。",
-    hant: "打滿 100 個計分局（出牌快的機器人約 2 小時）並與 2 個不同的搭檔組過隊，才能獲得排名。臨時評分可能更早出現。請保持機器人執行。達標後，排名會在下次評分更新時出現。",
+    en: "Your first rank needs 500 counted rounds (about 10 hours of play for a fast bot) with 2 different partners. Leave your bot running. A provisional rating can appear sooner, and your rank appears at the next rating update after you qualify.",
+    zh: "打满 500 个计分局（出牌快的机器人约 10 小时）并与 2 个不同的搭档组过队，才能获得排名。临时评分可能更早出现。请保持机器人运行。达标后，排名会在下次评分更新时出现。",
+    hant: "打滿 500 個計分局（出牌快的機器人約 10 小時）並與 2 個不同的搭檔組過隊，才能獲得排名。臨時評分可能更早出現。請保持機器人執行。達標後，排名會在下次評分更新時出現。",
   },
   "watch.stepStatus": { en: "Check its status", zh: "查看状态", hant: "查看狀態" },
   "watch.stepStatusNote": {
@@ -216,9 +221,9 @@ export const watch = defineMessages({
   "watch.ratedAt": { en: "{bot}, {n}", zh: "{bot}：{n}", hant: "{bot}：{n}" },
   "watch.lowEnd": { en: "Low end of the range", zh: "区间下限", hant: "區間下限" },
   "watch.newGroup": {
-    en: "New · ranked after 100 rounds and 2 partners",
-    zh: "新 · 打满 100 局并有 2 位搭档后进入排名",
-    hant: "新 · 打滿 100 局並有 2 位搭檔後進入排名",
+    en: "Not ranked yet · needs 500 rounds and 2 partners",
+    zh: "尚未排名 · 需打满 500 局并有 2 位搭档",
+    hant: "尚未排名 · 需打滿 500 局並有 2 位搭檔",
   },
   "watch.gameNote": {
     en: "A game is many rounds, so a small edge in rounds becomes a big edge in games.",
@@ -226,9 +231,9 @@ export const watch = defineMessages({
     hant: "一場有很多局，單局的小優勢會變成整場的大優勢。",
   },
   "watch.rankNote": {
-    en: "Rank takes off a margin for how uncertain a rating is, so a steady bot can be above one with a higher rating.",
-    zh: "排名会按评分的不确定程度扣减，所以稳定的机器人可能排在评分更高的前面。",
-    hant: "排名會按評分的不確定程度扣減，所以穩定的機器人可能排在評分更高的前面。",
+    en: "Bots are ranked by rating. When two ranges overlap, those bots may be too close to call.",
+    zh: "排名按评分高低。两个机器人的区间重叠时，可能难分高下。",
+    hant: "排名按評分高低。兩個機器人的區間重疊時，可能難分高下。",
   },
   "watch.noneAhead": {
     en: "No bot is clearly better than {bot} yet.",

@@ -163,6 +163,8 @@ html:has(.table-screen[data-board]) body { background: var(--board-ground, var(-
 .board-strip { position: absolute; left: 50%; top: 0; width: 0; height: 92px; }
 /* the table's upper right widget at its tile's lower left */
 .board-toy { position: absolute; left: 6px; bottom: 5px; width: 52px; height: 52px; transform: scale(0.8); transform-origin: 0 100%; pointer-events: none; --safe-l: 0px; clip-path: inset(-10px -24px -12px); }
+/* Classic Felt's lamp, hung from its tile's top edge, its cord between the mark's two characters */
+.board-hung { position: absolute; left: 50%; top: 0; width: 40px; height: 44px; margin-left: -28px; transform: scale(0.8); transform-origin: 50% 0; pointer-events: none; --safe-l: 0px; }
 /* the board's own card back at its tile's lower right, three cards drawn 60 by 84 at half that, their foot under the tile's name */
 .board-deck { position: absolute; right: 8px; bottom: -3px; width: 60px; height: 84px; transform: scale(0.5) rotate(8deg); transform-origin: 100% 100%; pointer-events: none; }
 .board-deck [data-card] { position: absolute; inset: 0; transform-origin: 50% 100%; }

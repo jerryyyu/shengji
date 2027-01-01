@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { useLocale, useT } from "../i18n";
-import { ago, BENCHMARK_NAME, gamesWon, halfWidth, houseNote, roundsWon, verdict, whole, type BoardData, type Standing } from "./data";
+import { ago, BENCHMARK_NAME, gamesWon, halfWidth, houseNote, readTopPlayers, roundsWon, verdict, whole, type BoardData, type Standing } from "./data";
 import Range, { at, type Scale } from "./Range";
 
 /** A rank as the Leaderboard draws it: the top three on medal discs. */
@@ -28,6 +29,19 @@ function Row({ bot, scale, live }: { bot: Standing; scale: Scale; live: boolean 
       {rounds > 0 && <small> {t("watch.ofRounds", { n: rounds })}</small>}</td>
     <td className="last">{live ? <span className="playing"><i className="live-dot" />{t("watch.live")}</span> : last}</td>
   </tr>;
+}
+
+/** The best people's average rating, read on its own so that a slow answer never holds the standings back. */
+function useTopPlayers(): number | null {
+  const [rating, setRating] = useState<number | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    readTopPlayers(controller.signal).then(top => {
+      if (!controller.signal.aborted) setRating(top);
+    }).catch(() => { /* the standings are whole without this row */ });
+    return () => controller.abort();
+  }, []);
+  return rating;
 }
 
 /** Where the best people stand among the bots: a mark to read against, with no rank. */
@@ -69,9 +83,8 @@ function scaleOf(ranked: Standing[], benchmark: number, people: number | null): 
   return { low: low - room, high: high + room, benchmark };
 }
 
-function Table({ data, playing }: { data: BoardData; playing: Set<string | undefined> }) {
+function Table({ data, people, playing }: { data: BoardData; people: number | null; playing: Set<string | undefined> }) {
   const t = useT();
-  const people = data.topPlayers;
   const ranked = data.bots.filter(bot => !bot.provisional);
   const fresh = data.bots.filter(bot => bot.provisional);
   const scale = scaleOf(ranked, data.benchmark, people);
@@ -95,7 +108,8 @@ function Table({ data, playing }: { data: BoardData; playing: Set<string | undef
 export default function Standings({ data }: { data: BoardData }) {
   const t = useT();
   const locale = useLocale();
-  const { bots, benchmark, fit, topPlayers } = data;
+  const { bots, benchmark, fit } = data;
+  const topPlayers = useTopPlayers();
   const playing = new Set(data.live.flatMap(game => game.seats.map(seat => seat.bot_id)));
   return <>
     <div className="sect-head"><h2 className="sect">{t("watch.standings")}</h2>
@@ -107,7 +121,7 @@ export default function Standings({ data }: { data: BoardData }) {
         <li><i className="k-low" />{t("watch.lowEnd")}</li>
         <li><i className="k-dot" />{t("watch.rating")}</li>
       </ul>
-      <Table data={data} playing={playing} />
+      <Table data={data} people={topPlayers} playing={playing} />
       {topPlayers !== null && <p className="ladder-note">{t("watch.peopleNote")}</p>}
       <p className="ladder-note">{t("watch.gameNote")} {t("watch.rankNote")}{fit && <> {t("watch.updated", {
         at: new Date(fit.at * 1000).toLocaleString(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) })}</>}</p>

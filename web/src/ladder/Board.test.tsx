@@ -96,6 +96,34 @@ it("places the five best people among the bots, without a rank, and only when fi
   }
 });
 
+it("draws the page without waiting for the people's ratings, and adds their row when they come", async () => {
+  let answer = (_: Response) => {};
+  let asked: AbortSignal | undefined;
+  const hold = () => {
+    serve({ leaderboard: { bots: [anchor], fit: null, benchmark: 1059 }, "games/recent": { games: [game] }, "games/live": { games: [live] } });
+    const others = fetch;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      if (!url.startsWith("/api/leaderboard")) return others(url, init);
+      asked = init?.signal ?? undefined;
+      return new Promise<Response>(resolve => { answer = resolve; });
+    }));
+    return show();
+  };
+  const people = () => Response.json({ players: Array.from({ length: 5 }, () => ({ rating: 1010, provisional: false })) });
+  const host = await hold();
+  expect([host.querySelectorAll("tbody tr").length, host.querySelectorAll(".rp").length, host.querySelectorAll("a.score").length]).toEqual([1, 1, 1]);
+  expect(host.querySelector(".people")).toBeNull();
+  await act(async () => answer(people()));
+  expect(texts(host, ".people .rate")).toEqual(["~1010"]);
+  unmount();
+  // a page that has gone drops the question, and a late answer
+  const gone = await hold();
+  unmount();
+  expect(asked?.aborted).toBe(true);
+  await act(async () => answer(people()));
+  expect(gone.querySelector(".people")).toBeNull();
+});
+
 it("says who is ahead of House R56 only when a bot's whole range is", async () => {
   const verdict = async (...bots: object[]) => {
     const said = (await board({ bots: [anchor, ...bots] })).querySelector(".sect-head p")?.textContent;

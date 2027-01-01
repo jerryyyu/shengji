@@ -67,8 +67,6 @@ export interface BoardData {
   fit: { at: number } | null;
   /** House R56's fixed rating, which every other bot is compared with. */
   benchmark: number;
-  /** The average rating of the five best people; null when too few are rated, or it could not be read. */
-  topPlayers: number | null;
   games: Game[];
   live: LiveGame[];
 }
@@ -120,10 +118,11 @@ export async function readLive(signal: AbortSignal): Promise<LiveGame[]> {
 }
 
 const TOP_PLAYERS = 5;
-/** People are rated on the bots' scale. A new player's rating still moves too much to count here. */
-async function readTopPlayers(signal: AbortSignal): Promise<number | null> {
+/** The average rating of the five best people, on the bots' scale; null when too few are rated.
+ *  A new player's rating still moves too much to count here. */
+export async function readTopPlayers(signal: AbortSignal): Promise<number | null> {
   const response = await fetch("/api/leaderboard?period=all", { signal });
-  if (!response.ok) return null;
+  if (!response.ok) throw new Error("player ratings unavailable");
   const { players }: Leaderboard = await response.json();
   const best = players.filter(player => !player.provisional).map(player => player.rating)
     .sort((a, b) => b - a).slice(0, TOP_PLAYERS);
@@ -138,15 +137,13 @@ export async function readLadder(signal: AbortSignal, id?: string): Promise<Boar
     const profile = await readProfile(signal, id);
     return profile && { ...profile, live: await live };
   }
-  // Nor does it need its row for people.
-  const top = readTopPlayers(signal).catch((): null => null);
   const [board, recent] = await Promise.all(["leaderboard", "games/recent"]
     .map(path => fetch("/api/ladder/" + path, { signal })));
   if (await ladderDisabled(board) || await ladderDisabled(recent)) return null;
   if (!board.ok || !recent.ok) throw new Error("ladder unavailable");
   const { bots, fit, benchmark } = await board.json();
   const { games } = await recent.json();
-  return { bots, fit, benchmark, games, topPlayers: await top, live: await live };
+  return { bots, fit, benchmark, games, live: await live };
 }
 
 /** The levels a team climbs, in order. */

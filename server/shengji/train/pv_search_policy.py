@@ -530,6 +530,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
 from difflib import get_close_matches
+from typing import Any
 
 import numpy as np
 
@@ -3435,6 +3436,51 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
     return bot
 
 
+@dataclass(frozen=True)
+class BuryChoice:
+    """A pv-search bot's bury arm and its settings (the ``bury_*`` arguments of its factory)."""
+
+    arm: str
+    config: CWVBuryConfig
+    budget_seconds: float | None = None
+    wide_value: bool = False
+    wide_k: int = BURY_WIDE_K_DEFAULT
+    kitty_charge: bool = False
+    belief_worlds: bool = False
+
+
+def bury_policy_name(name: str, config: PVSearchConfig, bury: BuryChoice | None,
+                     prior_sha256: str | None) -> tuple[str, dict[str, Any] | None]:
+    """The play policy's ``name`` with its bury segment, and the identity that segment digests;
+    ``name`` and None without a bury arm."""
+    if bury is None:
+        return name, None
+    if bury.arm not in BURY_ARMS:
+        raise BuryPolicyError(f"unknown bury arm {bury.arm!r}")
+    if type(bury.config) is not CWVBuryConfig:
+        raise TypeError("bury_config must be a CWVBuryConfig")
+    budget = _bury_budget(bury.budget_seconds)
+    identity: dict[str, Any] = {
+        "schema": "cwv-bury-recipe-v1", "play_policy": name, "checkpoint_sha256": config.checkpoint_sha256,
+        "arm": bury.arm, "config": asdict(bury.config), "fallback": "raise"}
+    if prior_sha256 is not None:
+        identity["prior_sha256"] = prior_sha256
+    if budget is not None:
+        identity.update(fallback="heuristic-on-error-or-budget", serving_budget_seconds=budget)
+    token = ""
+    if bury.wide_value:
+        wide = identity["wide_value"] = {"chooser": BURY_WIDE_CHOOSER, "k": int(bury.wide_k)}
+        token = f"-{BURY_WIDE_TOKEN}"
+        if bury.kitty_charge:
+            wide["kitty_charge"] = bury_kitty_charge_identity()
+            token += f"-{BURY_KITTY_CHARGE_TOKEN}"
+        if bury.belief_worlds:
+            wide["belief_worlds"] = {"source": BURY_BELIEF_WORLDS_SOURCE, "proposal": belief_proposal_id(config)}
+            token += f"-{BURY_BELIEF_WORLDS_TOKEN}"
+    encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+    return f"{name}-bury-{bury.arm}{token}-{hashlib.sha256(encoded).hexdigest()[:12]}", identity
+
+
 def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["worlds"],
                         candidates: int = DEFAULTS["candidates"], cap: int = DEFAULTS["cap"],
                         batch_size: int = DEFAULTS["batch_size"], seed: int = DEFAULTS["seed"],
@@ -3567,96 +3613,20 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
         if prior8 != prior_sha256[:8]:
             raise PVSearchPolicyError(f"prior package on disk is {prior8}, bound SHA256 says {prior_sha256[:8]}")
     name = pv_policy_name(ckpt8, config, prior8)
-    bury_identity = None
-    if bury_arm is not None:
-        if bury_arm not in BURY_ARMS:
-            raise BuryPolicyError(f"unknown bury arm {bury_arm!r}")
-        bconfig = CWVBuryConfig() if bury_config is None else bury_config
-        if type(bconfig) is not CWVBuryConfig:
-            raise TypeError("bury_config must be a CWVBuryConfig")
-        bbudget = _bury_budget(bury_serving_budget_seconds)
-        bury_identity = {"schema": "cwv-bury-recipe-v1", "play_policy": name,
-                         "checkpoint_sha256": sha256, "arm": bury_arm,
-                         "config": asdict(bconfig), "fallback": "raise"}
-        if prior_sha256 is not None:
-            bury_identity["prior_sha256"] = prior_sha256
-        if bbudget is not None:
-            bury_identity.update(fallback="heuristic-on-error-or-budget", serving_budget_seconds=bbudget)
-        token = ""
-        if bury_wide_value:
-            bury_identity["wide_value"] = {"chooser": BURY_WIDE_CHOOSER, "k": int(bury_wide_k)}
-            token = f"-{BURY_WIDE_TOKEN}"
-            if bury_kitty_charge:
-                # the kitty charge: only then does the identity gain it (and the name its token)
-                bury_identity["wide_value"]["kitty_charge"] = bury_kitty_charge_identity()
-                token += f"-{BURY_KITTY_CHARGE_TOKEN}"
-            if bury_belief_worlds:
-                # the belief worlds: only then does the identity gain them (and the name its token)
-                bury_identity["wide_value"]["belief_worlds"] = {
-                    "source": BURY_BELIEF_WORLDS_SOURCE,
-                    "proposal": belief_proposal_id(config)}
-                token += f"-{BURY_BELIEF_WORLDS_TOKEN}"
-        encoded = json.dumps(bury_identity, sort_keys=True, separators=(",", ":")).encode()
-        name = f"{name}-bury-{bury_arm}{token}-{hashlib.sha256(encoded).hexdigest()[:12]}"
-        bury_config, bury_serving_budget_seconds = bconfig, bbudget
+    bury = None if bury_arm is None else BuryChoice(
+        bury_arm, CWVBuryConfig() if bury_config is None else bury_config, bury_serving_budget_seconds,
+        bury_wide_value, bury_wide_k, bury_kitty_charge, bury_belief_worlds)
+    name, bury_identity = bury_policy_name(name, config, bury, prior_sha256)
 
     def factory(**kw):
         bot = _require_pv_search(
-            make_pv_search_bot(checkpoint, sha256=sha256, worlds=config.worlds,
-                               candidates=config.candidates, cap=config.cap,
-                               batch_size=config.batch_size, seed=int(kw.get("seed", seed)),
-                               serving_budget_seconds=config.serving_budget_seconds, name=name,
+            make_pv_search_bot(checkpoint, sha256=sha256, seed=int(kw.get("seed", seed)), name=name,
+                               **{field.name: getattr(config, field.name) for field in fields(config)
+                                  if field.name not in ("checkpoint_sha256", "encoding", "schema")},
                                bury_arm=bury_arm, bury_config=bury_config,
                                bury_serving_budget_seconds=bury_serving_budget_seconds,
-                               bot_factory=bot_factory,
-                               prior_checkpoint=prior_checkpoint,
-                               prior_sha256=prior_sha256,
-                               refusal_constraints=config.refusal_constraints,
-                               refusal_event_complete=config.refusal_event_complete,
-                               world_history_legal=config.world_history_legal,
-                               world_history_draw=config.world_history_draw,
-                               world_history_throws=config.world_history_throws,
-                               history_valid_fill=config.history_valid_fill,
-                               proposal_caps=config.proposal_caps,
-                               belief_worlds=config.belief_worlds,
-                               belief_faithful=config.belief_faithful,
-                               belief_declarations=config.belief_declarations,
-                               belief_checkpoint=belief_checkpoint,
-                               belief_sha256=config.belief_sha256,
-                               admission_diversity=config.admission_diversity,
-                               tiebreak_points=config.tiebreak_points,
-                               lead_anchor=config.lead_anchor,
-                               exact_lead_endgame=config.exact_lead_endgame,
-                               exact_lead_tie_baseline=config.exact_lead_tie_baseline,
-                               exact_lead_policy_first=config.exact_lead_policy_first,
-                               exact_deep_cards=config.exact_deep_cards,
-                               exact_lead_full_minimax=config.exact_lead_full_minimax,
-                               exact_lead_max_seconds=config.exact_lead_max_seconds,
-                               exact_follow=config.exact_follow,
-                               exact_follow_max_nodes=config.exact_follow_max_nodes,
-                               exact_follow_solver=config.exact_follow_solver,
-                               exact_follow_max_cards=config.exact_follow_max_cards,
-                               exact_follow_anytime_eight=config.exact_follow_anytime_eight,
-                               doomed_throw_reselect=config.doomed_throw_reselect,
-                               doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
-                               public_forced_singleton=config.public_forced_singleton,
-                               policy_fallback=config.policy_fallback,
-                               leaf_greedy_finish=config.leaf_greedy_finish,
-                               leaf_greedy_finish_exact_skip=config.leaf_greedy_finish_exact_skip,
-                               leaf_greedy_deadline_ms=config.leaf_greedy_deadline_ms,
-                               lead_confirm=config.lead_confirm,
-                               two_trick_lead=config.two_trick_lead,
-                               two_trick_max_seconds=config.two_trick_max_seconds,
-                               value_prune_lead=config.value_prune_lead,
-                               value_prune_lead_max_seconds=config.value_prune_lead_max_seconds,
-                               value_declare=config.value_declare,
-                               value_declare_worlds=config.value_declare_worlds,
-                               value_declare_margin=config.value_declare_margin,
-                               value_declare_every_first=config.value_declare_every_first,
-                               value_declare_every=config.value_declare_every,
-                               value_declare_served_bury=config.value_declare_served_bury,
-                               value_declare_pass_worlds=config.value_declare_pass_worlds,
-                               leaf_policy_first_trick=config.leaf_policy_first_trick,
+                               bot_factory=bot_factory, prior_checkpoint=prior_checkpoint,
+                               prior_sha256=prior_sha256, belief_checkpoint=belief_checkpoint,
                                bury_wide_value=bury_wide_value, bury_wide_k=bury_wide_k,
                                bury_kitty_charge=bury_kitty_charge,
                                bury_belief_worlds=bury_belief_worlds),

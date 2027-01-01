@@ -1,0 +1,127 @@
+"""A recipe says the whole bot, strictly; today's settings convert to one and keep their names."""
+import json
+from dataclasses import replace
+
+import pytest
+
+from shengji import releases
+from shengji.eval.served_config import NAMED_OVERRIDES, apply_overrides, fly_env
+from shengji.train import bot_recipe as br
+from shengji.train import bot_recipe_settings as settings
+from shengji.train import pv_search_policy as pv
+
+RELEASES = [46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
+#: the settings of the experiments kept open, over the live ones
+EXPERIMENTS = {
+    **{name: lambda env, name=name: apply_overrides(env, [name]) for name in NAMED_OVERRIDES},
+    "kitty charge": lambda env: {**env, "SHENGJI_PV_BURY_KITTY_CHARGE": "1"},
+    "two-trick lead": lambda env: {**env, "SHENGJI_PV_TT2": "1", "SHENGJI_PV_TT2_MAX_SECONDS": "0.9"},
+    "pruned lead": lambda env: {**env, "SHENGJI_PV_VP2": "1"},
+    "passes read": lambda env: {**env, "SHENGJI_PV_VALUE_DECLARE_PASS_WORLDS": "1"},
+    "r55 stack": lambda env: {**env, "SHENGJI_PV_EXACT_FOLLOW_ANYTIME_EIGHT": "1",
+                              "SHENGJI_PV_PUBLIC_FORCED_SINGLETON": "1"},
+    "capped proposals": lambda env: {**env, "SHENGJI_PV_PROPOSAL_CAPS": "1"},
+    "short bury list": lambda env: {
+        **{k: v for k, v in env.items() if "BURY_WIDE" not in k and "BURY_BELIEF" not in k},
+        "SHENGJI_PV_BURY_MODEL_WORLDS": "16"},
+}
+
+
+def _env(release):
+    return releases.load(release)["env"]
+
+
+def _live():
+    return settings.recipe_from_settings(_env(57))[0]
+
+
+@pytest.mark.parametrize("release", RELEASES)
+def test_a_saved_release_converts_reads_back_and_keeps_its_name(release):
+    recipe, run = settings.recipe_from_settings(_env(release))
+    assert settings.long_name(recipe) == releases.load(release)["bot_name"]
+    saved = json.loads(json.dumps(br.write_recipe(recipe)))
+    assert br.read_recipe(saved) == recipe
+    assert all(path.startswith(releases.VOLUME_PREFIX) for path in run.paths.values())
+
+
+def test_every_saved_release_is_covered():
+    assert {f"r{n}.json" for n in RELEASES} == {path.name for path in releases.RELEASES_DIR.glob("r*.json")}
+
+
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_an_open_experiment_converts_and_reads_back(name):
+    env = EXPERIMENTS[name](fly_env())
+    recipe, _ = settings.recipe_from_settings(env)
+    assert br.read_recipe(br.write_recipe(recipe)) == recipe
+    given = {key: value for key, value in pv.pv_env_recipe(env).items() if key in pv.PVSearchConfig.__dataclass_fields__}
+    config = settings.play_config(recipe)
+    assert {key: getattr(config, key) for key in given} == given
+    # only an override that is already on leaves the live bot as it is
+    unchanged = {key: value for key, value in env.items() if value} == fly_env()
+    assert (recipe == settings.recipe_from_settings(fly_env())[0]) == unchanged
+
+
+@pytest.mark.parametrize("name", ["lcc32", "udv-pool", "vde", "lpft", "lgfr", "ugelu", "vdsb", "bwf", "hvf", "two-trick lead"])
+def test_an_experiments_long_name_is_the_one_its_rules_spell(name):
+    env = EXPERIMENTS[name](fly_env())
+    recipe, _ = settings.recipe_from_settings(env)
+    token = {"two-trick lead": "-tt2-tt2s900", "lcc32": "-lcc32", "udv-pool": "-udv-declare-pool"}.get(name, f"-{name}")
+    assert token in settings.long_name(recipe)
+
+
+def test_settings_no_recipe_describes_refuse():
+    env = {**_env(57), "SHENGJI_PV_BURY_MODEL_WORLDS": "16"}   # the wide bury never reads it
+    with pytest.raises(br.RecipeError, match="no recipe describes"):
+        settings.recipe_from_settings(env)
+    env = {**_env(57), "SHENGJI_PV_LEAD_CONFIRM": "32", "SHENGJI_PV_TT2": "1"}
+    with pytest.raises(br.RecipeError, match="no recipe describes"):
+        settings.recipe_from_settings(env)
+
+
+def test_run_settings_are_kept_apart_from_the_recipe():
+    env = {**_env(57), "SHENGJI_PV_SEED": "5", "SHENGJI_PV_BELIEF_LOG": "0", "SHENGJI_PV_SINGLE_CANDIDATE_FAST": "1"}
+    recipe, run = settings.recipe_from_settings(env)
+    assert recipe == _live()
+    assert (run.seed, run.belief_log, run.single_candidate_fast) == (5, False, True)
+
+
+@pytest.mark.parametrize("edit, error", [
+    (lambda d: d["play"].update(candiates=8), r"recipe\.play: .*unknown fields \['candiates'\]"),
+    (lambda d: d["play"].pop("world_count"), r"recipe\.play: .*misses \['world_count'\]"),
+    (lambda d: d["play"].update(world_count="64"), r"recipe\.play\.world_count: expected int"),
+    (lambda d: d["play"].update(world_count=True), r"recipe\.play\.world_count: expected int"),
+    (lambda d: d["play"].update(anchor_leads=1), r"recipe\.play\.anchor_leads: expected bool"),
+    (lambda d: d["play"].update(budget_seconds=float("inf")), r"recipe\.play\.budget_seconds: expected float"),
+    (lambda d: d["play"].update(refusals="some"), r"recipe\.play\.refusals: 'some' is not one of"),
+    (lambda d: d["bury"].update(kind="WideBury"), r"recipe\.bury: 'kind' must be one of"),
+    (lambda d: d["bury"].pop("kind"), r"recipe\.bury: 'kind' must be one of"),
+    (lambda d: d.update(declare={"kind": "HeuristicDeclare", "margin": 0.0}), r"recipe\.declare: .*unknown fields \['margin'\]"),
+    (lambda d: d["value"].update(sha256="f4f4127e"), "not a full sha256"),
+    (lambda d: d["value"].update(file="/data/models/x.npz"), "is a .npz file name"),
+    (lambda d: d.update(play=None), r"recipe\.play: expected the fields of SearchPlay"),
+])
+def test_a_recipe_with_anything_wrong_refuses_and_names_the_field(edit, error):
+    data = br.write_recipe(_live())
+    edit(data)
+    with pytest.raises(br.RecipeError, match=error):
+        br.read_recipe(data)
+
+
+def test_a_whole_number_of_seconds_is_the_same_recipe():
+    data = br.write_recipe(_live())
+    assert data["play"]["budget_seconds"] == 3.0
+    data["play"]["budget_seconds"] = 3
+    assert br.short_name(58, br.read_recipe(data)) == br.short_name(58, _live())
+
+
+def test_a_short_name_changes_with_any_change():
+    live = _live()
+    changed = [
+        replace(live, prior=live.value),
+        replace(live, play=replace(live.play, budget_seconds=2.9)),
+        replace(live, bury=replace(live.bury, candidates=32)),
+        replace(live, play=replace(live.play, lead=br.TwoTrickLead(max_seconds=0.9))),
+    ]
+    names = [br.short_name(58, recipe) for recipe in [live, *changed]]
+    assert len(set(names)) == len(names)
+    assert all(len(name) == len("r58-ab12cd34") and name.startswith("r58-") for name in names)

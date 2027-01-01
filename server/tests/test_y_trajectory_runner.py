@@ -1,5 +1,4 @@
 """The data runner binds its candidate to the deployed recipe."""
-import json
 import importlib.util
 from pathlib import Path
 

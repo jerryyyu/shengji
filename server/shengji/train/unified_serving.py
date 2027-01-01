@@ -60,7 +60,10 @@ decision that finds none runs the trunk itself with the same result.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
+from . import pv_search_policy as pv
 from . import unified_slots as slots
 from .pv_search_policy import ENV_PREFIX, PVSearchPolicyError, unified_declare_pool
 
@@ -220,72 +223,103 @@ def install(bot, model, fast: bool = False, sites=()):
     return bot
 
 
-def unified_registry_entries(*, environ=None, **recipe) -> dict:
+@dataclass(frozen=True)
+class UnifiedChoice:
+    """A unified package and where a bot uses it."""
+
+    path: str
+    sha256: str
+    fast: bool
+    sites: tuple[str, ...]
+    lead_branch_reuse: bool
+    native_gelu: bool
+    declare_pool: bool
+
+    def name(self, served: str) -> str:
+        """The name of the bot ``served`` with this choice installed."""
+        return unified_name(served, self.sha256, self.fast, self.sites, lead_branch_reuse=self.lead_branch_reuse,
+                            native_gelu=self.native_gelu, declare_pool=self.declare_pool)
+
+
+def switch(env: Mapping[str, str], key: str) -> bool:
+    """A 0/1 setting; unset and empty are 0, and anything else refuses."""
+    raw = env.get(key)
+    if raw not in (None, "", "0", "1"):
+        raise PVSearchPolicyError(f"{key} must be 0 or 1")
+    return raw == "1"
+
+
+def unified_choice(env: Mapping[str, str]) -> UnifiedChoice | None:
+    """The environment's unified package and switches, or None when it names none."""
+    pinned = unified_env(env)
+    pool = unified_declare_pool(env)
+    reuse = switch(env, LEAD_BRANCH_REUSE_KEY)
+    fast = unified_fast(env) if pinned or reuse else False
+    if reuse and (pinned is None or not fast):
+        raise PVSearchPolicyError(f"{LEAD_BRANCH_REUSE_KEY} needs a unified package and {FAST_KEY}=1")
+    gelu = switch(env, NATIVE_GELU_KEY)
+    if pinned is None:
+        if gelu:
+            raise PVSearchPolicyError(f"{NATIVE_GELU_KEY} needs a unified package")
+        return None
+    return UnifiedChoice(*pinned, fast=fast, sites=unified_sites(env), lead_branch_reuse=reuse,
+                         native_gelu=gelu, declare_pool=pool)
+
+
+def unified_registry_entries(*, environ: Mapping[str, str] | None = None, **recipe) -> dict:
     """``{name: factory}`` for the environment's unified package over ``recipe`` (the keyword
     arguments `pv_env_recipe` returns), or ``{}`` when the environment names none.  The base entry
     is the one the registry serves for the same environment: the singleton challenger's when
     ``SHENGJI_PV_SINGLETON_CHALLENGER=1``, else the plain pv-search entry."""
-    from .pv_search_policy import _load_belief, pv_registry_entries, singleton_registry_entries
     env = os.environ if environ is None else environ
-    pinned = unified_env(env)
-    pool = unified_declare_pool(env)
-    if pool and recipe.get("value_declare_pass_worlds"):
-        raise PVSearchPolicyError("UNIFIED_DECLARE_POOL conflicts with pass-conditioned worlds")
-    reuse = env.get(LEAD_BRANCH_REUSE_KEY)
-    if reuse not in (None, "", "0", "1"):
-        raise PVSearchPolicyError(f"{LEAD_BRANCH_REUSE_KEY} must be 0 or 1")
-    reuse = reuse == "1"
-    fast = unified_fast(env) if pinned or reuse else False
-    if reuse and (pinned is None or not fast):
-        raise PVSearchPolicyError(f"{LEAD_BRANCH_REUSE_KEY} needs a unified package and {FAST_KEY}=1")
-    gelu = env.get(NATIVE_GELU_KEY)
-    if gelu not in (None, "", "0", "1"):
-        raise PVSearchPolicyError(f"{NATIVE_GELU_KEY} must be 0 or 1")
-    gelu = gelu == "1"
-    if pinned is None:
-        if gelu:
-            raise PVSearchPolicyError(f"{NATIVE_GELU_KEY} needs a unified package")
+    choice = unified_choice(env)
+    if choice is None:
         return {}
-    path, sha256 = pinned
-    if not recipe.get("belief_worlds") or not recipe.get("belief_checkpoint"):
+    check_unified(choice, belief=recipe.get("belief_worlds") and recipe.get("belief_checkpoint"),
+                  greedy_leaf=recipe.get("leaf_greedy_finish"), read_passes=recipe.get("value_declare_pass_worlds"))
+    base = (pv.singleton_registry_entries if switch(env, SINGLETON_KEY) else pv.pv_registry_entries)(**recipe)
+    return dict(unified_entry(served, make, choice, belief=(recipe["belief_checkpoint"], recipe["belief_sha256"]))
+                for served, make in base.items())
+
+
+def check_unified(choice: UnifiedChoice, *, belief: object, greedy_leaf: object, read_passes: object) -> None:
+    """Refuse a bot the unified package cannot serve."""
+    if choice.declare_pool and read_passes:
+        raise PVSearchPolicyError("UNIFIED_DECLARE_POOL conflicts with pass-conditioned worlds")
+    if not belief:
         raise PVSearchPolicyError(f"{CKPT_KEY} needs the belief proposal on a belief package carrying "
                                   f"its trunk ({ENV_PREFIX}BELIEF_WORLDS=1, {ENV_PREFIX}BELIEF_CKPT)")
-    if not recipe.get("leaf_greedy_finish"):
+    if not greedy_leaf:
         raise PVSearchPolicyError(f"{CKPT_KEY} needs the greedy-finished leaf "
                                   f"({ENV_PREFIX}LEAF_GREEDY_FINISH=1): the reply slot is its shortlist")
-    sites = unified_sites(env)
-    raw = env.get(SINGLETON_KEY, "0")
-    if raw not in ("", "0", "1"):
-        raise PVSearchPolicyError(f"{SINGLETON_KEY} must be 0 or 1")
-    base = (singleton_registry_entries if raw == "1" else pv_registry_entries)(**recipe)
-    model = load_unified(path, sha256)
+
+
+def unified_entry(served: str, make: Callable, choice: UnifiedChoice, *,
+                  belief: tuple[str, str]) -> tuple[str, Callable]:
+    """The registry entry ``served`` with ``choice`` installed in every bot it builds; ``belief``
+    is the belief package's path and sha256, whose trunk the unified package must share."""
+    model = load_unified(choice.path, choice.sha256)
     try:
-        slots.shared_trunk_belief(_load_belief(recipe["belief_checkpoint"], recipe["belief_sha256"]), model)
+        slots.shared_trunk_belief(pv._load_belief(*belief), model)
     except slots.UnifiedSlotError as exc:
         raise PVSearchPolicyError(f"unified slots: {exc}") from exc
+    name = choice.name(served)
 
-    def named(make, served, name):
-        def build(**kw):
-            bot = make(**kw)
-            if getattr(bot, "policy_name", None) != served:
-                raise PVSearchPolicyError(f"the registry built {getattr(bot, 'policy_name', None)!r}, "
-                                          f"expected {served!r}")
-            install(bot, model.with_native_gelu() if gelu else model, fast, sites)
-            if reuse:
-                bot.leaf_greedy_branch_reuse = True
-                bot.policy_name = f"{bot.policy_name}-{LEAD_BRANCH_REUSE_TOKEN}"
-            if gelu:
-                bot.policy_name = f"{bot.policy_name}-{NATIVE_GELU_TOKEN}"
-            if pool:
-                bot.unified_declare_reuse_world_pool = True
-                bot.policy_name = f"{bot.policy_name}-{DECLARE_POOL_TOKEN}"
-            if bot.policy_name != name:
-                raise PVSearchPolicyError(f"built {bot.policy_name!r}, expected {name!r}")
-            return bot
-        return build
-    entries = {}
-    for served, make in base.items():
-        name = unified_name(served, sha256, fast, sites, lead_branch_reuse=reuse, native_gelu=gelu,
-                            declare_pool=pool)
-        entries[name] = named(make, served, name)
-    return entries
+    def build(**kw):
+        bot = make(**kw)
+        if getattr(bot, "policy_name", None) != served:
+            raise PVSearchPolicyError(f"the registry built {getattr(bot, 'policy_name', None)!r}, "
+                                      f"expected {served!r}")
+        install(bot, model.with_native_gelu() if choice.native_gelu else model, choice.fast, choice.sites)
+        if choice.lead_branch_reuse:
+            bot.leaf_greedy_branch_reuse = True
+            bot.policy_name = f"{bot.policy_name}-{LEAD_BRANCH_REUSE_TOKEN}"
+        if choice.native_gelu:
+            bot.policy_name = f"{bot.policy_name}-{NATIVE_GELU_TOKEN}"
+        if choice.declare_pool:
+            bot.unified_declare_reuse_world_pool = True
+            bot.policy_name = f"{bot.policy_name}-{DECLARE_POOL_TOKEN}"
+        if bot.policy_name != name:
+            raise PVSearchPolicyError(f"built {bot.policy_name!r}, expected {name!r}")
+        return bot
+    return name, build

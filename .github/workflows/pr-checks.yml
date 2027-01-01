@@ -1019,6 +1019,7 @@ jobs:
             tests/test_endgame.py \
             tests/test_endgame_compact.py \
             tests/test_pv_admission_rules.py \
+            tests/test_bot_recipe.py \
             tests/test_pv_settings_names.py \
             tests/test_pv_encode_batch_fast.py \
             tests/test_lead_capture_collector.py \

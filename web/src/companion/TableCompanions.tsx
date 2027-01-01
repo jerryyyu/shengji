@@ -34,7 +34,7 @@ import { haptic } from "../native";
 import { canAnimate, EASE, prefersReducedMotion, TURN_MS } from "../motion";
 import { usePageShown, useRoundEnds, type WatchReactions } from "./roundEnds";
 import { useMediaQuery, TABLET_SCREEN } from "../phoneLayout";
-import { Companion, Room } from "./Companion";
+import { TableFigure } from "./Companion";
 import { Shade } from "./Shade";
 import { PARTS_HOP, STILL_BEAT_MS, SAD, animate, drawnPose, hopFrames, hopPeak, play, type Boxes, type Parts } from "./tableMoves";
 import { Wheels } from "./wheels";
@@ -1011,11 +1011,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
         <Shade kind={kind} size={px} dir={facing.current.dir} hidden={drawn === "react"} side={shadeSide} box={shade} />
         <span className="tc-face" ref={face}>
           <span className="tc-move" ref={box} data-move={up && !away ? "levelup" : playing && !away ? "react" : move}>
-            <Room size={px}>
-              <Companion kind={kind} colour={colour} size={px} grow={false}
-                         blink={blink && drawn === "idle"} still={drawn === "idle" || drawn === "sleep" || drawn === "sad" ? true : undefined} idle="rest"
-                         table sad={drawn === "sad"} state={drawn === "sad" ? "idle" : drawn} />
-            </Room>
+            <TableFigure kind={kind} colour={colour} size={px} blink={blink && drawn === "idle"} drawn={drawn} />
           </span>
         </span>
       </span>

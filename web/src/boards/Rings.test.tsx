@@ -82,6 +82,18 @@ describe("a seat at the table", () => {
     expect(host.querySelectorAll(".ring")).toHaveLength(1);
   });
 
+  it("answers a round its player's team won", async () => {
+    const at = (over: object) => act(async () => {
+      const state = game(over, { ring: "koi" });
+      root.render(<OpponentPanel player={state.players[1]} state={state} />);
+    });
+    await at({});
+    await vi.waitFor(() => expect(acts()).toBe("ring ring-sit"));
+    await at({ phase: "round_end", turn: null, round_result: { winner_team: 1 } });
+    await at({ phase: "deal", turn: null });
+    expect(acts()).toBe("ring ring-win");
+  });
+
   it("is drawn the same, to the letter, with no ring, and with a field this build has never heard of", async () => {
     const plain = await draw({});
     expect(plain).not.toContain("ring-");

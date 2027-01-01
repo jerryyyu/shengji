@@ -77,6 +77,23 @@ function renderTable(state: GameState) {
 }
 
 describe("opponent turn status", () => {
+  it("refreshes the opponent clock when a new state repeats the same time", () => {
+    vi.useFakeTimers();
+    const state = makeState({ phase: "play", target: { turn_deadline: 12 } });
+    const view = renderTable(state);
+    try {
+      const time = () => view.container.querySelector(".opponent .timer-ring-secs")?.textContent;
+      expect(time()).toBe("12");
+      act(() => vi.advanceTimersByTime(2000));
+      expect(time()).toBe("10");
+      view.rerender({ ...state, players: state.players.map((player) => ({ ...player })) });
+      expect(time()).toBe("12");
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it("cycles cosmetic banter, resets for the next decision, and clears its timer", () => {
     vi.useFakeTimers();
     const random = vi.spyOn(Math, "random").mockReturnValue(0);

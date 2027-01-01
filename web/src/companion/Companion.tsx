@@ -3,7 +3,7 @@
 // transform and opacity only (companion.css, and companion.store.css for the
 // drawn characters and the Tractor's rider); under Reduce Motion each pose
 // is drawn still, at its peak.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { prefersReducedMotion } from "../motion";
 import { parseArt, renderArt } from "./Tractor";
@@ -114,6 +114,18 @@ export function Companion({ kind = "tractor", colour, size, state = "idle", leve
     </svg>
   );
 }
+
+/** The walker moves independently of its drawing. Keep the same figure
+ *  while a deal, card play or walking cue only updates its surroundings. */
+export const TableFigure = memo(function TableFigure({ size, kind, colour, blink, drawn }: {
+  size: number; kind: DrawnKind; colour: DrawnColour; blink: boolean; drawn: Pose | "sad";
+}) {
+  return <Room size={size}>
+    <Companion kind={kind} colour={colour} size={size} grow={false}
+               blink={blink} still={drawn === "idle" || drawn === "sleep" || drawn === "sad" ? true : undefined} idle="rest"
+               table sad={drawn === "sad"} state={drawn === "sad" ? "idle" : drawn} />
+  </Room>;
+});
 
 /** A person's portrait: their look's companion on its ground, in a disc of
  *  `size` pixels. A bot has none; it keeps its initial (`initial`). */

@@ -1,4 +1,4 @@
-"""``SHENGJI_RELEASE`` is the served bot: its file's recipe, under its name, with nothing beside it."""
+"""``SHENGJI_RELEASE`` is the served bot: its recipe, under its name, with nothing beside it."""
 import json
 import os
 import subprocess
@@ -82,11 +82,13 @@ def _release_file(tmp_path, monkeypatch, number=58, **changes):
     manifest = {**releases.load(57), "release": number, **changes}
     manifest["env"] = {**manifest["env"], "SHENGJI_BOT": manifest["bot_name"]}
     (tmp_path / "r58.json").write_text(json.dumps(manifest))
+    (tmp_path / "recipes").mkdir(exist_ok=True)
+    (tmp_path / "recipes" / "r58.json").write_bytes(releases.recipe_path(57).read_bytes())
     monkeypatch.setattr(releases, "RELEASES_DIR", tmp_path)
 
 
 def test_a_release_is_named_for_its_recipe(tmp_path, monkeypatch):
-    short = br.short_name(58, br.read_recipe(releases.load(57)["recipe"]))
+    short = br.short_name(58, served_release.read_release(57).recipe)
     for name, error in ((short, "no file"), ("r58-00000000", "not its recipe's name")):
         _release_file(tmp_path, monkeypatch, bot_name=name)
         served_release.read_release.cache_clear()

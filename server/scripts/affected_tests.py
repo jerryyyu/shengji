@@ -92,7 +92,7 @@ RULES: tuple[Rule, ...] = (
           "web/src/components/leaveCopy.ts", "web/src/offline/server/server.ts"),
          pure=("test_client_server_constants",)),
     Rule("fly.toml and its release file are the served bot's configuration and identity",
-         ("fly.toml", "server/releases/r*.json"),
+         ("fly.toml", "server/releases/r*.json", "server/releases/recipes/*"),
          pure=RELEASE_IDENTITY_TESTS,
          compiled=("test_release_manifests",)),
     Rule("engine and encoder closure files run under both engines and bind checkpoint identity",

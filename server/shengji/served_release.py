@@ -1,7 +1,7 @@
 """The release this server plays.
 
-``SHENGJI_RELEASE`` names it and ``releases/r<N>.json`` defines it: ``bot_name`` and ``recipe``
-(`train.bot_recipe`).  `train.bot_recipe_build.register` builds the bot from that recipe when the server starts, checks
+``SHENGJI_RELEASE`` names it; ``releases/recipes/r<N>.json`` is the bot (`train.bot_recipe`) and
+``releases/r<N>.json`` its name.  `train.bot_recipe_build.register` builds the bot from that recipe when the server starts, checks
 every model file against the recipe's sha256, and refuses a release set beside a bot setting, so a
 setting left behind cannot look as if it still did something.
 
@@ -9,6 +9,7 @@ Without ``SHENGJI_RELEASE`` the served bot is ``SHENGJI_BOT``, any name in the r
 """
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -43,13 +44,14 @@ class ServedRelease:
 
 @lru_cache(maxsize=4)
 def read_release(number: int) -> ServedRelease:
-    """Release ``number``, from its file."""
+    """Release ``number``, from its files."""
     manifest = releases.load(number)
     if manifest["release"] != number:
         raise RecipeError(f"{releases.manifest_path(number).name} holds release {manifest['release']}")
-    if "recipe" not in manifest:
+    recipe = releases.recipe_path(number)
+    if not recipe.exists():
         raise RecipeError(f"release {number} has no recipe, so the server cannot play it")
-    return ServedRelease(number, manifest["bot_name"], read_recipe(manifest["recipe"]))
+    return ServedRelease(number, manifest["bot_name"], read_recipe(json.loads(recipe.read_text())))
 
 
 def served_release(env: Mapping[str, str] | None = None) -> ServedRelease | None:

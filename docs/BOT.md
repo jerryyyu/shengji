@@ -184,8 +184,8 @@ server/shengji/ai/       policies: heuristic.py, smart.py + memory.py (card-coun
                          (the Torch-free package runtime), refusal.py (refusal-aware
                          world sampling), registry.py (bots by name)
 server/shengji/served_release.py
-                         the live bot: fly.toml's SHENGJI_RELEASE names a file in
-                         server/releases/, whose recipe it builds
+                         the live bot: fly.toml's SHENGJI_RELEASE names a recipe in
+                         server/releases/recipes/
 server/shengji/train/    pv_search_policy.py + policy_value_search.py (the served play
                          search, value declare and wide bury), cwv_bury_policy.py (hybrid
                          bury), the shortlist-era bots, screens

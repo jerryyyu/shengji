@@ -8,7 +8,7 @@ Release records through release 46 in full: [docs_archive/deploy-through-2026-10
 
 | term | meaning |
 |---|---|
-| release | the number `SHENGJI_RELEASE` names in `fly.toml`. `server/releases/r<N>.json` holds its `recipe`, the whole bot; the server refuses to start when the recipe, a model file's sha256 or the name does not hold, or when a `SHENGJI_BOT`, `SHENGJI_PV_*` or `SHENGJI_CWV_*` setting stands beside it |
+| release | the number `SHENGJI_RELEASE` names in `fly.toml`. `server/releases/recipes/r<N>.json` is the whole bot and `server/releases/r<N>.json` its name and packages; the server refuses to start when the recipe, a model file's sha256 or the name does not hold, or when a `SHENGJI_BOT`, `SHENGJI_PV_*` or `SHENGJI_CWV_*` setting stands beside it |
 | served name | the release file's `bot_name`, checked against its recipe; `/healthz` reports it as `bot` |
 | play package | the NumPy value net (the evaluator at every stage): G3 Stage A's `g3a-e04-f4f4127e.npz` in release 50; `smv3out-491ee4bf.npz` in releases 36–49, where it was also the card-play policy head |
 | card-play prior | the policy net that admits the card-play candidates, under `SHENGJI_PV_PRIOR_*`: FT1's `p0-ft1-1fa201b2.npz` in releases 50–56; releases 36–49 and 57 bind none and use the play package's own head |
@@ -28,7 +28,7 @@ Sign in with Apple (`POST /api/auth/apple`, iOS app only) needs no configuration
 
 ## Changing the release
 
-Set `SHENGJI_RELEASE` in `fly.toml` to another release whose file holds a `recipe` (55, 56 and 57), check that its model
+Set `SHENGJI_RELEASE` in `fly.toml` to another release with a file in `server/releases/recipes/` (55, 56 and 57), check that its model
 files are on the volume, and deploy at 0 rooms. To roll back, name the earlier release the same way, or redeploy the
 earlier image with the `fly.toml` it was deployed with: an image older than `SHENGJI_RELEASE` does not read that line and
 needs its own settings. `SHENGJI_MODEL_DIR` says where the model files are (default `/data/models`).

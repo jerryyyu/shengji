@@ -1,13 +1,10 @@
-"""Per-release files: the bot a release plays and which package each decision stage consults.
+"""Per-release model manifests: which package each served decision stage consults.
 
 A manifest (``server/releases/r<N>.json``, schema `SCHEMA`) states, for one release:
 
 * ``release`` (int) and ``bot_name``, the served bot's full name;
-* ``recipe``: the bot itself (`train.bot_recipe`), which the server builds when
-  ``SHENGJI_RELEASE`` names this release (`served_release`); absent from releases the server
-  no longer plays;
-* ``env``: the same bot as environment settings (volume paths included), which the harnesses
-  and experiments build from; `fly_env` is this for the release ``fly.toml`` names;
+* ``env``: the bot as environment settings (volume paths included), which the harnesses and
+  experiments build from; `fly_env` is this for the release ``fly.toml`` names;
 * ``packages``: name -> ``sha256``, ``basename`` (of the volume path), ``env_path`` (the env
   keys naming that path) and ``env_sha256`` (the env keys pinning that hash); a package no
   stage consults carries a ``why``;
@@ -15,7 +12,11 @@ A manifest (``server/releases/r<N>.json``, schema `SCHEMA`) states, for one rele
   ``worlds`` (`SAMPLERS`, or ``belief:<package>``), with a ``why`` whenever ``value`` or
   ``prior`` is null or the worlds are not a belief package's.
 
-``stages`` documents what the code does; it configures nothing.  `wiring` is the check
+``releases/recipes/r<N>.json`` (`recipe_path`) is the same bot as a `train.bot_recipe`, which the
+server builds when ``SHENGJI_RELEASE`` names the release (`served_release`).  Only a release the
+server can play has one.  It is a file of its own because experiments pin their manifest's sha256.
+
+The manifest documents what the code does; it configures nothing.  `wiring` is the check
 that it is true: it builds the served bot from the manifest's env as the server builds it,
 takes a few seeded decisions of every stage, and reports which value and prior packages
 each stage's forwards actually ran on and which world sampler each stage drew from.
@@ -69,8 +70,6 @@ WITNESS_BUDGET_SECONDS = 12.0
 FALLBACK_SCHEMAS = ("pv-search-fallback-v1", "cwv-bury-fallback-v1")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 _TOP_KEYS = {"schema", "release", "bot_name", "env", "packages", "stages"}
-#: the bot itself (`train.bot_recipe`), in a release the server can play (`served_release`)
-_RECIPE_KEY = "recipe"
 _PACKAGE_KEYS = {"sha256", "basename", "env_path", "env_sha256", "why"}
 _STAGE_KEYS = {"value", "prior", "worlds", "why"}
 
@@ -81,6 +80,10 @@ class ManifestError(ValueError):
 
 def manifest_path(release: int) -> Path:
     return RELEASES_DIR / f"r{int(release)}.json"
+
+
+def recipe_path(release: int) -> Path:
+    return RELEASES_DIR / "recipes" / f"r{int(release)}.json"
 
 
 def load(path_or_release) -> dict:
@@ -99,8 +102,8 @@ def _require(condition, message):
 def validate(manifest: Mapping[str, Any]) -> None:
     """Refuses a manifest that breaks the schema (module docstring)."""
     _require(isinstance(manifest, Mapping), "a manifest is a JSON object")
-    _require(set(manifest) - {_RECIPE_KEY} == _TOP_KEYS,
-             f"manifest keys must be {sorted(_TOP_KEYS)} (+ {_RECIPE_KEY}), not {sorted(manifest)}")
+    _require(set(manifest) == _TOP_KEYS,
+             f"manifest keys must be {sorted(_TOP_KEYS)}, not {sorted(manifest)}")
     _require(manifest["schema"] == SCHEMA, f"schema must be {SCHEMA!r}")
     _require(type(manifest["release"]) is int and manifest["release"] > 0,
              "release must be a positive int")
@@ -379,11 +382,11 @@ class _Witness:
 
 
 def _build_recipe(manifest: Mapping[str, Any], paths: Mapping[str, str | os.PathLike], seed: int):
-    """``(registration, bot)``: the bot of the manifest's recipe, as `bot_recipe_build.register`
+    """``(registration, bot)``: the bot of the release's recipe, as `bot_recipe_build.register`
     gives it to the server, with its model files at ``paths`` (package name -> file)."""
     from .train.bot_recipe_build import br, served_factory
     files = {manifest["packages"][name]["sha256"]: str(path) for name, path in paths.items()}
-    make = served_factory(br.read_recipe(manifest["recipe"]), manifest["bot_name"], files)
+    make = served_factory(br.read_recipe(json.loads(recipe_path(manifest["release"]).read_text())), manifest["bot_name"], files)
     return "recipe", make(seed=seed)
 
 
@@ -510,7 +513,7 @@ def wiring(manifest: Mapping[str, Any], paths: Mapping[str, str | os.PathLike], 
     witness = _Witness(names_by_sha)
     prep = belief_numpy.PREP_SECONDS
     with served_config.process_env(process):
-        registration, bot = (_build_recipe(manifest, paths, seed) if _RECIPE_KEY in manifest
+        registration, bot = (_build_recipe(manifest, paths, seed) if recipe_path(manifest["release"]).exists()
                              else _build(process, full, seed))
         if lift_budgets:
             _lift_budgets(bot)

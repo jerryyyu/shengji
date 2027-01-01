@@ -206,18 +206,27 @@ function layout(layer: HTMLElement, you: number) {
   // Bubble writes do not move the surrounding table obstacles.
   const chromeSnapshot = snapshot(".opponent, .you-row > *, .hud .chip, .hud-group, .board-slot[data-solid]");
   const felt = snapshot(".trick-area").map(({ box }) => box);
-  const placed: Box[] = [];
-  for (const el of layer.querySelectorAll<HTMLElement>(".chat-bubble")) {
+  const bounds = { x: 0, y: 0, w: layer.offsetWidth, h: layer.offsetHeight };
+  const bubbles = [...layer.querySelectorAll<HTMLElement>(".chat-bubble")];
+  // Reset every bubble before measuring any of them. Otherwise each bubble's
+  // final position forces a fresh layout when we read the next one's size.
+  for (const el of bubbles) {
+    el.style.left = "0px";
+    el.style.top = "0px";
+    el.style.maxWidth = `${MAX_W}px`;
+  }
+  const measured = bubbles.map(el => {
     const seat = Number(el.dataset.seat);
     const pos = seatPos(seat, you);
     const anchorEl = seat === you ? selfAnchor(scope) : scope.querySelector(`.opponent.pos-${pos}`);
     const anchorRect = drawnRect(anchorEl);
-    // measured at the corner, so the natural width is not cut by where it sat
-    el.style.left = "0px";
-    el.style.top = "0px";
-    el.style.maxWidth = `${MAX_W}px`;
     const own = localBox(el.getBoundingClientRect(), outer, turned);
     const size = { w: Math.ceil(own.w), h: Math.ceil(own.h) };
+    return { el, anchorEl, anchorRect, pos, size };
+  });
+
+  const placed: Box[] = [];
+  for (const { el, anchorEl, anchorRect, pos, size } of measured) {
     // the phone's trick area spans the middle; leaving its empty felt is the
     // first thing to give up, never the cards
     const chrome = [
@@ -226,8 +235,7 @@ function layout(layer: HTMLElement, you: number) {
     ];
     const tiers = [[...felt, ...chrome, ...hard], [...chrome, ...hard], hard];
     const spot = anchorRect
-      ? placeBubble(localBox(anchorRect, outer, turned), size, anchorSides(anchorEl, pos),
-          { x: 0, y: 0, w: layer.offsetWidth, h: layer.offsetHeight }, tiers)
+      ? placeBubble(localBox(anchorRect, outer, turned), size, anchorSides(anchorEl, pos), bounds, tiers)
       : null;
     if (!spot) { el.style.visibility = "hidden"; continue; }
     placed.push(spot);

@@ -318,7 +318,9 @@ it("snapshots shared obstacles once per live multi-bubble placement pass", () =>
   const layer = host.querySelector<HTMLElement>(".chat-bubbles")!;
   Object.defineProperty(layer, "offsetWidth", { configurable: true, value: 1000 });
   Object.defineProperty(layer, "offsetHeight", { configurable: true, value: 600 });
+  const widths: string[][] = [];
   const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.matches(".chat-bubble")) widths.push(bubbles().map(el => el.style.maxWidth));
     if (this === layer) return new DOMRect(0, 0, 1000, 600);
     if (this.matches(".chat-bubble")) return new DOMRect(0, 0, 100, 30);
     if (this.matches(".opponent")) return new DOMRect(400, 100, 100, 40);
@@ -330,7 +332,10 @@ it("snapshots shared obstacles once per live multi-bubble placement pass", () =>
     serverSays(line(3, 3, "three"));
     expect(bubbles()).toHaveLength(3);
     rect.mockClear();
+    widths.length = 0;
     later(250);
+    // All three must still have their natural width cap at every size read.
+    expect(widths).toEqual(Array(3).fill(["260px", "260px", "260px"]));
     const felt = host.querySelector(".trick-area");
     expect(felt).not.toBeNull();
     expect(rect.mock.contexts.filter((el) => el === felt)).toHaveLength(1);

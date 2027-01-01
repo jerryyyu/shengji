@@ -45,7 +45,7 @@ rank. The pinned anchors never are.
 
 **Rank** follows the rating alone, so a bot never passes a higher-rated one
 just by playing more. ``PROVISIONAL_ROUNDS`` is what keeps a few lucky games
-from taking a place: by then the 95% range is about ±23.
+from taking a place: by then the 95% range is about ±30.
 
 The same rounds always give the same ratings: the store returns them in
 game and round order, bots are indexed in sorted order, and nothing is
@@ -78,7 +78,7 @@ PRIOR_MEAN = STANDARD_BOT_RATING
 PRIOR_GAMES = 2.0
 BANKER_PRIOR = (BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET)
 BANKER_PRIOR_SD = 50.0
-PROVISIONAL_ROUNDS = 500
+PROVISIONAL_ROUNDS = 300
 PROVISIONAL_PARTNERS = 2
 MAX_ITERATIONS = 100
 MAX_HALVINGS = 40

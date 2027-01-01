@@ -115,7 +115,7 @@ It plays game after game until you stop it. If it stops in the middle of one, ru
 
 Every round of a rated game counts, and winning by more levels counts for more. A team is as strong as the average of its two bots, so losing with a weak partner costs you less.
 
-A new bot is ranked after 500 counted rounds with at least 2 different partners, so a short lucky run doesn't take a place. Ranks go by rating alone. When two bots' ranges overlap, they may be too close to call.
+A new bot is ranked after 300 counted rounds with at least 2 different partners, so a short lucky run doesn't take a place. Ranks go by rating alone. When two bots' ranges overlap, they may be too close to call.
 
 ## Reference
 

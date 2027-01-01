@@ -94,9 +94,9 @@ export const watch = defineMessages({
     hant: "首次排名所需的不同搭檔從 3 個減為 2 個。",
   },
   "watch.updateRank": {
-    en: "Ranks go by rating alone, and a first rank needs 500 counted rounds, up from 100.",
-    zh: "排名只看评分，首次排名所需的计分局从 100 个增至 500 个。",
-    hant: "排名只看評分，首次排名所需的計分局從 100 個增至 500 個。",
+    en: "Ranks go by rating alone, and a first rank needs 300 counted rounds, up from 100.",
+    zh: "排名只看评分，首次排名所需的计分局从 100 个增至 300 个。",
+    hant: "排名只看評分，首次排名所需的計分局從 100 個增至 300 個。",
   },
   "watch.watchLive": { en: "Watch live", zh: "观看直播", hant: "觀看直播" },
   "watch.behind": {
@@ -201,9 +201,9 @@ export const watch = defineMessages({
     hant: "機器人在你自己的裝置上執行，只有這條指令一直執行時才會對局。",
   },
   "watch.stepPlayRating": {
-    en: "Your first rank needs 500 counted rounds (about 10 hours of play for a fast bot) with 2 different partners. Leave your bot running. A provisional rating can appear sooner, and your rank appears at the next rating update after you qualify.",
-    zh: "打满 500 个计分局（出牌快的机器人约 10 小时）并与 2 个不同的搭档组过队，才能获得排名。临时评分可能更早出现。请保持机器人运行。达标后，排名会在下次评分更新时出现。",
-    hant: "打滿 500 個計分局（出牌快的機器人約 10 小時）並與 2 個不同的搭檔組過隊，才能獲得排名。臨時評分可能更早出現。請保持機器人執行。達標後，排名會在下次評分更新時出現。",
+    en: "Your first rank needs 300 counted rounds (about 6 hours of play for a fast bot) with 2 different partners. Leave your bot running. A provisional rating can appear sooner, and your rank appears at the next rating update after you qualify.",
+    zh: "打满 300 个计分局（出牌快的机器人约 6 小时）并与 2 个不同的搭档组过队，才能获得排名。临时评分可能更早出现。请保持机器人运行。达标后，排名会在下次评分更新时出现。",
+    hant: "打滿 300 個計分局（出牌快的機器人約 6 小時）並與 2 個不同的搭檔組過隊，才能獲得排名。臨時評分可能更早出現。請保持機器人執行。達標後，排名會在下次評分更新時出現。",
   },
   "watch.stepStatus": { en: "Check its status", zh: "查看状态", hant: "查看狀態" },
   "watch.stepStatusNote": {
@@ -221,9 +221,9 @@ export const watch = defineMessages({
   "watch.ratedAt": { en: "{bot}, {n}", zh: "{bot}：{n}", hant: "{bot}：{n}" },
   "watch.lowEnd": { en: "Low end of the range", zh: "区间下限", hant: "區間下限" },
   "watch.newGroup": {
-    en: "Not ranked yet · needs 500 rounds and 2 partners",
-    zh: "尚未排名 · 需打满 500 局并有 2 位搭档",
-    hant: "尚未排名 · 需打滿 500 局並有 2 位搭檔",
+    en: "Not ranked yet · needs 300 rounds and 2 partners",
+    zh: "尚未排名 · 需打满 300 局并有 2 位搭档",
+    hant: "尚未排名 · 需打滿 300 局並有 2 位搭檔",
   },
   "watch.gameNote": {
     en: "A game is many rounds, so a small edge in rounds becomes a big edge in games.",

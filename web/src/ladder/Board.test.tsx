@@ -40,7 +40,7 @@ async function board({ bots = [anchor, fresh] as object[], games = [game] as obj
 }
 
 const page0 = { bot: fresh, standing: null, games: [], benchmark: 1059, rounds: 31, partners: 1, opponents: [], partners_met: [], form: [],
-  history: [], thinking: null, placement_target: { rounds: 500, partners: 2 }, placement_needed: { rounds: 469, partners: 1 } };
+  history: [], thinking: null, placement_target: { rounds: 300, partners: 2 }, placement_needed: { rounds: 269, partners: 1 } };
 async function profile(over: object = {}, playing: object[] = []) {
   serve({ [`bots/${fresh.id}`]: { ...page0, ...over }, "games/live": { games: playing } });
   return show(fresh.id);
@@ -67,7 +67,7 @@ it("keeps the published order, new bots in their own group, and a half-width onl
   const host = await board({ bots: [anchor, placed("Close", 1040, 1080), fresh] });
   expect(texts(host, "tbody .name")).toEqual(["House R56The app’s Advanced level · Fixed rating", "Close", "<Bot>"]);
   expect(texts(host, "tbody .rate")).toEqual(["1059", "1060 ± 20", "1100 ± 90"]);
-  expect(texts(host, "tbody:last-child .grp-tr")).toEqual(["Not ranked yet · needs 500 rounds and 2 partners"]);
+  expect(texts(host, "tbody:last-child .grp-tr")).toEqual(["Not ranked yet · needs 300 rounds and 2 partners"]);
   expect(texts(host, ".lb-rank")).toEqual(["1", "2", "—"]);
   // four games are a record, not a percentage
   expect(texts(host, "tbody .win")).toEqual(["Games won 59% 33–23", "Games won 59% 33–23", "Games won 3–1"]);
@@ -162,7 +162,7 @@ it("shows a new bot what it still needs before it is ranked", async () => {
   const host = await profile();
   expect(document.title).toBe("<Bot> · Bot ladder · Sheng Ji");
   expect(host.querySelector("h1 .lb-new")?.textContent).toBe("New");
-  expect([...host.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[31, 500], [1, 2]]);
+  expect([...host.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[31, 300], [1, 2]]);
   expect(host.textContent).not.toContain("hidden");
   unmount();
   expect((await profile({ placement_needed: { rounds: 0, partners: 0 } })).querySelector(".strength")?.textContent)

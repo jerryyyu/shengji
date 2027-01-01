@@ -115,7 +115,7 @@ def test_a_raised_minimum_takes_ranks_away_at_the_next_start_without_a_new_round
         entry = next(b for b in ratings.leaderboard(reopened, ["h_standard"])["bots"] if b["id"] == ours)
         assert entry["rounds"] == 200 and entry["rank"] is None and entry["provisional"]
         profile = (await env.call("GET", f"/bots/{ours}")).json()
-        assert profile["rank"] is None and profile["placement_needed"] == {"rounds": 300, "partners": 0}
+        assert profile["rank"] is None and profile["placement_needed"] == {"rounds": 100, "partners": 0}
         assert ratings.refit(reopened) is None      # once is enough
 
     run(tmp_path, body)

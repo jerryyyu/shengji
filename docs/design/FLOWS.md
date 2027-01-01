@@ -947,11 +947,11 @@ keeps the table on screen.
       priced, or that cannot be sold here, is coming, with no price. A guest has Classic Felt.
     - A tile shows the board's centre art, unlit, and in its lower right corner its own card back, as three cards (Jerry
       2026-12-23: "i like the table tiles"), and in its lower left one the widget at the table's upper right (Jerry
-      2026-12-29: "show the main animation and card back together"), but for Classic Felt, whose widget there is its deck. A tap selects it as before and plays the board's
+      2026-12-29: "show the main animation and card back together"): on Classic Felt's, its deck, with its lamp hung from the top edge (Jerry 2027-01-01). A tap selects it as before and plays the board's
       own lights and that widget once on the tile, in 1.25 s, and the cards lift (the koi there only ripple): the wreath's bulbs catch as a little snow falls, the lanterns'
       light crosses the courtyard, the neon runs round, a koi swims under the lotus as it opens, the cloud leaves the moon, the
-      tea is poured, a brush crosses and the ink follows. It stays lit while it is the one on the stage. Classic Felt's is always lit: its lamp catches
-      again and its cards fan. The page goes up to the stage 0.45 s after the tap, once for several quick ones; a tap on the
+      tea is poured, a brush crosses and the ink follows. It stays lit while it is the one on the stage. Classic Felt's is always lit: its lamp swings and
+      catches again and its deck shuffles. The page goes up to the stage 0.45 s after the tap, once for several quick ones; a tap on the
       one selected plays it again and scrolls nowhere, one quick enough to come before the page has gone up included. A finger put down or a wheel turned before
       then keeps the page where the player has it. Another tile's tap stops the first at once. Nothing on a tile moves untapped,
       off the screen or on a hidden page, there is no sound, and under Reduce Motion its lights fade up in 0.2 s.

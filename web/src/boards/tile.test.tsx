@@ -44,7 +44,7 @@ describe.each(BOARDS.map((b) => [b.id, b] as const))("%s's tile", (_, board) => 
   });
 });
 
-it.each(BOARDS.filter((b) => b.id !== "classic").map((b) => [b.id, b] as const))("%s's tile has the widget at its table's upper right, which moves within the time and only itself", async (_, board) => {
+it.each(BOARDS.map((b) => [b.id, b] as const))("%s's tile has the widget at its table's upper right, which moves within the time and only itself", async (_, board) => {
   const toy = tileOf(await load(board))?.toy;
   const [rest, lit] = [toy?.rest, toy?.lit].map((a) => a?.widgets[0]);
   if (!rest || !lit) throw new Error("no toy");
@@ -142,10 +142,18 @@ describe("a tap on a tile", () => {
     }
   });
 
+  it("Classic Felt's shows its lamp and its deck: a tap swings the one and shuffles the other", async () => {
+    await drawn("classic");
+    see(true);
+    await show("classic", 1);
+    const moving = (place: string) => [...running].filter((el) => host.querySelector(place)?.contains(el)).length;
+    expect([moving(".board-hung") > 0, moving(".board-toy") > 0]).toEqual([true, true]);
+    await drawn("koi");
+    expect(host.querySelector(".board-hung")).toBeNull();
+  });
+
   it("Classic Felt's stays lit when it is not the one on the stage; the others go dark", async () => {
     await drawn("classic");
-    // its cards are its toy
-    expect(host.querySelector(".board-toy")).toBeNull();
     const dark = (id: string) => host.querySelectorAll<HTMLElement>(id);
     expect([...dark(".board-part")].filter((el) => el.style.opacity === "0.7")).toHaveLength(2);
     await drawn("koi");

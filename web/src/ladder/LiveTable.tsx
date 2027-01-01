@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import { isRedCode, spokenLabel, SUIT_SYMBOL } from "../components/Card";
 import { displayName, useT } from "../i18n";
 import type { ReplayFrame } from "../replay/reducer";
@@ -52,18 +52,27 @@ function Cards({ suit, cards, trumpSuit }: Line & { trumpSuit: string | null }) 
     {group.map((code, j) => <Fragment key={j}>{j > 0 && " "}<Short code={code} bare={bare(code)} /></Fragment>)}</span>)}</span>;
 }
 
-function Hand({ shown, at, seat }: SeatProps) {
-  const { players, trumpSuit } = shown.replay.setup;
-  const frame = shown.frames[at];
-  const codes = (frame.hands[seat] ?? []).map(card => card.code);
+// A turn change only moves the highlight. Rebuild the suit lines when the
+// seat plays or a different replay supplies the trump and hands.
+const HandLines = memo(function HandLines({ hand, replay }: {
+  hand: ReplayFrame["hands"][number]; replay: ShownRound["replay"];
+}) {
+  const { trumpSuit } = replay.setup;
   const marks: Record<string, [string, string | undefined]> = { T: [trumpSuit && trumpSuit !== "NT" ? SUIT_SYMBOL[trumpSuit] : "★", "trump"] };
+  return linesOf(hand?.map(card => card.code) ?? [], replay).map(({ suit, cards }) => {
+    const [mark, style] = marks[suit] ?? [SUIT_SYMBOL[suit], isRedCode(suit) ? "red" : undefined];
+    return <div key={suit} className={cards.length ? undefined : "out"}>
+      <span className={style}>{mark}</span><Cards suit={suit} cards={cards} trumpSuit={trumpSuit} /></div>;
+  });
+});
+
+function Hand({ shown, at, seat }: SeatProps) {
+  const { players } = shown.replay.setup;
+  const frame = shown.frames[at];
+  const hand = frame.hands[seat];
   return <li className={onTurn(frame, seat) ? "turn" : undefined}>
-    <p><Dot seat={seat} /><bdi>{displayName(players[seat].name, players[seat].is_bot)}</bdi><span>{codes.length}</span></p>
-    {linesOf(codes, shown.replay).map(({ suit, cards }) => {
-      const [mark, style] = marks[suit] ?? [SUIT_SYMBOL[suit], isRedCode(suit) ? "red" : undefined];
-      return <div key={suit} className={cards.length ? undefined : "out"}>
-        <span className={style}>{mark}</span><Cards suit={suit} cards={cards} trumpSuit={trumpSuit} /></div>;
-    })}
+    <p><Dot seat={seat} /><bdi>{displayName(players[seat].name, players[seat].is_bot)}</bdi><span>{hand?.length ?? 0}</span></p>
+    <HandLines hand={hand} replay={shown.replay} />
   </li>;
 }
 

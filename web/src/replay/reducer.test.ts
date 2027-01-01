@@ -30,6 +30,18 @@ describe("a finished round, seen by the banker", () => {
   const kitty = deck.slice(100, 108);
   const bury = doc.events.find((e) => e.e === "bury")!.cards as string[];
 
+  it("keeps the other three hands stable through each play", () => {
+    for (const [i, play] of plays.entries()) {
+      const before = frames[i + 1].hands;
+      const after = frames[i + 2].hands;
+      for (const [seat, cards] of before.entries()) {
+        if (seat !== play.seat) expect(after[seat]).toBe(cards);
+        else expect(after[seat]?.length).toBe(cards!.length - play.cards.length);
+      }
+    }
+    expect(frames[0].hands[setup.banker!]).not.toBe(frames[1].hands[setup.banker!]);
+  });
+
   it("reads the setup the viewer saw", () => {
     expect(setup.trumpSuit).toBe("C");
     expect(setup.trumpRank).toBe("4");

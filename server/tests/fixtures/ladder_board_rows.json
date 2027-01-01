@@ -9,7 +9,7 @@
   "rows": [
     ["1", "<script>alert(\"x\")</script> & \\1 '>", "", "1102 ± 41", "Games won 84% 31–6", "Rounds won 62% of 680", "42m ago"],
     ["2", "House R56The app’s Advanced level · Fixed rating", "", "1059", "Games won 2–2", "Rounds won — of 19", "3h ago"],
-    ["New · ranked after 100 rounds and 2 partners"],
+    ["Not ranked yet · needs 300 rounds and 2 partners"],
     ["—", "Sample Greedy", "", "1020 ± 234", "Games won —", "Rounds won — of 4", "6d ago"],
     ["—", "House HeuristicA hand-written rules bot.", "", "—", "Games won —", "Rounds won —", "—"]
   ]

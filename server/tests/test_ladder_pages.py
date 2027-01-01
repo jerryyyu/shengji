@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from shengji.api.server import WebFiles
 from shengji.engine.cards import Ordering
-from shengji.ladder import pages, ratings, routes
+from shengji.ladder import pages, people, ratings, routes
 from shengji.ladder.config import LadderSettings
 from shengji.ladder.store import LadderStore
 from tests.ladder_routes_helpers import Env, answer_until
@@ -143,6 +143,7 @@ def test_the_standings_are_in_the_page_as_the_script_draws_them(client, monkeypa
         return {"bots": BOARD["bots"], "fit": None}
 
     monkeypatch.setattr(ratings, "leaderboard", leaderboard)
+    monkeypatch.setattr(people, "read_average", lambda _store: BOARD["top_players"])
     plain = _Page((WEB / "ladder.html").read_text(encoding="utf-8")).scripts
     for _ in range(3):
         text = client.get("/ladder").text

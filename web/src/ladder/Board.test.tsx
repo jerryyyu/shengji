@@ -34,8 +34,8 @@ async function show(botId?: string, onSettled?: () => void) {
   return host;
 }
 
-async function board({ bots = [anchor, fresh] as object[], games = [game] as object[], playing = [] as object[], people = 500 as object | number } = {}) {
-  serve({ "/api/leaderboard?period=all": people, leaderboard: { bots, fit: { at: 1200 }, benchmark: 1059 }, "games/recent": { games }, "games/live": { games: playing } });
+async function board({ bots = [anchor, fresh] as object[], games = [game] as object[], playing = [] as object[], people = undefined as number | undefined } = {}) {
+  serve({ leaderboard: { bots, fit: { at: 1200 }, benchmark: 1059, top_players: people }, "games/recent": { games }, "games/live": { games: playing } });
   return show();
 }
 
@@ -76,52 +76,18 @@ it("keeps the published order, new bots in their own group, and a half-width onl
   expect(host.querySelector("bot")).toBeNull();
 });
 
-it("places the five best people among the bots, without a rank, and only when five have settled ratings", async () => {
-  const player = (rating: number, provisional = false) => ({ name: "Someone", rating, provisional });
-  const five = [1030, 1020, 1010, 1000, 990].map(rating => player(rating));
+it("places the best people's average among the bots, without a rank, when the server has one", async () => {
   const bots = [anchor, placed("Under", 990, 1000), fresh];
-  const host = await board({ bots, people: { players: [player(1200, true), ...five, player(700)] } });
+  const host = await board({ bots, people: 1010.4 });
   expect(texts(host, "tbody:first-of-type .name")).toEqual(["House R56The app’s Advanced level · Fixed rating",
     "Top 5 playersPeople in ranked games · Average rating", "Under"]);
   expect(texts(host, ".people .rate")).toEqual(["~1010"]);
   expect(texts(host, ".lb-rank")).toEqual(["1", "2", "—"]);
   expect(host.textContent).toContain("Player ratings are approximate.");
-  expect(host.textContent).not.toContain("Someone");
   unmount();
-  for (const people of [500, { players: five.slice(1) }]) {
-    const without = await board({ bots, people });
-    expect(without.querySelectorAll("tbody:first-of-type tr")).toHaveLength(2);
-    expect(without.textContent).not.toContain("Player ratings");
-    unmount();
-  }
-});
-
-it("draws the page without waiting for the people's ratings, and adds their row when they come", async () => {
-  let answer = (_: Response) => {};
-  let asked: AbortSignal | undefined;
-  const hold = () => {
-    serve({ leaderboard: { bots: [anchor], fit: null, benchmark: 1059 }, "games/recent": { games: [game] }, "games/live": { games: [live] } });
-    const others = fetch;
-    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
-      if (!url.startsWith("/api/leaderboard")) return others(url, init);
-      asked = init?.signal ?? undefined;
-      return new Promise<Response>(resolve => { answer = resolve; });
-    }));
-    return show();
-  };
-  const people = () => Response.json({ players: Array.from({ length: 5 }, () => ({ rating: 1010, provisional: false })) });
-  const host = await hold();
-  expect([host.querySelectorAll("tbody tr").length, host.querySelectorAll(".rp").length, host.querySelectorAll("a.score").length]).toEqual([1, 1, 1]);
-  expect(host.querySelector(".people")).toBeNull();
-  await act(async () => answer(people()));
-  expect(texts(host, ".people .rate")).toEqual(["~1010"]);
-  unmount();
-  // a page that has gone drops the question, and a late answer
-  const gone = await hold();
-  unmount();
-  expect(asked?.aborted).toBe(true);
-  await act(async () => answer(people()));
-  expect(gone.querySelector(".people")).toBeNull();
+  const without = await board({ bots });
+  expect(without.querySelectorAll("tbody:first-of-type tr")).toHaveLength(2);
+  expect(without.textContent).not.toContain("Player ratings");
 });
 
 it("says who is ahead of House R56 only when a bot's whole range is", async () => {
@@ -309,9 +275,9 @@ it("matches the page a reader gets before the script runs: its frame, heading, l
 });
 
 it("draws the standings the server writes into that page (test_ladder_pages.py reads the same rows)", async () => {
-  const { now, bots, rows } = JSON.parse(readFileSync("../server/tests/fixtures/ladder_board_rows.json", "utf8"));
+  const { now, bots, top_players, rows } = JSON.parse(readFileSync("../server/tests/fixtures/ladder_board_rows.json", "utf8"));
   vi.useFakeTimers({ now: now * 1000 });
-  serve({ leaderboard: { bots, fit: null, benchmark: 1059 }, "games/recent": { games: [] }, "games/live": { games: [] } });
+  serve({ leaderboard: { bots, fit: null, benchmark: 1059, top_players }, "games/recent": { games: [] }, "games/live": { games: [] } });
   const settled = vi.fn();
   const host = await show(undefined, settled);
   expect([...host.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent))).toEqual(rows);

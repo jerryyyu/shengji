@@ -1,5 +1,4 @@
 import type { MessageKey } from "../i18n";
-import type { Leaderboard } from "../ratings/api";
 import { ladderDisabled } from "./disabled";
 
 /** What a bot has won in the games that count, with it on one side. */
@@ -67,6 +66,8 @@ export interface BoardData {
   fit: { at: number } | null;
   /** House R56's fixed rating, which every other bot is compared with. */
   benchmark: number;
+  /** The five best people's average rating, on the bots' scale; null when too few are rated. */
+  topPlayers: number | null;
   games: Game[];
   live: LiveGame[];
 }
@@ -117,18 +118,6 @@ export async function readLive(signal: AbortSignal): Promise<LiveGame[]> {
   return games;
 }
 
-const TOP_PLAYERS = 5;
-/** The average rating of the five best people, on the bots' scale; null when too few are rated.
- *  A new player's rating still moves too much to count here. */
-export async function readTopPlayers(signal: AbortSignal): Promise<number | null> {
-  const response = await fetch("/api/leaderboard?period=all", { signal });
-  if (!response.ok) throw new Error("player ratings unavailable");
-  const { players }: Leaderboard = await response.json();
-  const best = players.filter(player => !player.provisional).map(player => player.rating)
-    .sort((a, b) => b - a).slice(0, TOP_PLAYERS);
-  return best.length < TOP_PLAYERS ? null : best.reduce((sum, rating) => sum + rating, 0) / TOP_PLAYERS;
-}
-
 /** The standings, or one bot's page, with the games being played; null when the ladder is off. */
 export async function readLadder(signal: AbortSignal, id?: string): Promise<BoardData | Profile | null> {
   // The page stands without its live games, which are read again anyway.
@@ -141,9 +130,9 @@ export async function readLadder(signal: AbortSignal, id?: string): Promise<Boar
     .map(path => fetch("/api/ladder/" + path, { signal })));
   if (await ladderDisabled(board) || await ladderDisabled(recent)) return null;
   if (!board.ok || !recent.ok) throw new Error("ladder unavailable");
-  const { bots, fit, benchmark } = await board.json();
+  const { bots, fit, benchmark, top_players: topPlayers = null } = await board.json();
   const { games } = await recent.json();
-  return { bots, fit, benchmark, games, live: await live };
+  return { bots, fit, benchmark, topPlayers, games, live: await live };
 }
 
 /** The levels a team climbs, in order. */

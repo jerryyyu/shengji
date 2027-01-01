@@ -48,6 +48,7 @@ from ..api.accounts import RateLimiter, client_ip
 from . import exposure, keys, ratings
 from .config import LadderSettings, load
 from .matchmaker import Matchmaker, NetworkFull, QueuePaused, engine_digest, house_id, table_config
+from .people import TopPlayers
 from .replays import Replayer
 from .store import Bot, GameRow, LadderStore, NameTaken
 from .summary import Summaries
@@ -147,6 +148,7 @@ class Ladder:
         self.now = now
         self.limits = Limits.make()
         self.summaries = Summaries()
+        self.people = TopPlayers(now)
         self.polls: dict[tuple[str, str], asyncio.Event] = {}
         self._noted: dict[tuple[str, str], tuple[float, bool]] = {}
         self._swept = -math.inf
@@ -695,7 +697,7 @@ async def leaderboard(request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     board = await ladder.db(partial(ratings.leaderboard, ladder.store, ladder.house_ids()))
-    return board | {"benchmark": ratings.ANCHORS[ratings.BENCHMARK]}
+    return board | {"benchmark": ratings.ANCHORS[ratings.BENCHMARK], "top_players": await ladder.people.average()}
 
 
 @router.post("/admin/bots/{bot_id}/ban")

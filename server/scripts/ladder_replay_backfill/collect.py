@@ -7,10 +7,10 @@ B = Path(__file__).resolve().parent
 
 def main():
     deals = {(d['game'], d['round']): d for d in read_deals(B / 'deals.jsonl.gz')}
-    now, rows = fingerprints(B, B.parent / 'r56.json', Path.cwd()), {}
+    now, rows = [fingerprints(B, B.parent / 'r56.json', Path.cwd(), B / j) for j in ('job.py', 'first_job.py')], {}
     for f in sorted(B.glob('job-*.jsonl')):
         meta = f.with_suffix('.inputs.json')
-        need(meta.exists() and json.loads(meta.read_text()) == now, f.name, 'was made from other inputs, or does not say')
+        need(meta.exists() and json.loads(meta.read_text()) in now, f.name, 'was made from other inputs, or does not say')
         for r in map(json.loads, f.open()):
             gid, no = r['round'].rsplit('-', 1); key = gid, int(no)
             need(key in deals, 'not exported:', key); need(key not in rows, 'twice:', key)

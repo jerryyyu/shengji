@@ -19,7 +19,7 @@ def main():
     from shengji.ladder.model_worker import ModelWorker
     from shengji.ladder.store import GameRow, RoundRow
     need(Path(replays.__file__).is_relative_to(B / 'tree'), 'the code is not from tree/, set PYTHONPATH')
-    now = fingerprints(B, SPEC, Path.cwd())
+    now = fingerprints(B, SPEC, Path.cwd(), __file__)
     server_set_up = replays.game_before
 
     def set_up(d):

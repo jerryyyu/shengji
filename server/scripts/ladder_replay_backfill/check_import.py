@@ -40,9 +40,9 @@ ROWS.write_text(json.dumps(mine))
 run(ROWS); assert table() == {server}                                    # looking changes nothing
 c.execute("UPDATE ladder_games SET rated = 0 WHERE id = 'g2'")           # voided after the look
 run(ROWS, '--write', T / 'added.json')
-assert table() == {server, ('g1', 2, 0, 0, 20)} and json.loads((T / 'added.json').read_text()) == [['g1', 2, 0, 0, 20]]
+assert table() == {server, ('g1', 2, 0, 0, 20)} and json.loads((T / 'added.json').read_text()) == {'committed': True, 'rows': [['g1', 2, 0, 0, 20]]}
 run(ROWS, '--write', T / 'added.json', ok=False)                         # never over an earlier list
-run(ROWS, '--write', T / 'again.json'); assert json.loads((T / 'again.json').read_text()) == []
+run(ROWS, '--write', T / 'again.json'); assert json.loads((T / 'again.json').read_text())['rows'] == []
 run(T / 'added.json', '--undo'); assert table() == {server}              # the server's own row stays
 for bad in ([['g1', 2, 4, 0, 1]], [['g1', 2, 0, 0, -1]], [['g1', 2, 0, 0, 1]] * 2, [['g1', 2, 0, 0, 1.5]]):
     (T / 'bad.json').write_text(json.dumps(bad)); run(T / 'bad.json', '--write', T / 'x.json', ok=False, flags=['-O'])
@@ -61,6 +61,20 @@ def rated_then_void(conn, games):
     raise AssertionError('the void got in')
 
 
+real_publish, sys.argv = imp.publish, ['import.py', str(DB), str(ROWS), '--write', str(T / 'failed.json')]
+
+
+def fails(path, data):
+    real_publish(path, data); raise OSError('disk')
+
+
+a.execute('ROLLBACK'); imp.publish = fails   # the list reaches the disk, the commit never happens, then the server makes the same replay itself
+try: imp.main(); raise AssertionError('no error')
+except OSError: pass
+assert table() == {server} and (T / 'failed.json').exists()
+same = ('g1', 2, 0, 0, 20); c.execute('INSERT INTO ladder_replays VALUES (?, ?, ?, ?, ?)', same)
+assert 'refused' in run(T / 'failed.json', '--undo', ok=False) and table() == {server, same}
+c.execute('DELETE FROM ladder_replays WHERE round_no = 2'); a.execute('BEGIN IMMEDIATE')
 imp.rated = rated_then_void
 assert len(imp.add(a, [tuple(r) for r in mine], T)) == 3; a.execute('ROLLBACK'); assert table() == {server}
 print('import.py: all cases pass')

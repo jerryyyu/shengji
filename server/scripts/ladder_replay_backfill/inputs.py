@@ -19,8 +19,8 @@ def read_deals(path):
     return deals
 
 
-def fingerprints(folder, spec, models):
-    """spec is R56's policy and settings; its model files are under models."""
+def fingerprints(folder, spec, models, job):
+    """spec is R56's policy and settings; its model files are under models; job is the program that sets up the rounds and holds the decision seed."""
     code = hashlib.sha256()
     files = sorted(p for p in (folder / 'tree/shengji').rglob('*') if p.suffix in ('.py', '.so', '.json') and '__pycache__' not in p.parts)
     for p in files:
@@ -28,7 +28,7 @@ def fingerprints(folder, spec, models):
     config = json.loads(Path(spec).read_text())
     weights = {v: sha(models / v) for v in config['env'].values() if v.endswith('.npz')}
     need(files and len(weights) == 3, 'code or model files are missing')
-    return {'deals': sha(folder / 'deals.jsonl.gz'), 'code': code.hexdigest(), 'policy': sha(spec), 'models': weights}
+    return {'job': sha(job), 'deals': sha(folder / 'deals.jsonl.gz'), 'code': code.hexdigest(), 'policy': sha(spec), 'models': weights}
 
 
 def publish(path, data):

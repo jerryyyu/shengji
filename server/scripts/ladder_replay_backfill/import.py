@@ -2,7 +2,7 @@
 
   import.py DB ROWS.json                    only looks
   import.py DB ROWS.json --write ADDED.json     adds them, and lists the rows it really added in ADDED.json
-  import.py DB ADDED.json --undo                removes the rows in ADDED.json that still have the same values
+  import.py DB ADDED.json --undo                removes the rows in ADDED.json that still have the same values, if that import is known to have committed
 
 A row is added only if its round is rated at that moment and has no replay. One transaction, which holds the writer lock throughout: all or none.
 """
@@ -21,8 +21,19 @@ def need(ok, *why):
         raise SystemExit(f'refused: {" ".join(map(str, why))}')
 
 
-def read(path):
-    rows = [tuple(r) for r in json.loads(Path(path).read_text())]
+def publish(path, data):
+    new = Path(f'{path}.new')
+    with new.open('w') as f:
+        f.write(json.dumps(data)); f.flush(); os.fsync(f.fileno())
+    os.replace(new, path)
+
+
+def read(path, undo):
+    data = json.loads(Path(path).read_text())
+    if undo:
+        need(isinstance(data, dict) and data.get('committed') is True, 'this list does not say its import committed; compare it with the backup by hand')
+        data = data['rows']
+    rows = [tuple(r) for r in data]
     need(len({r[:2] for r in rows}) == len(rows), 'the same round twice')
     for r in rows:
         gid, no, banker, team, change = r
@@ -61,7 +72,7 @@ def undo(conn, rows):
 
 def main():
     os.nice(19)
-    db, rows, todo = sys.argv[1], read(sys.argv[2]), sys.argv[3:]
+    db, rows, todo = sys.argv[1], read(sys.argv[2], '--undo' in sys.argv), sys.argv[3:]
     need(todo in ([], ['--undo']) or len(todo) == 2 and todo[0] == '--write', 'usage: see the top of this file')
     out = Path(todo[1]) if todo[:1] == ['--write'] else None
     need(out is None or not out.exists(), out, 'exists')
@@ -72,13 +83,14 @@ def main():
     began = time.monotonic()
     try:
         added = undo(conn, rows) if todo == ['--undo'] else add(conn, rows, out)
-        if out is not None:   # on disk before the commit: after a crash, some listed rows may not be there, but never the other way round
-            with out.open('x') as f:
-                f.write(json.dumps(added)); f.flush(); os.fsync(f.fileno())
+        if out is not None:   # says committed only once it has; a failure in between leaves a list that --undo refuses
+            publish(out, {'committed': False, 'rows': added})
         conn.execute('COMMIT')
     except BaseException:
-        conn.execute('ROLLBACK')
+        if conn.in_transaction: conn.execute('ROLLBACK')
         raise
+    if out is not None:
+        publish(out, {'committed': True, 'rows': added})
     if todo:
         print('held the writer lock for', round(time.monotonic() - began, 2), 's;', len(saved(conn)), 'replays now', *([f'; {len(added)} added'] if out else []))
     conn.close()

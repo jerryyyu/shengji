@@ -10,7 +10,8 @@ Jerry approved replaying past rated rounds on a Mac and adding the results to th
 - `import.py`: checks and adds the rows in one transaction that holds the writer lock, and lists the rows it really added.
 - `check_import.py`: tries `import.py` on a made-up ladder.
 
-The first parts were started before `job.py` stored fingerprints. `check` ties them to these inputs before they are given any.
+The first parts were started by `first_job.py`, before fingerprints existed. `attest.py` gave them theirs while they were still running: each file was born
+with its program, which is its only writer, and no input has changed since before that. `job.py check 40` also found 40 of 40 random rounds the same.
 
 Steps: online backup of `/data/ladder.db` beside it, a rehearsal on a copy while another program writes to it, a look at the live file, then `--write`.
-The next refit uses the rows. Undo: `import.py DB ADDED.json --undo`, which removes only rows this import added. Turning replays off doesn't remove rows.
+The next refit uses the rows. Undo: `import.py DB ADDED.json --undo`, which removes only rows this import added, and refuses a list whose import isn't known to have committed. Turning replays off doesn't remove rows.

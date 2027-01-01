@@ -279,6 +279,19 @@ describe("the layer that paints the pieces", () => {
   });
   afterEach(() => { vi.restoreAllMocks(); window.matchMedia = realMatch; });
 
+  it("fits its canvases to the screen's pixel ratio, again when only the ratio changes", () => {
+    const real = window.devicePixelRatio;
+    const ratio = (value: number) => Object.defineProperty(window, "devicePixelRatio", { value, configurable: true });
+    try {
+      ratio(1);
+      const { layer, back, front } = make();
+      for (const { el } of [back, front]) expect([el.width, el.height]).toEqual([600, 300]);
+      ratio(2);
+      layer.resize(600, 300);
+      for (const { el } of [back, front]) expect([el.width, el.height, el.style.width]).toEqual([1200, 600, "600px"]);
+    } finally { ratio(real); }
+  });
+
   it("clears only a canvas that has something on it: a trail on the back canvas leaves the empty front one alone", () => {
     const { layer, back, front } = make();
     back.c.clearRect.mockClear(); front.c.clearRect.mockClear();

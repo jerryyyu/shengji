@@ -45,7 +45,8 @@ export function phoneLayout(short: boolean, portraitPhone: boolean, atTable: boo
   return { phone, rotated, tablet: atTable && tabletScreen && !phone };
 }
 
-function mediaList(query: string): MediaQueryList | null {
+/** The query's list, or null where the browser has none. */
+export function mediaList(query: string): MediaQueryList | null {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
   try {
     return window.matchMedia(query);

@@ -294,11 +294,12 @@ export class FlairLayer {
   }
   private seen = () => { if (document.visibilityState === "hidden") this.clear(); };
   get tier(): Tier { return this.sampler.tier; }
-  /** Fit both canvases to a felt `w` by `h` CSS px. */
+  /** Fit both canvases to a felt `w` by `h` CSS px, at the screen's pixel ratio. */
   resize(w: number, h: number): void {
-    if (w === this.size.w && h === this.size.h) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (w === this.size.w && h === this.size.h && dpr === this.dpr) return;
     this.size = { w, h };
-    this.dpr = Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
+    this.dpr = dpr;
     for (const c of [this.back, this.front]) {
       if (!c) continue;
       c.width = Math.round(w * this.dpr);

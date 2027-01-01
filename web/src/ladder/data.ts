@@ -66,6 +66,8 @@ export interface BoardData {
   fit: { at: number } | null;
   /** House R56's fixed rating, which every other bot is compared with. */
   benchmark: number;
+  /** The five best people's average rating, on the bots' scale; null when too few are rated. */
+  topPlayers: number | null;
   games: Game[];
   live: LiveGame[];
 }
@@ -128,9 +130,9 @@ export async function readLadder(signal: AbortSignal, id?: string): Promise<Boar
     .map(path => fetch("/api/ladder/" + path, { signal })));
   if (await ladderDisabled(board) || await ladderDisabled(recent)) return null;
   if (!board.ok || !recent.ok) throw new Error("ladder unavailable");
-  const { bots, fit, benchmark } = await board.json();
+  const { bots, fit, benchmark, top_players: topPlayers = null } = await board.json();
   const { games } = await recent.json();
-  return { bots, fit, benchmark, games, live: await live };
+  return { bots, fit, benchmark, topPlayers, games, live: await live };
 }
 
 /** The levels a team climbs, in order. */

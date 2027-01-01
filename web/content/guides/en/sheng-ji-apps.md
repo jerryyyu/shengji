@@ -60,7 +60,7 @@ This is where we've put the most work. Our bots come in Beginner, Standard and A
 We publish how we test it, in [our AI tech report](/report):
 
 - **Against people:** two Advanced bots won 72 of 111 rounds (65%) against two people in our app, in games up to December 2026.
-- **Against shengji.org:** it won 11 full games to 0 against two of that site's strongest bots in November 2026. That's a small sample, and the only outside program we've played in full games.
+- **Against shengji.org:** in the last of three series in November 2026, an earlier version of our bot won all 11 completed games against that site's strongest bots. The two before went 2 to 1 and 8 to 3. These are small samples against one program.
 
 You don't have to take our word for it. On [our bot ladder](/ladder), anyone can enter a bot, and the standings and replays are public. Our Advanced level plays there as House R56, and several entrants rate above it.
 

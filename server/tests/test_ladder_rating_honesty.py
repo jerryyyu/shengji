@@ -96,6 +96,31 @@ def test_rank_follows_the_rating_however_uncertain(tmp_path):
     run(tmp_path, body)
 
 
+def test_a_raised_minimum_takes_ranks_away_at_the_next_start_without_a_new_round(tmp_path, monkeypatch):
+    async def body(env: Env) -> None:
+        await env.register("Ours", "10.0.0.1")
+        _all_house(env.store)
+        ours = env.ids["Ours"]
+        for g, partner in enumerate(("h_random", "h_heuristic")):
+            other = {"h_random": "h_heuristic", "h_heuristic": "h_random"}[partner]
+            _add_game(env.store, f"g{g}", [ours, other, partner, "h_standard"],
+                      [RoundRow(f"g{g}", n, 0, True, "S", 40, 0, n % 2, 1) for n in range(1, 101)])
+        with monkeypatch.context() as patch:
+            patch.setattr(ratings, "PROVISIONAL_ROUNDS", 100)
+            assert ratings.refit(env.store) is not None
+            assert (await env.call("GET", f"/bots/{ours}")).json()["rank"] is not None
+
+        reopened = LadderStore(tmp_path / "ladder.db")
+        assert ratings.refit(reopened) is not None
+        entry = next(b for b in ratings.leaderboard(reopened, ["h_standard"])["bots"] if b["id"] == ours)
+        assert entry["rounds"] == 200 and entry["rank"] is None and entry["provisional"]
+        profile = (await env.call("GET", f"/bots/{ours}")).json()
+        assert profile["rank"] is None and profile["placement_needed"] == {"rounds": 300, "partners": 0}
+        assert ratings.refit(reopened) is None      # once is enough
+
+    run(tmp_path, body)
+
+
 def test_retired_and_hidden_bots_leave_the_board_but_keep_their_pages_and_the_fit(tmp_path):
     async def body(env: Env) -> None:
         admin = {"authorization": f"Bearer {ADMIN}"}

@@ -26,10 +26,9 @@ within ``seen_window_s`` and are not already at a table, at most
   this is what keeps one owner's bots from partnering or feeding each
   other in a rated game. One declared owner's bots may (``Entry.shares``);
 - two bots that share a network may meet in an exhibition: as opponents,
-  never partners, in a game stored as never rated. Each must have
-  ``EXHIBITION_ROUNDS`` counted rounds, the partners a rank needs and a
-  counted round since its last exhibition, so exhibitions take at most
-  every second game;
+  never partners, in a game stored as never rated. Each needs
+  ``EXHIBITION_ROUNDS`` counted rounds, a rank's partners and a counted
+  round since its last exhibition, so at most every second game is one;
 - each table's remote bots take random seats, so partners are random too;
   the empty seats go to house bots;
 - a bot sits at one table at a time.

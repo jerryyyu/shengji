@@ -343,8 +343,8 @@ def fit(rounds: Rounds, *, anchors: Mapping[str, float] = ANCHORS, include: Iter
 
 def refit(store: LadderStore) -> int | None:
     """Fit every rated round and save it as the newest fit. Returns its id,
-    or None when no rated round or replay has arrived since the last fit or
-    the fit did not converge; an unconverged fit is never saved, so the board
+    or None when no rated round or replay has arrived since the last fit,
+    made under the same placement rule, or the fit did not converge; an unconverged fit is never saved, so the board
     keeps the last good one and the next period fits the same rounds again."""
     generation = store.moderation_generation()
     rounds = store.rated_rounds()
@@ -354,13 +354,15 @@ def refit(store: LadderStore) -> int | None:
     replays = store.using(saved)
     if last is not None and len(rounds) == last.n_rounds:
         gauge = json.loads(last.gauge)
-        if "dispersion" in gauge and gauge.get("replays", 0) == len(replays):
+        if ("dispersion" in gauge and gauge.get("replays", 0) == len(replays)
+                and gauge.get("placement") == [PROVISIONAL_ROUNDS, PROVISIONAL_PARTNERS]):
             return None
     result = fit(rounds, include=[b for b in ANCHORS if store.bot(b) is not None], replays=replays)
     if not result.converged:
         log.warning("ladder ratings fit did not converge rounds=%d iterations=%d", result.n_rounds, result.iterations)
         return None
     written = json.dumps({"dispersion": result.dispersion, "anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
+                          "placement": [PROVISIONAL_ROUNDS, PROVISIONAL_PARTNERS],
                           "banker": {"declared": result.banker[0], "preset": result.banker[1]},
                           "replays": len(replays), "replayed": result.replayed,
                           "iterations": result.iterations, "converged": result.converged}, sort_keys=True)

@@ -1,11 +1,13 @@
 """A `BotRecipe` as the bot that serves it."""
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
+from .. import served_release as served
 from . import bot_recipe as br
 from . import pv_search_policy as pv
 from .cwv_bury_policy import CWVBuryConfig
@@ -192,3 +194,17 @@ def served_factory(recipe: br.BotRecipe, name: str, paths: Mapping[str, str]) ->
     """The factory of ``recipe`` as the server plays it, its model files at ``paths`` (sha256 -> file)."""
     switches = pv.ProcessSwitches(belief_log=pv.BELIEF_LOG_DEFAULT, single_candidate_fast=False)
     return recipe_entry(recipe, RunSettings(paths, pv.DEFAULTS["seed"], switches), name)[1]
+
+
+def register(registry: dict[str, Any], env: Mapping[str, str] | None = None) -> str | None:
+    """Add the bot of the release ``env`` names to ``registry`` and return its name."""
+    env = os.environ if env is None else env
+    release = served.served_release(env)
+    if release is None:
+        return None
+    served.refuse_bot_settings(env)
+    if release.name not in (long_name(release.recipe), br.short_name(release.number, release.recipe)):
+        raise br.RecipeError(f"release {release.number} is named {release.name!r}, which is not its recipe's name")
+    registry[release.name] = served_factory(release.recipe, release.name, {
+        package.sha256: served.model_path(package.file, env) for package in release.recipe.packages()})
+    return release.name

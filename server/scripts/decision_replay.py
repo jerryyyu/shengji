@@ -3,7 +3,7 @@
 same as the recording.
 
 The process starts as the live server does, with ``SHENGJI_RELEASE`` and no bot setting: importing
-the server registers the release's bot (`served_release.register`), and each ``Room`` builds it
+the server registers the release's bot (`bot_recipe_build.register`), and each ``Room`` builds it
 by name.  Seeded games run through the server's deal task
 (`server.run_deal`, which calls `_bot_declares`) and its bot pump (`server.pump_bots`:
 `_paced_bot_step` deep-copies the bot and the round as `_snapshot_bot_turn` does, and

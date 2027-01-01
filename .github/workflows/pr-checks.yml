@@ -691,6 +691,17 @@ jobs:
         run: >-
           uv run python scripts/test_checkout.py --engine pure -- -q -p no:cacheprovider
           tests/test_decision_replay.py
+      # Advanced, Standard and Beginner on the served release: a room at each level, and the iOS
+      # app's offline bot against a live room.
+      - name: Play every bot level on the served release, online and offline
+        if: matrix.kind == 'compiled' && matrix.shard == 1
+        env:
+          SHENGJI_FAST: "1"
+          SHENGJI_REQUIRE_PV_PACKAGE: "1"
+          SHENGJI_RELEASE_PACKAGE_DIR: /tmp/shengji-packages
+        run: >-
+          uv run python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider
+          tests/test_release_levels.py
       - name: Upload the observed decision replay
         if: ${{ !cancelled() && matrix.kind == 'compiled' }}
         uses: actions/upload-artifact@v4

@@ -35,7 +35,8 @@ from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from ..ladder.house import HOUSE_POLICIES
 from ..ladder.pages import ladder_page
-from ..served_release import register, release_health, served_bot_name
+from ..served_release import release_health, served_bot_name
+from ..train.bot_recipe_build import register
 from . import accounts, blocks, boards, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, store_totals, support, tables, telemetry
 from .web_assets import accepted_encodings
 from .model_serving import run_model_search

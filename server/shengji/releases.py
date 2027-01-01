@@ -379,7 +379,7 @@ class _Witness:
 
 
 def _build_recipe(manifest: Mapping[str, Any], paths: Mapping[str, str | os.PathLike], seed: int):
-    """``(registration, bot)``: the bot of the manifest's recipe, as `served_release.register`
+    """``(registration, bot)``: the bot of the manifest's recipe, as `bot_recipe_build.register`
     gives it to the server, with its model files at ``paths`` (package name -> file)."""
     from .train.bot_recipe_build import br, served_factory
     files = {manifest["packages"][name]["sha256"]: str(path) for name, path in paths.items()}

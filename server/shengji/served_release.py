@@ -1,7 +1,7 @@
 """The release this server plays.
 
 ``SHENGJI_RELEASE`` names it and ``releases/r<N>.json`` defines it: ``bot_name`` and ``recipe``
-(`train.bot_recipe`).  `register` builds the bot from that recipe when the server starts, checks
+(`train.bot_recipe`).  `train.bot_recipe_build.register` builds the bot from that recipe when the server starts, checks
 every model file against the recipe's sha256, and refuses a release set beside a bot setting, so a
 setting left behind cannot look as if it still did something.
 
@@ -24,7 +24,6 @@ from .train.bot_recipe import (
     ShortlistBury,
     WideValueBury,
     read_recipe,
-    short_name,
 )
 
 RELEASE = "SHENGJI_RELEASE"
@@ -83,21 +82,6 @@ def model_path(package_file: str, env: Mapping[str, str] | None = None) -> str:
     """Where the model file ``package_file`` is."""
     env = os.environ if env is None else env
     return str(Path(env.get(MODEL_DIR) or releases.VOLUME_PREFIX) / package_file)
-
-
-def register(registry: dict[str, Any], env: Mapping[str, str] | None = None) -> str | None:
-    """Add the bot of the release ``env`` names to ``registry`` and return its name."""
-    env = os.environ if env is None else env
-    release = served_release(env)
-    if release is None:
-        return None
-    refuse_bot_settings(env)
-    from .train.bot_recipe_build import long_name, served_factory
-    if release.name not in (long_name(release.recipe), short_name(release.number, release.recipe)):
-        raise RecipeError(f"release {release.number} is named {release.name!r}, which is not its recipe's name")
-    registry[release.name] = served_factory(release.recipe, release.name, {
-        package.sha256: model_path(package.file, env) for package in release.recipe.packages()})
-    return release.name
 
 
 def release_health(file_sha256: Callable[[str], str]) -> dict[str, Any] | None:

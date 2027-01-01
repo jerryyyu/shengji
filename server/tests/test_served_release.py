@@ -56,7 +56,7 @@ def test_without_a_release_the_bot_is_the_named_one():
     assert served_release.served_bot_name({}) == "mc"
     assert served_release.served_bot_name({"SHENGJI_BOT": "smart"}) == "smart"
     registry = {}
-    assert served_release.register(registry, {"SHENGJI_BOT": "smart"}) is None and registry == {}
+    assert build.register(registry, {"SHENGJI_BOT": "smart"}) is None and registry == {}
 
 
 @pytest.mark.parametrize("raw", ["r57", "57.0", " 57", "-57", "\u0665\u0667"])
@@ -75,7 +75,7 @@ def test_a_release_without_a_recipe_or_a_file_is_refused():
 @pytest.mark.parametrize("key", ["SHENGJI_BOT", "SHENGJI_PV_WORLDS", "SHENGJI_PV_MISSPELLED", "SHENGJI_CWV_PRIOR_CKPT"])
 def test_a_bot_setting_beside_a_release_is_refused(key):
     with pytest.raises(br.RecipeError, match=f"defines the whole bot; remove {key}$"):
-        served_release.register({}, {"SHENGJI_RELEASE": "57", key: "1"})
+        build.register({}, {"SHENGJI_RELEASE": "57", key: "1"})
 
 
 def _release_file(tmp_path, monkeypatch, number=58, **changes):
@@ -92,7 +92,7 @@ def test_a_release_is_named_for_its_recipe(tmp_path, monkeypatch):
         served_release.read_release.cache_clear()
         monkeypatch.setattr(build, "served_factory", lambda *_: pytest.fail("no file"))
         with pytest.raises((br.RecipeError, pytest.fail.Exception), match=error):
-            served_release.register({}, {"SHENGJI_RELEASE": "58"})
+            build.register({}, {"SHENGJI_RELEASE": "58"})
         monkeypatch.undo()
 
 
@@ -106,7 +106,7 @@ def test_a_changed_model_file_is_refused(tmp_path):
     for package in served_release.read_release(57).recipe.packages():
         (tmp_path / package.file).write_bytes(b"not the package")
     with pytest.raises(PVSearchPolicyError, match=r"does not match|bound SHA256"):
-        served_release.register({}, {"SHENGJI_RELEASE": "57", "SHENGJI_MODEL_DIR": str(tmp_path)})
+        build.register({}, {"SHENGJI_RELEASE": "57", "SHENGJI_MODEL_DIR": str(tmp_path)})
 
 
 def test_the_server_does_not_start_without_the_release_models(tmp_path):

@@ -86,7 +86,8 @@
 .lt-tricks .team-dot { display: inline-block; margin-right: 7px; }
 .lt-tricks .cards { display: flex; gap: 5px; font-size: var(--fs-14); font-weight: 600; }
 .lt-tricks b { text-align: right; }
-.lt-side .scores { grid-template-columns: minmax(0, 1fr); }
+/* .ladder outranks standings.css, which the built page may load after this file */
+.ladder .lt-side .scores { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 999px) { .lt-tricks .extra { display: none; } }
 @media (min-width: 700px) {
   .lt-felt { height: 360px; }

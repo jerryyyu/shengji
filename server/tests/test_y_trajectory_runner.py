@@ -5,14 +5,14 @@ from pathlib import Path
 import pytest
 
 from shengji.eval.served_config import fly_env
-from release_fixtures import release50_packages  # noqa: F401
-from test_release_env import (  # noqa: F401 - every reader's cases, here on `read` below
+from release_env_cases import (  # noqa: F401 - the cases, here on `read` below
     test_a_bot_setting_beside_the_release_is_refused,
     test_a_file_that_holds_another_release_is_refused,
     test_the_release_is_read_from_the_checkout_fly_toml_is_in,
     test_toml_values_are_read_as_the_strings_fly_exports,
     test_what_the_server_accepts_beside_a_release_changes_no_setting,
 )
+from release_fixtures import release50_packages  # noqa: F401
 from test_release_manifests import release56_pair  # noqa: F401
 
 

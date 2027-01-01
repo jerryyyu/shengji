@@ -1,7 +1,7 @@
 ---
-title: "Sheng Ji (Tractor) apps and websites: 7 ways to play, compared"
-seotitle: "Best Sheng Ji (Tractor) Apps and Websites: 7 Compared"
-description: "Seven ways to play Sheng Ji (Tractor, 升级) online or offline: which have bots, Finding Friends, browser play or Chinese, and what costs money."
+title: "Sheng Ji (Tractor) apps and websites: 8 ways to play, compared"
+seotitle: "Best Sheng Ji (Tractor) Apps and Websites: 8 Compared"
+description: "Eight ways to play Sheng Ji (Tractor, 升级) online or offline: which have bots, Finding Friends, browser play or Chinese, and what costs money."
 slug: sheng-ji-apps
 order: 26
 section: learn
@@ -24,6 +24,7 @@ We make the first one on this list, playshengji.com. We haven't reviewed the oth
 | --- | --- | --- | --- | --- |
 | [Sheng Ji - Play Tractor](/) (ours) | Browser, iPhone, iPad | 4 | Yes | No |
 | [robertying.com](https://robertying.com/shengji) | Browser | 4 or more | None mentioned | Yes |
+| [shengji.org](https://shengji.org) | Browser | 4 or 6 | Yes | None mentioned |
 | Shengji, by Ying Liu | iPhone, iPad | 4 to 8 | Yes | Yes |
 | Shengji Tractor | iPhone, iPad; friends can join in a browser | 3 or 4 | Yes | None mentioned |
 | TractorCards | iPhone, iPad | 4 | Yes | None mentioned |
@@ -34,11 +35,11 @@ We make the first one on this list, playshengji.com. We haven't reviewed the oth
 
 ### In a browser, with nothing to install
 
-Ours and robertying.com both run on a web page. On ours you can start as a guest, and bots take any empty seat. robertying.com is open source and takes larger groups, but its project page lists no mobile support, so use a computer.
+Ours, shengji.org and robertying.com run on a web page. On ours you can start as a guest, and bots take any empty seat. shengji.org has bots too, and says it runs in phone and computer browsers. robertying.com is open source and takes larger groups, but its project page lists no mobile support, so use a computer.
 
 ### With five or more people
 
-Look at robertying.com or Ying Liu's Shengji. Both have Finding Friends, where the banker names a card and whoever plays it becomes their partner. Ying Liu's page describes that mode for five, six or seven players and lists tables of up to eight, so with eight, check which mode you'd get. [Names and variants](/guides/names-and-variants) explains how that differs from fixed partners.
+shengji.org has a six-player mode with two teams of three. For changing partners, look at robertying.com or Ying Liu's Shengji. Both have Finding Friends, where the banker names a card and whoever plays it becomes their partner. Ying Liu's page describes that mode for five, six or seven players and lists tables of up to eight, so with eight, check which mode you'd get. [Names and variants](/guides/names-and-variants) explains how that differs from fixed partners.
 
 ### With no internet
 
@@ -46,15 +47,28 @@ Our iPhone app plays a full game against bots with no connection. Shengji Tracto
 
 ### In Chinese
 
-Ours is in English, Simplified Chinese and Traditional Chinese, on the web and in the app. TractorCards and Sheng Ji Tractor: Card Game list Chinese as well, and Ying Liu's describes itself as bilingual. 多乐升级 is in Chinese only.
+Ours is in English, Simplified Chinese and Traditional Chinese, on the web and in the app. TractorCards and Sheng Ji Tractor: Card Game list Chinese as well, and Ying Liu's describes itself as bilingual. shengji.org's page is in Chinese and English. 多乐升级 is in Chinese only.
 
 ### While you're still learning
 
 Ours has a coach that gives new players hints on their first three plays. Shengji Tractor describes a coached first game and a review after each round. To read the rules before you sit down, start with [how to play](/guides/how-to-play).
 
+## How strong the bots are
+
+This is where we've put the most work. Our bots come in Beginner, Standard and Advanced. Advanced learned from games it played against itself, and it works out which cards the others may hold before it picks a play.
+
+We publish how we test it, in [our AI tech report](/report):
+
+- **Against people:** two Advanced bots won 72 of 111 rounds (65%) against two people in our app, in games up to December 2026.
+- **Against shengji.org:** it won 11 full games to 0 against two of that site's strongest bots in November 2026. That's a small sample, and the only outside program we've played in full games.
+
+You don't have to take our word for it. On [our bot ladder](/ladder), anyone can enter a bot, and the standings and replays are public. Our Advanced level plays there as House R56, and several entrants rate above it.
+
+Others train their bots as well: TractorCards lists five difficulty levels, and Shengji Tractor says its Hard bots learned from thousands of games. We haven't played ours against either.
+
 ## What they charge for
 
-Ours and the five other iPhone apps are free to download. robertying.com's pages don't mention a charge.
+Ours and the five other iPhone apps are free to download. shengji.org says it's free, and robertying.com's pages don't mention a charge.
 
 - **Ours:** no ads, and nothing that affects play costs money. The iPhone app sells some companions and tables, which only change how things look.
 - **Ying Liu's Shengji:** its page says no ads and no accounts.

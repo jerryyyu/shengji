@@ -84,8 +84,10 @@ def test_what_the_server_accepts_beside_a_release_changes_no_setting(read, tmp_p
 def test_toml_values_are_read_as_the_strings_fly_exports(read, tmp_path):
     fly = _checkout(tmp_path)
     quoted = read(fly)
-    fly.write_text(fly.read_text().replace("'57'", "57"))
-    assert read(fly) == quoted
+    text = fly.read_text()
+    for spelling in ("5_7", '"057"', "57"):
+        fly.write_text(text.replace("'57'", spelling))
+        assert read(fly) == quoted
     fly.write_text(fly.read_text() + "  SHENGJI_PV_WORLDS = 0\n")
     with pytest.raises(ValueError, match=r"remove SHENGJI_PV_WORLDS$"):
         read(fly)

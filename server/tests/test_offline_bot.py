@@ -555,8 +555,8 @@ def test_packaged_decisions_match_live_room(tmp_path, level, monkeypatch):
     app = Path(os.environ["SHENGJI_OFFLINE_NATIVE_PAYLOAD"]).resolve()
     config = PYBOT.parents[2] / "fly.toml"
     assert (app / "fly.toml").read_bytes() == config.read_bytes()
-    release, = (app / "releases").iterdir()
-    assert release.read_bytes() == (PYBOT.parents[2] / "server/releases" / release.name).read_bytes()
+    releases = {path.name: path.read_bytes() for path in (PYBOT.parents[2] / "server/releases").glob("r*.json")}
+    assert {path.name: path.read_bytes() for path in (app / "releases").iterdir()} == releases
     fly = served_config.fly_env(config)
     expected = fly["SHENGJI_BOT"]
     paths = {v: str(app / "models" / v.removeprefix("/data/models/"))

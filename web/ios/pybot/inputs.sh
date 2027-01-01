@@ -7,12 +7,11 @@
 #   inputs.sh check  payload|fast DIR    exit 0 when DIR/INPUTS.sha256 lists exactly
 #                                        the current inputs; else print what changed
 #                                        and exit 1
-#   inputs.sh release                    print the path of the release file fly.toml names
 #   inputs.sh identity DIR...            one digest over the recorded lists (and any
 #                                        plain files given), for the build log
 #
 # payload: every file build_payload.sh copies from server/shengji, fly.toml
-#   and the release it names (whose sha256 pins also pin the weights, which init()
+#   and the release files, one of which it names (whose sha256 pins also pin the weights, which init()
 #   checks on the device),
 #   build_payload.sh itself and MANIFEST.sha256 (which pins every bundled weight
 #   file, the Standard level's scorer package among them).
@@ -37,19 +36,13 @@ line() {  # line PATH LABEL
   printf '%s  %s\n' "$(sha "$1")" "$2"
 }
 
-release_file() {
-  local n; n=$(sed -n "s/^[[:space:]]*SHENGJI_RELEASE *= *['\"]\{0,1\}\([0-9][0-9]*\).*/\1/p" "$REPO/fly.toml")
-  [ -n "$n" ] || { echo "fly.toml names no SHENGJI_RELEASE" >&2; exit 2; }
-  echo "server/releases/r$n.json"
-}
-
 list_payload() {
-  local release; release=$(release_file)
+  local f
   (cd "$REPO/server" && find shengji -type f ! -path '*/__pycache__/*' \
      ! -name '*.so' ! -name '*.c' ! -name '*.pyx' ! -name '.DS_Store' | LC_ALL=C sort) |
     while IFS= read -r f; do line "$REPO/server/$f" "server/$f"; done
   line "$REPO/fly.toml" fly.toml
-  line "$REPO/$release" "$release"
+  for f in "$REPO"/server/releases/r*.json; do line "$f" "server/releases/${f##*/}"; done
   line "$HERE/build_payload.sh" web/ios/pybot/build_payload.sh
   line "$HERE/offline_bot.py" web/ios/pybot/offline_bot.py
   line "$HERE/belief_bundle.py" web/ios/pybot/belief_bundle.py
@@ -81,7 +74,6 @@ list() {
 cmd="${1:?usage: inputs.sh list|record|check|identity ...}"
 case "$cmd" in
   list) list "${2:?part}" ;;
-  release) release_file ;;
   record)
     out="$(list "${2:?part}")"
     printf '%s\n' "$out" > "${3:?dir}/INPUTS.sha256" ;;

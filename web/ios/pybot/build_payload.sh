@@ -83,7 +83,7 @@ rsync -a --exclude '__pycache__' --exclude '*.so' --exclude '*.c' --exclude '*.p
   --exclude '.DS_Store' "$REPO/server/shengji" "$NEW/"
 cp "$REPO/fly.toml" "$NEW/fly.toml"
 mkdir "$NEW/releases"
-cp "$REPO/$("$HERE/inputs.sh" release)" "$NEW/releases/"
+cp "$REPO"/server/releases/r*.json "$NEW/releases/"
 cp "$HERE/offline_bot.py" "$HERE/belief_bundle.py" "$NEW/"
 "$HERE/inputs.sh" record payload "$NEW"
 rm -rf "$P"

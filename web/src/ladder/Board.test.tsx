@@ -34,8 +34,8 @@ async function show(botId?: string, onSettled?: () => void) {
   return host;
 }
 
-async function board({ bots = [anchor, fresh] as object[], games = [game] as object[], playing = [] as object[] } = {}) {
-  serve({ leaderboard: { bots, fit: { at: 1200 }, benchmark: 1059 }, "games/recent": { games }, "games/live": { games: playing } });
+async function board({ bots = [anchor, fresh] as object[], games = [game] as object[], playing = [] as object[], people = 500 as object | number } = {}) {
+  serve({ "/api/leaderboard?period=all": people, leaderboard: { bots, fit: { at: 1200 }, benchmark: 1059 }, "games/recent": { games }, "games/live": { games: playing } });
   return show();
 }
 
@@ -74,6 +74,26 @@ it("keeps the published order, new bots in their own group, and a half-width onl
   expect(host.querySelector("tbody:last-child a")?.getAttribute("href")).toBe("/ladder/bots/" + fresh.id);
   expect(host.textContent).not.toContain("hidden");
   expect(host.querySelector("bot")).toBeNull();
+});
+
+it("places the five best people among the bots, without a rank, and only when five have settled ratings", async () => {
+  const player = (rating: number, provisional = false) => ({ name: "Someone", rating, provisional });
+  const five = [1030, 1020, 1010, 1000, 990].map(rating => player(rating));
+  const bots = [anchor, placed("Under", 990, 1000), fresh];
+  const host = await board({ bots, people: { players: [player(1200, true), ...five, player(700)] } });
+  expect(texts(host, "tbody:first-of-type .name")).toEqual(["House R56The app’s Advanced level · Fixed rating",
+    "Top 5 playersPeople in ranked games · Average rating", "Under"]);
+  expect(texts(host, ".people .rate")).toEqual(["~1010"]);
+  expect(texts(host, ".lb-rank")).toEqual(["1", "2", "—"]);
+  expect(host.textContent).toContain("Player ratings are approximate.");
+  expect(host.textContent).not.toContain("Someone");
+  unmount();
+  for (const people of [500, { players: five.slice(1) }]) {
+    const without = await board({ bots, people });
+    expect(without.querySelectorAll("tbody:first-of-type tr")).toHaveLength(2);
+    expect(without.textContent).not.toContain("Player ratings");
+    unmount();
+  }
 });
 
 it("says who is ahead of House R56 only when a bot's whole range is", async () => {

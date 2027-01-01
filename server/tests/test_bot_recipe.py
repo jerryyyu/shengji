@@ -1,6 +1,7 @@
 """A recipe says the whole bot, strictly; today's settings convert to one and keep their names."""
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,7 +10,7 @@ from shengji.eval.served_config import NAMED_OVERRIDES, apply_overrides, fly_env
 from shengji.train import bot_recipe as br
 from shengji.train import bot_recipe_settings as settings
 from shengji.train import pv_search_policy as pv
-from shengji.train.unified_serving import unified_registry_entries
+from shengji.train import unified_serving
 
 RELEASES = [46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
 NO_UNIFIED = dict.fromkeys(("SHENGJI_PV_UNIFIED_CKPT", "SHENGJI_PV_UNIFIED_SHA256", "SHENGJI_PV_UNIFIED_BURY_VALUE",
@@ -95,9 +96,23 @@ def test_settings_no_recipe_describes_refuse():
 def test_settings_the_registry_refuses_do_not_convert(extra, error):
     env = {**_env(57), **extra}
     with pytest.raises(pv.PVSearchPolicyError, match=error):
-        unified_registry_entries(environ=env, **pv.pv_env_recipe(env))
+        unified_serving.unified_registry_entries(environ=env, **pv.pv_env_recipe(env))
     with pytest.raises(pv.PVSearchPolicyError, match=error):
         settings.recipe_from_settings(env)
+
+
+def test_a_bot_the_install_did_not_rename_is_refused(monkeypatch):
+    """Needs no package: the model and the trunk check are stand-ins, and the install does nothing."""
+    monkeypatch.setattr(unified_serving, "load_unified", lambda path, sha256: object())
+    monkeypatch.setattr(pv, "_load_belief", lambda path, sha256: object())
+    monkeypatch.setattr(unified_serving.slots, "shared_trunk_belief", lambda belief, model: None)
+    monkeypatch.setattr(unified_serving, "install", lambda bot, *args: bot)
+    choice = unified_serving.UnifiedChoice("u.npz", "a" * 64, fast=False, sites=(), lead_branch_reuse=False,
+                                   native_gelu=False, declare_pool=False)
+    _, build = unified_serving.unified_entry("base", lambda **kw: SimpleNamespace(policy_name="base"), choice,
+                                     belief=("b.npz", "b" * 64))
+    with pytest.raises(pv.PVSearchPolicyError, match="built 'base', expected 'base-ushareaaaaaaaa"):
+        build(seed=1)
 
 
 def test_run_settings_are_kept_apart_from_the_recipe():
@@ -138,6 +153,12 @@ def test_a_whole_number_of_seconds_is_the_same_recipe():
     assert data["play"]["budget_seconds"] == 3.0
     data["play"]["budget_seconds"] = 3
     assert br.short_name(58, br.read_recipe(data)) == br.short_name(58, _live())
+
+
+def test_a_large_whole_number_reads_as_the_float_it_equals():
+    data = br.write_recipe(_live())
+    data["play"]["budget_seconds"] = 2**63
+    assert br.read_recipe(data).play.budget_seconds == float(2**63)
 
 
 def test_a_short_name_changes_with_any_change():

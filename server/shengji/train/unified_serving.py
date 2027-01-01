@@ -313,8 +313,13 @@ def unified_entry(served: str, make: Callable, choice: UnifiedChoice, *,
         install(bot, model.with_native_gelu() if choice.native_gelu else model, choice.fast, choice.sites)
         if choice.lead_branch_reuse:
             bot.leaf_greedy_branch_reuse = True
+            bot.policy_name = f"{bot.policy_name}-{LEAD_BRANCH_REUSE_TOKEN}"
+        if choice.native_gelu:
+            bot.policy_name = f"{bot.policy_name}-{NATIVE_GELU_TOKEN}"
         if choice.declare_pool:
             bot.unified_declare_reuse_world_pool = True
-        bot.policy_name = name
+            bot.policy_name = f"{bot.policy_name}-{DECLARE_POOL_TOKEN}"
+        if bot.policy_name != name:
+            raise PVSearchPolicyError(f"built {bot.policy_name!r}, expected {name!r}")
         return bot
     return name, build

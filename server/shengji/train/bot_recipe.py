@@ -13,7 +13,6 @@ import dataclasses
 import hashlib
 import json
 import math
-import sys
 import types
 import typing
 from collections.abc import Mapping
@@ -289,8 +288,11 @@ def _read(hint: Any, data: object, where: str) -> Any:  # noqa: ANN401 - a type 
         return _read_union(hint, data, where)
     if dataclasses.is_dataclass(hint):
         return _read_dataclass(typing.cast("type", hint), data, where)
-    if hint is float and type(data) is int and abs(data) <= sys.maxsize:
-        data = float(data)
+    if hint is float and type(data) is int:
+        try:
+            data = float(data)
+        except OverflowError as exc:
+            raise RecipeError(f"{where}: expected float, and this whole number is too large for one") from exc
     if type(data) is not hint or (isinstance(data, float) and not math.isfinite(data)):
         raise RecipeError(f"{where}: expected {hint.__name__}, not {data!r}")
     return data

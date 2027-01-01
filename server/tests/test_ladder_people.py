@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+import threading
 from contextlib import closing
 
 import pytest
 
-from shengji.api import accounts
+from shengji.api import accounts, ratings
 from shengji.ladder import people
 from shengji.ladder.people import RETRY_S, TTL_S, TopPlayers, read_average
 from tests.test_ladder_routes import run
@@ -41,39 +43,76 @@ def test_the_average_is_of_the_five_best_settled_players_the_leaderboard_shows(s
     assert read_average(store) == 1010.0
 
 
+def test_players_below_the_lists_end_do_not_count(store):
+    for i in range(ratings.LEADERBOARD_SIZE):
+        _player(store, f"new{i}", 1200, rounds=5)
+    for i in range(5):
+        _player(store, f"settled{i}", 1000)
+    assert read_average(store) is None
+
+
+def test_a_missing_store_stays_missing(tmp_path):
+    path = tmp_path / "none" / "accounts.db"
+    with pytest.raises(sqlite3.OperationalError):
+        read_average(accounts.Store(path))
+    assert not path.parent.exists()
+
+
 def test_one_reading_serves_an_hour_and_a_failed_one_leaves_the_last(store, monkeypatch):
-    time, reads, down = [0.0], [], [False]
+    time, reads = [0.0], []
+    answers = iter((1001.0, OSError("disk"), 1003.0))
 
     def read(_store):
         reads.append(1)
-        if down[0]:
-            raise OSError("disk")
-        return 1000.0 + len(reads)
+        if isinstance(answer := next(answers), Exception):
+            raise answer
+        return answer
 
     monkeypatch.setattr(people, "read_average", read)
 
     async def body() -> None:
         top = TopPlayers(lambda: time[0])
-        first = await asyncio.gather(*(top.average() for _ in range(5)))
-        assert first == [1001.0, None, None, None, None], "nobody waits on another's reading"
+
+        async def after_reading() -> float | None:
+            top.average()
+            assert top.reading is not None
+            await top.reading
+            return top.average()
+
+        assert await after_reading() == 1001.0
         time[0] = TTL_S - 1
-        assert await top.average() == 1001.0 and len(reads) == 1
-        time[0], down[0] = TTL_S, True
-        assert await top.average() == 1001.0 and len(reads) == 2
-        assert await top.average() == 1001.0 and len(reads) == 2
-        time[0], down[0] = TTL_S + RETRY_S, False
-        assert await top.average() == 1003.0
+        assert await after_reading() == 1001.0 and len(reads) == 1
+        time[0] = TTL_S
+        assert await after_reading() == 1001.0 and len(reads) == 2, "the last good average stays"
+        time[0] = TTL_S + RETRY_S
+        assert await after_reading() == 1003.0 and len(reads) == 3
 
     asyncio.run(body())
 
 
-def test_the_board_carries_the_average_and_no_player(tmp_path, store):
+def test_the_board_answers_while_one_shared_reading_is_held_open(tmp_path, store, monkeypatch):
+    for i in range(5):
+        _player(store, f"Somebody{i}", 1000 + i)
+    started, release, reads = threading.Event(), threading.Event(), []
+
+    def held(store_):
+        reads.append(1)
+        started.set()
+        assert release.wait(20)
+        return read_average(store_)
+
+    monkeypatch.setattr(people, "read_average", held)
+
     async def body(env) -> None:
-        assert (await env.call("GET", "/leaderboard")).json()["top_players"] is None
-        for i in range(5):
-            _player(store, f"Somebody{i}", 1000 + i)
-        env.clock.t += TTL_S
+        try:
+            for _ in range(3):
+                answer = await env.call("GET", "/leaderboard")
+                assert answer.status_code == 200 and answer.json()["top_players"] is None
+            assert await asyncio.to_thread(started.wait, 20) and len(reads) == 1
+        finally:
+            release.set()
+        await env.ladder.people.reading
         answer = await env.call("GET", "/leaderboard")
-        assert answer.json()["top_players"] == 1002.0 and "Somebody" not in answer.text
+        assert answer.json()["top_players"] == 1002.0 and "Somebody" not in answer.text and len(reads) == 1
 
     run(tmp_path, body)

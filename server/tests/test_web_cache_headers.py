@@ -10,6 +10,7 @@ browser that accepts the coding.
 from __future__ import annotations
 
 import gzip
+from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -139,6 +140,8 @@ def test_ladder_game_links_serve_the_shell_only_when_enabled(tmp_path, monkeypat
 
 class _NoData:
     """A ladder that is on and has nothing to say."""
+
+    people = SimpleNamespace(average=lambda: None)
 
     def now(self) -> float:
         return 0.0

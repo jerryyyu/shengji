@@ -697,7 +697,7 @@ async def leaderboard(request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     board = await ladder.db(partial(ratings.leaderboard, ladder.store, ladder.house_ids()))
-    return board | {"benchmark": ratings.ANCHORS[ratings.BENCHMARK], "top_players": await ladder.people.average()}
+    return board | {"benchmark": ratings.ANCHORS[ratings.BENCHMARK], "top_players": ladder.people.average()}
 
 
 @router.post("/admin/bots/{bot_id}/ban")

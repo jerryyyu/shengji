@@ -249,7 +249,7 @@ async def ladder_page(ladder: Ladder, shell: Path, path: str) -> Response:
     path = path.rstrip("/")
     if path == "ladder":
         bots = await ladder.standings()
-        table = "" if bots is None else standings_html(bots, ladder.now(), await ladder.people.average())      # None: they could not be read
+        table = "" if bots is None else standings_html(bots, ladder.now(), ladder.people.average())      # None: they could not be read
         return HTMLResponse(page.replace(_STANDINGS, table, 1), headers={"Cache-Control": "no-store"})
     return HTMLResponse(retagged(page, await _own_words(ladder, path), path),
                         headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})

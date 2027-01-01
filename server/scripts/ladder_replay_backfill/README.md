@@ -15,3 +15,8 @@ with its program, which is its only writer, and no input has changed since befor
 
 Steps: online backup of `/data/ladder.db` beside it, a rehearsal on a copy while another program writes to it, a look at the live file, then `--write`.
 The next refit uses the rows. Undo: `import.py DB ADDED.json --undo`, which removes only rows this import added, and refuses a list whose import isn't known to have committed. Turning replays off doesn't remove rows.
+
+Replays don't always repeat exactly. R56 cuts a search short after 2 seconds (`SHENGJI_PV_LEAF_GREEDY_DEADLINE`), so a busy computer can change a decision.
+Of 210 random rounds played again, 3 came out differently, 2 of them with another winner. So did 5 of the 90 slowest. All 8 had taken over 12 s, against a median of 4.7 s.
+They are imported as they are: it is the same R56 with the same deadline as the server's own replays, and other random choices change far more. The server and the Mac
+have both replayed 482 rounds with different choices: the winner is the same in 77%, and the signed results correlate at 0.70.

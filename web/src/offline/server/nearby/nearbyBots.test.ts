@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Card } from "../../engine/cards";
 import { setNearbyForTests } from "./flag";
-import type { DecisionRequest, RemoteBot } from "../pybot";
+import { type DecisionRequest, levelAt, type RemoteBot } from "../pybot";
 import { NearbyTable, type Player } from "./testkit";
 
 beforeEach(() => setNearbyForTests(true));
@@ -60,5 +60,25 @@ describe("a nearby table's Bots", () => {
     await t.settle(() => remote.requests.length >= 5);
     expect(remote.requests.length).toBeGreaterThanOrEqual(5);
     expect(remote.requests.every((r) => r.level === "advanced")).toBe(true);
+  });
+
+  it("a person's partner plays Advanced, and the levels follow who sits down and who leaves for good", async () => {
+    const remote = recorder();
+    const t = new NearbyTable(11, 1, 0, remote);
+    await t.open();                         // Standard
+    t.send(t.host, { type: "table_start_bots" });
+    await t.settle(() => new Set(remote.requests.map((r) => r.seat)).size === 3);
+    const asked = new Set(remote.requests.map((r) => `${r.seat} ${r.level}`));
+    expect([...asked].sort()).toEqual(["1 standard", "2 advanced", "3 standard"]);
+
+    const room = t.room!;
+    const levels = () => [0, 1, 2, 3].map((s) => levelAt(room, s));
+    const alone = ["advanced", "standard", "advanced", "standard"];
+    expect(levels()).toEqual(alone);
+    room.seats[1].isBot = false;            // someone takes a seat opposite, then drops out
+    room.seats[1].connected = false;
+    expect(levels()).toEqual(["advanced", "advanced", "advanced", "advanced"]);
+    room.seats[1].leftByChoice = true;
+    expect(levels()).toEqual(alone);
   });
 });

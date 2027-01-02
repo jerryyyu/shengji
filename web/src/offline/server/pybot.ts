@@ -73,6 +73,19 @@ export interface RemoteBot {
 /** The Bots level of an offline table that names none, as a casual table's (matchmaking.py CASUAL_BOT_LEVEL). */
 export const DEFAULT_BOT_LEVEL: BotLevel = "standard";
 
+interface Table {
+  botLevel: BotLevel;
+  slots(): ({ isBot: boolean; leftByChoice: boolean } | null)[];
+}
+
+/** What the bot at `seat` plays (ranked_bots.py CasualLevels): Advanced on a
+ *  team with a person, who may be disconnected but has not left for good,
+ *  else the table's Bots. */
+export function levelAt(room: Table, seat: number): BotLevel {
+  const person = room.slots().some((sd, s) => s % 2 === seat % 2 && sd !== null && !sd.isBot && !sd.leftByChoice);
+  return person ? "advanced" : room.botLevel;
+}
+
 export function requestFor(rnd: RoundState, log: readonly ActionEntry[], kind: DecisionKind, seat: number,
                            final = false, level: BotLevel = DEFAULT_BOT_LEVEL): DecisionRequest {
   const req: DecisionRequest = {

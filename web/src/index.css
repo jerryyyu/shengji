@@ -7247,6 +7247,9 @@ dialog.leave-sheet-backdrop {
    the CJK glyphs; no tracking, which pulls characters apart (a code's Latin
    letters keep theirs); no strikethrough, which crosses out the strokes.
    :lang(zh) matches both zh-Hans and zh-Hant. */
+/* The English table also draws 升级. Naming its fonts avoids a system-wide
+   glyph search when the mark first appears after the deal. */
+:root:lang(en) .table-screen .table-emblem,
 :root:lang(zh-Hans) {
   font-family: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC",
     "Microsoft YaHei", sans-serif;

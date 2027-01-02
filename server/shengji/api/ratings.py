@@ -11,9 +11,9 @@ Only signed-in human seats are rated. Bots never move: a bot seat counts
 its level's anchor (``BOT_ANCHORS``): ``ADVANCED_BOT_RATING`` (1059 for the
 release, 1100 for Advanced's own bot, ``advanced_bot``), or
 ``STANDARD_BOT_RATING`` or ``BEGINNER_BOT_RATING`` (1000) when
-it played Standard or Beginner (``ranked_bots``: the opposing pair of a table
-whose people all rate 1000 or less, or 800 or less for Beginner; which seats
-did is settled before the round's first card). A guest seat (a person with no account, in a
+it played Standard or Beginner (``ranked_bots``: opponents chosen for an even
+game by the hidden ``users.skill``; which seats did is settled before the
+round's first card). A guest seat (a person with no account, in a
 queue-matched room) counts ``GUEST_RATING`` (800, a new account's start) and
 is never rated itself, so solo games against bots, games
 with a partner and mixed tables share one scale. A round with a guest rates
@@ -33,7 +33,7 @@ One rated round, for each rated account on team ``t``:
   account's seat that is not rated in the round, such as one disconnected
   when it started, that account's own rating as the round started; a
   partner bot is always Advanced, and counts ``ADVANCED_BOT_RATING``, or
-  ``RELAXED_PARTNER_RATING`` beside Standard or Beginner opponents), plus
+  ``RELAXED_PARTNER_RATING`` beside two Standard or Beginner opponents), plus
   a banker advantage for the banker's team:
   ``BANKER_ADVANTAGE_DECLARED`` when the round started with no banker and the
   deal went to a declarer (a new game's first round), otherwise
@@ -89,7 +89,7 @@ from collections.abc import Collection, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -107,13 +107,11 @@ BOT_RATING = 1000.0
 # (``matchmaking``) and in the team strength of the rated players at the table.
 GUEST_RATING = 800.0
 # A bot seat playing Standard at a ranked table (``ranked_bots``) is rated
-# at the same anchor as Advanced: wins and losses against Standard
-# opponents count as much as against Advanced, so a player below the line is
-# not held back while they play the easier bots. The measured strength gap
+# at the scale's fixed point. The measured strength gap
 # (S142: +0.470 levels/round, about 59 Elo in this model) is deliberately
 # not applied.
 STANDARD_BOT_RATING = BOT_RATING
-# A bot seat playing Beginner (``ranked_bots``, players at 800 or less) is
+# A bot seat playing Beginner (``ranked_bots``) is
 # rated at the same anchor too, for the same reason; its measured gap below
 # Standard is not applied either.
 BEGINNER_BOT_RATING = BOT_RATING
@@ -135,6 +133,17 @@ RELAXED_PARTNER_RATING = BOT_RATING
 # and the leaderboard payload lists it (``leaderboard``).
 BOT_ANCHORS = {"advanced": ADVANCED_BOT_RATING, "standard": STANDARD_BOT_RATING,
                "beginner": BEGINNER_BOT_RATING}
+# Every account also has a hidden skill, which alone chooses a ranked table's
+# opponents (``ranked_bots``) and is shown nowhere. It starts at the typical
+# player's strength, counts bots at their measured strengths below rather than
+# at the rating's anchors, and moves by ``skill_k * (S - E)`` with no minimum
+# or cap: the friendlier points of the rating would make it drift upwards.
+START_SKILL = accounts.START_SKILL
+# Measured levels/round against Standard at 125.5 Elo per level/round.
+BOT_SKILL = {"advanced": 1110.0 if advanced_bot.chosen() else 1073.0, "standard": 1000.0, "beginner": 927.0}
+# The skill's K falls from the sum towards ``SKILL_K``, halving the rest every
+# ``SKILL_HALF_ROUNDS``: one round is mostly luck, and players differ little.
+SKILL_K, SKILL_K_NEW, SKILL_HALF_ROUNDS = 10.0, 30.0, 20.0
 # Holding the deal (the kitty, the first lead and the defence threshold of
 # 80) is worth this much team strength: each value is the banker team's mean
 # round score between equal teams in self-play, as an Elo offset. A banker who
@@ -198,6 +207,10 @@ def k_factor(rated_rounds: int = 0, provisional_opponent: bool = False) -> float
     return K
 
 
+def skill_k(skill_rounds: int) -> float:
+    return SKILL_K + SKILL_K_NEW * 0.5 ** (skill_rounds / SKILL_HALF_ROUNDS)
+
+
 def bounded_delta(raw: float, won: bool, leaver: bool) -> float:
     """A round's rating change from its raw ``K * (S - E)``: a leaver's is
     never positive and costs at most ``MAX_LEAVE_LOSS``; a round played out
@@ -224,6 +237,21 @@ def team_strengths(seat_ratings: list[float], banker_team: int,
 
 
 # ------------------------------------------------------------------- store
+class Standing(NamedTuple):
+    """An account's numbers at one moment."""
+    rating: float
+    rated_rounds: int
+    skill: float = START_SKILL
+    skill_rounds: int = 0
+
+
+_STANDING = "rating, rated_rounds, skill, skill_rounds"
+
+
+def _standing(row: Mapping[str, Any]) -> Standing:
+    return Standing(float(row["rating"]), int(row["rated_rounds"]), float(row["skill"]), int(row["skill_rounds"]))
+
+
 @dataclass
 class Participant:
     user_id: int
@@ -245,16 +273,19 @@ class RoundRecord:
     seat_names: list[str]
     seat_bots: list[bool]
     participants: list[Participant]
-    # {account: (rating, rated_rounds)} read when the round started
+    # {account: ``Standing``} read when the round started
     # (``read_standing``); a missing or failed read falls back to the
     # accounts' stored numbers at write time
-    standing: Future | Mapping[int, tuple[float, int]] | None = None
+    standing: Future | Mapping[int, Standing] | None = None
     # the round started with no banker, so a declarer took the deal
     banker_declared: bool = False
     # each seat's rating when no rated account held it at the round's start:
     # ``seat_anchor``: a bot's ``bot_anchor``, ``GUEST_RATING`` for a
     # guest or an account's seat
     seat_anchors: list[float] | None = None
+    # each seat's skill when no rated account held it: ``bot_skill``, or
+    # ``START_SKILL`` for a person
+    seat_skills: list[float] | None = None
     # seat -> the account seated there when the round started, connected or
     # not; an account's seat not rated in this round counts that account's
     # own rating (``standing``, else its stored one), or its anchor when the
@@ -265,19 +296,18 @@ class RoundRecord:
     finish: accounts.RoundFinish | None = None
 
 
-def read_standing(store: accounts.Store, user_ids: list[int]) -> dict[int, tuple[float, int]]:
-    """Each existing account's ``(rating, rated_rounds)``."""
-    out: dict[int, tuple[float, int]] = {}
+def read_standing(store: accounts.Store, user_ids: list[int]) -> dict[int, Standing]:
+    """Each existing account's ``Standing``."""
+    out: dict[int, Standing] = {}
     with closing(store._open()) as conn:
         for uid in user_ids:
-            row = conn.execute("SELECT rating, rated_rounds FROM users WHERE id = ?",
-                               (uid,)).fetchone()
+            row = conn.execute(f"SELECT {_STANDING} FROM users WHERE id = ?", (uid,)).fetchone()
             if row is not None:
-                out[uid] = (float(row["rating"]), int(row["rated_rounds"]))
+                out[uid] = _standing(row)
     return out
 
 
-def _frozen(standing: Any) -> Mapping[int, tuple[float, int]]:
+def _frozen(standing: Any) -> Mapping[int, Standing]:
     if standing is None:
         return {}
     if not isinstance(standing, Future):
@@ -312,30 +342,37 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
             ids = {p.user_id for p in rec.participants}
             users: dict[int, Mapping[str, Any]] = {}
             for uid in ids:
-                row = conn.execute("SELECT id, rating, rated_rounds FROM users WHERE id = ?",
+                row = conn.execute(f"SELECT {_STANDING} FROM users WHERE id = ?",
                                    (uid,)).fetchone()
                 if row is not None:
                     users[uid] = row
-            at_start = {uid: frozen.get(uid, (float(row["rating"]), int(row["rated_rounds"])))
+            at_start = {uid: frozen.get(uid, _standing(row))
                         for uid, row in users.items()}
             anchors = rec.seat_anchors or [BOT_RATING] * 4
+            skill_anchors = rec.seat_skills or [START_SKILL] * 4
             seat_ratings = []
+            seat_skills = []
             for s in range(4):
                 u = rec.start_accounts.get(s)
                 if u in at_start:
-                    seat_ratings.append(at_start[u][0])
+                    seat_ratings.append(at_start[u].rating)
+                    seat_skills.append(at_start[u].skill)
                     continue
                 # read inside this transaction: an account deleted since the
                 # round-start read counts its anchor, not that read's rating
                 held = rec.seat_accounts.get(s)
-                row = (conn.execute("SELECT rating FROM users WHERE id = ?", (held,)).fetchone()
+                row = (conn.execute(f"SELECT {_STANDING} FROM users WHERE id = ?", (held,)).fetchone()
                        if held is not None else None)
                 if row is None:
                     seat_ratings.append(anchors[s])
+                    seat_skills.append(skill_anchors[s])
                 else:
-                    seat_ratings.append(frozen.get(held, (float(row["rating"]), 0))[0])
+                    standing = frozen.get(held, _standing(row))
+                    seat_ratings.append(standing.rating)
+                    seat_skills.append(standing.skill)
             strengths = team_strengths(seat_ratings, rec.banker_team, rec.banker_declared)
-            provisional = {uid for uid, (_, n) in at_start.items() if is_provisional(n)}
+            skills = team_strengths(seat_skills, rec.banker_team, rec.banker_declared)
+            provisional = {uid for uid, at in at_start.items() if is_provisional(at.rated_rounds)}
             out: dict[int, dict] = {}
             for p in rec.participants:
                 row = users.get(p.user_id)
@@ -351,18 +388,20 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
                 actual = round_score(won, rec.level_change)
                 if p.abandoned:
                     actual = min(actual, LEAVER_SCORE_CAP)
-                k = k_factor(at_start[p.user_id][1], bool(provisional - {p.user_id}))
+                k = k_factor(at_start[p.user_id].rated_rounds, bool(provisional - {p.user_id}))
                 before = float(row["rating"])
                 delta = bounded_delta(k * (actual - exp), won, p.abandoned)
                 after = before + delta
+                skill, skill_rounds = float(row["skill"]), int(row["skill_rounds"])
+                skill_exp = expected_score(skills[team], skills[1 - team])
                 partner = (p.seat + 2) % 4
                 opponents = ((p.seat + 1) % 4, (p.seat + 3) % 4)
                 conn.execute(
                     """INSERT INTO rating_events(game_id, round_no, user_id, created_at, team,
                            banker_team, won, levels, game_won, abandoned, expected, actual, k,
                            rating_before, rating_after, delta, partner, partner_bot,
-                           opponents_bots)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                           opponents_bots, skill_before, skill_expected)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (rec.game_id, rec.round_no, p.user_id, finished, team,
                      # banker_team: 1 if this player's team was the banker team, else 0 (not an index).
                      1 if team == rec.banker_team else 0,
@@ -371,10 +410,14 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
                      1 if won and rec.point_scored and not p.abandoned else 0,
                      1 if p.abandoned else 0, exp, actual, k, before, after, delta,
                      rec.seat_names[partner], 1 if rec.seat_bots[partner] else 0,
-                     sum(1 for s in opponents if rec.seat_bots[s])))
+                     sum(1 for s in opponents if rec.seat_bots[s]),
+                     at_start[p.user_id].skill, skill_exp))
+                # a round a bot finished for the player says little of their skill
+                learned = 0 if p.abandoned else 1
                 conn.execute(
-                    "UPDATE users SET rating = ?, rated_rounds = rated_rounds + 1 WHERE id = ?",
-                    (after, p.user_id))
+                    """UPDATE users SET rating = ?, rated_rounds = rated_rounds + 1, skill = ?,
+                           skill_rounds = ? WHERE id = ?""", (after, skill + learned * skill_k(skill_rounds) * (actual - skill_exp),
+                                                         skill_rounds + learned, p.user_id))
                 out[p.user_id] = {"rating": after, "delta": delta}
             if rec.finish is not None:
                 accounts.write_round_finish(conn, rec.finish)
@@ -662,13 +705,15 @@ class RoomRatings:
     # seat -> the rating it counts when no rated account holds it, read when
     # the round started (``RoundRecord.seat_anchors``)
     anchors: list[float] = field(default_factory=list)
+    # seat -> the skill it counts likewise (``RoundRecord.seat_skills``)
+    skills: list[float] = field(default_factory=list)
     # seat -> account seated there when the round started, connected or not
     # (``RoundRecord.seat_accounts``)
     seated: dict[int, int] = field(default_factory=dict)
     # the round started with no banker (``round_start`` banker null), so the
     # deal goes to whoever declares; a carried or resumed banker is preset
     banker_declared: bool = False
-    # the present accounts' (rating, rated_rounds) as the round started,
+    # the present accounts' ``Standing`` as the round started,
     # read on the ratings worker behind the previous round's write
     standing: Future | None = None
     # account -> seat it left from while the round was in play
@@ -740,10 +785,17 @@ def seat_anchor(seat: Any, bot: float = ADVANCED_BOT_RATING) -> float:
 
 def bot_anchor(seat: int, relaxed: Collection[int], level: str) -> float:
     """What the bot at ``seat`` counts at a table whose ``relaxed`` seats play
-    ``level``."""
+    ``level``. Beside two relaxed opponents a partner counts
+    ``RELAXED_PARTNER_RATING``; beside one of each it counts as Advanced: the same
+    gap between the teams, so a round earns the same against either pair."""
     if seat in relaxed:
         return BOT_ANCHORS[level]
-    return RELAXED_PARTNER_RATING if relaxed else ADVANCED_BOT_RATING
+    return RELAXED_PARTNER_RATING if len(relaxed) == 2 else ADVANCED_BOT_RATING
+
+
+def bot_skill(seat: int, relaxed: Collection[int], level: str) -> float:
+    """The strength of the bot at ``seat`` at such a table."""
+    return BOT_SKILL[level if seat in relaxed else "advanced"]
 
 
 @_guarded
@@ -764,6 +816,8 @@ def round_started(room: Any) -> None:
     level = getattr(levels, "level", "standard")
     tracker.anchors = [seat_anchor(seat, bot_anchor(s, standard, level))
                        for s, seat in enumerate(room.seats)]
+    tracker.skills = [bot_skill(s, standard, level) if seat.is_bot else START_SKILL
+                      for s, seat in enumerate(room.seats)]
     for s, seat in enumerate(room.seats):
         uid = _signed_in(seat)
         if uid is not None:
@@ -878,7 +932,7 @@ def build_record(room: Any, tracker: RoomRatings, result: Any,
         seat_bots=[bool(seat.is_bot) for seat in room.seats],
         participants=parts, standing=tracker.standing,
         banker_declared=tracker.banker_declared,
-        seat_anchors=list(tracker.anchors) or None,
+        seat_anchors=list(tracker.anchors) or None, seat_skills=list(tracker.skills) or None,
         seat_accounts=dict(tracker.seated), finish=finish)
 
 

@@ -449,8 +449,7 @@ def test_the_column_is_added_to_an_older_file_and_an_older_server_still_reads_it
     from shengji.api import accounts
 
     b, sale = moved[1], moved[2]
-    v17 = len(accounts.SCHEMA) - 1
-    assert accounts.SCHEMA[v17] is claims.migrate
+    v17 = accounts.SCHEMA.index(claims.migrate)
     with monkeypatch.context() as old:
         old.setattr(accounts, "SCHEMA", accounts.SCHEMA[:v17])
         older = accounts.Store(till.store.path)
@@ -459,7 +458,7 @@ def test_the_column_is_added_to_an_older_file_and_an_older_server_still_reads_it
             db.execute("UPDATE schema_version SET version = ?", (v17,))
             db.commit()
     again = accounts.Store(till.store.path)                 # the migration run a second time
-    assert again.schema_version() == v17 + 1
+    assert again.schema_version() == len(accounts.SCHEMA)
     assert again.claim_entitlement(moved[0].id, _txn_of(sale), asked=claims.Asked(again.store_token(moved[0].id), restore=True)) == "moved_recently"
 
 

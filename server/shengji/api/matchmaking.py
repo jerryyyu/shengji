@@ -104,7 +104,7 @@ takes the table back as it was, partner seat held, or the held seat. A ranked ta
 a casual table's opener sets its level (``table_start_level``) and its
 bots' level (``table_bot_level``: Standard, ``server.RELAXED_BOT``, by
 default, or Advanced, the served bot; a ranked table has no setting: its
-opposing bots' level follows its people's ratings, ``ranked_bots``).
+opposing bots' level follows its people's skill, ``ranked_bots``).
 
 Every table has chat from the moment you sit (``table_chat``): validated
 as room chat is, rate-limited, held in memory only. A lone entry's lines
@@ -266,7 +266,7 @@ QUEUE_MESSAGES = frozenset({
 })
 SAME_DEVICE = "Someone on this device is already at that table."
 RANKED_LEVEL = "A ranked table starts at level 2."
-RANKED_BOTS = "Ranked bots match your rating."
+RANKED_BOTS = "Ranked bots are chosen automatically."
 # A table's Bots, weakest first: Beginner plays ``server.BEGINNER_BOT``,
 # Standard ``server.RELAXED_BOT``, Advanced the served bot. A ranked table
 # has no setting (``ranked_bots`` picks its level); a new casual table starts

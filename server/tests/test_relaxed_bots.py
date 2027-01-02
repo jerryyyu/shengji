@@ -390,6 +390,63 @@ def test_a_casual_join_during_a_search_replays_the_turn_at_advanced(relaxed_env,
     asyncio.run(scenario())
 
 
+class _Declarer:
+    """A policy whose search gate and declaring name themselves and the seat; it never declares."""
+    value_declare = True
+    policy_name = "probe"
+
+    def __init__(self, name, calls):
+        self.name, self.calls = name, calls
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def declare_gate(self, rnd, seat, final):
+        self.calls.append(("gate", self.name, seat))
+        return None, True
+
+    def decide_declare(self, rnd, seat, final=False):
+        self.calls.append(("declare", self.name, seat))
+
+
+@pytest.mark.parametrize("person", [0, 1])
+@pytest.mark.parametrize("mid_deal", [False, True])
+def test_a_casual_opponent_declares_as_the_releases_bot_and_a_partner_as_advanced(tmp_path, person, mid_deal):
+    """With Advanced a bot of its own, the team with no person keeps the release's gate and declaring;
+    someone sitting down there moves that team to Advanced's."""
+    from types import SimpleNamespace
+
+    from shengji.api import ranked_bots
+
+    calls = []
+    room = server.Room(code="DECL", log_dir=tmp_path, bot_seed=1, bot_level="advanced",
+                       seats=[server.Seat(str(s), is_bot=s != person) for s in range(4)])
+    room.bot_level = "standard"
+    room.bot = ranked_bots.casual(room, SimpleNamespace(served=_Declarer("release", calls)),
+                                  _Declarer("own", calls))
+    room.game = Game(random.Random(3))
+    room.game.start_round()
+
+    async def declare():
+        calls.clear()
+        if not mid_deal:
+            await server._bot_declares(room, list(range(4)))
+            return
+        in_flight, cancelling = {}, [False]
+        for s in range(4):
+            await server._schedule_async_mid_deal_declare(room, room.round, s, in_flight, set(), cancelling)
+        await asyncio.gather(*in_flight.values())
+
+    def expected(release):
+        return sorted((kind, "release" if s in release else "own", s)
+                      for s in range(4) if room.seats[s].is_bot for kind in ("gate", "declare"))
+    asyncio.run(declare())
+    assert sorted(calls) == expected({1 - person, 3 - person})
+    room.seats[1 - person].is_bot = False
+    asyncio.run(declare())
+    assert sorted(calls) == expected(set())
+
+
 def test_a_casual_round_with_people_on_both_teams_is_logged_advanced(relaxed_env, tmp_path):
     room = server.Room(code="BOTH", log_dir=tmp_path, bot_seed=1, bot_level="standard")
     room.game = Game(random.Random(3))

@@ -192,8 +192,8 @@ class RankedBots:
     """A ranked room's bot, or a casual one's below Advanced, while some seats play a relaxed level: ``relaxed``
     (the relaxed wrap at ``level``, Beginner or Standard) plays for the seats
     in ``levels.standard`` and the bot it wraps buries for them, ``served`` (the
-    Advanced bot, by default the one ``relaxed`` wraps) makes every other decision. Declaring is the
-    Advanced bot's at every seat: the level can still be unsettled then."""
+    Advanced bot, by default the one ``relaxed`` wraps) makes every other decision. ``declarer`` names who
+    declares."""
 
     def __init__(self, relaxed: Any, levels: SeatLevels | CasualLevels, level: str = "standard", *, served: Any = None):
         self.relaxed = relaxed
@@ -238,7 +238,12 @@ class RankedBots:
 
     def decide_declare(self, rnd: Any, seat: int, final: bool = False) -> Any:
         self._last_relaxed = False
-        return self.served.decide_declare(rnd, seat, final=final)
+        return (self.relaxed.served if self._declares_relaxed(seat) else self.served).decide_declare(rnd, seat, final=final)
+
+    def _declares_relaxed(self, seat: int) -> bool:
+        """A casual opponent's level is known from the start, so the release's bot declares for it as
+        it buries; a ranked table's can still be unsettled, so Advanced declares at every seat."""
+        return isinstance(self.levels, CasualLevels) and self.levels.plays_standard(seat)
 
     def _plays_relaxed(self, seat: int) -> bool:
         if self._pinned is not None and self._pinned[0] == seat:
@@ -252,6 +257,13 @@ class RankedBots:
     def decide_play(self, rnd: Any, seat: int) -> Any:
         self._last_relaxed = self._plays_relaxed(seat)
         return (self.relaxed if self._last_relaxed else self.served).decide_play(rnd, seat)
+
+
+def declarer(bot: object, seat: int) -> object:
+    """The bot that declares for ``seat``: its search gate and its decision record are the ones to read."""
+    if not isinstance(bot, RankedBots):
+        return bot
+    return bot.relaxed.served if bot._declares_relaxed(seat) else bot.served
 
 
 def pin(bot: Any, seat: int, level: str) -> None:

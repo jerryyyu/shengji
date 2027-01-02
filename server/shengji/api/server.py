@@ -2523,8 +2523,9 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
             if s >= len(room.seats) or not room.seats[s].is_bot:
                 continue
             bot = _acting_bot(room)
-            value_declare = getattr(bot, "value_declare", False)
-            gate = getattr(bot, "declare_gate", None)
+            declaring = ranked_bots.declarer(bot, s)
+            value_declare = getattr(declaring, "value_declare", False)
+            gate = getattr(declaring, "declare_gate", None)
             # Most dealt cards cannot trigger value evaluation. Keep those
             # calls inline before copying or queueing behind another room's
             # model search. Unknown bot implementations stay on the safe
@@ -2553,10 +2554,11 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
         cards = await run_model_search(
             lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, s,
                                       final=final),
-            _declare_logger(room, s, bot_copy, final=final))
+            _declare_logger(room, s, ranked_bots.declarer(bot_copy, s), final=final))
         async with room.lock:
             if (room.game is not game or room.round is not rnd
                     or _acting_bot(room) is not bot or rnd.phase != phase
+                    or ranked_bots.declarer(bot, s) is not declaring
                     or rnd.declaration is not declaration
                     or tuple(tuple(hand) for hand in rnd.hands) != hands
                     or s >= len(room.seats) or room.seats[s] is not owner
@@ -2570,7 +2572,7 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
                     # A rejected answer counts as a pass on this unchanged table.
                     continue
             _keep_acting_bot(room, bot, bot_copy)
-            record = getattr(bot_copy, "last_declare_record", None)
+            record = getattr(ranked_bots.declarer(bot_copy, s), "last_declare_record", None)
             if record is not None:
                 room.log_event("declare_decision", seat=s, record=record, bot=True)
             if cards:
@@ -2616,9 +2618,10 @@ async def _run_async_mid_deal_declare(
     cancelling: list[bool],
 ) -> None:
     """Run one mid-deal gated bot declaration off the deal loop and commit if still valid."""
+    declaring = ranked_bots.declarer(bot, seat)
     cards = await run_model_search(
         lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, seat, final=False),
-        _declare_logger(room, seat, bot_copy, final=False),
+        _declare_logger(room, seat, ranked_bots.declarer(bot_copy, seat), final=False),
     )
     async with room.lock:
         rnd = room.round
@@ -2627,6 +2630,7 @@ async def _run_async_mid_deal_declare(
             and rnd is original_round
             and rnd is not None
             and _acting_bot(room) is bot
+            and ranked_bots.declarer(bot, seat) is declaring
             and rnd.phase in ("deal", "declare")
             and seat < len(room.seats)
             and room.seats[seat] is owner
@@ -2646,7 +2650,7 @@ async def _run_async_mid_deal_declare(
                     committed = True
                 except IllegalPlay:
                     committed = False
-            record = getattr(bot_copy, "last_declare_record", None)
+            record = getattr(ranked_bots.declarer(bot_copy, seat), "last_declare_record", None)
             if record is not None and (not cards or committed):
                 room.log_event("declare_decision", seat=seat, record=record, bot=True)
             if committed:
@@ -2654,8 +2658,9 @@ async def _run_async_mid_deal_declare(
 
         if seat in dirty and not cancelling[0]:
             dirty.discard(seat)
-            value_declare = getattr(bot, "value_declare", False)
-            gate = getattr(bot, "declare_gate", None)
+            declaring = ranked_bots.declarer(bot, seat)
+            value_declare = getattr(declaring, "value_declare", False)
+            gate = getattr(declaring, "declare_gate", None)
             gated = value_declare and (not callable(gate) or gate(rnd, seat, False)[1])
             if gated:
                 _spawn_async_mid_deal_task(
@@ -2697,8 +2702,9 @@ async def _schedule_async_mid_deal_declare(
             dirty.add(seat)
             return
         bot = _acting_bot(room)
-        value_declare = getattr(bot, "value_declare", False)
-        gate = getattr(bot, "declare_gate", None)
+        declaring = ranked_bots.declarer(bot, seat)
+        value_declare = getattr(declaring, "value_declare", False)
+        gate = getattr(declaring, "declare_gate", None)
         gated = value_declare and (not callable(gate) or gate(rnd, seat, False)[1])
         if not gated:
             cards = bot.decide_declare(rnd, seat, final=False)

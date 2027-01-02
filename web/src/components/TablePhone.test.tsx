@@ -49,7 +49,8 @@ vi.mock("../ws", () => ({
 }));
 const serverSays = (m: unknown) => act(() => { for (const fn of link.listeners) fn(m); });
 
-const { default: Table, SENDING_AFTER_MS } = await import("./Table");
+const { default: Table } = await import("./Table");
+const { SENDING_AFTER_MS } = await import("./pendingPlay");
 const { noteReceipt } = await import("../stateReceipt");
 const { default: Hand } = await import("./Hand");
 const { telemetry } = await import("../telemetry");

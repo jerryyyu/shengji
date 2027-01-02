@@ -189,6 +189,57 @@ def test_a_round_plays_to_its_end_through_the_server_path(advanced, tmp_path):
     assert room.round.phase == "round_end" and {r["policy"] for r in searched} == {advanced.name}
 
 
+def test_a_cancelled_search_commits_nothing_and_gives_its_permit_back(advanced, tmp_path, monkeypatch):
+    started, finish = threading.Event(), threading.Event()
+    answer = advanced.choose
+
+    def slow(*args):
+        started.set()
+        assert finish.wait(5)
+        return answer(*args)
+    monkeypatch.setattr(advanced, "choose", slow)
+
+    async def scenario():
+        game = _played()
+        room, rnd = _room(game, tmp_path), game.round
+        bot, seat, hand = room.bot, rnd.turn, list(rnd.hands[rnd.turn])
+        stream = bot._rngs[seat].getstate()
+        turn = asyncio.create_task(server._paced_bot_step(room, seat, minimum_turn_seconds=0))
+        assert await asyncio.to_thread(started.wait, 5)
+        turn.cancel()
+        await asyncio.sleep(0)
+        assert not turn.done()              # the worker drains first
+        finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        assert room.bot is bot and bot._rngs[seat].getstate() == stream
+        assert rnd.turn == seat and rnd.hands[seat] == hand and not rnd.trick.plays
+        prepared = await asyncio.wait_for(server._paced_bot_step(room, seat, minimum_turn_seconds=0), 5)
+        assert server._commit_bot_turn(room, prepared)
+    asyncio.run(scenario())
+
+
+def test_a_bury_searched_on_the_release_is_discarded_when_its_seat_turns_advanced(advanced, tmp_path):
+    game = Game(random.Random(4))
+    game.start_round()
+    rnd = game.round
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.finalize_declare()
+    seat, room = rnd.turn, _room(game, tmp_path)
+    room.bot_levels = ranked_bots.SeatLevels(standard={seat})
+    room.bot = ranked_bots.RankedBots(Relaxed(advanced_bot.release_bot(room.bot, 5)), room.bot_levels, served=room.bot)
+
+    async def scenario():
+        before = await server._paced_bot_step(room, seat, minimum_turn_seconds=0)
+        assert not advanced.asked and not server._level_changed(room, before.decision)
+        room.bot_levels.standard.clear()    # a person's partner now
+        assert server._level_changed(room, before.decision)
+        again = await server._paced_bot_step(room, seat, minimum_turn_seconds=0)
+        assert len(advanced.asked) == 1 and server._commit_bot_turn(room, again)
+    asyncio.run(scenario())
+
+
 def test_a_changed_missing_or_refused_package_file_is_an_error(monkeypatch, tmp_path):
     def write(name, data):
         (folder / name).write_bytes(data)

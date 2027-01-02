@@ -33,6 +33,19 @@ files are on the volume, and deploy at 0 rooms. To roll back, name the earlier r
 earlier image with the `fly.toml` it was deployed with: an image older than `SHENGJI_RELEASE` does not read that line and
 needs its own settings. `SHENGJI_MODEL_DIR` says where the model files are (default `/data/models`).
 
+## Advanced's own bot
+
+`SHENGJI_ADVANCED_BOT` (unset in production) gives Advanced seats a compiled bot of their own; the release still plays Standard,
+Beginner and the ladder's house bots. The value is the sha256 of the package's `package.json`. The package is a folder,
+`/data/models/native-<first 8 digits>`, with `package.json`, the library built for the server's processor (x86-64-v3) and the
+networks; neither is in this repository. The server refuses to start when a file is missing or its sha256 differs.
+
+1. Put the folder on the volume, then set the line in `fly.toml` and deploy at 0 rooms.
+2. Check that `/healthz` reports `advanced` as `native-<first 8 digits>`; `bot` stays the release's name.
+3. Move `ADVANCED_BOT_RATING` in the same deploy when the bot's strength calls for it; the ladder's `h_r56` anchor then needs its own number.
+
+Roll back by removing the line and deploying.
+
 ## Current production
 
 **Release 56**: release 55 with the RT5 A unified model and the unified bury scorer (`ubv`, K=64). The unified

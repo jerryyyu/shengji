@@ -158,23 +158,20 @@ def standard_seats(seats: list, rating_of: Callable[[int], float | None]) -> set
 
 class RankedBots:
     """A ranked room's bot while some seats play a relaxed level: ``relaxed``
-    (the relaxed wrap of the served bot at ``level``, Beginner or Standard)
-    plays the cards of the seats in ``levels.standard``, the served bot every
-    other decision. Declaring and burying are the served bot's at every seat,
-    as in the relaxed bot."""
+    (the relaxed wrap at ``level``, Beginner or Standard) plays for the seats
+    in ``levels.standard`` and the bot it wraps buries for them, ``served`` (the Advanced bot, by default
+    the one ``relaxed`` wraps) makes every other decision. Declaring is the
+    Advanced bot's at every seat: the level can still be unsettled then."""
 
-    def __init__(self, relaxed: Any, levels: SeatLevels, level: str = "standard"):
+    def __init__(self, relaxed: Any, levels: SeatLevels, level: str = "standard", *, served: Any = None):
         self.relaxed = relaxed
+        self.served = relaxed.served if served is None else served
         self.levels = levels
         self.level = level
         self._last_relaxed = False
         # (seat, plays the relaxed level) bound by ``pin`` on a search's copy: that
         # search plays the level its snapshot was taken at
         self._pinned: tuple[int, bool] | None = None
-
-    @property
-    def served(self) -> Any:
-        return self.relaxed.served
 
     @property
     def policy_name(self) -> str:
@@ -187,7 +184,7 @@ class RankedBots:
         return getattr(bot, "last_decision_record", None)
 
     def __getattr__(self, name: str) -> Any:
-        if name in ("relaxed", "levels", "level", "_last_relaxed", "_pinned") or name.startswith("__"):
+        if name in ("relaxed", "served", "levels", "level", "_last_relaxed", "_pinned") or name.startswith("__"):
             raise AttributeError(name)
         return getattr(self.served, name)
 
@@ -195,6 +192,7 @@ class RankedBots:
         new = RankedBots.__new__(RankedBots)
         memo[id(self)] = new
         new.relaxed = copy.deepcopy(self.relaxed, memo)
+        new.served = copy.deepcopy(self.served, memo)
         new.levels = self.levels
         new.level = self.level
         new._last_relaxed = self._last_relaxed
@@ -203,23 +201,25 @@ class RankedBots:
 
     def observe_public(self, rnd: Any) -> None:
         self.relaxed.observe_public(rnd)
+        if self.served is not self.relaxed.served:
+            self.served.observe_public(rnd)
 
     def decide_declare(self, rnd: Any, seat: int, final: bool = False) -> Any:
         self._last_relaxed = False
         return self.served.decide_declare(rnd, seat, final=final)
 
+    def _plays_relaxed(self, seat: int) -> bool:
+        if self._pinned is not None and self._pinned[0] == seat:
+            return self._pinned[1]
+        return self.levels.plays_standard(seat)
+
     def decide_bury(self, rnd: Any, seat: int) -> Any:
         self._last_relaxed = False
-        return self.served.decide_bury(rnd, seat)
+        return (self.relaxed.served if self._plays_relaxed(seat) else self.served).decide_bury(rnd, seat)
 
     def decide_play(self, rnd: Any, seat: int) -> Any:
-        if self._pinned is not None and self._pinned[0] == seat:
-            self._last_relaxed = self._pinned[1]
-        else:
-            self._last_relaxed = self.levels.plays_standard(seat)
-        if self._last_relaxed:
-            return self.relaxed.decide_play(rnd, seat)
-        return self.served.decide_play(rnd, seat)
+        self._last_relaxed = self._plays_relaxed(seat)
+        return (self.relaxed if self._last_relaxed else self.served).decide_play(rnd, seat)
 
 
 def pin(bot: Any, seat: int, level: str) -> None:
@@ -271,7 +271,7 @@ def choose(room: Any, build_relaxed: Callable[[Any, int], Any],
         if relaxed is served:
             seats = set()
         elif not (isinstance(room.bot, RankedBots) and room.bot.relaxed is relaxed):
-            room.bot = RankedBots(relaxed, room.bot_levels, level)
+            room.bot = RankedBots(relaxed, room.bot_levels, level, served=served)
     if not seats:
         room.bot = served
     room.bot_levels.standard = seats

@@ -145,7 +145,7 @@ export const roundend = defineMessages({
   "roundend.srvNoCode": { en: "No table has that code.", zh: "没有这个房间码的牌桌。", hant: "沒有這個房間碼的牌桌。" },
   "roundend.srvOwnTable": { en: "That is your own table's code.", zh: "这是你自己牌桌的房间码。", hant: "這是你自己牌桌的房間碼。" },
   "roundend.srvRankedLevel": { en: "A ranked table starts at level 2.", zh: "排位牌桌从 2 打起。", hant: "排位牌桌從 2 打起。" },
-  "roundend.srvRankedBots": { en: "Ranked bots match your rating.", zh: "排位机器人按你的积分匹配。", hant: "排位機器人依你的積分配對。" },
+  "roundend.srvRankedBots": { en: "Ranked bots are chosen automatically.", zh: "排位机器人由系统自动安排。", hant: "排位機器人由系統自動安排。" },
   "roundend.srvAllowSetting": { en: "Allow joiners is on or off.", zh: "允许中途加入只能开或关。", hant: "允許中途加入只能開或關。" },
   "roundend.srvBotsSetting": { en: "Bots is Beginner, Standard or Advanced.", zh: "机器人只能选入门、标准或高级。", hant: "機器人只能選入門、標準或高級。" },
   "roundend.srvRoomFull": { en: "Room is full — every seat is taken by a human.", zh: "牌桌满了，每个座位都是真人。", hant: "牌桌滿了，每個座位都是真人。" },

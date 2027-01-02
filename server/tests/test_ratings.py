@@ -1147,6 +1147,11 @@ def test_overlapping_rounds_take_k_from_the_round_start(env, monkeypatch):
     assert a["k"] == ratings.K
     assert b["k"] == ratings.K
     assert b["rating_before"] == pytest.approx(a["rating_after"])
+    # each event pairs its prediction with the skill it was made at, and both updates count
+    assert a["skill_expected"] == b["skill_expected"]
+    assert a["skill_before"] == b["skill_before"] == ratings.START_SKILL
+    moves = [ratings.skill_k(n) * (e["actual"] - e["skill_expected"]) for n, e in enumerate((a, b))]
+    assert store.user(uid)["skill"] == pytest.approx(ratings.START_SKILL + sum(moves))
 
 
 def test_recent_games_split_at_each_game_boundary_losses_included(env, monkeypatch):

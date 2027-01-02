@@ -410,7 +410,8 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
                      1 if won and rec.point_scored and not p.abandoned else 0,
                      1 if p.abandoned else 0, exp, actual, k, before, after, delta,
                      rec.seat_names[partner], 1 if rec.seat_bots[partner] else 0,
-                     sum(1 for s in opponents if rec.seat_bots[s]), skill, skill_exp))
+                     sum(1 for s in opponents if rec.seat_bots[s]),
+                     at_start[p.user_id].skill, skill_exp))
                 # a round a bot finished for the player says little of their skill
                 learned = 0 if p.abandoned else 1
                 conn.execute(

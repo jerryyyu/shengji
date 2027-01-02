@@ -280,7 +280,7 @@ def test_a_beginner_room_on_the_scorer_logs_beginner_and_a_missing_package_logs_
     start = _round_start(room, tmp_path)
     assert start["bot_level"] == "beginner"
     assert start["bot_policy"] == "smart-" + rp.casual_suffix(package[1], rp.BEGINNER_TAU, rp.BEGINNER_DELTA)
-    assert (room.bot.tau, room.bot.delta) == (rp.BEGINNER_TAU, rp.BEGINNER_DELTA)
+    assert (room.bot.relaxed.tau, room.bot.relaxed.delta) == (rp.BEGINNER_TAU, rp.BEGINNER_DELTA)
     monkeypatch.setattr(server, "RELAXED_SF_PACKAGE", str(tmp_path / "absent.npz"))
     missing = server.Room(code="BEGM", log_dir=tmp_path, bot_seed=1, bot_level="beginner")
     assert missing.bot.policy_name == "smart" and missing.bot_level == "advanced"
@@ -314,7 +314,7 @@ def test_search_free_play_can_commit_while_advanced_is_busy(relaxed_env, tmp_pat
     room.bot.served.evaluator = SimpleNamespace(backend="numpy")
     if ranked:
         room.bot_levels = ranked_bots.SeatLevels(standard={seat}, level=level)
-        room.bot = ranked_bots.RankedBots(room.bot, room.bot_levels, level)
+        room.bot = ranked_bots.RankedBots(room.bot.relaxed, room.bot_levels, level)
     control = server._compute_bot_turn(server._snapshot_bot_turn(room, seat, "bot"))
 
     async def scenario():
@@ -338,7 +338,7 @@ def test_only_pinned_search_free_card_plays_get_the_separate_slot(relaxed_env, t
     room = server.Room(code="PINS", game=game, log_dir=tmp_path, bot_seed=21, bot_level="standard",
                        seats=[server.Seat(str(s), is_bot=True) for s in range(4)])
     room.bot_levels = ranked_bots.SeatLevels(standard={seat})
-    room.bot = ranked_bots.RankedBots(room.bot, room.bot_levels)
+    room.bot = ranked_bots.RankedBots(room.bot.relaxed, room.bot_levels)
     standard = server._snapshot_bot_turn(room, seat, "bot")
     room.bot_levels.standard.clear()
     advanced = server._snapshot_bot_turn(room, seat, "bot")
@@ -349,3 +349,52 @@ def test_only_pinned_search_free_card_plays_get_the_separate_slot(relaxed_env, t
     assert not server._search_free_play(replace(standard, bot_copy=room.bot.served))
     standard.bot_copy.relaxed.mode = "search"
     assert not server._search_free_play(standard)
+
+
+def _levels(room):
+    from shengji.api import ranked_bots
+    return [ranked_bots.level_of(room, s) for s in range(4)]
+
+
+def test_a_casual_persons_partner_plays_advanced_and_the_levels_follow_who_sits_down(relaxed_env, tmp_path):
+    room = server.Room(code="PART", log_dir=tmp_path, bot_seed=1, bot_level="standard",
+                       seats=[server.Seat(str(s), is_bot=s > 0) for s in range(4)])
+    alone = ["advanced", "standard", "advanced", "standard"]
+    assert _levels(room) == alone and room.bot_level == "standard"
+    room.seats[2].is_bot = False                            # a friend takes the partner's seat
+    assert _levels(room) == alone
+    room.seats[1].is_bot = False                            # someone sits down opposite
+    assert _levels(room) == ["advanced"] * 4
+    room.seats[1].connected = False                         # their phone drops
+    assert _levels(room) == ["advanced"] * 4
+    room.seats[1].left_by_choice = True                     # they leave for good
+    assert _levels(room) == alone
+
+
+def test_a_casual_join_during_a_search_replays_the_turn_at_advanced(relaxed_env, tmp_path, monkeypatch):
+    game = _play_state(11)
+    rnd = game.round
+    seat = rnd.turn
+    room = server.Room(code="JOIN", game=game, log_dir=tmp_path, bot_seed=21, bot_level="standard",
+                       seats=[server.Seat(str(s), is_bot=s != (seat + 1) % 4) for s in range(4)])
+    room.ids = [dict(enumerate(hand)) for hand in rnd.hands]
+    room._kitty_given = True
+
+    async def scenario():
+        before = await server._paced_bot_step(room, seat, minimum_turn_seconds=0)
+        assert before.decision.level == "standard" and not server._level_changed(room, before.decision)
+        room.seats[(seat + 2) % 4].is_bot = False           # a person is now this bot's partner
+        assert server._level_changed(room, before.decision)
+        again = await server._paced_bot_step(room, seat, minimum_turn_seconds=0)
+        assert again.decision.level == "advanced" and server._commit_bot_turn(room, again)
+    asyncio.run(scenario())
+
+
+def test_a_casual_round_with_people_on_both_teams_is_logged_advanced(relaxed_env, tmp_path):
+    room = server.Room(code="BOTH", log_dir=tmp_path, bot_seed=1, bot_level="standard")
+    room.game = Game(random.Random(3))
+    room.game.start_round()
+    room.seats = [server.Seat(str(s), is_bot=s > 1) for s in range(4)]
+    server._log_round_start(room)
+    record = json.loads((tmp_path / "BOTH.jsonl").read_text().splitlines()[-1])
+    assert (record["bot_level"], record["bot_policy"]) == ("advanced", "smart") and "standard_seats" not in record

@@ -573,13 +573,14 @@ class Room:
     ids: list[dict[int, str]] = field(default_factory=lambda: [{} for _ in range(4)])
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # Bots (``matchmaking.BOT_LEVELS``): the casual opener's choice, set
-    # before the game and fixed for it; at "standard" ``__post_init__`` builds
-    # the relaxed bot for every bot seat. A matched (ranked) room refuses it
+    # before the game and fixed for it; below "advanced" the bots opposing the
+    # people play it and their partners play Advanced. A matched (ranked) room refuses it
     # and stays "advanced" in every frame: its opposing bots' level follows
     # its people's ratings, server-only, in ``bot_levels``.
     bot_level: str = "advanced"
-    # A ranked room's seats whose bots play Standard (``ranked_bots``), set
-    # when its game starts and at each new game; None in a casual room.
+    # The seats whose bots play a relaxed level (``ranked_bots``): a ranked room's,
+    # set when its game starts and at each new game, or a casual room's
+    # (``CasualLevels``); None in a casual room at Advanced.
     bot_levels: Any = field(default=None, repr=False)
     # None builds the served policy (``served_bot_name``), or its relaxed wrap, in
     # `__post_init__` with this room's own seed, so rooms do not share one
@@ -684,11 +685,13 @@ class Room:
                 self.bot_seed = secrets.randbits(31)
             served = advanced_bot.build(self.bot_seed) or make_bot(served_bot_name(), seed=self.bot_seed)
             build = {"beginner": make_beginner_bot, "standard": make_relaxed_bot}.get(self.bot_level)
-            self.bot = build(served, self.bot_seed) if build is not None else served
+            relaxed = build(served, self.bot_seed) if build is not None else served
             # a missing or wrong package plays the served bot, and the room's
             # rounds are then logged as Advanced
-            if self.bot is served:
-                self.bot_level = "advanced"
+            if relaxed is served:
+                self.bot, self.bot_level = served, "advanced"
+            else:
+                self.bot = ranked_bots.casual(self, relaxed, served)
         if self.log_dir is None:
             self.log_dir = LOG_DIR
         else:
@@ -1796,7 +1799,7 @@ def _log_round_start(room: Room) -> int | None:
                    trump_rank=rnd.trump_rank, levels=list(game.levels),
                    players=players, bot_seed=room.bot_seed,
                    bot_policy=getattr(room.bot, "policy_name", type(room.bot).__name__),
-                   bot_level=ranked_bots.log_level(room) if standard else room.bot_level,
+                   bot_level=ranked_bots.log_level(room) or "advanced",
                    ranked=ratings.ranked(room),
                    **({"standard_seats": sorted(standard)} if standard else {}))
     spectate.round_started(room, offset)

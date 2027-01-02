@@ -108,7 +108,8 @@ def test_only_advanced_rooms_play_the_package(advanced, monkeypatch, tmp_path):
     assert _room(None, tmp_path).bot.policy_name == advanced.name
     for level in ("standard", "beginner"):
         room = _room(None, tmp_path, bot_level=level)
-        assert room.bot_level == level and room.bot.served.policy_name == "smart"
+        assert room.bot_level == level and room.bot.relaxed.served.policy_name == "smart"
+        assert room.bot.served.policy_name == advanced.name     # a person's partner
     assert [bot.policy_name for bot in wrapped] == ["smart", "smart"]
     health = asyncio.run(server.healthz())
     assert (health["bot"], health["advanced"]) == ("smart", advanced.name)

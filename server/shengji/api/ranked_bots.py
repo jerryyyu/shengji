@@ -127,7 +127,7 @@ def is_newcomer(seat: Any, standing_of: Callable[[int], ratings.Standing | None]
     return standing is not None and standing.rated_rounds == 0
 
 
-def table_level(seats: list, skill_of: Callable[[int], float | None],
+def table_level(seats: list, skill_of: Callable[[int], float | None], *,
                 first_round: bool = False) -> tuple[str, set[int]]:
     """The opposing bots' level at a ranked table seated ``seats``, and the
     seats that play it: when every person sits on one team, two Beginners in a
@@ -268,7 +268,7 @@ def served_bot(bot: Any) -> Any:
 
 def choose(room: Any, build_relaxed: Callable[[Any, int], Any],
            skill_of: Callable[[int], float | None],
-           build_beginner: Callable[[Any, int], Any] | None = None,
+           build_beginner: Callable[[Any, int], Any] | None = None, *,
            first_round: bool = False) -> None:
     """Set a ranked room's bot level from its seats and ``skill_of`` (the
     caller holds the room's lock, before the round's first play). An
@@ -281,7 +281,7 @@ def choose(room: Any, build_relaxed: Callable[[Any, int], Any],
     if room.bot_levels is None:
         room.bot_levels = SeatLevels()
     served = served_bot(room.bot)
-    level, seats = table_level(room.seats, skill_of, first_round)
+    level, seats = table_level(room.seats, skill_of, first_round=first_round)
     if level == "beginner" and build_beginner is None:
         level = "standard"
     if seats:
@@ -397,7 +397,7 @@ def _apply_round(room: Any, levels: SeatLevels, tracker: Any, standing: dict | N
         played = room.game.round_no + (tracker.round_offset if tracker is not None else 0)
         first = any(is_newcomer(seat, standing_of, played)
                     for seat in room.seats if seat is not None and not seat.is_bot)
-        choose(room, build_relaxed, skill_of, build_beginner, first)
+        choose(room, build_relaxed, skill_of, build_beginner, first_round=first)
     _record_level(room, levels, tracker)
 
 

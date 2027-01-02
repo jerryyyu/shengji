@@ -126,9 +126,9 @@ def test_two_partners_meet_the_pair_nearest_their_mean(a, b, level, seats):
 @pytest.mark.parametrize("skill", [BEGINNER, MIXED, ADVANCED])
 def test_a_first_round_is_against_two_beginners_at_any_skill(skill):
     read = _ratings({1: skill, 2: skill})
-    assert ranked_bots.table_level([S(1), B, B, B], read, True) == ("beginner", {1, 3})
-    assert ranked_bots.table_level([S(1), B, S(2), B], read, True) == ("beginner", {1, 3})
-    assert ranked_bots.table_level([S(1), S(2), B, B], read, True) == ("advanced", set())
+    assert ranked_bots.table_level([S(1), B, B, B], read, first_round=True) == ("beginner", {1, 3})
+    assert ranked_bots.table_level([S(1), B, S(2), B], read, first_round=True) == ("beginner", {1, 3})
+    assert ranked_bots.table_level([S(1), S(2), B, B], read, first_round=True) == ("advanced", set())
 
 
 def test_who_is_a_newcomer():

@@ -573,13 +573,14 @@ class Room:
     ids: list[dict[int, str]] = field(default_factory=lambda: [{} for _ in range(4)])
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # Bots (``matchmaking.BOT_LEVELS``): the casual opener's choice, set
-    # before the game and fixed for it; at "standard" ``__post_init__`` builds
-    # the relaxed bot for every bot seat. A matched (ranked) room refuses it
+    # before the game and fixed for it; below "advanced" the bots opposing the
+    # people play it and their partners play Advanced. A matched (ranked) room refuses it
     # and stays "advanced" in every frame: its opposing bots' level follows
     # its people's ratings, server-only, in ``bot_levels``.
     bot_level: str = "advanced"
-    # A ranked room's seats whose bots play Standard (``ranked_bots``), set
-    # when its game starts and at each new game; None in a casual room.
+    # The seats whose bots play a relaxed level (``ranked_bots``): a ranked room's,
+    # set when its game starts and at each new game, or a casual room's
+    # (``CasualLevels``); None in a casual room at Advanced.
     bot_levels: Any = field(default=None, repr=False)
     # None builds the served policy (``served_bot_name``), or its relaxed wrap, in
     # `__post_init__` with this room's own seed, so rooms do not share one
@@ -684,11 +685,13 @@ class Room:
                 self.bot_seed = secrets.randbits(31)
             served = advanced_bot.build(self.bot_seed) or make_bot(served_bot_name(), seed=self.bot_seed)
             build = {"beginner": make_beginner_bot, "standard": make_relaxed_bot}.get(self.bot_level)
-            self.bot = build(served, self.bot_seed) if build is not None else served
+            relaxed = build(served, self.bot_seed) if build is not None else served
             # a missing or wrong package plays the served bot, and the room's
             # rounds are then logged as Advanced
-            if self.bot is served:
-                self.bot_level = "advanced"
+            if relaxed is served:
+                self.bot, self.bot_level = served, "advanced"
+            else:
+                self.bot = ranked_bots.casual(self, relaxed, served)
         if self.log_dir is None:
             self.log_dir = LOG_DIR
         else:
@@ -1796,7 +1799,7 @@ def _log_round_start(room: Room) -> int | None:
                    trump_rank=rnd.trump_rank, levels=list(game.levels),
                    players=players, bot_seed=room.bot_seed,
                    bot_policy=getattr(room.bot, "policy_name", type(room.bot).__name__),
-                   bot_level=ranked_bots.log_level(room) if standard else room.bot_level,
+                   bot_level=ranked_bots.log_level(room) or "advanced",
                    ranked=ratings.ranked(room),
                    **({"standard_seats": sorted(standard)} if standard else {}))
     spectate.round_started(room, offset)
@@ -2520,8 +2523,9 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
             if s >= len(room.seats) or not room.seats[s].is_bot:
                 continue
             bot = _acting_bot(room)
-            value_declare = getattr(bot, "value_declare", False)
-            gate = getattr(bot, "declare_gate", None)
+            declaring = ranked_bots.declarer(bot, s)
+            value_declare = getattr(declaring, "value_declare", False)
+            gate = getattr(declaring, "declare_gate", None)
             # Most dealt cards cannot trigger value evaluation. Keep those
             # calls inline before copying or queueing behind another room's
             # model search. Unknown bot implementations stay on the safe
@@ -2542,18 +2546,21 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
             phase, declaration = rnd.phase, rnd.declaration
             hands = tuple(tuple(hand) for hand in rnd.hands)
             round_copy, bot_copy = copy.deepcopy(rnd), copy.deepcopy(bot)
+            # bound now: the seats can change while the search is queued
+            deciding = ranked_bots.declarer(bot_copy, s)
 
         # The shared admission wrapper retains its permit through cancellation
         # and drains the thread before returning: no orphan declaration workers.
         # PVSearchBot retains its own cooperative serving budget and heuristic
         # fallback; this wiring does not select a new deployment budget.
         cards = await run_model_search(
-            lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, s,
+            lambda: asyncio.to_thread(deciding.decide_declare, round_copy, s,
                                       final=final),
-            _declare_logger(room, s, bot_copy, final=final))
+            _declare_logger(room, s, deciding, final=final))
         async with room.lock:
             if (room.game is not game or room.round is not rnd
                     or _acting_bot(room) is not bot or rnd.phase != phase
+                    or ranked_bots.declarer(bot, s) is not declaring
                     or rnd.declaration is not declaration
                     or tuple(tuple(hand) for hand in rnd.hands) != hands
                     or s >= len(room.seats) or room.seats[s] is not owner
@@ -2567,7 +2574,7 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
                     # A rejected answer counts as a pass on this unchanged table.
                     continue
             _keep_acting_bot(room, bot, bot_copy)
-            record = getattr(bot_copy, "last_declare_record", None)
+            record = getattr(deciding, "last_declare_record", None)
             if record is not None:
                 room.log_event("declare_decision", seat=s, record=record, bot=True)
             if cards:
@@ -2588,10 +2595,12 @@ def _spawn_async_mid_deal_task(
 ) -> None:
     """Snapshot the live round/bot and register one async mid-deal declare task (caller holds lock)."""
     declaration = original_round.declaration
-    round_copy, bot_copy = copy.deepcopy(original_round), copy.deepcopy(bot)
+    round_copy = copy.deepcopy(original_round)
+    # bound now: the seats can change before the task runs
+    declaring, deciding = ranked_bots.declarer(bot, seat), ranked_bots.declarer(copy.deepcopy(bot), seat)
     task = asyncio.create_task(
         _run_async_mid_deal_declare(
-            room, original_round, game, owner, bot, bot_copy, round_copy,
+            room, original_round, game, owner, bot, declaring, deciding, round_copy,
             seat, declaration, in_flight, dirty, cancelling,
         )
     )
@@ -2604,7 +2613,8 @@ async def _run_async_mid_deal_declare(
     game: Any,
     owner: Any,
     bot: Any,
-    bot_copy: Any,
+    declaring: object,
+    deciding: Any,
     round_copy: Any,
     seat: int,
     declaration: Any,
@@ -2614,8 +2624,8 @@ async def _run_async_mid_deal_declare(
 ) -> None:
     """Run one mid-deal gated bot declaration off the deal loop and commit if still valid."""
     cards = await run_model_search(
-        lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, seat, final=False),
-        _declare_logger(room, seat, bot_copy, final=False),
+        lambda: asyncio.to_thread(deciding.decide_declare, round_copy, seat, final=False),
+        _declare_logger(room, seat, deciding, final=False),
     )
     async with room.lock:
         rnd = room.round
@@ -2623,7 +2633,6 @@ async def _run_async_mid_deal_declare(
             room.game is game
             and rnd is original_round
             and rnd is not None
-            and _acting_bot(room) is bot
             and rnd.phase in ("deal", "declare")
             and seat < len(room.seats)
             and room.seats[seat] is owner
@@ -2631,8 +2640,10 @@ async def _run_async_mid_deal_declare(
         )
         if not still_valid_seat:
             return
-        if rnd.declaration is not declaration:
-            # Recheck against the new call instead of committing a stale answer.
+        live = _acting_bot(room)
+        if (rnd.declaration is not declaration or live is not bot
+                or ranked_bots.declarer(live, seat) is not declaring):
+            # Recheck against the new call, or with the seat's new bot, instead of committing a stale answer.
             dirty.add(seat)
         else:
             # Keep the shared bot identity stable for other seats. Only the copy's record changes.
@@ -2643,7 +2654,7 @@ async def _run_async_mid_deal_declare(
                     committed = True
                 except IllegalPlay:
                     committed = False
-            record = getattr(bot_copy, "last_declare_record", None)
+            record = getattr(deciding, "last_declare_record", None)
             if record is not None and (not cards or committed):
                 room.log_event("declare_decision", seat=seat, record=record, bot=True)
             if committed:
@@ -2651,8 +2662,10 @@ async def _run_async_mid_deal_declare(
 
         if seat in dirty and not cancelling[0]:
             dirty.discard(seat)
-            value_declare = getattr(bot, "value_declare", False)
-            gate = getattr(bot, "declare_gate", None)
+            bot = live
+            declaring = ranked_bots.declarer(bot, seat)
+            value_declare = getattr(declaring, "value_declare", False)
+            gate = getattr(declaring, "declare_gate", None)
             gated = value_declare and (not callable(gate) or gate(rnd, seat, False)[1])
             if gated:
                 _spawn_async_mid_deal_task(
@@ -2694,8 +2707,9 @@ async def _schedule_async_mid_deal_declare(
             dirty.add(seat)
             return
         bot = _acting_bot(room)
-        value_declare = getattr(bot, "value_declare", False)
-        gate = getattr(bot, "declare_gate", None)
+        declaring = ranked_bots.declarer(bot, seat)
+        value_declare = getattr(declaring, "value_declare", False)
+        gate = getattr(declaring, "declare_gate", None)
         gated = value_declare and (not callable(gate) or gate(rnd, seat, False)[1])
         if not gated:
             cards = bot.decide_declare(rnd, seat, final=False)

@@ -280,7 +280,7 @@ def test_a_beginner_room_on_the_scorer_logs_beginner_and_a_missing_package_logs_
     start = _round_start(room, tmp_path)
     assert start["bot_level"] == "beginner"
     assert start["bot_policy"] == "smart-" + rp.casual_suffix(package[1], rp.BEGINNER_TAU, rp.BEGINNER_DELTA)
-    assert (room.bot.tau, room.bot.delta) == (rp.BEGINNER_TAU, rp.BEGINNER_DELTA)
+    assert (room.bot.relaxed.tau, room.bot.relaxed.delta) == (rp.BEGINNER_TAU, rp.BEGINNER_DELTA)
     monkeypatch.setattr(server, "RELAXED_SF_PACKAGE", str(tmp_path / "absent.npz"))
     missing = server.Room(code="BEGM", log_dir=tmp_path, bot_seed=1, bot_level="beginner")
     assert missing.bot.policy_name == "smart" and missing.bot_level == "advanced"
@@ -314,7 +314,7 @@ def test_search_free_play_can_commit_while_advanced_is_busy(relaxed_env, tmp_pat
     room.bot.served.evaluator = SimpleNamespace(backend="numpy")
     if ranked:
         room.bot_levels = ranked_bots.SeatLevels(standard={seat}, level=level)
-        room.bot = ranked_bots.RankedBots(room.bot, room.bot_levels, level)
+        room.bot = ranked_bots.RankedBots(room.bot.relaxed, room.bot_levels, level)
     control = server._compute_bot_turn(server._snapshot_bot_turn(room, seat, "bot"))
 
     async def scenario():
@@ -338,7 +338,7 @@ def test_only_pinned_search_free_card_plays_get_the_separate_slot(relaxed_env, t
     room = server.Room(code="PINS", game=game, log_dir=tmp_path, bot_seed=21, bot_level="standard",
                        seats=[server.Seat(str(s), is_bot=True) for s in range(4)])
     room.bot_levels = ranked_bots.SeatLevels(standard={seat})
-    room.bot = ranked_bots.RankedBots(room.bot, room.bot_levels)
+    room.bot = ranked_bots.RankedBots(room.bot.relaxed, room.bot_levels)
     standard = server._snapshot_bot_turn(room, seat, "bot")
     room.bot_levels.standard.clear()
     advanced = server._snapshot_bot_turn(room, seat, "bot")
@@ -349,3 +349,165 @@ def test_only_pinned_search_free_card_plays_get_the_separate_slot(relaxed_env, t
     assert not server._search_free_play(replace(standard, bot_copy=room.bot.served))
     standard.bot_copy.relaxed.mode = "search"
     assert not server._search_free_play(standard)
+
+
+def _levels(room):
+    from shengji.api import ranked_bots
+    return [ranked_bots.level_of(room, s) for s in range(4)]
+
+
+def test_a_casual_persons_partner_plays_advanced_and_the_levels_follow_who_sits_down(relaxed_env, tmp_path):
+    room = server.Room(code="PART", log_dir=tmp_path, bot_seed=1, bot_level="standard",
+                       seats=[server.Seat(str(s), is_bot=s > 0) for s in range(4)])
+    alone = ["advanced", "standard", "advanced", "standard"]
+    assert _levels(room) == alone and room.bot_level == "standard"
+    room.seats[2].is_bot = False                            # a friend takes the partner's seat
+    assert _levels(room) == alone
+    room.seats[1].is_bot = False                            # someone sits down opposite
+    assert _levels(room) == ["advanced"] * 4
+    room.seats[1].connected = False                         # their phone drops
+    assert _levels(room) == ["advanced"] * 4
+    room.seats[1].left_by_choice = True                     # they leave for good
+    assert _levels(room) == alone
+
+
+def test_a_casual_join_during_a_search_replays_the_turn_at_advanced(relaxed_env, tmp_path, monkeypatch):
+    game = _play_state(11)
+    rnd = game.round
+    seat = rnd.turn
+    room = server.Room(code="JOIN", game=game, log_dir=tmp_path, bot_seed=21, bot_level="standard",
+                       seats=[server.Seat(str(s), is_bot=s != (seat + 1) % 4) for s in range(4)])
+    room.ids = [dict(enumerate(hand)) for hand in rnd.hands]
+    room._kitty_given = True
+
+    async def scenario():
+        before = await server._paced_bot_step(room, seat, minimum_turn_seconds=0)
+        assert before.decision.level == "standard" and not server._level_changed(room, before.decision)
+        room.seats[(seat + 2) % 4].is_bot = False           # a person is now this bot's partner
+        assert server._level_changed(room, before.decision)
+        again = await server._paced_bot_step(room, seat, minimum_turn_seconds=0)
+        assert again.decision.level == "advanced" and server._commit_bot_turn(room, again)
+    asyncio.run(scenario())
+
+
+class _Declarer:
+    """A policy whose search gate and declaring name themselves and the seat; it never declares."""
+    value_declare = True
+    policy_name = "probe"
+
+    def __init__(self, name, calls):
+        self.name, self.calls = name, calls
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def declare_gate(self, rnd, seat, final):
+        self.calls.append(("gate", self.name, seat))
+        return None, True
+
+    def decide_declare(self, rnd, seat, final=False):
+        self.calls.append(("declare", self.name, seat))
+
+
+@pytest.mark.parametrize("person", [0, 1])
+@pytest.mark.parametrize("mid_deal", [False, True])
+def test_a_casual_opponent_declares_as_the_releases_bot_and_a_partner_as_advanced(tmp_path, person, mid_deal):
+    """With Advanced a bot of its own, the team with no person keeps the release's gate and declaring;
+    someone sitting down there moves that team to Advanced's."""
+    from types import SimpleNamespace
+
+    from shengji.api import ranked_bots
+
+    calls = []
+    room = server.Room(code="DECL", log_dir=tmp_path, bot_seed=1, bot_level="advanced",
+                       seats=[server.Seat(str(s), is_bot=s != person) for s in range(4)])
+    room.bot_level = "standard"
+    room.bot = ranked_bots.casual(room, SimpleNamespace(served=_Declarer("release", calls)),
+                                  _Declarer("own", calls))
+    room.game = Game(random.Random(3))
+    room.game.start_round()
+
+    async def declare():
+        calls.clear()
+        if not mid_deal:
+            await server._bot_declares(room, list(range(4)))
+            return
+        in_flight, cancelling = {}, [False]
+        for s in range(4):
+            await server._schedule_async_mid_deal_declare(room, room.round, s, in_flight, set(), cancelling)
+        await asyncio.gather(*in_flight.values())
+
+    def expected(release):
+        return sorted((kind, "release" if s in release else "own", s)
+                      for s in range(4) if room.seats[s].is_bot for kind in ("gate", "declare"))
+    asyncio.run(declare())
+    assert sorted(calls) == expected({1 - person, 3 - person})
+    room.seats[1 - person].is_bot = False
+    asyncio.run(declare())
+    assert sorted(calls) == expected(set())
+
+
+@pytest.mark.parametrize("back", [True, False])
+@pytest.mark.parametrize("mid_deal", [False, True])
+def test_a_queued_declaration_keeps_the_bot_its_gate_admitted(tmp_path, monkeypatch, mid_deal, back):
+    """Someone takes the partner's seat of a declaring opponent while its search is queued. The admitted
+    bot still decides; the answer stands only if they have left again by the commit. Mid-deal, a stale
+    answer and the card dealt meanwhile are then the new bot's to judge."""
+    from types import SimpleNamespace
+
+    from shengji.api import ranked_bots
+
+    calls, committed, searches, in_flight, dirty = [], [], [], {}, set()
+    release, own = _Declarer("release", calls), _Declarer("own", calls)
+    for probe in (release, own):
+        probe.last_declare_record = probe.name
+    room = server.Room(code="QDEC", log_dir=tmp_path, bot_seed=1, bot_level="advanced",
+                       seats=[server.Seat(str(s), is_bot=s != 0) for s in range(4)])
+    room.bot_level = "standard"
+    room.bot = ranked_bots.casual(room, SimpleNamespace(served=release), own)
+    room.game = Game(random.Random(3))
+    room.game.start_round()
+    monkeypatch.setattr(room, "log_event", lambda kind, **f: committed.append((kind, f.get("record"))))
+
+    async def deal_a_card():
+        await server._schedule_async_mid_deal_declare(room, room.round, 1, in_flight, dirty, [False])
+
+    async def queued(work, emit):
+        searches.append(work)
+        if len(searches) > 1:
+            return await work()
+        room.seats[3].is_bot = False                        # a person sits down beside seat 1's bot
+        if mid_deal and not back:
+            await asyncio.wait_for(pending.wait(), 5)       # its next card is dealt during the search
+        answer = await work()
+        room.seats[3].is_bot = back                         # and has left again, or not
+        return answer
+    monkeypatch.setattr(server, "run_model_search", queued)
+
+    async def declare():
+        if not mid_deal:
+            return await server._bot_declares(room, [1])
+        await deal_a_card()
+        if not back:
+            await asyncio.sleep(0)
+            await deal_a_card()
+            assert dirty == {1}
+            pending.set()
+        await server._drain_async_declares(in_flight, dirty, [False], cancel=False)
+        return back
+    pending = asyncio.Event()
+    assert asyncio.run(declare()) is back
+    judged = ["release"] + (["own"] if mid_deal and not back else [])
+    assert calls == [(kind, name, 1) for name in judged for kind in ("gate", "declare")]
+    assert committed == ([("declare_decision", judged[-1])] if back or mid_deal else [])
+    assert not dirty
+
+
+def test_a_casual_round_with_people_on_both_teams_is_logged_advanced(relaxed_env, tmp_path):
+    room = server.Room(code="BOTH", log_dir=tmp_path, bot_seed=1, bot_level="standard")
+    room.game = Game(random.Random(3))
+    room.game.start_round()
+    room.seats = [server.Seat(str(s), is_bot=s > 1) for s in range(4)]
+    server._log_round_start(room)
+    record = json.loads((tmp_path / "BOTH.jsonl").read_text().splitlines()[-1])
+    assert (record["bot_level"], record["bot_policy"]) == ("advanced", "smart") and "standard_seats" not in record

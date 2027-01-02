@@ -208,6 +208,10 @@ def record_session(seed: int, rounds: int, config: dict, make_room_bot, *,
                 if self.bot is None:
                     self.bot_level = level
                 post_init(self)
+                if self.bot_levels is not None:
+                    # every bot seat plays the level here, a person's partner
+                    # too, so the recorded game holds one level's decisions
+                    self.bot, self.bot_levels = self.bot.relaxed, None
                 if self.bot is not None and not hasattr(self.bot, "_rec_depth"):
                     raise RuntimeError(f"the {level} room did not build the relaxed bot")
 

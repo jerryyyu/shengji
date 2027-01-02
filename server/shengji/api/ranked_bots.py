@@ -58,8 +58,8 @@ carries the choice. The seats that play a relaxed level, and which level, are
 server-only (``Room.bot_levels``); the round log names them ("beginner" or
 "standard"), a ``bot_levels`` record names the level a round settled at
 when it is chosen or rises there (a rise also names ``rose_from``), and
-each rated round rates those seats at that level's anchor
-(``ratings.BOT_ANCHORS``).
+each rated round rates those seats at that level's anchor and a partner bot
+beside them at ``ratings.RELAXED_PARTNER_RATING`` (``ratings.bot_anchor``).
 """
 from __future__ import annotations
 
@@ -67,9 +67,12 @@ import asyncio
 import copy
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from . import accounts, ratings
+
+if TYPE_CHECKING:
+    from .server import Room
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +110,35 @@ class SeatLevels:
 
     def plays_standard(self, seat: int) -> bool:
         return seat in self.standard and not self.checks and not self.pending_game
+
+
+class CasualLevels:
+    """A casual room's ``SeatLevels``: the bots of a team with no person play
+    the table's ``level``, and a person's partner (and the bot holding a
+    person's own seat) plays Advanced. Read from the seats as they are now: a
+    person who takes a bot's seat raises their team at once, one whose
+    connection dropped keeps it, and one who left for good lowers it again."""
+    pending_game = pending_rise = False
+    checks = 0
+
+    def __init__(self, room: Room, level: str) -> None:
+        self._room = room
+        self.level = level
+
+    @property
+    def standard(self) -> set[int]:
+        people = {s % 2 for s, seat in enumerate(self._room.seats)
+                  if seat is not None and not seat.is_bot and not seat.left_by_choice}
+        return {s for s in range(4) if s % 2 not in people}
+
+    def plays_standard(self, seat: int) -> bool:
+        return seat in self.standard
+
+
+def casual(room: Room, relaxed: object, served: object) -> RankedBots:
+    """A casual room's bot: ``relaxed`` at its table's level, ``served`` for the people's partners."""
+    room.bot_levels = CasualLevels(room, room.bot_level)
+    return RankedBots(relaxed, room.bot_levels, room.bot_level, served=served)
 
 
 # Seat checks awaiting their rating read; the loop holds only weak references.
@@ -157,13 +189,13 @@ def standard_seats(seats: list, rating_of: Callable[[int], float | None]) -> set
 
 
 class RankedBots:
-    """A ranked room's bot while some seats play a relaxed level: ``relaxed``
+    """A ranked room's bot, or a casual one's below Advanced, while some seats play a relaxed level: ``relaxed``
     (the relaxed wrap at ``level``, Beginner or Standard) plays for the seats
-    in ``levels.standard`` and the bot it wraps buries for them, ``served`` (the Advanced bot, by default
-    the one ``relaxed`` wraps) makes every other decision. Declaring is the
-    Advanced bot's at every seat: the level can still be unsettled then."""
+    in ``levels.standard`` and the bot it wraps buries for them, ``served`` (the
+    Advanced bot, by default the one ``relaxed`` wraps) makes every other decision. ``declarer`` names who
+    declares."""
 
-    def __init__(self, relaxed: Any, levels: SeatLevels, level: str = "standard", *, served: Any = None):
+    def __init__(self, relaxed: Any, levels: SeatLevels | CasualLevels, level: str = "standard", *, served: Any = None):
         self.relaxed = relaxed
         self.served = relaxed.served if served is None else served
         self.levels = levels
@@ -206,7 +238,12 @@ class RankedBots:
 
     def decide_declare(self, rnd: Any, seat: int, final: bool = False) -> Any:
         self._last_relaxed = False
-        return self.served.decide_declare(rnd, seat, final=final)
+        return (self.relaxed.served if self._declares_relaxed(seat) else self.served).decide_declare(rnd, seat, final=final)
+
+    def _declares_relaxed(self, seat: int) -> bool:
+        """A casual opponent's level is known from the start, so the release's bot declares for it as
+        it buries; a ranked table's can still be unsettled, so Advanced declares at every seat."""
+        return isinstance(self.levels, CasualLevels) and self.levels.plays_standard(seat)
 
     def _plays_relaxed(self, seat: int) -> bool:
         if self._pinned is not None and self._pinned[0] == seat:
@@ -220,6 +257,13 @@ class RankedBots:
     def decide_play(self, rnd: Any, seat: int) -> Any:
         self._last_relaxed = self._plays_relaxed(seat)
         return (self.relaxed if self._last_relaxed else self.served).decide_play(rnd, seat)
+
+
+def declarer(bot: object, seat: int) -> object:
+    """The bot that declares for ``seat``: its search gate and its decision record are the ones to read."""
+    if not isinstance(bot, RankedBots):
+        return bot
+    return bot.relaxed.served if bot._declares_relaxed(seat) else bot.served
 
 
 def pin(bot: Any, seat: int, level: str) -> None:
@@ -436,7 +480,7 @@ def _record_level(room: Any, levels: SeatLevels, tracker: Any, log: bool = True,
         # whoever holds the seat now
         opening = list(tracker.anchors) or [ratings.seat_anchor(seat) for seat in room.seats]
         kinds = list(tracker.kinds) or [ratings.BOT if seat.is_bot else None for seat in room.seats]
-        tracker.anchors = [ratings.BOT_ANCHORS[levels.level if s in chosen else "advanced"]
+        tracker.anchors = [ratings.bot_anchor(s, chosen, levels.level)
                            if kinds[s] == ratings.BOT else opening[s] for s in range(len(room.seats))]
     if log:
         room.log_event("bot_levels", level=levels.level if chosen else "advanced",
@@ -496,7 +540,7 @@ def seat_changed(room: Any, seat: int, before: Any = None,
     read is pending (the game's level or a round's rise check) the change is
     only recorded: the settle reads the seat as it is then."""
     levels = getattr(room, "bot_levels", None)
-    if levels is None:
+    if levels is None or isinstance(levels, CasualLevels):
         return
     if levels.pending_game or levels.pending_rise:
         levels.changes += 1     # ``settle_game`` reads the seat as it is now

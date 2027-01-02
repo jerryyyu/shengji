@@ -11,7 +11,10 @@ import asyncio
 import copy
 import hashlib
 import json
+import os
 import random
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -105,7 +108,8 @@ def test_only_advanced_rooms_play_the_package(advanced, monkeypatch, tmp_path):
     assert _room(None, tmp_path).bot.policy_name == advanced.name
     for level in ("standard", "beginner"):
         room = _room(None, tmp_path, bot_level=level)
-        assert room.bot_level == level and room.bot.served.policy_name == "smart"
+        assert room.bot_level == level and room.bot.relaxed.served.policy_name == "smart"
+        assert room.bot.served.policy_name == advanced.name     # a person's partner
     assert [bot.policy_name for bot in wrapped] == ["smart", "smart"]
     health = asyncio.run(server.healthz())
     assert (health["bot"], health["advanced"]) == ("smart", advanced.name)
@@ -315,6 +319,13 @@ def test_a_declaration_is_a_card_or_a_pass():
         search._declare = lambda counts, *rest, card=card: card
         with pytest.raises(RuntimeError, match="does not exist"):
             search.declare([0] * 54, 0)
+
+
+@pytest.mark.parametrize("setting,advanced_rating", [("", 1059.0), (SHA, 1100.0)])
+def test_the_setting_moves_advanceds_rating_and_leaves_the_ladders_r56(setting, advanced_rating):
+    code = "from shengji.ladder import ratings as r; from shengji.api.ratings import BOT_ANCHORS as b; print(b['advanced'], r.ANCHORS['h_r56'])"
+    told = subprocess.check_output([sys.executable, "-c", code], env={**os.environ, advanced_bot.SETTING: setting})
+    assert [float(x) for x in told.split()] == [advanced_rating, 1059.0]
 
 
 def test_two_rooms_never_search_at_once():

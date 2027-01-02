@@ -241,6 +241,11 @@ def _search(sha256: str) -> NativeSearch:
     return NativeSearch(Path(model_path(f"native-{sha256[:8]}")), sha256)
 
 
+def chosen() -> bool:
+    """Whether the setting names a package, without loading it."""
+    return bool(os.environ.get(SETTING))
+
+
 def configured() -> NativeSearch | None:
     """The package the setting names, loaded once per process; None without the setting."""
     sha256 = os.environ.get(SETTING, "")

@@ -12,7 +12,7 @@
 // them so they fly over it as it walks; it never covers a hand or the win
 // tag, and never stops where played cards lie.
 import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactElement } from "react";
 import Card from "./Card";
 import { StillOnError } from "../howto/Picture";
 import { useTimeline } from "../howto/useTimeline";
@@ -161,12 +161,13 @@ function PlayedCard({ code, seat, i, n, order, f, winner }: {
   const home = { x: s.play.x + off * Math.cos(rad), y: s.play.y + off * Math.sin(rad) };
   const out = order >= f.played;
   const isWinner = seat === winner;
+  const won = isWinner && f.phase === "won";
   let x = home.x, y = home.y, opacity = 1;
   let flip = `rotateY(0deg) rotate(${s.play.r + (i ? 3 : 0)}deg) translateY(0px) scale(1)`;
   if (out) {
     x = s.pile.x; y = s.pile.y; opacity = 0;
     flip = `rotateY(180deg) rotate(${s.pile.r * 0.25 + (i ? 8 : -8)}deg) translateY(0px) scale(1.12)`;
-  } else if (f.phase === "won" && isWinner) {
+  } else if (won) {
     flip = `rotateY(0deg) rotate(${s.play.r + (i ? 3 : 0)}deg) translateY(${u(-14)}) scale(1.07)`;
   } else if (f.phase === "gather" || f.phase === "gone") {
     x = f.phase === "gather" ? w.play.x : w.pile.x;
@@ -174,23 +175,23 @@ function PlayedCard({ code, seat, i, n, order, f, winner }: {
     opacity = f.phase === "gone" ? 0 : 1;
     flip = `rotateY(0deg) rotate(${w.play.r}deg) translateY(0px) scale(0.96)`;
   }
-  const z = isWinner && f.phase === "won" ? 20 : order * 2 + i + 1;
+  const z = won ? 20 : order * 2 + i + 1;
   return (
     <div className="lp-x" data-seat={seat}
          style={{ transform: `translateX(${u(x)})`, opacity, zIndex: z, "--k": order * 2 + i, "--pair": i } as CSSProperties}>
       <div className="lp-y" style={{ transform: `translateY(${u(y)})` }}>
-        <div className={`lp-flip${isWinner && f.phase === "won" ? " win" : ""}`}
+        <div className={`lp-flip${won ? " win" : ""}`}
              style={{ transform: `perspective(${u(1600)}) ${flip}` }}>
           <Card code={code} className="lp-face" />
           <Card className="lp-back" />
-          <span className="lp-ring" />
+          {isWinner && <span className="lp-ring" />}
         </div>
       </div>
     </div>
   );
 }
 
-function Scene({ f }: { f: PreviewState }) {
+function Scene({ f, hands }: { f: PreviewState; hands: ReactElement }) {
   const t = useT();
   const trick = TRICKS[f.trick];
   // The win tag sits centred just under the winning cards, as on the table,
@@ -198,7 +199,7 @@ function Scene({ f }: { f: PreviewState }) {
   const chip = winTagAt(trick.winner);
   return (
     <div className="lp-stage" data-phase={f.phase}>
-      <Hands />
+      {hands}
       {/* Keyed by trick: each trick's cards mount face down in the hands. */}
       <div key={f.trick} className="lp-trick">
         {trick.order.map((seat, order) =>
@@ -214,7 +215,8 @@ function Scene({ f }: { f: PreviewState }) {
   );
 }
 
-function Looping() {
+// The timeline advances the trick without rebuilding the four hands or the companion.
+function Looping({ hands, companion }: { hands: ReactElement; companion: ReactElement }) {
   const tl = useTimeline(FRAMES, true);
   const { status, replay, pause, resume, rootRef } = tl;
   const [onScreen, setOnScreen] = useState(true);
@@ -249,8 +251,8 @@ function Looping() {
 
   return (
     <div className="lobby-preview" ref={rootRef} aria-hidden="true" data-status={status}>
-      <HomeCompanion away={feltAway} />
-      <Scene f={tl.state} />
+      {companion}
+      <Scene f={tl.state} hands={hands} />
     </div>
   );
 }
@@ -259,7 +261,7 @@ function Still() {
   return (
     <div className="lobby-preview" aria-hidden="true" data-still="true">
       <HomeCompanion away={feltAway} />
-      <Scene f={STILL} />
+      <Scene f={STILL} hands={<Hands />} />
     </div>
   );
 }
@@ -269,7 +271,7 @@ export default function LobbyPreview() {
   if (reduced) return <Still />;
   return (
     <StillOnError fallback={<Still />}>
-      <Looping />
+      <Looping hands={<Hands />} companion={<HomeCompanion away={feltAway} />} />
     </StillOnError>
   );
 }

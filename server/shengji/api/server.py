@@ -37,11 +37,10 @@ from ..ladder.house import HOUSE_POLICIES
 from ..ladder.pages import ladder_page
 from ..served_release import release_health, served_bot_name, served_release
 from ..train.bot_recipe_build import register
-from . import accounts, blocks, boards, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, store_totals, support, tables, telemetry
+from . import accounts, advanced_bot, blocks, boards, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, rings, saved_games, spectate, store_totals, support, tables, telemetry
 from .web_assets import accepted_encodings
 from .model_serving import run_model_search
-from .table_view import CardForm, round_core
-from .table_view import trick_json as trick_json
+from .table_view import CardForm, round_core, trick_json as trick_json
 
 
 def _fast_active() -> bool:
@@ -53,8 +52,9 @@ def _fast_active() -> bool:
         return False
 
 
-# A server whose release cannot be built does not start.
+# A server whose release or Advanced bot cannot be built does not start.
 register(REGISTRY)
+advanced_bot.configured()
 
 _FILE_SHA256: dict[tuple, str] = {}
 
@@ -522,7 +522,7 @@ def make_relaxed_bot(served, seed: int):
     itself when the scorer package is missing or fails its sha256."""
     relaxed_play = _relaxed_play_module()
     try:
-        return relaxed_play.build_casual(served, RELAXED_SF_PACKAGE, seed=seed,
+        return relaxed_play.build_casual(advanced_bot.release_bot(served, seed), RELAXED_SF_PACKAGE, seed=seed,
                                          sha256=RELAXED_SF_SHA256)
     except Exception as exc:                # noqa: BLE001 - a room must open
         logging.getLogger(__name__).warning(
@@ -536,7 +536,7 @@ def make_beginner_bot(served, seed: int):
     itself when the scorer package is missing or fails its sha256."""
     relaxed_play = _relaxed_play_module()
     try:
-        return relaxed_play.build_beginner(served, RELAXED_SF_PACKAGE, seed=seed,
+        return relaxed_play.build_beginner(advanced_bot.release_bot(served, seed), RELAXED_SF_PACKAGE, seed=seed,
                                            sha256=RELAXED_SF_SHA256)
     except Exception as exc:                # noqa: BLE001 - a room must open
         logging.getLogger(__name__).warning(
@@ -682,7 +682,7 @@ class Room:
         if self.bot is None:
             if self.bot_seed is None:
                 self.bot_seed = secrets.randbits(31)
-            served = make_bot(served_bot_name(), seed=self.bot_seed)
+            served = advanced_bot.build(self.bot_seed) or make_bot(served_bot_name(), seed=self.bot_seed)
             build = {"beginner": make_beginner_bot, "standard": make_relaxed_bot}.get(self.bot_level)
             self.bot = build(served, self.bot_seed) if build is not None else served
             # a missing or wrong package plays the served bot, and the room's
@@ -2055,9 +2055,7 @@ async def _paced_bot_step(room: Room, seat: int, *,
     if snapshot is None:
         return None
     compute_started = time.perf_counter()
-    model_serving = getattr(getattr(snapshot.bot_copy, "evaluator", None),
-                            "backend", None) == "numpy"
-    if model_serving:
+    if advanced_bot.searches(snapshot.bot_copy):
         def emit(kind, **fields):
             # ``phase`` (bury / play) lets a log reader separate bury search
             # time from play search time; the room log otherwise records only
@@ -4813,7 +4811,7 @@ def _detach(seat: Seat, room: Room | None = None,
 @app.get("/healthz")
 async def healthz() -> dict:
     return {"ok": True, "rooms": len(rooms),
-            "bot": served_bot_name(),
+            "bot": served_bot_name(), "advanced": advanced_bot.health(),
             # Whether the compiled hot-path engine actually ACTIVATED, not
             # merely whether the .so shipped. `fast.py` falls back silently, so
             # without this a mismatched or missing extension is invisible and

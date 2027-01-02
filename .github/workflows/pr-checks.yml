@@ -353,6 +353,7 @@ jobs:
           tests/test_room_bot_seed.py
           tests/test_relaxed_bots.py
           tests/test_ranked_bots.py
+          tests/test_advanced_bot.py
           tests/test_structured_bury.py
           tests/test_pv_release55_variants.py
           tests/test_check_comment_provenance.py
@@ -375,6 +376,7 @@ jobs:
           tests/test_mistake_dashboard.py
           tests/test_relaxed_bots.py
           tests/test_ranked_bots.py
+          tests/test_advanced_bot.py
           tests/test_engine_parity.py
           tests/test_pybot_ballot.py
           tests/test_fast_parity.py

@@ -19,9 +19,10 @@ import random
 import re
 import threading
 from collections import Counter
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from ..ai.registry import make_bot
 from ..engine.cards import RANKS, SUITS, Ordering, make_deck, points
@@ -36,6 +37,7 @@ EARLY_SECONDS = (0.87, 0.605, 0.58, 0.505)
 LATE_SECONDS = (1.11, 0.72, 0.71, 0.66)
 BURY_SECONDS = 1.13
 _ANSWER_CARDS = 32
+_CARDS = 54  # kinds of card
 
 
 class PackageError(RuntimeError):
@@ -63,10 +65,17 @@ class NativeSearch:
             if not load(*slot, ctypes.c_char_p(data), ctypes.c_int(len(data))):
                 raise PackageError(f"the library refused {model['file']}")
         self._one_search = threading.Lock()
-        self._choose = self._lib.choose
-        self._choose.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
-                                 ctypes.c_uint64, ctypes.c_double, ctypes.c_int]
-        self._choose.restype = ctypes.c_int
+        numbers, number = ctypes.POINTER(ctypes.c_int), ctypes.c_int
+        self._choose = self._entry("choose", [numbers, numbers, ctypes.c_uint64, ctypes.c_double, number])
+        self._declare = self._entry("auction4_decide", [numbers, *[number] * 8])
+
+    def _entry(self, name: str, arguments: list[Any]) -> Callable[..., int]:
+        """The library's function ``name``: one without it does not load."""
+        entry: Any = getattr(self._lib, name, None)
+        if entry is None:
+            raise PackageError(f"the library has no {name}")
+        entry.argtypes, entry.restype = arguments, ctypes.c_int
+        return cast("Callable[..., int]", entry)
 
     def __deepcopy__(self, memo: dict[int, Any]) -> NativeSearch:
         return self
@@ -75,10 +84,16 @@ class NativeSearch:
         answer = (ctypes.c_int * _ANSWER_CARDS)()
         with self._one_search:
             count = self._choose((ctypes.c_int * len(data))(*data), answer, seed, seconds, 0)
+        if not 1 <= count <= _ANSWER_CARDS or not all(0 <= code < _CARDS for code in answer[:count]):
+            raise RuntimeError(f"{self.name} answered {count} cards, or a card that does not exist")
         return list(answer[:count])
 
     def declare(self, counts: list[int], *rest: int) -> int:
-        return int(self._lib.auction4_decide((ctypes.c_int * len(counts))(*counts), *rest))
+        """The number of the card to declare with, or -1 to pass."""
+        card = int(self._declare((ctypes.c_int * len(counts))(*counts), *rest))
+        if not -1 <= card < _CARDS:
+            raise RuntimeError(f"{self.name} declared with card {card}, which does not exist")
+        return card
 
 
 def _checked(path: Path, sha256: str) -> bytes:
@@ -181,7 +196,7 @@ class AdvancedBot:
         cards, code, facts = _layouts()[rnd.trump_suit, rnd.trump_rank]
         data = [*facts, rnd.banker, seat, int(bury), *self._table(rnd, seat, code)]
         chosen = [cards[i] for i in self.search.choose(data, self._rngs[seat].getrandbits(64), seconds)]
-        if not chosen or Counter(chosen) - Counter(rnd.hands[seat]):
+        if Counter(chosen) - Counter(rnd.hands[seat]):
             raise RuntimeError(f"{self.policy_name} answered cards seat {seat} does not hold")
         return chosen
 

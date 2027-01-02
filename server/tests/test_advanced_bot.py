@@ -170,7 +170,9 @@ def test_a_failed_throws_cards_outlive_its_notice_and_end_with_the_round(advance
 
 def test_an_answer_the_seat_does_not_hold_is_refused(advanced, monkeypatch):
     rnd = _played().round
-    monkeypatch.setattr(advanced, "choose", lambda *a: [])
+    other = next(c for c in rnd.hands[(rnd.turn + 1) % 4] if c not in rnd.hands[rnd.turn])
+    code = advanced_bot._layouts()[rnd.trump_suit, rnd.trump_rank][1][other]
+    monkeypatch.setattr(advanced, "choose", lambda *a: [code])
     with pytest.raises(RuntimeError, match="does not hold"):
         advanced_bot.build(5).decide_play(rnd, rnd.turn)
 
@@ -254,11 +256,12 @@ def test_a_changed_missing_or_refused_package_file_is_an_error(monkeypatch, tmp_
     folder = folder.rename(tmp_path / f"native-{sha[:8]}")
     loaded = []
 
-    def library(answer):
+    def library(answer, *missing):
         def load_net(slot, data, size):
             loaded.append((slot.value, data.value, size.value))
             return answer
-        return lambda path: SimpleNamespace(load_net=load_net, choose=SimpleNamespace())
+        entries = {name: SimpleNamespace() for name in ("choose", "auction4_decide") if name not in missing}
+        return lambda path: SimpleNamespace(load_net=load_net, **entries)
     monkeypatch.setenv("SHENGJI_MODEL_DIR", str(tmp_path))
     monkeypatch.setenv(advanced_bot.SETTING, sha)
     monkeypatch.setattr(advanced_bot.ctypes, "CDLL", library(1))
@@ -266,6 +269,10 @@ def test_a_changed_missing_or_refused_package_file_is_an_error(monkeypatch, tmp_
     try:
         assert advanced_bot.health() == f"native-{sha[:8]}" and loaded == [(3, b"net", 3)]
         advanced_bot._search.cache_clear()
+        for entry in ("choose", "auction4_decide"):
+            monkeypatch.setattr(advanced_bot.ctypes, "CDLL", library(1, entry))
+            with pytest.raises(advanced_bot.PackageError, match=f"no {entry}"):
+                advanced_bot.configured()
         monkeypatch.setattr(advanced_bot.ctypes, "CDLL", library(0))
         with pytest.raises(advanced_bot.PackageError, match="refused"):
             advanced_bot.configured()
@@ -282,9 +289,36 @@ def test_a_changed_missing_or_refused_package_file_is_an_error(monkeypatch, tmp_
         advanced_bot._search.cache_clear()
 
 
-def test_two_rooms_never_search_at_once():
+def _bare_search():
     search = object.__new__(advanced_bot.NativeSearch)
-    search._one_search, running, most = threading.Lock(), [], []
+    search.name, search._one_search = "native-test", threading.Lock()
+    return search
+
+
+@pytest.mark.parametrize("count,code", [(-1, 0), (0, 0), (33, 0), (1, -1), (1, 54)])
+def test_an_answer_outside_the_library_contract_is_refused(count, code):
+    def choose(data, answer, seed, seconds, debug):
+        answer[0] = code
+        return count
+    search = _bare_search()
+    search._choose = choose
+    with pytest.raises(RuntimeError, match="native-test answered"):
+        search.choose([1], 1, 0.1)
+
+
+def test_a_declaration_is_a_card_or_a_pass():
+    search = _bare_search()
+    for card in (-1, 0, 53):
+        search._declare = lambda counts, *rest, card=card: card
+        assert search.declare([0] * 54, 0) == card
+    for card in (-2, 54):
+        search._declare = lambda counts, *rest, card=card: card
+        with pytest.raises(RuntimeError, match="does not exist"):
+            search.declare([0] * 54, 0)
+
+
+def test_two_rooms_never_search_at_once():
+    search, running, most = _bare_search(), [], []
 
     def choose(data, answer, seed, seconds, debug):
         running.append(1)

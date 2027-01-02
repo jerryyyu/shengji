@@ -31,7 +31,11 @@ reference on real and generated positions under both engines.
 
 from libc.stdint cimport int8_t, int16_t, int32_t, uint8_t, uint32_t, uint64_t
 from libc.stdlib cimport calloc, free, malloc
-from libc.string cimport memset
+from libc.string cimport memmove, memset
+
+cdef extern from *:
+    int __builtin_ctzll(unsigned long long) nogil
+    int __builtin_popcountll(unsigned long long) nogil
 
 import threading
 import weakref
@@ -73,7 +77,12 @@ cdef enum:
     L_GUESS = 32         # root tests start at the previous root's level (same world)
     L_FSN = 64           # root tests narrow the interval by their fail-soft bounds
     L_ORDER = 128        # sure leads first; in a trick, the lowest card first
-    L_NOLASTTT = 256     # no table at a trick's last play (its hits do not pay)
+    L_NOLASTTT = 256     # no table at a trick's last two plays (their hits do not pay)
+    L_CASH = 512         # trick starts bounded by the leader's unbeatable cards
+
+#: what ``_follow_one`` gives together
+cdef enum:
+    L_ONE = L_EQV | L_FGEN | L_ORDER
 
 LEVEL_EQV = L_EQV
 LEVEL_FGEN = L_FGEN
@@ -84,9 +93,10 @@ LEVEL_GUESS = L_GUESS
 LEVEL_FSN = L_FSN
 LEVEL_ORDER = L_ORDER
 LEVEL_NOLASTTT = L_NOLASTTT
+LEVEL_CASH = L_CASH
 #: every option but ETC, whose saved nodes cost more than they save
 LEVEL_DEFAULT = (L_EQV | L_FGEN | L_KIT | L_CANON | L_GUESS | L_FSN | L_ORDER
-                 | L_NOLASTTT)
+                 | L_NOLASTTT | L_CASH)
 #: the first level solver's search (#1028 head 7f8b6b95), for comparisons
 LEVEL_LEGACY = 0
 
@@ -132,11 +142,11 @@ cdef struct MSKey:
 
 
 cdef inline int _popc(int x) noexcept nogil:
-    cdef int c = 0
-    while x:
-        x &= x - 1
-        c += 1
-    return c
+    return __builtin_popcountll(x)
+
+
+cdef inline int _low_bit(int x) noexcept nogil:
+    return __builtin_ctzll(x)
 
 
 cdef inline uint64_t _mix(uint64_t a, uint64_t b) noexcept nogil:
@@ -162,6 +172,11 @@ cdef class Tables:
     cdef int level[NCODE]
     cdef int eff[NCODE]
     cdef int pts[NCODE]
+    # one bit per (effective suit, level), suits apart and levels ascending in each;
+    # ``above``: the higher levels of a code's suit
+    cdef uint64_t rank_bit[NCODE]
+    cdef uint64_t above[NCODE]
+    cdef uint64_t trump_bits
     cdef MS** chunks             # stable addresses: records never move
     cdef int n_ms, n_chunks, cap_chunks
     cdef MSKey* keys             # open-addressing (lo, hi) -> record index
@@ -183,6 +198,17 @@ cdef class Tables:
             self.level[i] = self.ordering.level(code)
             self.eff[i] = _EFF_ID[self.ordering.eff_suit(code)]
             self.pts[i] = _card_points(code)
+        ranks = sorted({(self.eff[i], self.level[i]) for i in range(NCODE)})
+        self.trump_bits = 0
+        for i in range(NCODE):
+            at = ranks.index((self.eff[i], self.level[i]))
+            self.rank_bit[i] = (<uint64_t>1) << <int>at
+            self.above[i] = 0
+            for j, (suit, level) in enumerate(ranks):
+                if suit == self.eff[i] and level > self.level[i]:
+                    self.above[i] |= (<uint64_t>1) << <int>j
+            if self.eff[i] == TRUMP_EFF:
+                self.trump_bits |= self.rank_bit[i]
         self.n_ms = 0
         self.n_chunks = 0
         self.cap_chunks = 64
@@ -496,11 +522,16 @@ cdef class FastWorld:
     # order and multi-copy levels (``_eqv``), and other seats' level masks
     cdef int8_t eq_n[4][NMASK]
     cdef uint8_t eq_sl[4][NMASK][MAXSLOT]
-    cdef uint32_t eq_multi[4][NMASK][5]
-    cdef uint8_t occ_ok[4][NMASK]
-    cdef uint32_t occ_c[4][NMASK][5]
+    cdef uint64_t eq_multi[4][NMASK]
+    # the rank bits from the single before it to the single ``eq_sl[i]``, ends included;
+    # every bit when the two can never stand for each other
+    cdef uint64_t eq_span[4][NMASK][MAXSLOT]
+    cdef uint64_t ranks[4][NMASK]     # rank bits of a hand mask's cards
     # Largest count of one effective suit per hand mask, or -1 if unknown.
     cdef int8_t hmsc[4][NMASK]
+    # ``L_CASH``: fewest points in any k cards of a hand mask, by k (``_low_points``)
+    cdef uint8_t low_ok[4][NMASK]
+    cdef uint8_t low_pts[4][NMASK][MAXSLOT + 1]
     cdef PInfo pinfo[4][NMASK]
     # ``L_CANON`` groups per seat: slots of codes the seat's table holds once,
     # grouped by (effective suit, points), each group's slots in level order;
@@ -509,12 +540,12 @@ cdef class FastWorld:
     cdef int g_n[4]
     cdef uint8_t g_mask[4][MAXSLOT]
     cdef int8_t g_eff[4][MAXSLOT]
+    cdef uint64_t g_bit[4][MAXSLOT][MAXSLOT]
     cdef int8_t g_npos[4][MAXSLOT]
     cdef uint8_t g_pos[4][MAXSLOT][MAXSLOT]
     cdef int8_t g_lvl[4][MAXSLOT][MAXSLOT]
     cdef int8_t cgen[4][NMASK]        # slot count when ``cact`` was filled, -1 never
     cdef uint8_t cact[4][NMASK]       # groups with a held and a free slot
-    cdef long st[4][5]                # level mode counters per trick position (level_stats)
     cdef int32_t hist[4][NMASK]       # level mode: history scores per (seat, play)
     cdef object check_budget
     cdef long budget_every
@@ -527,10 +558,19 @@ cdef class FastWorld:
     cdef int n_slots[4]
     cdef int slot_code[4][MAXSLOT]
     cdef uint8_t suitmask[4][5]
+    cdef int8_t slot_eff[4][MAXSLOT]      # effective suit, level and points of a slot's code
+    cdef int8_t slot_lvl[4][MAXSLOT]
+    cdef uint8_t slot_pts[4][MAXSLOT]
+    # single-card tricks (``_follow_one``): the slots one card of a mask can be played
+    # from (the top copy of each code), by code; -1 unknown
+    cdef int8_t one_n[4][NMASK]
+    cdef uint8_t one_sl[4][NMASK][MAXSLOT]
     # per-world caches
     cdef int32_t feat[4][NMASK]           # (seat, mask) -> record, -1 unknown
     cdef uint8_t* subs[4][NMASK]          # sorted canonical sub-multisets
     cdef int n_subs[4][NMASK]
+    cdef uint8_t* leads[4][NMASK]         # those of ``subs`` in one suit: what can be led
+    cdef int n_leads[4][NMASK]
     # transposition table
     cdef Entry* tt
     cdef LEnt* ltt                    # level mode table
@@ -541,6 +581,7 @@ cdef class FastWorld:
         self.tt = NULL
         self.ltt = NULL
         memset(self.subs, 0, sizeof(self.subs))
+        memset(self.leads, 0, sizeof(self.leads))
 
     def __init__(self, ordering, banker, buried, *, max_nodes,
                  check_budget=None, alpha_beta=False, budget_every=256,
@@ -550,9 +591,11 @@ cdef class FastWorld:
         self.level = bool(level)
         self.opts = LEVEL_DEFAULT if level_opts is None else int(level_opts)
         memset(self.eq_n, 0xff, sizeof(self.eq_n))
-        memset(self.occ_ok, 0, sizeof(self.occ_ok))
+        memset(self.ranks, 0, sizeof(self.ranks))
         memset(self.hmsc, 0xff, sizeof(self.hmsc))
         memset(self.pinfo, 0, sizeof(self.pinfo))
+        memset(self.low_ok, 0, sizeof(self.low_ok))
+        memset(self.one_n, 0xff, sizeof(self.one_n))
         memset(self.g_built, 0xff, sizeof(self.g_built))
         memset(self.cgen, 0xff, sizeof(self.cgen))
         memset(self.canon_cache, 0, sizeof(self.canon_cache))
@@ -561,7 +604,6 @@ cdef class FastWorld:
         self.canon_misses = 0
         self.last_level = -1
         memset(self.hist, 0, sizeof(self.hist))
-        memset(self.st, 0, sizeof(self.st))
         self.nodes = 0
         self.cache_hits = 0
         self.max_nodes = max_nodes
@@ -580,6 +622,7 @@ cdef class FastWorld:
         memset(self.suitmask, 0, sizeof(self.suitmask))
         memset(self.feat, 0xff, sizeof(self.feat))      # -1
         memset(self.n_subs, 0xff, sizeof(self.n_subs))  # -1
+        memset(self.n_leads, 0xff, sizeof(self.n_leads))
         self.tt_used = 0
         if self.level:
             self.tt_cap = 1 << 13
@@ -598,14 +641,14 @@ cdef class FastWorld:
         free(self.ltt)
         for s in range(4):
             for m in range(NMASK):
-                if self.subs[s][m] != NULL:
-                    free(self.subs[s][m])
+                free(self.subs[s][m])
+                free(self.leads[s][m])
 
     # Slot representation.
 
     cdef int _slot_mask(self, int seat, int code, int first, int count) except -1:
         """Mask of slots [first, first+count) of ``code`` in ``seat``; grows."""
-        cdef int i, seen = 0, mask = 0, need = first + count
+        cdef int i, m, seen = 0, mask = 0, need = first + count
         for i in range(self.n_slots[seat]):
             if self.slot_code[seat][i] == code:
                 if first <= seen < need:
@@ -618,6 +661,12 @@ cdef class FastWorld:
                     "compact exact session: seat slot capacity exceeded")
             i = self.n_slots[seat]
             self.slot_code[seat][i] = code
+            # a new slot: every mask holding it, from the mask without it
+            for m in range(1 << i):
+                self.ranks[seat][m | 1 << i] = self.ranks[seat][m] | self.T.rank_bit[code]
+            self.slot_eff[seat][i] = self.T.eff[code]
+            self.slot_lvl[seat][i] = self.T.level[code]
+            self.slot_pts[seat][i] = self.T.pts[code]
             self.suitmask[seat][self.T.eff[code]] |= 1 << i
             self.n_slots[seat] += 1
             if first <= seen < need:
@@ -806,6 +855,22 @@ cdef class FastWorld:
         self.n_subs[seat][hand] = n
         return n
 
+    cdef int _leads(self, int seat, int hand) except -1:
+        cdef int i, e, n = self._subs(seat, hand), count = 0
+        cdef uint8_t* subs = self.subs[seat][hand]
+        cdef uint8_t* buf = <uint8_t*>malloc(n + 1)
+        if buf == NULL:
+            raise MemoryError()
+        for i in range(n):
+            for e in range(5):
+                if not subs[i] & ~self.suitmask[seat][e]:
+                    buf[count] = subs[i]
+                    count += 1
+                    break
+        self.leads[seat][hand] = buf
+        self.n_leads[seat][hand] = count
+        return count
+
     # Move enumeration.
 
     cdef int _moves(self, uint8_t* hands, int turn, int leader, uint8_t* plays,
@@ -821,14 +886,19 @@ cdef class FastWorld:
         cdef uint8_t* subs
         if hand == 0:
             raise self.exc_type("acting seat has an empty hand")
-        n = self._subs(turn, hand)
-        subs = self.subs[turn][hand]
         if nplays == 0:
+            n = self.n_leads[turn][hand]
+            if n < 0:
+                n = self._leads(turn, hand)
+            subs = self.leads[turn][hand]
             for i in range(n):
                 a = subs[i]
-                m = self._ms(turn, a)
-                if m.eff == NONE_EFF:
+                if not a & (a - 1):
+                    out_action[nmoves] = a
+                    out_played[nmoves] = a
+                    nmoves += 1
                     continue
+                m = self._ms(turn, a)
                 out_action[nmoves] = a
                 out_played[nmoves] = a
                 if m.n_comp > 1:
@@ -866,6 +936,8 @@ cdef class FastWorld:
                         out_played[nmoves] = fmask
                 nmoves += 1
         else:
+            n = self._subs(turn, hand)
+            subs = self.subs[turn][hand]
             lead = self._ms(leader, plays[0])
             if lead.size > self._ms(turn, hand).size:
                 raise self.exc_type("acting hand is shorter than the current lead")
@@ -1339,7 +1411,7 @@ cdef class FastWorld:
         if fourth_winners != NULL:
             winner = fourth_winners[played]
             if winner != NO_WINNER:
-                tpts[0] = pre.pts + self.pinfo[turn][played].pts
+                tpts[0] = pre.pts + self._ms(turn, played).pts
                 return winner
         st = pre[0]
         self._tstep(self._ms(leader, first_play), turn, played, &st)
@@ -1350,7 +1422,10 @@ cdef class FastWorld:
                      int nplays, int played, int alpha, int beta,
                      int raw_points, TState* pre, uint8_t* fourth_winners) except? RAISED:
         """Attacker points from playing ``played`` on, relative to now
-        (``pre``: the trick state before this play, when it is the fourth)."""
+        (``pre``: the trick state before this play, unless it leads)."""
+        cdef TState st
+        cdef MS* lead
+        cdef int x
         cdef uint8_t ch[4]
         cdef uint8_t cp[4]
         cdef int winner, tpts, gain = 0
@@ -1359,7 +1434,26 @@ cdef class FastWorld:
         ch[turn] = hands[turn] & ~played
         cp[nplays] = played
         if nplays < 3:
-            return self.lval(ch, (turn + 1) % 4, leader, cp, nplays + 1, alpha, beta, raw_points)
+            if nplays == 0:
+                lead = self._ms(turn, played)
+                st.winner = turn
+                st.inc_suit = lead.eff
+                st.inc_top = lead.top_level
+                st.pts = lead.pts
+            elif played & (played - 1):
+                st = pre[0]
+                self._tstep(self._ms(leader, cp[0]), turn, played, &st)
+            else:
+                st = pre[0]
+                x = _low_bit(played)
+                st.pts += self.slot_pts[turn][x]
+                if (self.slot_lvl[turn][x] > st.inc_top if self.slot_eff[turn][x] == st.inc_suit
+                        else self.slot_eff[turn][x] == TRUMP_EFF):
+                    st.winner = turn
+                    st.inc_suit = self.slot_eff[turn][x]
+                    st.inc_top = self.slot_lvl[turn][x]
+            return self.lval(ch, (turn + 1) & 3, leader, cp, nplays + 1, alpha, beta, raw_points,
+                             &st)
         winner = self._lfinish(turn, leader, cp[0], played, pre, fourth_winners, &tpts)
         if winner % 2 != self.banker_parity:
             gain = tpts
@@ -1367,41 +1461,179 @@ cdef class FastWorld:
             if winner % 2 != self.banker_parity:
                 gain += self.kitty_bonus * self._ms(leader, cp[0]).size
             return gain
-        return gain + self.lval(ch, winner, winner, cp, 0, alpha - gain, beta - gain, raw_points - tpts)
+        return gain + self.lval(ch, winner, winner, cp, 0, alpha - gain, beta - gain, raw_points - tpts,
+                                NULL)
 
     cdef inline int _forced_terminal_single(self, uint8_t* hands, int leader,
-                                            uint8_t* plays, int nplays) except? RAISED:
-        cdef uint8_t first[1]
-        cdef uint8_t mask, lead_mask = plays[0] if nplays else hands[leader]
-        cdef int i, seat
-        cdef TState st
-        cdef MS* lead
-        if not lead_mask or lead_mask & (lead_mask - 1):
+                                            uint8_t* plays, int nplays, TState* pre) except? RAISED:
+        """The value when the last trick is one card each, else NEG."""
+        cdef uint8_t mask
+        cdef int i, x, seat, winner, suit, top, pts
+        if nplays and plays[0] & (plays[0] - 1):
             return NEG
         for i in range(4):
-            seat = (leader + i) % 4
-            mask = hands[seat]
-            if i < nplays:
-                if mask or not plays[i] or plays[i] & (plays[i] - 1):
-                    return NEG
-            elif not mask or mask & (mask - 1):
+            mask = hands[(leader + i) & 3]
+            if (mask != 0) != (i >= nplays) or mask & (mask - 1):
                 return NEG
         if nplays:
-            self._tprefix(leader, plays, nplays, &st)
+            winner, suit, top, pts = pre.winner, pre.inc_suit, pre.inc_top, pre.pts
         else:
-            first[0] = lead_mask
-            self._tprefix(leader, first, 1, &st)
-        lead = self._ms(leader, lead_mask)
-        for i in range(max(1, nplays), 4):
-            seat = (leader + i) % 4
-            self._tstep(lead, seat, hands[seat], &st)
-        if st.winner % 2 != self.banker_parity:
-            return st.pts + self.kitty_bonus
+            winner, suit, top, pts = leader, -1, 0, 0
+        for i in range(nplays, 4):
+            seat = (leader + i) & 3
+            x = _low_bit(hands[seat])
+            pts += self.slot_pts[seat][x]
+            if (i == 0 or self.slot_lvl[seat][x] > top if self.slot_eff[seat][x] == suit
+                    else i == 0 or self.slot_eff[seat][x] == TRUMP_EFF):
+                winner = seat
+                suit = self.slot_eff[seat][x]
+                top = self.slot_lvl[seat][x]
+        if winner % 2 != self.banker_parity:
+            return pts + self.kitty_bonus
         return 0
 
+    cdef int _ones(self, int seat, int mask) noexcept:
+        cdef int i, j, c, n = 0
+        cdef uint8_t* sl = self.one_sl[seat][mask]
+        for i in range(self.n_slots[seat]):
+            if not (mask >> i & 1):
+                continue
+            c = self.slot_code[seat][i]
+            j = n
+            while j > 0 and self.slot_code[seat][sl[j - 1]] > c:
+                j -= 1
+            if j > 0 and self.slot_code[seat][sl[j - 1]] == c:
+                sl[j - 1] = i
+                continue
+            memmove(sl + j + 1, sl + j, n - j)
+            sl[j] = i
+            n += 1
+        self.one_n[seat][mask] = n
+        return n
+
+    cdef int _follow_one(self, uint8_t* hands, int turn, int leader, uint8_t* plays,
+                         int nplays, int hint, TState* pre, uint8_t* played,
+                         uint8_t* winners) except -1:
+        """The follows to a one-card lead, one per class of interchangeable cards,
+        best first: what ``_lfollow``, ``_eqv`` and ``_lorder`` give together, from
+        per-slot facts. ``winners[play]`` is who holds the trick after it."""
+        cdef int32_t score[MAXSLOT]
+        cdef int hand = hands[turn], b, i, j, o, m, n, nsl, e, lv, lo, x, sc, w, drop = 0
+        cdef int count = 0
+        cdef uint64_t live = 0
+        cdef uint64_t* span
+        cdef uint8_t* sl
+        if hand == 0:
+            raise self.exc_type("acting hand is shorter than the current lead")
+        b = hand & self.suitmask[turn][self.slot_eff[leader][_low_bit(plays[0])]]
+        if b == 0:
+            b = hand
+        n = self.one_n[turn][b]
+        if n < 0:
+            n = self._ones(turn, b)
+        if n > 1:
+            nsl = self.eq_n[turn][hand]
+            if nsl < 0:
+                nsl = self._eqv_own(turn, hand)
+            for j in range(1, 4):
+                o = (turn + j) & 3
+                m = hands[o]
+                i = (o - leader) & 3
+                if i < nplays:
+                    m |= plays[i]
+                live |= self.ranks[o][m]
+            # the single before it, in level order, stands for a dropped one
+            sl = self.eq_sl[turn][hand]
+            span = self.eq_span[turn][hand]
+            for i in range(1, nsl):
+                if span[i] != ~<uint64_t>0 and not live & span[i]:
+                    drop |= 1 << sl[i]
+        sl = self.one_sl[turn][b]
+        for i in range(n):
+            x = sl[i]
+            if drop >> x & 1:
+                continue
+            e = self.slot_eff[turn][x]
+            lv = self.slot_lvl[turn][x]
+            w = pre.winner
+            if lv > pre.inc_top if e == pre.inc_suit else e == TRUMP_EFF:
+                w = turn
+            m = 1 << x
+            winners[m] = w
+            if m == hint:
+                sc = 1 << 30
+            else:
+                sc = ((31 - lv) << 11) + (self.hist[turn][m] >> 20)
+                lo = self.slot_pts[turn][x]
+                if nplays == 3:
+                    lo += pre.pts
+                if (w ^ turn) & 1:
+                    sc += (1 << 26) - (lo << 16)
+                else:
+                    sc += (1 << 28) + (lo << 16)
+            j = count
+            while j > 0 and score[j - 1] < sc:
+                score[j] = score[j - 1]
+                played[j] = played[j - 1]
+                j -= 1
+            score[j] = sc
+            played[j] = m
+            count += 1
+        return count
+
+    cdef inline uint8_t* _low_points(self, int seat, int mask) noexcept:
+        """The fewest points any k cards of ``mask`` hold, for every k it has."""
+        cdef uint8_t* low = self.low_pts[seat][mask]
+        cdef int i, j, p, n = 0
+        if self.low_ok[seat][mask]:
+            return low
+        # its cards' points, ascending, in low[1..n]; then summed
+        for i in range(self.n_slots[seat]):
+            if mask >> i & 1:
+                p = self.T.pts[self.slot_code[seat][i]]
+                j = n
+                while j > 0 and low[j] > p:
+                    low[j + 1] = low[j]
+                    j -= 1
+                low[j + 1] = p
+                n += 1
+        low[0] = 0
+        for i in range(2, n + 1):
+            low[i] += low[i - 1]
+        self.low_ok[seat][mask] = 1
+        return low
+
+    cdef int _cash(self, uint8_t* hands, int turn, int* left) noexcept:
+        """Points the leader's side is sure of at a trick start; ``left``: the
+        leader's cards that are not sure.
+
+        A card no other seat can beat now (no higher level in its suit and, off
+        trump, no trump anywhere else) stays so as hands shrink, and a led card
+        keeps a tie. So the leader can lead all its k such cards one by one and win
+        every trick: each other seat gives up k cards, at least its k cheapest."""
+        cdef int i, o, c, hand = hands[turn], k = 0, pts = 0
+        cdef uint64_t other = (self.ranks[(turn + 1) & 3][hands[(turn + 1) & 3]]
+                               | self.ranks[(turn + 2) & 3][hands[(turn + 2) & 3]]
+                               | self.ranks[(turn + 3) & 3][hands[(turn + 3) & 3]])
+        cdef bint ruffable = (other & self.T.trump_bits) != 0
+        for i in range(self.n_slots[turn]):
+            if hand >> i & 1:
+                c = self.slot_code[turn][i]
+                if other & self.T.above[c] or (ruffable and self.slot_eff[turn][i] != TRUMP_EFF):
+                    continue
+                k += 1
+                pts += self.slot_pts[turn][i]
+        left[0] = _popc(hand) - k
+        if k:
+            for o in range(4):
+                if o != turn:
+                    pts += self._low_points(o, hands[o])[k]
+        return pts
+
     cdef int lval(self, uint8_t* hands, int turn, int leader, uint8_t* plays,
-                  int nplays, int alpha, int beta, int raw_points) except? RAISED:
-        """Fail-soft alpha-beta on attacker points still to come."""
+                  int nplays, int alpha, int beta, int raw_points, TState* pre) except? RAISED:
+        """Fail-soft alpha-beta on attacker points still to come; ``pre``: the state
+        of the trick its ``nplays`` plays have begun, NULL at a trick start."""
         cdef uint64_t key, lookup_capacity = self.tt_cap, slot = 0
         cdef LEnt* e
         cdef int lower = 0, upper, original_alpha = alpha
@@ -1411,7 +1643,6 @@ cdef class FastWorld:
         cdef bint maximize
         cdef uint8_t actions[MAXMOVES]
         cdef uint8_t played[MAXMOVES]
-        cdef TState pre
         cdef uint8_t* fourth_winners = NULL
         if self.check_budget is not None:
             if self.calls % self.budget_every == 0:
@@ -1423,7 +1654,17 @@ cdef class FastWorld:
         if rem <= alpha:
             return rem
         upper = rem
-        cdef bint use_tt = not (nplays == 3 and self.opts & L_NOLASTTT)
+        if nplays == 0 and self.opts & L_CASH:
+            v = self._cash(hands, turn, &left)
+            if (turn % 2) != self.banker_parity:
+                lower = v if left else raw_points + self.kitty_bonus
+                if lower >= beta:
+                    return lower
+            else:
+                upper = rem - v if left else 0
+                if upper <= alpha:
+                    return upper
+        cdef bint use_tt = not (nplays >= 2 and self.opts & L_NOLASTTT)
         if nplays == 0 and self.opts & L_CANON:
             key = self._ckey0(hands, turn)
         else:
@@ -1452,8 +1693,10 @@ cdef class FastWorld:
         # The fourth play already closes the trick without another search.
         if (nplays < 3 and hands[turn] and not (hands[turn] & (hands[turn] - 1))
                 and turn == (leader + nplays) % 4):
-            v = self._forced_terminal_single(hands, leader, plays, nplays)
+            v = self._forced_terminal_single(hands, leader, plays, nplays, pre)
             if v != NEG:
+                if e == NULL:
+                    return v
                 if not e.key:
                     if (self.tt_used + 1) * 2 > self.tt_cap:
                         e = self._lslot(key)
@@ -1468,31 +1711,35 @@ cdef class FastWorld:
         if beta > upper:
             beta = upper
 
-        if nplays and self.opts & L_FGEN:
-            n = self._lfollow(hands, turn, leader, plays, actions, played)
-        else:
-            n = self._moves(hands, turn, leader, plays, nplays, actions, played)
-        if n > 1 and self.opts & L_EQV:
-            n = self._eqv(hands, turn, leader, plays, nplays, actions, played, n)
-        if nplays:
-            self._tprefix(leader, plays, nplays, &pre)
-        if n > 1:
-            # The action scratch is dead after move reduction. Key the fourth-play
-            # winner by the played mask so sorting leaves it attached to its move.
+        if nplays and self.opts & L_ONE == L_ONE and not (plays[0] & (plays[0] - 1)):
+            n = self._follow_one(hands, turn, leader, plays, nplays, hint, pre, played,
+                                 actions)
             if nplays == 3:
                 fourth_winners = actions
-            self._lorder(hands, turn, leader, plays, nplays, played, n, hint, &pre,
-                         fourth_winners)
+        else:
+            if nplays and self.opts & L_FGEN:
+                n = self._lfollow(hands, turn, leader, plays, actions, played)
+            else:
+                n = self._moves(hands, turn, leader, plays, nplays, actions, played)
+            if n > 1 and self.opts & L_EQV:
+                n = self._eqv(hands, turn, leader, plays, nplays, actions, played, n)
+            if n > 1:
+                # The action scratch is dead after move reduction. Key the fourth-play
+                # winner by the played mask so sorting leaves it attached to its move.
+                if nplays == 3:
+                    fourth_winners = actions
+                self._lorder(hands, turn, leader, plays, nplays, played, n, hint, pre,
+                             fourth_winners)
         maximize = (turn % 2) != self.banker_parity
         if n > 1 and self.opts & L_ETC:
             v = self._etc(hands, turn, leader, plays, nplays, played, n, maximize,
-                          alpha, beta, &pre, fourth_winners)
+                          alpha, beta, pre, fourth_winners)
             if v != RAISED:
                 return v
         answer = NEG if maximize else POS
         for i in range(n):
             v = self._lchild(hands, turn, leader, plays, nplays, played[i],
-                             alpha, beta, raw_points, &pre, fourth_winners)
+                             alpha, beta, raw_points, pre, fourth_winners)
             if maximize:
                 if v > answer:
                     answer = v
@@ -1509,13 +1756,7 @@ cdef class FastWorld:
                 left = (self._ms(turn, hands[turn]).size if hands[turn] else 0) + 1
                 if self.hist[turn][played[i]] < (1 << 30):
                     self.hist[turn][played[i]] += left * left
-                self.st[nplays][0] += 1
-                self.st[nplays][1] += i == 0
-                self.st[nplays][2] += i
                 break
-        else:
-            self.st[nplays][3] += 1
-        self.st[nplays][4] += n
         if not use_tt:
             return answer
         # Recursion may grow the table or occupy the bucket we probed.
@@ -1545,6 +1786,7 @@ cdef class FastWorld:
         cdef uint8_t hands[4]
         cdef uint8_t plays[4]
         cdef int turn, points, leader, nplays, rem, lo, hi, mid, c, v, guess, step
+        cdef TState pre
         cdef bint up
         if not self.level:
             raise ValueError("solve_level needs a level-mode session")
@@ -1552,6 +1794,8 @@ cdef class FastWorld:
         if (hands[0] | hands[1] | hands[2] | hands[3]) == 0 and nplays == 0:
             return points
         cdef int raw_points = self._raw_points(hands, leader, plays, nplays)
+        if nplays:
+            self._tprefix(leader, plays, nplays, &pre)
         rem = self._rem_max(hands, leader, plays, nplays, raw_points)
         rel = [c - points for c in cuts if points < c <= points + rem]
         lo = 0
@@ -1574,7 +1818,7 @@ cdef class FastWorld:
                 mid = (lo + hi + 1) // 2
             step += 1
             c = rel[mid - 1]
-            v = self.lval(hands, turn, leader, plays, nplays, c - 1, c, raw_points)
+            v = self.lval(hands, turn, leader, plays, nplays, c - 1, c, raw_points, &pre)
             self.probes += 1
             up = v >= c
             if up:
@@ -1596,23 +1840,25 @@ cdef class FastWorld:
         cdef uint8_t hands[4]
         cdef uint8_t plays[4]
         cdef int turn, points, leader, nplays, rem
+        cdef TState pre
         if not self.level:
             raise ValueError("solve_points needs a level-mode session")
         nplays = self._import(rnd, hands, plays, &turn, &points, &leader)
         if (hands[0] | hands[1] | hands[2] | hands[3]) == 0 and nplays == 0:
             return points
         cdef int raw_points = self._raw_points(hands, leader, plays, nplays)
+        if nplays:
+            self._tprefix(leader, plays, nplays, &pre)
         rem = self._rem_max(hands, leader, plays, nplays, raw_points)
-        return points + self.lval(hands, turn, leader, plays, nplays, -1, rem + 1, raw_points)
+        return points + self.lval(hands, turn, leader, plays, nplays, -1, rem + 1, raw_points,
+                                  &pre)
 
     cdef int _eqv_own(self, int seat, int hand) except -1:
-        """Cache the singles of ``hand`` in (suit, level) order and its
-        multi-copy levels per suit."""
+        """Cache the singles of ``hand`` in (suit, level) order, the rank bits
+        between neighbours, and the rank bits of its multi-copy cards."""
         cdef int i, j, c, cnt, x, nsl = 0
         cdef uint8_t* sl = self.eq_sl[seat][hand]
-        cdef uint32_t* multi = self.eq_multi[seat][hand]
-        for i in range(5):
-            multi[i] = 0
+        cdef uint64_t multi = 0, hi, lo
         for i in range(self.n_slots[seat]):
             if not (hand >> i & 1):
                 continue
@@ -1625,87 +1871,60 @@ cdef class FastWorld:
                 sl[nsl] = i
                 nsl += 1
             else:
-                multi[self.T.eff[c]] |= (<uint32_t>1) << self.T.level[c]
+                multi |= self.T.rank_bit[c]
+        self.eq_multi[seat][hand] = multi
         for i in range(1, nsl):
             x = sl[i]
             j = i - 1
-            while j >= 0 and (self.T.eff[self.slot_code[seat][sl[j]]] * 32
-                              + self.T.level[self.slot_code[seat][sl[j]]]
-                              > self.T.eff[self.slot_code[seat][x]] * 32
-                              + self.T.level[self.slot_code[seat][x]]):
+            while j >= 0 and (self.T.rank_bit[self.slot_code[seat][sl[j]]]
+                              > self.T.rank_bit[self.slot_code[seat][x]]):
                 sl[j + 1] = sl[j]
                 j -= 1
             sl[j + 1] = x
+        for i in range(nsl):
+            self.eq_span[seat][hand][i] = ~<uint64_t>0
+            if i and (self.slot_eff[seat][sl[i]] == self.slot_eff[seat][sl[i - 1]]
+                      and self.slot_pts[seat][sl[i]] == self.slot_pts[seat][sl[i - 1]]):
+                hi = self.T.rank_bit[self.slot_code[seat][sl[i]]]
+                lo = self.T.rank_bit[self.slot_code[seat][sl[i - 1]]]
+                if not ((hi << 1) - lo) & multi:
+                    self.eq_span[seat][hand][i] = (hi << 1) - lo
         self.eq_n[seat][hand] = nsl
         return nsl
-
-    cdef inline uint32_t* _occ(self, int seat, int mask) noexcept:
-        """Level masks per effective suit of ``mask``'s cards in ``seat``."""
-        cdef int i, c
-        cdef uint32_t* o = self.occ_c[seat][mask]
-        if not self.occ_ok[seat][mask]:
-            for i in range(5):
-                o[i] = 0
-            for i in range(self.n_slots[seat]):
-                if mask >> i & 1:
-                    c = self.slot_code[seat][i]
-                    o[self.T.eff[c]] |= (<uint32_t>1) << self.T.level[c]
-            self.occ_ok[seat][mask] = 1
-        return o
 
     cdef int _classes(self, uint8_t* hands, int turn, int leader, uint8_t* plays,
                       int nplays, int* cls, int pre[][MAXSLOT + 1]) except -1:
         """The acting seat's classes of interchangeable single cards (``_eqv``):
         ``cls[k]`` the class's slot mask, ``pre[k][j]`` its lowest j members."""
-        cdef int i, j, o, c, e, hand = hands[turn], m, k, x, nsl
-        cdef uint32_t occ[5]
-        cdef uint32_t* oc
-        cdef uint32_t* multi
+        cdef int i, j, o, hand = hands[turn], m, k, nsl, ncls = 0, run
+        cdef uint64_t live = 0
+        cdef uint64_t* span
         cdef uint8_t* sl
-        cdef int ncls = 0, run, rl, lo, hi
-        cdef uint32_t span
         nsl = self.eq_n[turn][hand]
         if nsl < 0:
             nsl = self._eqv_own(turn, hand)
         if nsl < 2:
             return 0
-        sl = self.eq_sl[turn][hand]
-        multi = self.eq_multi[turn][hand]
-        for i in range(5):
-            occ[i] = multi[i]
-        for o in range(4):
-            if o == turn:
-                continue
+        for j in range(1, 4):
+            o = (turn + j) & 3
             m = hands[o]
-            for i in range(nplays):
-                if (leader + i) % 4 == o:
-                    m |= plays[i]
-            oc = self._occ(o, m)
-            for i in range(5):
-                occ[i] |= oc[i]
+            i = (o - leader) & 3
+            if i < nplays:
+                m |= plays[i]
+            live |= self.ranks[o][m]
+        sl = self.eq_sl[turn][hand]
+        span = self.eq_span[turn][hand]
         i = 0
         while i < nsl:
-            c = self.slot_code[turn][sl[i]]
-            e = self.T.eff[c]
-            lo = self.T.level[c]
             run = 1 << sl[i]
-            rl = 1
             j = i + 1
-            while j < nsl:
-                x = self.slot_code[turn][sl[j]]
-                if self.T.eff[x] != e or self.T.pts[x] != self.T.pts[c]:
-                    break
-                hi = self.T.level[x]
-                span = ((<uint32_t>2) << hi) - ((<uint32_t>1) << lo)
-                if occ[e] & span:
-                    break
+            while j < nsl and span[j] != ~<uint64_t>0 and not live & span[j]:
                 run |= 1 << sl[j]
-                rl += 1
                 j += 1
-            if rl >= 2:
+            if j - i >= 2:
                 cls[ncls] = run
                 pre[ncls][0] = 0
-                for k in range(rl):
+                for k in range(j - i):
                     pre[ncls][k + 1] = pre[ncls][k] | (1 << sl[i + k])
                 ncls += 1
             i = j
@@ -1819,11 +2038,6 @@ cdef class FastWorld:
             raise self.exc_type("active state has no enumerated legal action")
         return nmoves
 
-    def level_stats(self):
-        """Per trick position (plays already in the trick): cut nodes, cuts
-        on the first move, sum of cutoff move indices, all-nodes, moves."""
-        return [[self.st[i][j] for j in range(5)] for i in range(4)]
-
     cdef int _etc(self, uint8_t* hands, int turn, int leader, uint8_t* plays,
                   int nplays, uint8_t* played, int n, bint maximize,
                   int alpha, int beta, TState* pre, uint8_t* fourth_winners) except? -2147483646:
@@ -1893,9 +2107,11 @@ cdef class FastWorld:
             while j > 0 and self.g_lvl[seat][g][j - 1] > self.T.level[c]:
                 self.g_pos[seat][g][j] = self.g_pos[seat][g][j - 1]
                 self.g_lvl[seat][g][j] = self.g_lvl[seat][g][j - 1]
+                self.g_bit[seat][g][j] = self.g_bit[seat][g][j - 1]
                 j -= 1
             self.g_pos[seat][g][j] = i
             self.g_lvl[seat][g][j] = self.T.level[c]
+            self.g_bit[seat][g][j] = self.T.rank_bit[c]
             self.g_npos[seat][g] += 1
             self.g_mask[seat][g] |= 1 << i
         # keep only groups with room to move a card
@@ -1910,12 +2126,13 @@ cdef class FastWorld:
                 for t in range(self.g_npos[seat][g]):
                     self.g_pos[seat][j][t] = self.g_pos[seat][g][t]
                     self.g_lvl[seat][j][t] = self.g_lvl[seat][g][t]
+                    self.g_bit[seat][j][t] = self.g_bit[seat][g][t]
             j += 1
         self.g_n[seat] = j
         self.g_built[seat] = self.n_slots[seat]
         return 0
 
-    cdef int _canon(self, uint8_t* hands, int seat, uint32_t** oc) except -1:
+    cdef int _canon(self, uint8_t* hands, int seat, uint64_t others) except -1:
         """``seat``'s hand with every group's held cards moved to the group's
         lowest slots of their gap (between live cards of any seat, ends
         included), at a trick start.
@@ -1930,9 +2147,10 @@ cdef class FastWorld:
         moves of all seats together keep every cross-seat order as well; the
         canonical state is equivalent to the actual one, and two states with
         the same canonical hands have the same value."""
-        cdef int h = hands[seat], out, g, gm, gh, e, o, i, j, k, n, cnt, newm, act
-        cdef int lv, lv2
-        cdef uint32_t bar, below
+        cdef int h = hands[seat], out, g, gm, gh, i, k, newm, act
+        cdef uint64_t bar
+        cdef uint64_t* bit
+        cdef uint8_t* pos
         if h == 0:
             return 0
         if self.g_built[seat] != self.n_slots[seat]:
@@ -1954,35 +2172,19 @@ cdef class FastWorld:
                 continue
             gm = self.g_mask[seat][g]
             gh = h & gm
-            e = self.g_eff[seat][g]
-            bar = self._occ(seat, h & ~gh)[e]
-            for o in range(4):
-                if o != seat:
-                    bar |= oc[o][e]
-            n = self.g_npos[seat][g]
+            bar = others | self.ranks[seat][h & ~gh]
+            bit = self.g_bit[seat][g]
+            pos = self.g_pos[seat][g]
             newm = 0
-            i = 0
-            while i < n:
-                lv = self.g_lvl[seat][g][i]
-                if bar >> lv & 1:
-                    newm |= h & (1 << self.g_pos[seat][g][i])
-                    i += 1
-                    continue
-                below = bar & (((<uint32_t>2) << lv) - 1)
-                cnt = 0
-                j = i
-                while j < n:
-                    lv2 = self.g_lvl[seat][g][j]
-                    if (bar >> lv2 & 1) or (bar & (((<uint32_t>2) << lv2) - 1)) != below:
-                        break
-                    cnt += h >> self.g_pos[seat][g][j] & 1
-                    j += 1
-                k = i
-                while cnt:
-                    newm |= 1 << self.g_pos[seat][g][k]
+            k = 0                       # the gap's lowest slot not yet filled
+            for i in range(self.g_npos[seat][g]):
+                if i and bar & (bit[i] - bit[i - 1]):
+                    k = i               # a live card since the slot before: a new gap
+                if bar & bit[i]:
+                    newm |= h & (1 << pos[i])
+                elif h >> pos[i] & 1:
+                    newm |= 1 << pos[k]
                     k += 1
-                    cnt -= 1
-                i = j
             out = (out & ~gm) | newm
         return out
 
@@ -1992,7 +2194,7 @@ cdef class FastWorld:
         cdef CanonEntry* cached
         cdef uint8_t c[4]
         cdef uint8_t noplays[4]
-        cdef uint32_t* oc[4]
+        cdef uint64_t r0, r1, r2, r3
         # Slot counts bind masks to their append-only card identities.
         raw = (<uint64_t>hands[0] | (<uint64_t>hands[1] << 8)
                | (<uint64_t>hands[2] << 16) | (<uint64_t>hands[3] << 24)
@@ -2005,14 +2207,14 @@ cdef class FastWorld:
             self.canon_hits += 1
             return cached.value | (<uint64_t>turn << 56) | (<uint64_t>turn << 58)
         self.canon_misses += 1
-        oc[0] = self._occ(0, hands[0])
-        oc[1] = self._occ(1, hands[1])
-        oc[2] = self._occ(2, hands[2])
-        oc[3] = self._occ(3, hands[3])
-        c[0] = self._canon(hands, 0, oc)
-        c[1] = self._canon(hands, 1, oc)
-        c[2] = self._canon(hands, 2, oc)
-        c[3] = self._canon(hands, 3, oc)
+        r0 = self.ranks[0][hands[0]]
+        r1 = self.ranks[1][hands[1]]
+        r2 = self.ranks[2][hands[2]]
+        r3 = self.ranks[3][hands[3]]
+        c[0] = self._canon(hands, 0, r1 | r2 | r3)
+        c[1] = self._canon(hands, 1, r0 | r2 | r3)
+        c[2] = self._canon(hands, 2, r0 | r1 | r3)
+        c[3] = self._canon(hands, 3, r0 | r1 | r2)
         result = _lkey(c, turn, turn, noplays, 0)
         cached.key = raw
         cached.value = result & <uint64_t>0xffffffff
@@ -2024,8 +2226,17 @@ cdef class FastWorld:
         cdef MS* m = self._ms(turn, played)
         cdef MS* om
         cdef int o, e = m.eff, pl, top, beat
+        cdef uint64_t above
         if e == NONE_EFF:
             return 0
+        if not played & (played - 1):
+            above = self.T.above[self.slot_code[turn][_low_bit(played)]]
+            for o in range(4):
+                if o != turn and (self.ranks[o][hands[o]] & above or (
+                        e != TRUMP_EFF and hands[o] & self.suitmask[o][TRUMP_EFF]
+                        and not hands[o] & self.suitmask[o][e])):
+                    return 0
+            return 1
         for o in range(4):
             if o == turn or not hands[o]:
                 continue

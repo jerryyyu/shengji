@@ -8,8 +8,9 @@ other room, Play bots and the casual queue's included, is unranked and
 writes no rating at all.
 
 Only signed-in human seats are rated. Bots never move: a bot seat counts
-its level's anchor (``BOT_ANCHORS``): ``ADVANCED_BOT_RATING`` (1059) for the
-served bot, or ``STANDARD_BOT_RATING`` or ``BEGINNER_BOT_RATING`` (1000) when
+its level's anchor (``BOT_ANCHORS``): ``ADVANCED_BOT_RATING`` (1059 for the
+release, 1100 for Advanced's own bot, ``advanced_bot``), or
+``STANDARD_BOT_RATING`` or ``BEGINNER_BOT_RATING`` (1000) when
 it played Standard or Beginner (``ranked_bots``: the opposing pair of a table
 whose people all rate 1000 or less, or 800 or less for Beginner; which seats
 did is settled before the round's first card). A guest seat (a person with no account, in a
@@ -31,7 +32,8 @@ One rated round, for each rated account on team ``t``:
   its level's anchor, ``BOT_ANCHORS``; a guest seat ``GUEST_RATING``; an
   account's seat that is not rated in the round, such as one disconnected
   when it started, that account's own rating as the round started; a
-  partner bot is always Advanced, so it counts ``ADVANCED_BOT_RATING``), plus
+  partner bot is always Advanced, and counts ``ADVANCED_BOT_RATING``, or
+  ``RELAXED_PARTNER_RATING`` beside Standard or Beginner opponents), plus
   a banker advantage for the banker's team:
   ``BANKER_ADVANTAGE_DECLARED`` when the round started with no banker and the
   deal went to a declarer (a new game's first round), otherwise
@@ -83,7 +85,7 @@ import asyncio
 import logging
 import secrets
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -92,7 +94,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from . import accounts, boards, rings
+from . import accounts, advanced_bot, boards, rings
 
 log = logging.getLogger(__name__)
 
@@ -115,11 +117,20 @@ STANDARD_BOT_RATING = BOT_RATING
 # rated at the same anchor too, for the same reason; its measured gap below
 # Standard is not applied either.
 BEGINNER_BOT_RATING = BOT_RATING
-# A bot seat playing Advanced (the served bot: every partner bot, and the
-# opponents of a table above the relaxed lines) counts Standard's anchor plus
-# the measured Advanced-vs-Standard gap: 1000 + 0.47 levels/round at 125.5
-# Elo per level/round = 1059.
-ADVANCED_BOT_RATING = 1059.0
+# The release's bot counts Standard's anchor plus the measured gap between
+# them: 1000 + 0.47 levels/round at 125.5 Elo per level/round = 1059. The
+# ladder pins House R56 here (``ladder.ratings.ANCHORS``).
+RELEASE_BOT_RATING = 1059.0
+# A bot seat playing Advanced (every partner bot, and the opponents of a table
+# above the relaxed lines) counts the release's rating, or Advanced's own
+# bot's while ``advanced_bot.SETTING`` names one: 0.305 levels/round stronger
+# than the release (1097), rounded.
+ADVANCED_BOT_RATING = 1100.0 if advanced_bot.chosen() else RELEASE_BOT_RATING
+# A person's partner bot beside Standard or Beginner opponents plays Advanced
+# and counts what its opponents count, so a player at those levels is not
+# charged for a stronger partner: at 1000, a win and a loss by the same
+# margin move the rating equally.
+RELAXED_PARTNER_RATING = BOT_RATING
 # The anchor of a bot seat by the level it plays; ``seat_anchor`` reads it,
 # and the leaderboard payload lists it (``leaderboard``).
 BOT_ANCHORS = {"advanced": ADVANCED_BOT_RATING, "standard": STANDARD_BOT_RATING,
@@ -241,7 +252,7 @@ class RoundRecord:
     # the round started with no banker, so a declarer took the deal
     banker_declared: bool = False
     # each seat's rating when no rated account held it at the round's start:
-    # ``seat_anchor``: a bot's level's ``BOT_ANCHORS``, ``GUEST_RATING`` for a
+    # ``seat_anchor``: a bot's ``bot_anchor``, ``GUEST_RATING`` for a
     # guest or an account's seat
     seat_anchors: list[float] | None = None
     # seat -> the account seated there when the round started, connected or
@@ -717,14 +728,22 @@ def start(room: Any) -> None:
     round_started(room)
 
 
-def seat_anchor(seat: Any, level: str = "advanced") -> float:
-    """A seat's rating when no rated account holds it: a bot's level's
-    anchor (``BOT_ANCHORS``), else ``GUEST_RATING``. That seat is a person,
+def seat_anchor(seat: Any, bot: float = ADVANCED_BOT_RATING) -> float:
+    """A seat's rating when no rated account holds it: a bot's anchor ``bot``
+    (``bot_anchor``), else ``GUEST_RATING``. That seat is a person,
     so an account's seat counts the account's own rating instead
     (``RoundRecord.seat_accounts``) and this only when the account is gone."""
     if seat.is_bot:
-        return BOT_ANCHORS[level]
+        return bot
     return GUEST_RATING
+
+
+def bot_anchor(seat: int, relaxed: Collection[int], level: str) -> float:
+    """What the bot at ``seat`` counts at a table whose ``relaxed`` seats play
+    ``level``."""
+    if seat in relaxed:
+        return BOT_ANCHORS[level]
+    return RELAXED_PARTNER_RATING if relaxed else ADVANCED_BOT_RATING
 
 
 @_guarded
@@ -741,9 +760,9 @@ def round_started(room: Any) -> None:
     tracker.banker_declared = room.round is not None and room.round.banker is None
     # the seats playing a relaxed level (``ranked_bots.SeatLevels``), server-only
     levels = getattr(room, "bot_levels", None)
-    standard = levels.standard if levels is not None else ()
+    standard: Collection[int] = levels.standard if levels is not None else ()
     level = getattr(levels, "level", "standard")
-    tracker.anchors = [seat_anchor(seat, level if s in standard else "advanced")
+    tracker.anchors = [seat_anchor(seat, bot_anchor(s, standard, level))
                        for s, seat in enumerate(room.seats)]
     for s, seat in enumerate(room.seats):
         uid = _signed_in(seat)

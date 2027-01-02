@@ -58,8 +58,8 @@ carries the choice. The seats that play a relaxed level, and which level, are
 server-only (``Room.bot_levels``); the round log names them ("beginner" or
 "standard"), a ``bot_levels`` record names the level a round settled at
 when it is chosen or rises there (a rise also names ``rose_from``), and
-each rated round rates those seats at that level's anchor
-(``ratings.BOT_ANCHORS``).
+each rated round rates those seats at that level's anchor and a partner bot
+beside them at ``ratings.RELAXED_PARTNER_RATING`` (``ratings.bot_anchor``).
 """
 from __future__ import annotations
 
@@ -436,7 +436,7 @@ def _record_level(room: Any, levels: SeatLevels, tracker: Any, log: bool = True,
         # whoever holds the seat now
         opening = list(tracker.anchors) or [ratings.seat_anchor(seat) for seat in room.seats]
         kinds = list(tracker.kinds) or [ratings.BOT if seat.is_bot else None for seat in room.seats]
-        tracker.anchors = [ratings.BOT_ANCHORS[levels.level if s in chosen else "advanced"]
+        tracker.anchors = [ratings.bot_anchor(s, chosen, levels.level)
                            if kinds[s] == ratings.BOT else opening[s] for s in range(len(room.seats))]
     if log:
         room.log_event("bot_levels", level=levels.level if chosen else "advanced",

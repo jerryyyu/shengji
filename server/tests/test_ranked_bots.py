@@ -295,7 +295,7 @@ def test_a_round_against_beginner_starts_with_the_beginner_anchor():
     room.ratings = ratings.RoomRatings(game_id="g")
     ratings.round_started(room)
     assert room.ratings.anchors == [ratings.GUEST_RATING, ratings.BEGINNER_BOT_RATING,
-                                    ratings.ADVANCED_BOT_RATING, ratings.BEGINNER_BOT_RATING]
+                                    ratings.RELAXED_PARTNER_RATING, ratings.BEGINNER_BOT_RATING]
 
 
 def test_a_missing_beginner_package_plays_the_served_bot_with_the_warning(monkeypatch, tmp_path, caplog):
@@ -397,7 +397,7 @@ def test_the_queue_game_of_a_1000_account_meets_standard_and_logs_it(env, monkey
             assert ranked_bots.standard(room) == {1, 3}
             assert room.bot_level == "advanced"
             assert room.ratings.anchors == [ratings.GUEST_RATING, ratings.STANDARD_BOT_RATING,
-                                            ratings.ADVANCED_BOT_RATING, ratings.STANDARD_BOT_RATING]
+                                            ratings.RELAXED_PARTNER_RATING, ratings.STANDARD_BOT_RATING]
         records = [json.loads(line) for line in (srv.LOG_DIR / f"{code}.jsonl").open()]
         chosen = next(r for r in records if r["e"] == "bot_levels")
         assert chosen["level"] == "standard" and chosen["standard_seats"] == [1, 3]
@@ -433,7 +433,7 @@ def test_the_queue_game_of_a_new_account_meets_beginner_and_logs_it(env):  # noq
             assert type(room.bot.relaxed) is FakeBeginner
             assert room.bot_level == "advanced"
             assert room.ratings.anchors == [ratings.GUEST_RATING, ratings.BEGINNER_BOT_RATING,
-                                            ratings.ADVANCED_BOT_RATING, ratings.BEGINNER_BOT_RATING]
+                                            ratings.RELAXED_PARTNER_RATING, ratings.BEGINNER_BOT_RATING]
             assert room.ratings.anchors[1] == 1000.0
         records = [json.loads(line) for line in (srv.LOG_DIR / f"{code}.jsonl").open()]
         chosen = next(r for r in records if r["e"] == "bot_levels")
@@ -459,7 +459,7 @@ def test_a_guest_in_the_ranked_queue_meets_beginner(env):  # noqa: F811
             assert ranked_bots.standard(room) == {1, 3}
             assert ranked_bots.level_of(room, 1) == "beginner"
             assert room.ratings.anchors == [ratings.GUEST_RATING, ratings.BEGINNER_BOT_RATING,
-                                            ratings.ADVANCED_BOT_RATING, ratings.BEGINNER_BOT_RATING]
+                                            ratings.RELAXED_PARTNER_RATING, ratings.BEGINNER_BOT_RATING]
     finally:
         srv.MATCHMAKER.reset()
 
@@ -598,7 +598,7 @@ def test_a_rating_that_crosses_800_meets_standard_from_the_next_round(env, monke
     assert store.user(uids[0])["rating"] > ranked_bots.BEGINNER_UP_TO
     assert _levels(room) == ["advanced", "standard", "advanced", "standard"]
     assert type(room.bot.relaxed) is FakeRelaxed and room.bot.level == "standard"
-    assert room.ratings.anchors[1:] == [ratings.STANDARD_BOT_RATING, ratings.ADVANCED_BOT_RATING,
+    assert room.ratings.anchors[1:] == [ratings.STANDARD_BOT_RATING, ratings.RELAXED_PARTNER_RATING,
                                         ratings.STANDARD_BOT_RATING]
     rose, = _bot_levels_records(srv, room)
     assert (rose["level"], rose["standard_seats"], rose["rose_from"]) == ("standard", [1, 3], "beginner")
@@ -616,7 +616,7 @@ def test_a_rating_that_crosses_1000_meets_advanced_and_is_rated_at_its_anchor(
 
     async def scenario():
         assert ranked_bots.standard(room) == {1, 3}
-        assert room.ratings.anchors[1:] == [ratings.STANDARD_BOT_RATING, ratings.ADVANCED_BOT_RATING,
+        assert room.ratings.anchors[1:] == [ratings.STANDARD_BOT_RATING, ratings.RELAXED_PARTNER_RATING,
                                             ratings.STANDARD_BOT_RATING]
         _play_out(srv, room)
         await _advance_and_settle(srv, room)
@@ -973,7 +973,7 @@ def test_a_seat_check_from_the_previous_game_leaves_the_next_games_level(monkeyp
     room.ratings = ratings.RoomRatings(game_id="g")
     ratings.round_started(room)
     assert room.ratings.anchors == [ratings.GUEST_RATING, ratings.BEGINNER_BOT_RATING,
-                                    ratings.ADVANCED_BOT_RATING, ratings.BEGINNER_BOT_RATING]
+                                    ratings.RELAXED_PARTNER_RATING, ratings.BEGINNER_BOT_RATING]
 
 
 # ------------------------------------------------------------- rating
@@ -985,7 +985,8 @@ def test_standard_bots_are_rated_below_the_advanced_anchor():
 def test_a_round_against_standard_is_rated_at_each_levels_anchor(
         env, monkeypatch, attacker_points, won):  # noqa: F811
     """The same result is rated against Standard opponents at 1000 and
-    against Advanced at 1059; the partner is Advanced (1059) in both."""
+    against Advanced at 1059; the partner plays Advanced in both, and counts
+    1000 beside Standard opponents and 1059 beside Advanced ones."""
     srv, store, _ = env
     a, _ = _user(store, "vsstd")
     b, _ = _user(store, "vsadv")
@@ -998,20 +999,21 @@ def test_a_round_against_standard_is_rated_at_each_levels_anchor(
     adv.play_round(banker=0)
     e_std, = _events(store, "SELECT * FROM rating_events WHERE user_id = ?", a)
     e_adv, = _events(store, "SELECT * FROM rating_events WHERE user_id = ?", b)
-    team = (1000.0 + 1059.0) / 2 + ratings.BANKER_ADVANTAGE_PRESET
-    assert e_adv["expected"] == pytest.approx(ratings.expected_score(team, 1059.0))
-    assert e_std["expected"] == pytest.approx(ratings.expected_score(team, 1000.0))
+    banker = ratings.BANKER_ADVANTAGE_PRESET
+    assert e_adv["expected"] == pytest.approx(ratings.expected_score((1000.0 + 1059.0) / 2 + banker, 1059.0))
+    assert e_std["expected"] == pytest.approx(ratings.expected_score(1000.0 + banker, 1000.0))
     assert e_std["actual"] == e_adv["actual"] and bool(e_std["won"]) is won
 
 
-def test_the_partner_counts_the_advanced_anchor_beside_standard_opponents():
+def test_a_1000_player_gains_for_a_win_what_an_equal_loss_costs_at_standard():
     rec_anchors = [ratings.BOT_RATING, ratings.STANDARD_BOT_RATING,
-                   ratings.ADVANCED_BOT_RATING, ratings.STANDARD_BOT_RATING]
-    strengths = ratings.team_strengths(rec_anchors, banker_team=0)
-    assert strengths == ((1000.0 + 1059.0) / 2 + ratings.BANKER_ADVANTAGE_PRESET, 1000.0)
+                   ratings.RELAXED_PARTNER_RATING, ratings.STANDARD_BOT_RATING]
+    assert ratings.team_strengths(rec_anchors, banker_team=0) == (1000.0 + ratings.BANKER_ADVANTAGE_PRESET, 1000.0)
+    even = ratings.expected_score(1000.0, 1000.0)
+    assert all(0.5 + n / 6 - even == pytest.approx(even - (0.5 - n / 6)) for n in (1, 2, 3))
 
 
-def test_an_800_player_against_beginners_counts_partner_1059_and_opponents_1000(
+def test_an_800_player_against_beginners_counts_partner_and_opponents_1000(
         env, monkeypatch):  # noqa: F811
     from shengji.api import server as srv
 
@@ -1022,10 +1024,10 @@ def test_an_800_player_against_beginners_counts_partner_1059_and_opponents_1000(
     ranked_bots.choose(table.room, srv.make_relaxed_bot, _ratings({a: 800.0}), srv.make_beginner_bot)
     assert ranked_bots.level_of(table.room, 1) == "beginner"
     table.start_round(banker=0)
-    assert table.room.ratings.anchors[1:] == [1000.0, 1059.0, 1000.0]
+    assert table.room.ratings.anchors[1:] == [1000.0, 1000.0, 1000.0]
     table.finish()
     event, = _events(store, "SELECT * FROM rating_events WHERE user_id = ?", a)
-    team = (800.0 + 1059.0) / 2 + ratings.BANKER_ADVANTAGE_PRESET
+    team = (800.0 + 1000.0) / 2 + ratings.BANKER_ADVANTAGE_PRESET
     assert event["expected"] == pytest.approx(ratings.expected_score(team, 1000.0))
 
 
@@ -1052,7 +1054,8 @@ def test_a_guest_who_signs_in_during_the_opening_deal_is_read_as_the_account(
         _settled(room)
         assert ranked_bots.standard(room) == standard
         anchor = ratings.STANDARD_BOT_RATING if standard else ratings.ADVANCED_BOT_RATING
-        assert room.ratings.anchors == [ratings.GUEST_RATING, anchor, ratings.ADVANCED_BOT_RATING, anchor]
+        partner = ratings.RELAXED_PARTNER_RATING if standard else ratings.ADVANCED_BOT_RATING
+        assert room.ratings.anchors == [ratings.GUEST_RATING, anchor, partner, anchor]
 
 
 def test_a_guest_who_signs_in_during_the_deal_is_rated_beside_as_the_guest_it_opened_as(

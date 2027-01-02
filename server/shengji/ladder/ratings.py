@@ -63,7 +63,7 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from ..api.ratings import (ADVANCED_BOT_RATING, BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET,
+from ..api.ratings import (BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET, RELEASE_BOT_RATING,
                            STANDARD_BOT_RATING, round_score)
 from . import versus
 from .moderation import StaleFit
@@ -72,7 +72,7 @@ from .store import Bot, FitRow, LadderStore, RatingRow, RoundRow
 
 log = logging.getLogger(__name__)
 
-ANCHORS: Mapping[str, float] = {"h_standard": STANDARD_BOT_RATING, "h_r56": ADVANCED_BOT_RATING}
+ANCHORS: Mapping[str, float] = {"h_standard": STANDARD_BOT_RATING, "h_r56": RELEASE_BOT_RATING}
 BENCHMARK = "h_r56"      # the bot the web pages compare every other one with
 PRIOR_MEAN = STANDARD_BOT_RATING
 PRIOR_GAMES = 2.0

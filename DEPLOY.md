@@ -42,9 +42,10 @@ networks; neither is in this repository. The server refuses to start when a file
 
 1. Put the folder on the volume, then set the line in `fly.toml` and deploy at 0 rooms.
 2. Check that `/healthz` reports `advanced` as `native-<first 8 digits>`; `bot` stays the release's name.
-3. Move `ADVANCED_BOT_RATING` in the same deploy when the bot's strength calls for it; the ladder's `h_r56` anchor then needs its own number.
+3. The same line moves Advanced's rating (`ratings.ADVANCED_BOT_RATING`, 1100 with a package and 1059 without). A package of another
+   strength needs its own number there. The ladder's `h_r56` stays at 1059.
 
-Roll back by removing the line and deploying.
+Roll back by removing the line and deploying; the rating returns with it.
 
 ## Current production
 

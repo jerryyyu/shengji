@@ -451,12 +451,13 @@ def test_a_casual_opponent_declares_as_the_releases_bot_and_a_partner_as_advance
 @pytest.mark.parametrize("mid_deal", [False, True])
 def test_a_queued_declaration_keeps_the_bot_its_gate_admitted(tmp_path, monkeypatch, mid_deal, back):
     """Someone takes the partner's seat of a declaring opponent while its search is queued. The admitted
-    bot still decides; the answer stands only if they have left again by the commit."""
+    bot still decides; the answer stands only if they have left again by the commit. Mid-deal, a stale
+    answer and the card dealt meanwhile are then the new bot's to judge."""
     from types import SimpleNamespace
 
     from shengji.api import ranked_bots
 
-    calls, committed = [], []
+    calls, committed, searches, in_flight, dirty = [], [], [], {}, set()
     release, own = _Declarer("release", calls), _Declarer("own", calls)
     for probe in (release, own):
         probe.last_declare_record = probe.name
@@ -468,8 +469,16 @@ def test_a_queued_declaration_keeps_the_bot_its_gate_admitted(tmp_path, monkeypa
     room.game.start_round()
     monkeypatch.setattr(room, "log_event", lambda kind, **f: committed.append((kind, f.get("record"))))
 
+    async def deal_a_card():
+        await server._schedule_async_mid_deal_declare(room, room.round, 1, in_flight, dirty, [False])
+
     async def queued(work, emit):
+        searches.append(work)
+        if len(searches) > 1:
+            return await work()
         room.seats[3].is_bot = False                        # a person sits down beside seat 1's bot
+        if mid_deal and not back:
+            await asyncio.wait_for(pending.wait(), 5)       # its next card is dealt during the search
         answer = await work()
         room.seats[3].is_bot = back                         # and has left again, or not
         return answer
@@ -478,13 +487,20 @@ def test_a_queued_declaration_keeps_the_bot_its_gate_admitted(tmp_path, monkeypa
     async def declare():
         if not mid_deal:
             return await server._bot_declares(room, [1])
-        in_flight = {}
-        await server._schedule_async_mid_deal_declare(room, room.round, 1, in_flight, set(), [False])
-        await asyncio.gather(*in_flight.values())
+        await deal_a_card()
+        if not back:
+            await asyncio.sleep(0)
+            await deal_a_card()
+            assert dirty == {1}
+            pending.set()
+        await server._drain_async_declares(in_flight, dirty, [False], cancel=False)
         return back
+    pending = asyncio.Event()
     assert asyncio.run(declare()) is back
-    assert calls == [("gate", "release", 1), ("declare", "release", 1)]
-    assert committed == ([("declare_decision", "release")] if back else [])
+    judged = ["release"] + (["own"] if mid_deal and not back else [])
+    assert calls == [(kind, name, 1) for name in judged for kind in ("gate", "declare")]
+    assert committed == ([("declare_decision", judged[-1])] if back or mid_deal else [])
+    assert not dirty
 
 
 def test_a_casual_round_with_people_on_both_teams_is_logged_advanced(relaxed_env, tmp_path):

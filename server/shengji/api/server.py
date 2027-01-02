@@ -2633,8 +2633,6 @@ async def _run_async_mid_deal_declare(
             room.game is game
             and rnd is original_round
             and rnd is not None
-            and _acting_bot(room) is bot
-            and ranked_bots.declarer(bot, seat) is declaring
             and rnd.phase in ("deal", "declare")
             and seat < len(room.seats)
             and room.seats[seat] is owner
@@ -2642,8 +2640,10 @@ async def _run_async_mid_deal_declare(
         )
         if not still_valid_seat:
             return
-        if rnd.declaration is not declaration:
-            # Recheck against the new call instead of committing a stale answer.
+        live = _acting_bot(room)
+        if (rnd.declaration is not declaration or live is not bot
+                or ranked_bots.declarer(live, seat) is not declaring):
+            # Recheck against the new call, or with the seat's new bot, instead of committing a stale answer.
             dirty.add(seat)
         else:
             # Keep the shared bot identity stable for other seats. Only the copy's record changes.
@@ -2662,6 +2662,7 @@ async def _run_async_mid_deal_declare(
 
         if seat in dirty and not cancelling[0]:
             dirty.discard(seat)
+            bot = live
             declaring = ranked_bots.declarer(bot, seat)
             value_declare = getattr(declaring, "value_declare", False)
             gate = getattr(declaring, "declare_gate", None)

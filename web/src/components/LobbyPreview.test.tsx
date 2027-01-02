@@ -91,6 +91,20 @@ describe("the lobby preview", () => {
     expect(box().dataset.status).toBe("playing");
   });
 
+  it("keeps a ring on each winning card through its fade, including both cards of a pair", () => {
+    mount();
+    let elapsed = 0;
+    for (const { at, state } of FRAMES.slice(0, -1)) {
+      advance(at - elapsed);
+      elapsed = at;
+      const { winner, cards } = TRICKS[state.trick];
+      const rings = [...stage().querySelectorAll(".lp-ring")];
+      expect(rings.map((ring) => ring.closest<HTMLElement>(".lp-x")!.dataset.seat))
+        .toEqual(cards[winner].map(() => winner));
+      expect(stage().querySelectorAll(".win .lp-ring")).toHaveLength(state.phase === "won" ? cards[winner].length : 0);
+    }
+  });
+
   it("pauses while the page is hidden and resumes when it is shown", () => {
     mount();
     advance(300);

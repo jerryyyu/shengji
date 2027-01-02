@@ -2546,15 +2546,17 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
             phase, declaration = rnd.phase, rnd.declaration
             hands = tuple(tuple(hand) for hand in rnd.hands)
             round_copy, bot_copy = copy.deepcopy(rnd), copy.deepcopy(bot)
+            # bound now: the seats can change while the search is queued
+            deciding = ranked_bots.declarer(bot_copy, s)
 
         # The shared admission wrapper retains its permit through cancellation
         # and drains the thread before returning: no orphan declaration workers.
         # PVSearchBot retains its own cooperative serving budget and heuristic
         # fallback; this wiring does not select a new deployment budget.
         cards = await run_model_search(
-            lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, s,
+            lambda: asyncio.to_thread(deciding.decide_declare, round_copy, s,
                                       final=final),
-            _declare_logger(room, s, ranked_bots.declarer(bot_copy, s), final=final))
+            _declare_logger(room, s, deciding, final=final))
         async with room.lock:
             if (room.game is not game or room.round is not rnd
                     or _acting_bot(room) is not bot or rnd.phase != phase
@@ -2572,7 +2574,7 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
                     # A rejected answer counts as a pass on this unchanged table.
                     continue
             _keep_acting_bot(room, bot, bot_copy)
-            record = getattr(ranked_bots.declarer(bot_copy, s), "last_declare_record", None)
+            record = getattr(deciding, "last_declare_record", None)
             if record is not None:
                 room.log_event("declare_decision", seat=s, record=record, bot=True)
             if cards:
@@ -2593,10 +2595,12 @@ def _spawn_async_mid_deal_task(
 ) -> None:
     """Snapshot the live round/bot and register one async mid-deal declare task (caller holds lock)."""
     declaration = original_round.declaration
-    round_copy, bot_copy = copy.deepcopy(original_round), copy.deepcopy(bot)
+    round_copy = copy.deepcopy(original_round)
+    # bound now: the seats can change before the task runs
+    declaring, deciding = ranked_bots.declarer(bot, seat), ranked_bots.declarer(copy.deepcopy(bot), seat)
     task = asyncio.create_task(
         _run_async_mid_deal_declare(
-            room, original_round, game, owner, bot, bot_copy, round_copy,
+            room, original_round, game, owner, bot, declaring, deciding, round_copy,
             seat, declaration, in_flight, dirty, cancelling,
         )
     )
@@ -2609,7 +2613,8 @@ async def _run_async_mid_deal_declare(
     game: Any,
     owner: Any,
     bot: Any,
-    bot_copy: Any,
+    declaring: object,
+    deciding: Any,
     round_copy: Any,
     seat: int,
     declaration: Any,
@@ -2618,10 +2623,9 @@ async def _run_async_mid_deal_declare(
     cancelling: list[bool],
 ) -> None:
     """Run one mid-deal gated bot declaration off the deal loop and commit if still valid."""
-    declaring = ranked_bots.declarer(bot, seat)
     cards = await run_model_search(
-        lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, seat, final=False),
-        _declare_logger(room, seat, ranked_bots.declarer(bot_copy, seat), final=False),
+        lambda: asyncio.to_thread(deciding.decide_declare, round_copy, seat, final=False),
+        _declare_logger(room, seat, deciding, final=False),
     )
     async with room.lock:
         rnd = room.round
@@ -2650,7 +2654,7 @@ async def _run_async_mid_deal_declare(
                     committed = True
                 except IllegalPlay:
                     committed = False
-            record = getattr(ranked_bots.declarer(bot_copy, seat), "last_declare_record", None)
+            record = getattr(deciding, "last_declare_record", None)
             if record is not None and (not cards or committed):
                 room.log_event("declare_decision", seat=seat, record=record, bot=True)
             if committed:

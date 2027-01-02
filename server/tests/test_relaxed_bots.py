@@ -447,6 +447,46 @@ def test_a_casual_opponent_declares_as_the_releases_bot_and_a_partner_as_advance
     assert sorted(calls) == expected(set())
 
 
+@pytest.mark.parametrize("back", [True, False])
+@pytest.mark.parametrize("mid_deal", [False, True])
+def test_a_queued_declaration_keeps_the_bot_its_gate_admitted(tmp_path, monkeypatch, mid_deal, back):
+    """Someone takes the partner's seat of a declaring opponent while its search is queued. The admitted
+    bot still decides; the answer stands only if they have left again by the commit."""
+    from types import SimpleNamespace
+
+    from shengji.api import ranked_bots
+
+    calls, committed = [], []
+    release, own = _Declarer("release", calls), _Declarer("own", calls)
+    for probe in (release, own):
+        probe.last_declare_record = probe.name
+    room = server.Room(code="QDEC", log_dir=tmp_path, bot_seed=1, bot_level="advanced",
+                       seats=[server.Seat(str(s), is_bot=s != 0) for s in range(4)])
+    room.bot_level = "standard"
+    room.bot = ranked_bots.casual(room, SimpleNamespace(served=release), own)
+    room.game = Game(random.Random(3))
+    room.game.start_round()
+    monkeypatch.setattr(room, "log_event", lambda kind, **f: committed.append((kind, f.get("record"))))
+
+    async def queued(work, emit):
+        room.seats[3].is_bot = False                        # a person sits down beside seat 1's bot
+        answer = await work()
+        room.seats[3].is_bot = back                         # and has left again, or not
+        return answer
+    monkeypatch.setattr(server, "run_model_search", queued)
+
+    async def declare():
+        if not mid_deal:
+            return await server._bot_declares(room, [1])
+        in_flight = {}
+        await server._schedule_async_mid_deal_declare(room, room.round, 1, in_flight, set(), [False])
+        await asyncio.gather(*in_flight.values())
+        return back
+    assert asyncio.run(declare()) is back
+    assert calls == [("gate", "release", 1), ("declare", "release", 1)]
+    assert committed == ([("declare_decision", "release")] if back else [])
+
+
 def test_a_casual_round_with_people_on_both_teams_is_logged_advanced(relaxed_env, tmp_path):
     room = server.Room(code="BOTH", log_dir=tmp_path, bot_seed=1, bot_level="standard")
     room.game = Game(random.Random(3))

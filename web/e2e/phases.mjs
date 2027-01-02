@@ -38,7 +38,7 @@ const off = (a, b) => (a && b ? Math.max(...a.map((v, i) => Math.abs(v - b[i])))
 const rep = new Report("phases", { partial: !!only });
 const browser = await launch();
 for (const device of DEVICES) {
-  const page = await open(browser, device, { storage: { "shengji.coach": "off", "shengji.muted": "1" },
+  const page = await open(browser, device, { storage: { "shengji.language": "en", "shengji.coach": "off", "shengji.muted": "1" },
     fakeSocket: fakeSocketScript([STATES[0][1]]), still: true });
   await page.waitForSelector(".table-screen", { timeout: 10000 });
   const at = {};
@@ -46,6 +46,27 @@ for (const device of DEVICES) {
     await push(page, frame);
     await sleep(600);
     at[id] = await measure(page);
+    // The first bury reveals the emblem. Include its first layout in the
+    // sample, even when it blocks the callback that would show the new phase.
+    if (id === "declare") {
+      await page.evaluate(() => {
+        window.__qa.startPerf();
+        return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      });
+    }
+    if (id === "bury_me") {
+      const { gap, font } = await page.evaluate(() => {
+        const gaps = window.__qa.stopPerf().frameGaps;
+        const mark = document.querySelector(".table-emblem");
+        return {
+          gap: gaps.length ? Math.max(...gaps.map((g) => g.gapMs)).toFixed(1) : "no samples",
+          font: mark && getComputedStyle(mark).fontFamily,
+        };
+      });
+      console.log(device, "first bury, longest frame callback interval (ms)", gap);
+      await rep.check(`${device} English emblem names a Chinese font`,
+        font?.includes("PingFang SC") ? null : `emblem font: ${font}`, page);
+    }
   }
   console.log(device, JSON.stringify(at));
   const ref = at.play_me;

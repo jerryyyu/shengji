@@ -1,4 +1,4 @@
-import { Suspense, createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
@@ -6,7 +6,7 @@ import { LineIcon } from "../LineIcon";
 import { type Receipt, receiptOf, sameSocket } from "../stateReceipt";
 import type { ConnStatus } from "../ws";
 import { NEARBY_SESSION, useNearbySession, useOffline } from "../offlineMode";
-import { instantPlay } from "../instantPlay";
+import { sameSelectionContext, useLate, usePlayAhead } from "./pendingPlay";
 import { tapHandlers } from "../tap";
 import Card, { shortLabel } from "./Card";
 import Hand from "./Hand";
@@ -55,8 +55,6 @@ import type { SharedMoves } from "../companion/TableCompanions";
 const DECLARE_WINDOW_SECS = 5;
 
 const LAST_TRICK_MS = 1500;
-/** At a nearby table, how late a move's answer is before Play says Sending…. */
-export const SENDING_AFTER_MS = 1500;
 // The sweep ends a little before the finished trick is replaced, so the table never waits on it.
 const SWEEP_AFTER_MS = LAST_TRICK_MS - DUR.sweep - 40;
 
@@ -352,14 +350,6 @@ export default function Table({ state }: { state: GameState }) {
   return <PlayerClockScope state={state}><TableContent state={state} /></PlayerClockScope>;
 }
 
-// Timers and covering bots can change the hand without a local send.
-function sameSelectionContext(before: GameState, after: GameState): boolean {
-  if (before.room !== after.room || before.you !== after.you || before.phase !== after.phase) return false;
-  if (before.hand.length !== after.hand.length) return false;
-  const cards = new Map(before.hand.map((c) => [c.id, c.code]));
-  return after.hand.every((c) => cards.get(c.id) === c.code);
-}
-
 function TableContent({ state }: { state: GameState }) {
   const t = useT();
   // The last state without a result, and the socket that delivered it (as
@@ -467,24 +457,12 @@ function TableContent({ state }: { state: GameState }) {
   // A play the server is sure to take is drawn at once: the felt and the hand
   // show it while the answer is on its way. Everything else reads `state`. A
   // refusal or a dropped connection puts the cards back in the hand.
-  const ahead = useMemo(
-    () => pending?.kind === "play" && online && pending.handKey === handKey && pending.turn === state.turn
-      ? instantPlay(state, pending.cardIds) : null,
-    [pending, online, handKey, state]);
+  const ahead = usePlayAhead(state, online && pending?.handKey === handKey && pending.turn === state.turn ? pending : null);
   const drawn = ahead ?? state;
   // What Play or Bury says while its send is unanswered: cards that are not
   // drawn ahead stay put until the server's state moves them, and a dropped
   // connection says so instead of waiting silently.
-  // With the play already drawn, or at a nearby table, where an answer can
-  // take a moment over the radio, Play says Sending… only once the answer is SENDING_AFTER_MS late, and the
-  // link's own state (the pill, the dot) says when it has really stalled.
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    setLate(false);
-    if (pending === null) return;
-    const timer = window.setTimeout(() => setLate(true), SENDING_AFTER_MS);
-    return () => window.clearTimeout(timer);
-  }, [pending]);
+  const late = useLate(pending);
   const pendingLabel = pending === null ? null : !online ? t("table.reconnecting")
     : (ahead !== null || NEARBY_SESSION) && !late ? null : t("table.sending");
   const sendAction = (msg: { type: "play" | "bury"; card_ids: number[] }) => {

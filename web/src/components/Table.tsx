@@ -1,4 +1,4 @@
-import { Suspense, createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
@@ -6,6 +6,7 @@ import { LineIcon } from "../LineIcon";
 import { type Receipt, receiptOf, sameSocket } from "../stateReceipt";
 import type { ConnStatus } from "../ws";
 import { NEARBY_SESSION, useNearbySession, useOffline } from "../offlineMode";
+import { instantPlay } from "../instantPlay";
 import { tapHandlers } from "../tap";
 import Card, { shortLabel } from "./Card";
 import Hand from "./Hand";
@@ -463,21 +464,29 @@ function TableContent({ state }: { state: GameState }) {
   const [status, setStatus] = useState<ConnStatus>(conn.status);
   useEffect(() => conn.subscribeStatus(setStatus), []);
   const online = status === "open" && currentFrame();
-  // What Play or Bury says while its send is unanswered: the cards stay put
-  // until the server's state moves them, and a dropped connection says so
-  // instead of waiting silently.
-  // At a nearby table a move's answer can take a moment over the radio: Play
-  // says Sending… only once the answer is SENDING_AFTER_MS late, and the
+  // A play the server is sure to take is drawn at once: the felt and the hand
+  // show it while the answer is on its way. Everything else reads `state`. A
+  // refusal or a dropped connection puts the cards back in the hand.
+  const ahead = useMemo(
+    () => pending?.kind === "play" && online && pending.handKey === handKey && pending.turn === state.turn
+      ? instantPlay(state, pending.cardIds) : null,
+    [pending, online, handKey, state]);
+  const drawn = ahead ?? state;
+  // What Play or Bury says while its send is unanswered: cards that are not
+  // drawn ahead stay put until the server's state moves them, and a dropped
+  // connection says so instead of waiting silently.
+  // With the play already drawn, or at a nearby table, where an answer can
+  // take a moment over the radio, Play says Sending… only once the answer is SENDING_AFTER_MS late, and the
   // link's own state (the pill, the dot) says when it has really stalled.
   const [late, setLate] = useState(false);
   useEffect(() => {
     setLate(false);
-    if (pending === null || !NEARBY_SESSION) return;
+    if (pending === null) return;
     const timer = window.setTimeout(() => setLate(true), SENDING_AFTER_MS);
     return () => window.clearTimeout(timer);
   }, [pending]);
   const pendingLabel = pending === null ? null : !online ? t("table.reconnecting")
-    : NEARBY_SESSION && !late ? null : t("table.sending");
+    : (ahead !== null || NEARBY_SESSION) && !late ? null : t("table.sending");
   const sendAction = (msg: { type: "play" | "bury"; card_ids: number[] }) => {
     if (!currentFrame() || !conn.send(msg)) return;
     setPending({ kind: msg.type, cardIds: msg.card_ids, handKey, turn: state.turn,
@@ -651,11 +660,12 @@ function TableContent({ state }: { state: GameState }) {
   // Selected ids in hand (sorted) order.
   const selectedIds = state.hand.filter((c) => selected.has(c.id)).map((c) => c.id);
 
-  const showingLast = shownLastTrick !== null;
+  // your lead drawn ahead takes the felt from the last trick, as the server's would
+  const showingLast = shownLastTrick !== null && ahead === null;
   const trickToShow = showingLast
     ? shownLastTrick
     : state.phase === "play" || state.phase === "round_end"
-      ? state.trick
+      ? drawn.trick
       : null;
   const declaration =
     state.phase === "deal" || state.phase === "declare" || state.phase === "bury"
@@ -791,7 +801,7 @@ function TableContent({ state }: { state: GameState }) {
         ) : null}
 
         <TrickArea
-          state={state}
+          state={drawn}
           trick={trickToShow}
           winner={showingLast && shownLastTrick ? shownLastTrick.winner : null}
           declaration={showingLast ? null : declaration}
@@ -817,7 +827,7 @@ function TableContent({ state }: { state: GameState }) {
           {/* the one line between the trick and your hand */}
           <HandLine parts={{ reason: hint?.text ?? blocked, help: phaseHelp, coach: coach && nothingChosen ? coach.text : null }}
                     tap={hint?.n ?? 0} nudge={nudge} />
-          <Hand hand={shownHand(state)} selected={selected} selectable={selectable} onToggle={toggle}
+          <Hand hand={shownHand(drawn)} selected={selected} selectable={selectable} onToggle={toggle}
                 rects={handRects} lit={hinted ?? coach?.follow ?? null} hinted={hinted !== null} />
         </div>
       </div>

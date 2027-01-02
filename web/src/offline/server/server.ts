@@ -30,7 +30,7 @@ import { SmartBot, viewFor } from "../bot";
 import { type Clock, type PauseWatch, pausedAfter, pauseWatch, realClock, sleep } from "./clock";
 import { BOT_LEVELS, type BotLevel } from "../../queue/messages";
 import { isQuickPhrase } from "../../quickPhrases";
-import { type ActionEntry, BotGate, DEFAULT_BOT_LEVEL, type DecisionKind, type RemoteBot, requestFor } from "./pybot";
+import { type ActionEntry, BotGate, DEFAULT_BOT_LEVEL, type DecisionKind, levelAt, type RemoteBot, requestFor } from "./pybot";
 import { DeckRng, randomSeed, randomToken } from "./rng";
 import { joinWorn, seatWorn } from "./worn";
 import type { Worn } from "./worn";
@@ -228,7 +228,7 @@ export class LocalRoom {
   declareUntil: number | null = null;
   readonly code: string;
   startLevel: string;
-  /** The table's Bots, fixed for its game: every release-bot request names it. */
+  /** The table's Bots, fixed for its game: the level of the bots opposing the people (`levelAt`). */
   /** The table's Bots; a nearby lobby's host may change it before the game. */
   botLevel: BotLevel;
   readonly decks: DeckRng;
@@ -1062,7 +1062,7 @@ export class LocalServer {
    *  unavailable, too slow, or answers something the engine refuses. */
   private async remoteTurn(room: LocalRoom, rnd: RoundState, seat: number, phase: "bury" | "play"): Promise<{ cards: Card[]; token: string | null }> {
     const gate = this.remote!;
-    const res = await gate.ask(requestFor(rnd, room.actions, phase, seat, false, room.botLevel));
+    const res = await gate.ask(requestFor(rnd, room.actions, phase, seat, false, levelAt(room, seat)));
     if (res.ok && res.cards && this.acceptable(rnd, seat, phase, res.cards)) return { cards: res.cards, token: res.token };
     if (res.ok) gate.drop(res.token, "invalid");
     return { cards: phase === "bury" ? room.bot.bury(viewFor(rnd, seat)) : room.bot.play(viewFor(rnd, seat)), token: null };
@@ -1101,7 +1101,7 @@ export class LocalServer {
       const phase = rnd.phase;
       const declaration = rnd.declaration;
       const gate = this.remote;
-      const res = gate?.usable() ? await gate.ask(requestFor(rnd, room.actions, "declare", s, final, room.botLevel)) : null;
+      const res = gate?.usable() ? await gate.ask(requestFor(rnd, room.actions, "declare", s, final, levelAt(room, s))) : null;
       if (room.closed || room.round !== rnd || rnd.phase !== phase || rnd.declaration !== declaration || !room.seats[s].isBot) {
         // a human declaration (or a closed room) overtook this decision
         if (res?.ok) gate!.drop(res.token, "stale");

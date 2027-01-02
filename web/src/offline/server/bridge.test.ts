@@ -149,6 +149,8 @@ function smartAnswer(server: () => LocalServer) {
   };
 }
 
+const levelFor = (seat: number, table: string) => (seat % 2 === HUMAN_SEAT % 2 ? "advanced" : table);
+
 describe("release-bot requests vs server.py's rounds", () => {
   const [headerLine, ...lines] = readLines("bridge_requests.jsonl.gz");
   const header = JSON.parse(headerLine) as { format: number; games: number; stats: Record<string, number> };
@@ -178,8 +180,8 @@ describe("release-bot requests vs server.py's rounds", () => {
         counts[r.kind] = (counts[r.kind] ?? 0) + 1;
         expect(r.seat).not.toBe(HUMAN_SEAT);
       }
-      // a table that names no Bots plays Standard
-      expect(requests.every((r) => r.level === "standard")).toBe(true);
+      // a table that names no Bots plays Standard, and the person's partner Advanced
+      expect(requests.every((r) => r.level === levelFor(r.seat, "standard"))).toBe(true);
       const got = requests.map((r) => digest(roundPart(r))).join("");
       // every answer was played, so every decision is committed, exactly once
       const verdicts = verdictsOf(requests, server);
@@ -207,7 +209,7 @@ describe("release-bot requests vs server.py's rounds", () => {
 describe("the table's Bots level", () => {
   const seed = 20261112;
 
-  it("names the table's level on every request and changes nothing else", async () => {
+  it("names the table's level for the opponents, Advanced for the partner, and changes nothing else", async () => {
     const sessions: Record<string, { frames: Frame[]; requests: DecisionRequest[] }> = {};
     for (const botLevel of [undefined, "standard", "advanced"]) {
       let remote: ReturnType<typeof standIn> | null = null;
@@ -219,8 +221,8 @@ describe("the table's Bots level", () => {
       sessions[botLevel ?? "none"] = { frames, requests: remote!.requests };
     }
     expect(sessions.none.requests.length).toBeGreaterThan(50);
-    expect(sessions.none.requests.every((r) => r.level === "standard")).toBe(true);
-    expect(sessions.standard.requests.every((r) => r.level === "standard")).toBe(true);
+    expect(sessions.none.requests.every((r) => r.level === levelFor(r.seat, "standard"))).toBe(true);
+    expect(sessions.standard.requests.every((r) => r.level === levelFor(r.seat, "standard"))).toBe(true);
     expect(sessions.advanced.requests.every((r) => r.level === "advanced")).toBe(true);
     // the same game at either level: the same frames and the same rounds asked about
     for (const level of ["standard", "advanced"]) {

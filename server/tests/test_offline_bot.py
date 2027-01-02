@@ -417,6 +417,20 @@ def test_standard_is_told_apart_from_advanced_and_from_another_seed(mc_standard_
     assert sum(reseeded[i] != records[i]["cards"] for i in plays) > 0
 
 
+def test_one_table_asks_two_levels_in_turn(mc_games):
+    """A person's partner plays Advanced beside opponents at the table's level: each level's
+    session replays the cards the other chose, and answers every turn of its own seats."""
+    offline_bot.start_sessions({level: make_bot("mc", seed=BOT_SEED) for level in ("advanced", "standard")})
+    answered, verdicts = set(), []
+    for i, record in enumerate(mc_games[0]):
+        level = "advanced" if record["request"]["seat"] == 2 else "standard"
+        out = _ask({**record["request"], "level": level, "settle": verdicts}, f"m{i}")
+        assert out["level"] == level and (out["cards"] or out["kind"] == "declare")
+        verdicts = [[f"m{i}", out["cards"] == record["cards"]]]
+        answered.add((level, out["kind"]))
+    assert {("advanced", "play"), ("standard", "play")} <= answered
+
+
 @needs_sf
 def test_the_levels_keep_separate_sessions(mc_standard_games, mc_games):
     """Interleaved tables at both levels: each level's bot sees only its own

@@ -576,7 +576,7 @@ class Room:
     # before the game and fixed for it; below "advanced" the bots opposing the
     # people play it and their partners play Advanced. A matched (ranked) room refuses it
     # and stays "advanced" in every frame: its opposing bots' level follows
-    # its people's ratings, server-only, in ``bot_levels``.
+    # its people's skill, server-only, in ``bot_levels``.
     bot_level: str = "advanced"
     # The seats whose bots play a relaxed level (``ranked_bots``): a ranked room's,
     # set when its game starts and at each new game, or a casual room's
@@ -1768,12 +1768,8 @@ async def advance_if_all_ready(room: Room) -> bool:
             sd.joined_round = None
     if new_game:
         # the levels restarted: the bots' level is chosen again, from this
-        # round's ordered rating read (``run_deal`` settles it)
+        # round's ordered read (``run_deal`` settles it)
         ranked_bots.begin_game(room)
-    else:
-        # a relaxed level is re-checked from this round's ordered rating
-        # read, and rises if a rating crossed its line (``run_deal``)
-        ranked_bots.begin_round(room)
     _log_round_start(room)
     saved_games.round_started(room)
     ratings.round_started(room)
@@ -1791,9 +1787,8 @@ def _log_round_start(room: Room) -> int | None:
     # ``bot_policy`` names what plays the bot seats, so a relaxed room's
     # rounds (``bot_level`` "standard") stay out of the served bot's tallies;
     # a ranked room with Beginner or Standard opponents logs that level, and
-    # names those seats (``standard_seats``); a round whose level is chosen
-    # (a game's first) or rises (a later round) logs it in a ``bot_levels``
-    # record once it is read. The log is server-only.
+    # names those seats (``standard_seats``); a game's first round logs its
+    # level in a ``bot_levels`` record once it is chosen. The log is server-only.
     standard = ranked_bots.standard(room)
     offset = room.log_event("round_start", deck=rnd.deck, banker=rnd.banker,
                    trump_rank=rnd.trump_rank, levels=list(game.levels),
@@ -3508,10 +3503,8 @@ async def _join_room(caller: _Caller, msg: dict) -> tuple[Room, Seat, int] | Non
             # owns it: a sign-in reconnect brings one, a
             # sign-out reconnect (or a guest's by-name
             # re-entry) brings none and clears it.
-            held_by = me.user_id
             me.user_id = account_id()
-            ranked_bots.seat_changed(target, target.seats.index(me), held_by,
-                                     lambda: kick_bots(target))
+            ranked_bots.seat_changed(target, target.seats.index(me))
             if (me.user_id is not None or left_seat is not None) and me.name != name:
                 _rename_seat(target, me, name)
             saved_games.seat_changed(target, target.seats.index(me))
@@ -3586,7 +3579,6 @@ async def _join_room(caller: _Caller, msg: dict) -> tuple[Room, Seat, int] | Non
             me = target.seats[pick]
             took_from = me.name
             took_over_human = not me.is_bot
-            held_by = None if me.is_bot else me.user_id
             me.bot_announced = False
             _player_moved(target, pick)
             # A pass belongs to the previous player. Token resumes keep it.
@@ -3604,8 +3596,7 @@ async def _join_room(caller: _Caller, msg: dict) -> tuple[Room, Seat, int] | Non
             me.queue_id = qid
             saved_games.seat_changed(target, pick)
             target.companion_homes.pop(pick, None)
-            ranked_bots.seat_changed(target, pick, held_by,
-                                     lambda: kick_bots(target))
+            ranked_bots.seat_changed(target, pick)
             spectate.claimed(target, target.log_event("seat_claimed", seat=pick,
                                                       name=name, bot=False), me.user_id)
             claimed_from_bot = True
@@ -4607,7 +4598,6 @@ def _seat_newcomer(room: Room, seat: int, pj: PendingJoin) -> None:
         room.round.passed.discard(seat)
     took = old.name
     took_bot = old.is_bot
-    before = None if old.is_bot else old.user_id
     if old.is_bot:
         me = old
         me.bot_name = old.name
@@ -4640,7 +4630,7 @@ def _seat_newcomer(room: Room, seat: int, pj: PendingJoin) -> None:
     pj.conn.joining = None
     saved_games.seat_changed(room, seat)
     room.companion_homes.pop(seat, None)
-    ranked_bots.seat_changed(room, seat, before, lambda: kick_bots(room))
+    ranked_bots.seat_changed(room, seat)
     spectate.claimed(room, room.log_event("seat_claimed", seat=seat, name=pj.name, bot=False),
                      me.user_id)
     gen = _attach(room, me, pj.conn.ws)

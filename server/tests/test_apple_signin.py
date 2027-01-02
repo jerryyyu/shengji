@@ -429,7 +429,8 @@ def test_a_v5_database_upgrades_to_v6_and_keeps_every_row(apple_on, tmp_path, rs
         assert db.execute("SELECT apple_sub FROM users").fetchall() == [(None,), (None,)]
         assert sorted(db.execute("SELECT * FROM sessions")) == before_sessions
         assert sorted(db.execute("SELECT * FROM game_players")) == before_links
-        assert sorted(db.execute("SELECT * FROM rating_events")) == before_events
+        # later versions add two columns at the end, empty for a stored round
+        assert sorted(db.execute("SELECT * FROM rating_events")) == [(*row, None, None) for row in before_events]
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         names = {r[0] for r in db.execute("SELECT name FROM sqlite_master")}
     assert not {"users_v5", "sessions_v6", "game_players_v6", "rating_events_v6"} & names

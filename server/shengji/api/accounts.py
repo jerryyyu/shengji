@@ -76,11 +76,12 @@ RATE_LIMIT = 10
 RATE_WINDOW = 60.0
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # A new account's rating; ``ratings.START_RATING`` reads it from here. It sits
-# below the bots' 1000 so a new player meets Beginner opponents and climbs
-# visibly from the start. A guest counts the same (``ratings.GUEST_RATING``);
+# below the bots' 1000 so a new player climbs visibly from the start. A guest counts the same (``ratings.GUEST_RATING``);
 # a bot seat counts its level's anchor (``ratings.BOT_ANCHORS``). The
 # ``users.rating`` column default predates the 1000 scale, so every insert sets the rating.
 START_RATING = 800.0
+# A new account's hidden skill (``ratings.START_SKILL``).
+START_SKILL = 1000.0
 # The scale the v5 migration moved to (bots are anchored here).
 RATING_SCALE = 1000.0
 # The schema v5 scale move: every stored absolute rating drops by this much.
@@ -985,6 +986,17 @@ def _migrate_v14(conn: sqlite3.Connection) -> None:
 
 # Each entry is one version: SQL statements separated by ';', or a callable
 # taking the connection. Entry i brings the database to version i + 1.
+def _migrate_v19(conn: sqlite3.Connection) -> None:
+    """The skill a ranked table's opponents are chosen by (``ratings``): every
+    account starts at the typical player's, since the stored rounds do not
+    say which bots they met. Each rated round keeps the skill it was played
+    at and the score that skill expected; NULL before this version."""
+    _add_column_if_missing(conn, "users", "skill", f"REAL NOT NULL DEFAULT {START_SKILL}")
+    _add_column_if_missing(conn, "users", "skill_rounds", "INTEGER NOT NULL DEFAULT 0")
+    _add_column_if_missing(conn, "rating_events", "skill_before", "REAL NULL")
+    _add_column_if_missing(conn, "rating_events", "skill_expected", "REAL NULL")
+
+
 SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     # version 1
     """
@@ -1042,6 +1054,8 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     gifts.migrate,
     # version 18: when a purchase last moved off a device account (``claims``).
     claims.migrate,
+    # version 19: the hidden skill that chooses a ranked table's bots.
+    _migrate_v19,
 ]
 
 # Saved games: kept for twelve months; the history list shows the latest

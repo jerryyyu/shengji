@@ -1757,7 +1757,6 @@ async def advance_if_all_ready(room: Room) -> bool:
             if sd is not None and not sd.is_bot and sd.connected):
         return False
     room.ready.clear()
-    new_game = game.result is not None and game.result.point_scored
     game.start_round()
     room.index_round()
     _round_timeouts_reset(room)
@@ -1766,10 +1765,7 @@ async def advance_if_all_ready(room: Room) -> bool:
     for sd in room.seats:
         if sd is not None:
             sd.joined_round = None
-    if new_game:
-        # the levels restarted: the bots' level is chosen again, from this
-        # round's ordered read (``run_deal`` settles it)
-        ranked_bots.begin_game(room)
+    ranked_bots.begin_round(room)       # the bots' level is chosen every round
     _log_round_start(room)
     saved_games.round_started(room)
     ratings.round_started(room)
@@ -1787,7 +1783,7 @@ def _log_round_start(room: Room) -> int | None:
     # ``bot_policy`` names what plays the bot seats, so a relaxed room's
     # rounds (``bot_level`` "standard") stay out of the served bot's tallies;
     # a ranked room with Beginner or Standard opponents logs that level, and
-    # names those seats (``standard_seats``); a game's first round logs its
+    # names those seats (``standard_seats``); a ranked round logs its
     # level in a ``bot_levels`` record once it is chosen. The log is server-only.
     standard = ranked_bots.standard(room)
     offset = room.log_event("round_start", deck=rnd.deck, banker=rnd.banker,
@@ -2851,9 +2847,9 @@ async def run_deal(room: Room) -> None:
             if room.round is not rnd:
                 return
 
-    # a ranked game's bot level, read while the cards were dealt; card play
+    # a ranked round's bot level, read while the cards were dealt; card play
     # starts only after the declare window this task closes
-    await ranked_bots.settle_game(room, make_relaxed_bot, make_beginner_bot)
+    await ranked_bots.settle_round(room, make_relaxed_bot, make_beginner_bot)
     pending = list(range(4))
     last_declaration = rnd.declaration
     deadline = None
@@ -2957,7 +2953,7 @@ def _start_game(room: Room) -> None:
                   for i, sd in enumerate([*room.seats, *[None] * (4 - len(room.seats))])]
     if ratings.ranked(room):
         room.start_level = RANKS[0]      # every rated game starts at the same level
-        ranked_bots.begin_game(room)
+        ranked_bots.begin_round(room)
     if not room.matched:
         # An open table names its people by queue id, so the queue never
         # offers a seat here to someone already sitting at it.

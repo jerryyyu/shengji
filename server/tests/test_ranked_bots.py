@@ -2,7 +2,8 @@
 
 The opposing pair is the one that makes the evenest game for the people's
 hidden skill: two Beginners, two Standards, one Standard and one Advanced, or
-two Advanced; a partner is always Advanced. It is chosen at each game's start,
+two Advanced, or two Beginners in a person's first ranked round; a partner is
+always Advanced. It is chosen at each round's start,
 logged, and rated at each level's anchor; a person who takes an opposing seat
 makes that team Advanced; a missing scorer package plays the served bot; a
 round moves the skill by the bots' measured strengths, and neither the skill
@@ -84,8 +85,9 @@ def _ratings(table):
 
 
 def _skill(store, user_id, skill):
+    """An account past its first ranked round, at ``skill``."""
     with closing(sqlite3.connect(store.path)) as db:
-        db.execute("UPDATE users SET skill = ? WHERE id = ?", (skill, user_id))
+        db.execute("UPDATE users SET skill = ?, rated_rounds = 1 WHERE id = ?", (skill, user_id))
         db.commit()
 
 
@@ -119,6 +121,23 @@ def test_the_pair_is_the_two_seats_opposing_the_people():
     (900.0, 1100.0, "standard", {1, 3}), (1040.0, 1040.0, "standard", {1}), (1100.0, 1060.0, "advanced", set())])
 def test_two_partners_meet_the_pair_nearest_their_mean(a, b, level, seats):
     assert ranked_bots.table_level([S(1), B, S(2), B], _ratings({1: a, 2: b})) == (level, seats)
+
+
+@pytest.mark.parametrize("skill", [BEGINNER, MIXED, ADVANCED])
+def test_a_first_round_is_against_two_beginners_at_any_skill(skill):
+    read = _ratings({1: skill, 2: skill})
+    assert ranked_bots.table_level([S(1), B, B, B], read, True) == ("beginner", {1, 3})
+    assert ranked_bots.table_level([S(1), B, S(2), B], read, True) == ("beginner", {1, 3})
+    assert ranked_bots.table_level([S(1), S(2), B, B], read, True) == ("advanced", set())
+
+
+def test_who_is_a_newcomer():
+    standing = {1: ratings.Standing(800.0, 0), 2: ratings.Standing(800.0, 1)}.get
+    assert ranked_bots.is_newcomer(S(1), standing, 5)
+    assert not ranked_bots.is_newcomer(S(2), standing, 1)
+    assert not ranked_bots.is_newcomer(S(3), standing, 1)     # unread
+    assert ranked_bots.is_newcomer(S(None), standing, 1)
+    assert not ranked_bots.is_newcomer(S(None), standing, 2)
 
 
 def test_a_guest_counts_as_a_new_account():
@@ -368,13 +387,14 @@ def test_no_frame_differs_between_a_beginner_a_standard_and_an_advanced_ranked_t
 
 
 # -------------------------------------------------- when it is chosen
-def test_the_queue_game_of_a_new_account_meets_one_of_each_and_logs_it(env):  # noqa: F811
+def test_the_queue_game_of_a_typical_player_meets_one_of_each_and_logs_it(env):  # noqa: F811
     from tests.test_ratings import _ranked_solo
 
     srv, store, client = env
     srv.MATCHMAKER.reset()
     try:
         uid, headers = _user(store, "fresh", "Fresh", rating=None)
+        _skill(store, uid, MIXED)
         with client.websocket_connect("/ws", headers=headers) as a:
             code, _ = _ranked_solo(srv, a)
             room = srv.rooms[code]
@@ -428,7 +448,7 @@ def test_the_queue_game_of_a_weak_player_meets_beginner_and_logs_it(env):  # noq
         srv.MATCHMAKER.reset()
 
 
-def test_a_guest_in_the_ranked_queue_meets_one_of_each(env):  # noqa: F811
+def test_a_guest_in_the_ranked_queue_meets_beginners_first(env):  # noqa: F811
     srv, store, client = env
     srv.MATCHMAKER.reset()
     try:
@@ -440,23 +460,23 @@ def test_a_guest_in_the_ranked_queue_meets_one_of_each(env):  # noqa: F811
             room = srv.rooms[started["room"]]
             assert room.matched and room.seats[0].user_id is None
             _settled(room)
-            assert ranked_bots.standard(room) == {1}
-            assert ranked_bots.level_of(room, 1) == "standard"
-            assert room.ratings.anchors == [ratings.GUEST_RATING, ratings.STANDARD_BOT_RATING,
-                                            ratings.ADVANCED_BOT_RATING, ratings.ADVANCED_BOT_RATING]
+            assert ranked_bots.standard(room) == {1, 3}
+            assert ranked_bots.level_of(room, 1) == "beginner"
+            assert room.ratings.anchors == [ratings.GUEST_RATING, ratings.BEGINNER_BOT_RATING,
+                                            ratings.RELAXED_PARTNER_RATING, ratings.BEGINNER_BOT_RATING]
     finally:
         srv.MATCHMAKER.reset()
 
 
 def _settled(room, timeout=10.0):
     """Wait (the server's loop runs in the test client's thread) until the
-    game's level has been read."""
+    round's level has been read."""
     _wait_until(lambda: room.bot_levels is not None and _quiet(room), timeout)
 
 
 def _quiet(room):
     levels = room.bot_levels
-    return not levels.pending_game
+    return not levels.pending
 
 
 def _bot_levels_records(srv, room):
@@ -495,8 +515,33 @@ def _play_out(srv, room, level_idx=None):
     return room.game.result
 
 
-def test_a_new_game_reads_the_skill_after_the_last_round_is_settled(env, monkeypatch):  # noqa: F811
-    """The round that scores the point is written late; the next game's
+@pytest.mark.parametrize("person", ["account", "guest"])
+def test_the_round_after_a_first_one_is_against_even_opponents(env, monkeypatch, person):  # noqa: F811
+    srv, store, _ = env
+    uid = _user(store, "newcomer")[0] if person == "account" else None
+    _force_outcome(monkeypatch, 30)
+    room = Table(srv, [uid, "bot", "bot", "bot"], code="NEWC").room
+
+    async def scenario():
+        room.game.start_round()
+        room.index_round()
+        room.saved_game = None
+        ranked_bots.begin_round(room)
+        ratings.start(room)
+        await ranked_bots.settle_round(room, srv.make_relaxed_bot, srv.make_beginner_bot)
+        assert ranked_bots.table_level(room.seats, lambda _: ratings.START_SKILL) == ("standard", {1})
+        assert ranked_bots.standard(room) == {1, 3} and ranked_bots.level_of(room, 1) == "beginner"
+        _play_out(srv, room)
+        await _advance_and_settle(srv, room)
+    asyncio.run(scenario())
+    ratings.flush()
+    assert ranked_bots.standard(room) == {1} and ranked_bots.level_of(room, 1) == "standard"
+    assert [r["level"] for r in _bot_levels_records(srv, room)] == ["beginner", "standard"]
+
+
+@pytest.mark.parametrize("new_game", [False, True])
+def test_every_round_reads_the_skill_after_the_last_one_is_settled(env, monkeypatch, new_game):  # noqa: F811
+    """A round is written late; the next round's
     level and anchors still come from the skill after that write."""
     import threading
     from shengji.engine.game import A_INDEX
@@ -522,8 +567,8 @@ def test_a_new_game_reads_the_skill_after_the_last_round_is_settled(env, monkeyp
         ranked_bots.choose(room, srv.make_relaxed_bot, _ratings({uid: 1030.0}))
         ratings.start(room)
         assert ranked_bots.standard(room) == {1}        # one of each at the start
-        result = _play_out(srv, room, [A_INDEX, A_INDEX])
-        assert result.point_scored and result.winner_team == 0
+        result = _play_out(srv, room, [A_INDEX, A_INDEX] if new_game else None)
+        assert result.point_scored == new_game and result.winner_team == 0
         asyncio.get_running_loop().call_later(0.2, release.set)   # the write lands later
         await _advance_and_settle(srv, room)
     asyncio.run(scenario())
@@ -701,7 +746,7 @@ def test_an_800_player_against_beginners_counts_partner_and_opponents_1000(
 @pytest.mark.parametrize("skill, standard", [(STANDARD, {1, 3}), (ADVANCED, set())])
 def test_a_guest_who_signs_in_during_the_opening_deal_is_read_as_the_account(
         wsenv, monkeypatch, skill, standard):  # noqa: F811
-    """The guest's seat changes account while the game's level is pending:
+    """The guest's seat changes account while the round's level is pending:
     the level is read for the account now seated,
     and the seat keeps the guest anchor it opened the round with."""
     srv, store, client, clock = wsenv
@@ -709,14 +754,14 @@ def test_a_guest_who_signs_in_during_the_opening_deal_is_read_as_the_account(
     monkeypatch.setattr(srv, "ROOM_TTL", 30.0)  # the guest disconnects; keep its room past the sign-in
     code, token = _guest_match(client)
     room = srv.rooms[code]
-    assert room.bot_levels.pending_game and room.round.phase == "deal"
+    assert room.bot_levels.pending and room.round.phase == "deal"
     uid, headers = _user(store, "signer", "Acct Person")
     _skill(store, uid, skill)
     with client.websocket_connect(f"/ws?device={DEVICE_A}", headers=headers) as a:
         a.send_json({"type": "table_join", "expect": "room", "code": code, "token": token})
         _drain(a, "state")
         assert room.seats[0].user_id == uid
-        assert room.bot_levels.pending_game              # still the opening deal
+        assert room.bot_levels.pending              # still the opening deal
         _settled(room)
         assert ranked_bots.standard(room) == standard
         anchor = ratings.STANDARD_BOT_RATING if standard else ratings.ADVANCED_BOT_RATING
@@ -741,12 +786,12 @@ def test_a_guest_who_signs_in_during_the_deal_is_rated_beside_as_the_guest_it_op
     room = table.room
     assert room.ratings.kinds[0] == ratings.GUEST
     assert room.ratings.anchors == [800.0, 1059.0, ratings.GUEST_RATING, 1059.0]
-    ranked_bots.begin_game(room)
+    ranked_bots.begin_round(room)
     room.seats[0].user_id = signer                        # signed in during the deal
 
     def unavailable(served, seed):
         return served
-    asyncio.run(ranked_bots.settle_game(room, unavailable, unavailable))
+    asyncio.run(ranked_bots.settle_round(room, unavailable, unavailable))
     assert ranked_bots.standard(room) == frozenset()
     assert room.ratings.anchors == [800.0, 1059.0, ratings.GUEST_RATING, 1059.0]
     table.finish()
@@ -782,10 +827,10 @@ def test_a_seat_that_changes_during_the_settling_read_is_read_again(env, monkeyp
         room.game.start_round()
         room.index_round()
         room.saved_game = None
-        ranked_bots.begin_game(room)
+        ranked_bots.begin_round(room)
         ratings.start(room)
         room.seats[0].user_id = low               # signed in after the round's read
-        await ranked_bots.settle_game(room, srv.make_relaxed_bot)
+        await ranked_bots.settle_round(room, srv.make_relaxed_bot)
     asyncio.run(scenario())
     assert reads == [[low], [high]]
     assert ranked_bots.standard(room) == frozenset()
@@ -802,16 +847,16 @@ def test_a_round_replaced_during_the_settling_read_changes_nothing(env):  # noqa
         room.game.start_round()
         room.index_round()
         room.saved_game = None
-        ranked_bots.begin_game(room)
+        ranked_bots.begin_round(room)
         ratings.start(room)
         held = concurrent.futures.Future()
         room.ratings.standing = held
-        task = asyncio.create_task(ranked_bots.settle_game(room, srv.make_relaxed_bot))
+        task = asyncio.create_task(ranked_bots.settle_round(room, srv.make_relaxed_bot))
         await asyncio.sleep(0)
         room.game.start_round()                   # another round replaced it during the read
         room.index_round()
         held.set_result({uid: ratings.Standing(1000.0, 1)})
         await task
     asyncio.run(scenario())
-    assert room.bot_levels.pending_game and ranked_bots.standard(room) == frozenset()
+    assert room.bot_levels.pending and ranked_bots.standard(room) == frozenset()
     assert ranked_bots.level_of(room, 1) == "advanced" and not isinstance(room.bot, ranked_bots.RankedBots)
